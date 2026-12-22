@@ -1,0 +1,70 @@
+{
+  "python": "3.12.16",
+  "sqlite": "3.55.0",
+  "kernel": "6.18.64",
+  "source_commit": "29ba50312945443f5bfbf08418a4fbab744788e1",
+  "runs": [
+    {
+      "action": "initial",
+      "seconds": 2.9099771419996614,
+      "workspace": 34787330,
+      "all_membership_indexes_bytes": 8192,
+      "checked_files": 100000
+    },
+    {
+      "action": "32 isolated files",
+      "seconds": 0.8920080759999109,
+      "workspace": 34795522,
+      "all_membership_indexes_bytes": 8192,
+      "checked_files": 100000
+    },
+    {
+      "action": "128 directories",
+      "seconds": 1.4687214069999754,
+      "workspace": 34820098,
+      "all_membership_indexes_bytes": 24576,
+      "checked_files": 100000
+    },
+    {
+      "action": "file from moved directory",
+      "seconds": 1.1373780419999093,
+      "workspace": 34832386,
+      "all_membership_indexes_bytes": 24576,
+      "checked_files": 100000
+    },
+    {
+      "action": "all to level 7",
+      "seconds": 0.02032712900017941,
+      "workspace": 34832386,
+      "all_membership_indexes_bytes": 24576,
+      "checked_files": 100000
+    }
+  ],
+  "acquisition_seconds": 24.76441189399975,
+  "counts": {
+    "observations": 120009,
+    "files": 100000,
+    "directories": 20009,
+    "observed_bytes": 5915650,
+    "eligible_bytes": 5915650,
+    "eligible_files": 100000,
+    "excluded": 0,
+    "input_rows": 120008,
+    "accepted_rows": 120008,
+    "excluded_rows": 0,
+    "outside_root_rows": 0,
+    "invalid_rows": 0,
+    "frontier_peak_bytes": 35042,
+    "frontier_peak_entries": 2507,
+    "frontier_memory_budget": 1048576,
+    "frontier_spilled": 0,
+    "file_name_bytes": 4740000,
+    "directory_name_bytes": 140016,
+    "extension_bytes": 260000,
+    "issues": 0,
+    "errors": 0
+  },
+  "state": "PASS",
+  "tested_git_tree": "cd7c78000e0e7e308cbdcfe5815e205821bfe31a",
+  "published_equivalent": "53e379723d80502acdb4c8118ef886f39d7f56f2"
+}

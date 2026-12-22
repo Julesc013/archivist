@@ -200,8 +200,8 @@ external files.
 
 ### Re-encode a verified set on dev
 
-With access to the original workspace, revise the compression settings on a
-saved plan. In **Stage → Build saved plan**, choose a new output directory
+With access to the original workspace, revise compression or move recorded files
+and folders in a saved plan. In **Stage → Build saved plan**, choose a new output directory
 and set **Re-encode from archive (optional)** to the earlier set directory.
 Leave this field empty for live originals. A CLI example is
 
@@ -210,16 +210,28 @@ python3 archivist.py --workspace ./control build REVISED_PLAN_ID \
   --from-archive ./old-set --output ./new-set
 ```
 
-Use an accepted, sealed generation and unchanged assignments for every selected
-group, including its directory package. Both sets must use ordinary files.
-If the parent has PAR2, pass at least the same percentage with `--parity-percent`.
-The input can be a replica with the same accepted catalogue. A standalone
-foreign file, moved member or different scan cannot substitute for this input.
+Choose a sealed set accepted in this workspace. An identical replica works.
+Use the same observations, source namespaces and directory evidence. A file
+or folder may change packages while retaining its complete original path.
+Both sets must use ordinary files. Supply all contributing packages.
+If the input has PAR2, keep at least its percentage with `--parity-percent`.
+A foreign archive or a new scan cannot replace this input.
 
-Review the parent catalogue digest, selected packages and output allowance.
-Each new payload requires a checksum pass over the input archive and a decode
-pass. The writer checks the metadata and file hashes and independently verifies
-the output. It creates no extracted copy. Original payload reads are zero.
+Each output may use up to four input packages from this set. To merge more,
+build smaller groups first, verify the intermediate set and use it as input
+for the next revision. Keep the previous sets intact.
+
+Review the catalogue digest, read estimate and output allowance. Each output
+checks and decodes every contributing input in full. Moving one file from A
+to B can cost four passes over A and two over B when both outputs are rebuilt.
+Splitting A into ten outputs can cost twenty passes. The estimate includes
+requested packages that might later pass reuse checks. It counts payloads
+and excludes metadata, retries and device overhead. It is a logical estimate
+of reads, independent of the space reservation.
+
+The writer checks metadata and file hashes, including the unread remainder
+of an input after the last selected member. It creates no extracted copy.
+Original payload reads are zero. The new set receives independent readback.
 Keep the parent available until completion. Continue a partial build with the
 same parent and options. The new sealed set can then be restored independently.
 Keep other verified copies until your recovery policy is satisfied.

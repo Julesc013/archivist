@@ -1,0 +1,90 @@
+{
+  "machine": "x86_64",
+  "kernel": "6.18.64",
+  "python": "3.12.16",
+  "external": "7-Zip (z) 25.01 (x64) : Copyright (c) 1999-2025 Igor Pavlov : 2025-08-03",
+  "offset_7z": {
+    "external_test": "PASS",
+    "external_last": "PASS",
+    "checks": [
+      {
+        "metadata_bytes_read": 123,
+        "bytes_hashed": 22,
+        "files_hashed": 1,
+        "selection": "selected"
+      },
+      {
+        "metadata_bytes_read": 123,
+        "bytes_hashed": 4294967335,
+        "files_hashed": 2,
+        "selection": "all"
+      }
+    ],
+    "file_bytes": 4294967458,
+    "allocated": 8192
+  },
+  "offset_zip": {
+    "external_test": "PASS",
+    "external_last": "PASS",
+    "checks": [
+      {
+        "metadata_bytes_read": 240,
+        "bytes_hashed": 22,
+        "files_hashed": 1,
+        "selection": "selected"
+      },
+      {
+        "metadata_bytes_read": 240,
+        "bytes_hashed": 4294967335,
+        "files_hashed": 2,
+        "selection": "all"
+      }
+    ],
+    "file_bytes": 4294967673,
+    "allocated": 8192
+  },
+  "7z_65537": "SEVEN_LIMIT",
+  "count_7z": {
+    "external_test": "PASS",
+    "external_last": "PASS",
+    "checks": [
+      {
+        "metadata_bytes_read": 1485177,
+        "bytes_hashed": 22,
+        "files_hashed": 1,
+        "selection": "selected"
+      },
+      {
+        "metadata_bytes_read": 1485177,
+        "bytes_hashed": 65557,
+        "files_hashed": 65536,
+        "selection": "all"
+      }
+    ],
+    "file_bytes": 1550734,
+    "allocated": 1552384
+  },
+  "count_zip": {
+    "external_test": "PASS",
+    "external_last": "PASS",
+    "checks": [
+      {
+        "metadata_bytes_read": 3396862,
+        "bytes_hashed": 22,
+        "files_hashed": 1,
+        "selection": "selected"
+      },
+      {
+        "metadata_bytes_read": 3396862,
+        "bytes_hashed": 65557,
+        "files_hashed": 65536,
+        "selection": "all"
+      }
+    ],
+    "file_bytes": 5810607,
+    "allocated": 5812224
+  },
+  "state": "PASS",
+  "tested_git_tree": "36bda5d642a0a5d82f5ef32a8a0fdbf8141d2d8f",
+  "published_equivalent": "5d3b443a4b78b3b9ebdfe1e74a54ea9b75c240f3"
+}

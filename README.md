@@ -21,7 +21,7 @@ both use the same application operations. No cloud account is required.
   sets to registered destinations. [Development builds](docs/guides/quickstart.md#choose-tar-headers-independently-of-compression)
   support PAX, GNU and USTAR payloads, plain or with Zstandard, gzip, bzip2
   or XZ. A plan may also include ZIP Store or Deflate and non-solid 7z Copy
-  or LZMA2. [Re-encode an accepted set with originals offline](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev).
+  or LZMA2. [Regroup and re-encode a verified set with originals offline](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev).
 - **Manage:** inspect durable jobs, resume reviewed work, catalogue offline sets,
   duplicate or migrate archives, and verify replicas separately.
 - **Recover:** search an offline catalogue or use the included standalone reader

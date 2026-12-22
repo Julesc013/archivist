@@ -126,7 +126,14 @@ Small manual package-ID lists remain supported; they cannot be combined with a
 frozen receipt. A receipt is scope evidence and does not replace current write
 approval or source/destination validation.
 
-## Checking ordinary TAR and ZIP files
+## Rebuilding from an earlier set
+
+In **Stage**, select **Re-encode from archive (optional)** for a revised
+plan. Review the parent catalogue digest, read budget, repeated passes and
+output location. Splitting an archive can require many reads of that archive.
+See [how to regroup without opening original files](quickstart.md#re-encode-a-verified-set-on-dev).
+
+## Checking ordinary TAR, ZIP and 7z files
 
 In **Archive Library → Open TAR, ZIP or 7z…**, choose the file and select
 **List entries**. No files are extracted. For 7z, use independent Copy or LZMA2

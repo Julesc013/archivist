@@ -1,0 +1,97 @@
+{
+  "python": "3.12.16",
+  "platform": "linux",
+  "sqlite": "3.55.0",
+  "files": 1000000,
+  "positions_per_bitmap": 512,
+  "cases": [
+    {
+      "packages": 2,
+      "ranges": {
+        "rows": 1000002,
+        "bitmaps": 0,
+        "target_bytes": 2048016384,
+        "maximum_bytes": 3072024576,
+        "tree_bytes": 25743360,
+        "plan_seconds": 15.5278,
+        "full_walk_seconds": 3.2421,
+        "walks_seconds": [
+          3.3333,
+          3.159,
+          3.2421
+        ],
+        "three_pages_per_group_ms": 418.577,
+        "pages_ms": [
+          418.577,
+          410.773,
+          441.653
+        ]
+      },
+      "adaptive": {
+        "rows": 3910,
+        "bitmaps": 3908,
+        "target_bytes": 2048016384,
+        "maximum_bytes": 3072024576,
+        "tree_bytes": 503808,
+        "plan_seconds": 18.185,
+        "full_walk_seconds": 3.6802,
+        "walks_seconds": [
+          3.5544,
+          3.6802,
+          3.7848
+        ],
+        "three_pages_per_group_ms": 8.555,
+        "pages_ms": [
+          6.763,
+          8.555,
+          9.555
+        ]
+      }
+    },
+    {
+      "packages": 8,
+      "ranges": {
+        "rows": 1000008,
+        "bitmaps": 0,
+        "target_bytes": 1000000000,
+        "maximum_bytes": 1500000000,
+        "tree_bytes": 26537984,
+        "plan_seconds": 20.9874,
+        "full_walk_seconds": 3.9728,
+        "walks_seconds": [
+          5.0248,
+          3.7975,
+          3.9728
+        ],
+        "three_pages_per_group_ms": 485.913,
+        "pages_ms": [
+          502.457,
+          485.913,
+          404.098
+        ]
+      },
+      "adaptive": {
+        "rows": 15633,
+        "bitmaps": 15633,
+        "target_bytes": 1000000000,
+        "maximum_bytes": 1500000000,
+        "tree_bytes": 1921024,
+        "plan_seconds": 19.6819,
+        "full_walk_seconds": 5.0815,
+        "walks_seconds": [
+          5.0815,
+          4.1557,
+          5.1884
+        ],
+        "three_pages_per_group_ms": 42.873,
+        "pages_ms": [
+          42.108,
+          55.399,
+          42.873
+        ]
+      }
+    }
+  ],
+  "tested_git_tree": "b47735626f0b65b006f3fc2d21c79e7a81255945",
+  "published_equivalent": "fd501c08622574eee7b6b82d1471b98be851f098"
+}

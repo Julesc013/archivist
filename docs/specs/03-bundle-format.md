@@ -121,14 +121,26 @@ may be unsupported. These import options do not expand the sealed profile.
 `build --from-archive` binds a parent accepted by the current project to the
 build review and local marker. It checks the latest catalogue, original
 observation IDs, namespaces, logical IDs, member counts, byte totals and
-verified receipt state. Every selected package must exist on that parent,
-including dependencies. Changed membership and extended metadata require
-a different workflow. New parity protection must meet or exceed the parent
-percentage.
+verified receipt state. All contributors, including directory dependencies,
+must be present. New parity protection must meet or exceed the parent
+percentage. Both sides use the ordinary file profile.
+
+For a split, move or merge, revalidate the previous plan against its sealed
+fingerprint and bind each selected output to the contributing package IDs
+in the approval. Maintain the same inventory and source namespaces. Preserve
+directory packages. The approved read budget counts two logical passes per
+input and output pair. The parent identity stays constant on resume even
+when the next selection differs. One output can read up to four input
+packages concurrently. Each can hold a dictionary, archive index or decoder
+process. Merge inventory positions in ascending order with a bounded heap.
+Check every skipped payload and drain all streams before publishing a package.
+Refuse missing coverage, overlapping input positions or unexpected members.
 
 The new catalogue records `converted_from` with the parent plan ID, build ID,
 catalogue digest and parity percentage. Receipts add parent receipt and payload
-digests. This history creates no external dependency during recovery. Resume
+digests. Repartitioned receipts list these in `inputs` with each package ID
+in ascending ID order. A direct encoding change retains the original flat
+digest fields. This history creates no external dependency during recovery. Resume
 checks the parent identity and lineage before reusing any verified package.
 The original archive remains unchanged. Each output package still passes
 the normal stored-length limit, independent decode and publication checks.
