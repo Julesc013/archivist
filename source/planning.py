@@ -31,10 +31,43 @@ class Policy:
     outer_depth: int = 4
     group_depth: int = 0
     tar_format: str = "pax"
+    target_slack: int | None = None
+    cache_mix: bool = True
+
+    def preferred_limit(self):
+        """Byte ceiling for automatic joins. A single file may exceed it."""
+        if self.target_slack is None:
+            return self.maximum
+        return min(self.maximum, self.target * (100 + self.target_slack) // 100)
+
+    def whole_limit(self):
+        return min(self.keep_whole or self.maximum, self.preferred_limit())
+
+    def describe_groups(self, packages):
+        preferred = self.preferred_limit()
+        for row in packages:
+            if row["kind"] == "data":
+                amount = row["estimated_bytes"]
+                row["size_advice"] = {
+                    "above_preference": amount > preferred,
+                    "over_limit_bytes": max(0, amount - self.maximum),
+                    "single_file": row["file_count"] == 1,
+                }
+        return {
+            "depth": self.group_depth or "auto",
+            "target_slack": self.target_slack,
+            "preferred_bytes": preferred,
+            "whole_subtree_bytes": self.whole_limit(),
+            "hard_maximum": self.maximum,
+        }
 
     def record(self):
         # Preserve the identity of frozen automatic plans, including handoffs.
         values = asdict(self)
+        if self.target_slack is None:
+            del values["target_slack"]
+        if self.cache_mix:
+            del values["cache_mix"]
         if not self.group_depth:
             del values["group_depth"]
         if self.tar_format == "pax":
@@ -48,6 +81,14 @@ class Policy:
         return "pax"
 
     def validate(self):
+        require(
+            self.target_slack is None
+            or type(self.target_slack) is int
+            and 0 <= self.target_slack <= 100,
+            "POLICY_RANGE",
+            "Target flexibility must be a whole percentage from 0 to 100",
+        )
+        require(type(self.cache_mix) is bool, "POLICY_RANGE", "The file mix cache is on or off")
         require(
             self.tar_format in ("pax",) + recovery.TAR_HEADERS,
             "TAR_FORMAT",
@@ -346,9 +387,8 @@ class Planner:
         # the same whole-directory threshold used for a selected child subtree.
         # Child-directory packages remain separate; the target guides splitting,
         # whereas maximum/keep_whole is the cohesion boundary.
-        together_limit = (
-            min(policy.keep_whole or policy.maximum, policy.maximum) if root else policy.target
-        )
+        split_limit = policy.target if policy.target_slack is None else policy.preferred_limit()
+        together_limit = policy.whole_limit() if root else split_limit
         if row["cost"] + PACKAGE_OVERHEAD <= together_limit:
             if row["count"] > self.file_limit:
                 self.split_by_count(node, anchor, row["count"])
@@ -390,7 +430,7 @@ class Planner:
                 if (
                     pid is None
                     or member_count >= self.file_limit
-                    or (cost + r["total_cost"] > policy.target and cost > PACKAGE_OVERHEAD)
+                    or (cost + r["total_cost"] > split_limit and cost > PACKAGE_OVERHEAD)
                 ):
                     if pid:
                         self.finish_split(pid, amount, text)
@@ -418,7 +458,7 @@ class Planner:
         # Only retain directory IDs and depths while descending wide groups.
         todo = [(root["id"], 0)]
         visited = 0
-        intact = min(policy.keep_whole or policy.maximum, policy.maximum)
+        intact = policy.whole_limit()
         while todo:
             node_id, depth = todo.pop()
             node = {"id": node_id, "snapshot_id": snapshot}
@@ -705,7 +745,7 @@ def finalize(
                 progress,
                 checked_members,
                 tar_format=policy.headers(package),
-                collect=persist,
+                collect=persist and policy.cache_mix,
             )
             checked_members += files + dirs
         if not files and not dirs:

@@ -379,8 +379,21 @@ def parser():
     )
     s.add_argument(
         "--group-depth",
+        type=lambda value: 0 if value.lower() == "auto" else int(value),
+        help="Prefer intact subtrees this many folders below the root (auto or 0 = automatic)",
+    )
+    s.add_argument(
+        "--target-slack",
         type=int,
-        help="Prefer intact subtrees this many folders below the root (0 = automatic)",
+        metavar="PERCENT",
+        help="Allow 0–100 percent above target for automatic grouping, capped by maximum. Omit to favour whole folders up to maximum.",
+    )
+    s.add_argument(
+        "--no-cache-mix",
+        dest="cache_mix",
+        action="store_false",
+        default=None,
+        help="Skip storing reusable file type totals for this plan",
     )
     s.add_argument("--keep-whole", type=bytes_value)
     s.add_argument("--merge-below", type=bytes_value)
@@ -1755,6 +1768,8 @@ def execute(argv, *, session_app=None):
             "tar_format",
             "outer_depth",
             "group_depth",
+            "target_slack",
+            "cache_mix",
             "keep_whole",
             "merge_below",
         )

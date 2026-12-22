@@ -1014,6 +1014,7 @@ class Application:
             return {
                 "plan": plan,
                 "packages": packages,
+                "grouping": planning.Policy(**plan["policy"]).validate().describe_groups(packages),
                 "layout": {
                     row["id"]: planning.package_path(
                         namespaces[row["snapshot_id"]], row, plan["policy"]["outer_depth"]

@@ -1586,3 +1586,7 @@ body { font-variant-numeric:tabular-nums; }
 .compression-controls .field-help { display:block; }
 #view-plan:not(.editing-groups) .move-folder { display:none; }
 .move-folder { display:block; font-family:inherit; }
+
+.depth-choice { display:grid; grid-template-columns:minmax(10em,1fr) minmax(7em,2fr) auto; align-items:center; gap:.75rem; margin-block:.75rem }
+.depth-choice input[type=range] { min-width:0; width:100%; padding-inline:0; cursor:pointer }
+@media (max-width:640px) { .depth-choice { grid-template-columns:minmax(0,1fr) auto } .depth-choice label { grid-column:1/-1 } }

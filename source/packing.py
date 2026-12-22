@@ -201,7 +201,9 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
                     row["members"],
                 ),
             )
-        _group(db, threshold, policy.target - overhead, policy.maximum - overhead, progress)
+        _group(
+            db, threshold, policy.target - overhead, policy.preferred_limit() - overhead, progress
+        )
         # Each owner keeps its own id, so moving a unit never moves an earlier
         # assignment a second time. Metadata and saved revisions never participate.
         for unit, owner in db.execute("SELECT id,owner FROM assignments WHERE id<>owner"):

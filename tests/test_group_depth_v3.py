@@ -76,3 +76,98 @@ class GroupingTests(Fixture):
         self.assertEqual(sorted(p["file_count"] for p in page["packages"]), [1, 1, 2])
         self.assertTrue(all(p["estimated_bytes"] <= 36000 for p in page["packages"]))
         self.assertNotIn("A/B", [p["anchor"] for p in page["packages"]])
+
+    def test_elastic_target_keeps_near_fit_then_descends_without_raising_hard_max(self):
+        for path in ("A/B/C/D/E/x", "A/B/C/D/F/y"):
+            self.file(path, b"a" * 49000)
+        sid = self.scan()["snapshot_id"]
+        self.source.rename(self.base / "offline")
+        for slack, maximum, expected in (
+            (None, 150000, 1),
+            (0, 150000, 2),
+            (10, 150000, 2),
+            (20, 150000, 1),
+            (20, 100000, 2),
+        ):
+            plan = self.plan(
+                sid,
+                group_depth=4,
+                target=100000,
+                maximum=maximum,
+                **({} if slack is None else dict(target_slack=slack)),
+            )
+            page = self.app.call("packages", {"plan_id": plan["id"], "kind": "data"})
+            self.assertEqual(page["total"], expected)
+            self.assertEqual(page["grouping"]["hard_maximum"], maximum)
+            self.assertTrue(plan["counts"]["exact_once"])
+            self.assertTrue(all(v["estimated_bytes"] <= maximum for v in page["packages"]))
+            if expected == 1:
+                self.assertEqual(page["packages"][0]["anchor"], "A/B/C/D")
+            if slack == 20 and maximum > 100000:
+                out = self.base / "slack.jsonl"
+                approved_call(
+                    self.app, "handoff_export", {"plan_id": plan["id"], "output": str(out)}
+                )
+                self.assertEqual(handoff.inspect(out)["header"]["policy"]["target_slack"], 20)
+
+    def test_slack_range_floor_and_single_file_recommendation(self):
+        self.assertNotIn("target_slack", planning.Policy().record())
+        self.assertEqual(
+            planning.Policy(target=100001, minimum=0, target_slack=10).preferred_limit(), 110001
+        )
+        for value in (False, -1, 101, 2.7, "10"):
+            with self.assertRaises(Problem):
+                planning.Policy(target_slack=value).validate()
+        args = cli.parser().parse_args(
+            ["plan", "x", "--group-depth", "auto", "--target-slack", "10"]
+        )
+        self.assertEqual((args.group_depth, args.target_slack), (0, 10))
+        self.file("huge", b"x" * 120000)
+        sid = self.scan()["snapshot_id"]
+        for maximum, state in [(140000, "READY"), (120000, "BLOCKED")]:
+            plan = self.plan(sid, target=100000, target_slack=10, maximum=maximum)
+            self.assertEqual(plan["state"], state)
+            page = self.app.call("packages", {"plan_id": plan["id"], "kind": "data"})
+            row = page["packages"][0]
+            self.assertEqual(row["file_count"], 1)
+            self.assertEqual(
+                row["size_advice"]["over_limit_bytes"], max(0, row["estimated_bytes"] - maximum)
+            )
+            self.assertTrue(row["size_advice"]["above_preference"])
+
+    def test_pooling_obeys_flexibility_and_zero_is_distinct_from_auto(self):
+        for name in "ab":
+            self.file(name + "/file", b"x" * 50000)
+        sid = self.scan()["snapshot_id"]
+        for percent, count in [(0, 2), (20, 1)]:
+            plan = self.plan(
+                sid, minimum=60000, target=100000, maximum=200000, target_slack=percent
+            )
+            page = self.app.call("packages", {"plan_id": plan["id"], "kind": "data"})
+            self.assertEqual(page["total"], count)
+            self.assertEqual(plan["policy"]["target_slack"], percent)
+
+    def test_skip_mix_cache_preserves_members_and_recalculates_offline(self):
+        from archivist import composition
+        from archivist.store import Store
+        from archivist.progress import Progress
+
+        for i in range(80):
+            self.file(f"src/{i}.csv", b"alpha,beta")
+        sid = self.scan(cache_extensions=False)["snapshot_id"]
+        self.source.rename(self.base / "offline")
+        mixes = []
+        for cache in (False, True):
+            plan = self.plan(sid, cache_mix=cache)
+            with Store(self.workspace) as store:
+                row = store.one(
+                    "SELECT * FROM packages WHERE plan_id=? AND kind='data'", (plan["id"],)
+                )
+                self.assertEqual(
+                    store.db.execute(
+                        "SELECT COUNT(*) FROM measurements WHERE id LIKE 'mix1-%'"
+                    ).fetchone()[0],
+                    int(cache),
+                )
+                mixes.append((row["logical_id"], composition.lookup(store, row, Progress())))
+        self.assertEqual(mixes[0], mixes[1])

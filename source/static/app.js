@@ -2191,6 +2191,22 @@ function revisionDecision(args, review) {
     return lines.join(' • ');
 }
 
+function depthSlider(control, title, zero, changed) {
+    const box = el('div', undefined, 'depth-choice'), slider = el('input'), hint = el('small', undefined, 'muted');
+    slider.type = 'range'; slider.min = '0'; slider.step = '1'; slider.setAttribute('aria-label', title);
+    function refresh() {
+        const n = Number(control.input.value);
+        if (!Number.isInteger(n) || n < 0 || n > Number(control.input.max)) return;
+        slider.max = String(Math.max(32, n)); slider.value = String(n);
+        const text = n ? 'Depth ' + n : zero;
+        slider.setAttribute('aria-valuetext', text); setText(hint, text);
+    }
+    slider.addEventListener('input', () => { control.input.value = slider.value; refresh(); if (changed) changed(); });
+    control.input.addEventListener('input', () => { refresh(); if (changed) changed(); });
+    box.append(control.label, slider, hint); refresh();
+    return box;
+}
+
 function newPlan() {
     const workspace = workspaceVersion, eligible = eligibleScans();
     if (!eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
@@ -2211,8 +2227,28 @@ function newPlan() {
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
     depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
-    const row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label);
-    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), headers.label, headerHelp, group.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Zero for merge threshold uses the minimum.', 'muted'));
+    const slack = field('Target flexibility · %', '', 'number');
+    slack.input.min = '0'; slack.input.max = '100'; slack.input.step = '1'; slack.input.placeholder = 'Auto';
+    const mix = checkbox('Cache the file mix for repeat forecasts', true);
+    const match = checkbox('Match outer folders to grouping depth (up to 32)', false);
+    function matchDepth() {
+        depth.input.disabled = match.input.checked;
+        if (match.input.checked) depth.input.value = String(Math.min(32, Number(group.input.value)));
+    }
+    match.input.addEventListener('change', matchDepth);
+    const groupBox = depthSlider(group, 'Grouping depth slider', 'Automatic grouping', matchDepth);
+    const fit = el('p', undefined, 'muted');
+    function describeFit() {
+        const hard = Number(max.input.value), wanted = Number(target.input.value), value = String(slack.input.value).trim();
+        const limit = value === '' ? hard : Math.min(hard, wanted * (1 + Number(value) / 100));
+        const intact = Math.min(limit, Number(whole.input.value) || limit);
+        setText(fit, 'Prefer intact branches up to ' + size(Math.floor(intact * 1e9)) +
+            '. Blank uses the hard maximum. Zero aims for the target. Larger folders split deeper. A single file must fit within ' + size(Math.round(hard * 1e9)) + ' including overhead.');
+    }
+    for (const item of [slack, max, target, whole]) item.input.addEventListener('input', describeFit);
+    describeFit();
+    const row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label, slack.label);
+    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), headers.label, headerHelp, match.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Zero for merge threshold uses the minimum.', 'muted'));
     const heuristic = el('p', undefined, 'muted');
     function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
     fraction.input.addEventListener('input', describeHeuristic); textMin.input.addEventListener('input', describeHeuristic); describeHeuristic();
@@ -2225,10 +2261,17 @@ function newPlan() {
     const selection = el('details'); selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
     selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
     function selectedPolicy() {
-        return Object.assign({}, policyDefaults, encoding.read(), { tar_format: headers.input.value, minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+        const extra = {};
+        if (slack.input.validity && slack.input.validity.badInput) throw new Error('Enter a whole target flexibility percentage or leave it blank.');
+        if (String(slack.input.value).trim()) {
+            extra.target_slack = Number(slack.input.value);
+            if (!Number.isInteger(extra.target_slack) || extra.target_slack < 0 || extra.target_slack > 100) throw new Error('Target flexibility must be a whole percentage from 0 to 100.');
+        }
+        if (!mix.input.checked) extra.cache_mix = false;
+        return Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
     }
-    advanced.append(heuristic);
-    taskPage('Create directory-first plan', [selection, label.label, row, encoding.panel, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
+    advanced.append(heuristic, mix.label, el('small', 'Off saves space. Forecasts can rebuild type totals from the saved names without opening source files.', 'muted'));
+    taskPage('Create directory-first plan', [selection, label.label, row, fit, groupBox, encoding.panel, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
         const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
@@ -2345,6 +2388,13 @@ async function packages() { if (!S.plan)
         gauge.title = byteLabel(p.estimated_bytes) + ' of ' + byteLabel(gauge.max) + ' estimated archive budget';
         gauge.setAttribute('aria-label', title + ' · ' + gauge.title);
         name.append(gauge);
+        const advice = p.size_advice;
+        if (advice && advice.over_limit_bytes) {
+            name.append(el('small', 'Over hard maximum by ' + byteLabel(advice.over_limit_bytes) +
+                (advice.single_file ? '. One file cannot split. Review a maximum of at least ' + byteLabel(p.estimated_bytes) + ' and check the medium.' : '. Split this group or review a larger maximum.')));
+        } else if (advice && advice.above_preference) {
+            name.append(el('small', 'Above the preferred size, within the hard maximum.'));
+        }
     }
     tr.append(selectCell, name, el('td', p.file_count.toLocaleString()), el('td', byteLabel(p.logical_bytes)), el('td', encodingLabel(p.codec, p.level)));
     const status = el('td');

@@ -145,3 +145,14 @@ counts are checked on build preflight. Portable handoff also counts its header,
 all packages, all observations and issue rows before opening an export.
 The terminal record is separate. A buildable local plan may exceed the
 current single-stream portable handoff limits.
+
+**PACK-05 · 3.0 development.** An explicit integer `--target-slack` from 0
+to 100 sets a preference of min(maximum, floor(target × (100 + percent) / 100)).
+Use this for automatic subtree descent, local direct-file grouping and the
+upper edge of residual pooling. A nonzero `keep_whole` may lower the intact
+branch threshold. A single member may exceed a preference. Recheck the final
+format budget, reader bounds, maximum and independent allocation constraints.
+An omitted value preserves prior grouping and plan identity. Automatic depth
+accepts `--group-depth auto` as well as zero. The optional `--no-cache-mix`
+suppresses new reusable mix records. Existing evidence remains available.
+Neither setting changes a frozen observation.

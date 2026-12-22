@@ -138,3 +138,24 @@ python archivist.py packages PLAN_ID
 
 These commands use your selected workspace. Substitute the recorded IDs.
 Review creation before confirming. Listing packages only reads the plan.
+
+### Keep folders together near a target
+
+In **Create plan**, use the slider or type a grouping depth. Zero selects
+automatic descent. Under advanced options, match the outer folders to the
+preferred depth or keep the two independent. Matching depth zero sets a flat
+outer layout. Outer layout permits up to 32 levels. Restored paths stay intact.
+
+For an existing scan, this example prefers four levels, permits an intact
+branch up to 110 GB and leaves a hard maximum of 150 GB.
+
+```sh
+python archivist.py plan SCAN_ID --group-depth 4 --outer-depth 4 --target 100GB --target-slack 10 --maximum 150GB --no-cache-mix
+```
+
+An empty flexibility field favours intact groups up to the maximum. Zero
+aims for target. A lower keep-whole threshold can request earlier descent.
+Counts and header costs matter. An oversized single file stays visible.
+Raising a hard limit requires a new plan and independent capacity review.
+Turn off file mix caching to avoid new reusable composition rows. Forecasts
+can reconstruct that information from the same inventory while offline.
