@@ -71,7 +71,7 @@ DOMAINS = {
     "archive": (
         "Formats",
         "Dispatch by direction and profile. Own streaming writers, entry sidecars, generation seals and the publication boundary.",
-        "artifacts compression build_service build_history build_rebind kit_publication preservation parity content_signatures tooling",
+        "artifacts compression conversion seven build_service build_history build_rebind kit_publication preservation parity content_signatures tooling",
     ),
     "storage": (
         "Storage",
