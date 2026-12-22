@@ -142,6 +142,7 @@ async function request(url, body, policy = {}) {
     if (readOnly && pendingReads.size >= MAX_PENDING_READS) throw requestProblem('READ_BUSY', 'The bounded read queue is waiting for earlier requests. Status is stale.');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } };
+    if (url === '/api/tasks') opts.headers['X-AP20-Desktop'] = '1';
     if (controller) opts.signal = controller.signal;
     if (body !== undefined) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     const entry = { key, expired: false }; let timer;
@@ -386,7 +387,14 @@ function workflowGuidance() {
     $('view-plan').classList.toggle('no-plan', !S.plan);
     $('source-inspection').hidden = !S.scan && !scans && !scanAttempt;
     $('source-bind').hidden = !scans;
-    $('source-empty').hidden = scans || !!S.scan || !!scanAttempt;
+    const start = !scans && !S.scan && !scanAttempt;
+    $('source-empty').hidden = !start;
+    $('use-plan').hidden = start;
+    // Keep one keyboard target and handler per action across both layouts.
+    for (const [id, slot] of [['new-scan', 'start-disk'], ['trial-source', 'start-ram'], ['survey-source', 'start-summary']]) {
+        const target = $(start ? slot : 'source-actions');
+        if ($(id).parentElement !== target) target.insertBefore($(id), start ? null : $('use-plan'));
+    }
     $('new-plan').disabled = !eligible; $('use-plan').disabled = !ready;
     $('use-plan').classList.toggle('primary', ready);
     $('new-scan').classList.toggle('primary', !ready && !failed);
@@ -400,10 +408,9 @@ function workflowGuidance() {
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
         : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
         ? 'Review files and exclusions, add another source or create a plan.'
-        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Choose a mounted drive or folder. Add more sources after each scan.';
+        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Choose how to work with a mounted drive or folder. Your original files stay in place.';
     $('plan-go-sources').hidden = eligible;
-    $('plan-next').textContent = S.plan ? 'Select an archive to inspect its files before staging.'
-        : eligible ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
+    ramPlanGuidance();
     $('archive-go-plan').hidden = !!S.plan;
     $('archive-go-plan').textContent = S.plans.length || eligible ? 'Go to Plan' : 'Go to Sources';
     $('archive-next').textContent = libraryView ? 'Inspect recorded packages, staged sets and stored copies. Verification requires the recorded media.' : copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
@@ -1283,7 +1290,8 @@ function renderJobs() {
         nodes.error.hidden = !record.error;
         if (record.error) setText(nodes.error, record.error.code + ': ' + record.error.message);
         const hasProgress = record.progress && Number.isFinite(record.progress.done);
-        nodes.progress.hidden = nodes.bar.hidden = !hasProgress;
+        nodes.progress.hidden = !hasProgress;
+        nodes.bar.hidden = !hasProgress || !['RUNNING', 'QUEUED'].includes(record.state);
         if (hasProgress) {
             setText(nodes.progress, record.progress.phase + ' · ' + progressText(record));
             nodes.progress.title = progressByteDetail(record.progress);
@@ -1405,18 +1413,43 @@ function operationOutcome(report) {
     panel.append(exactRecord({ action: report.action, state: report.state, intent_digest: report.intent_digest, effective_intent_digest: report.effective_intent_digest, completion: report.completion, recording_errors: report.recording_errors }, 'Outcome binding and completion evidence'));
     return panel;
 }
+function updateJobDetail(record) {
+    const panel = $('job-details');
+    if (!record || panel.hidden || record.id !== panel.dataset.jobId || record.id !== selectedJob) return;
+    const active = ['QUEUED', 'RUNNING'].includes(record.state);
+    setText($('job-title'), String(record.action).replace(/_/g, ' ') + ' · ' + jobState(record));
+    setText($('job-live'), active && record.progress ? record.progress.phase + ' · ' + progressText(record) : '');
+    const changed = panel.dataset.state !== record.state || panel.dataset.attempt !== String(record.attempt_count);
+    $('job-snapshot').hidden = !changed && !active && !record.durable_status_stale;
+    setText($('job-snapshot'), changed
+        ? 'The job changed. Refresh evidence to load its latest attempts and events.'
+        : 'The details below show the last evidence you opened. Refresh to see new events.');
+}
 async function showJob(id) {
     selectedJob = id;
     const ticket = beginRead('job-details'), record = await read('job', { job_id: id });
     if (!currentRead('job-details', ticket) || selectedJob !== id) return;
-    $('job-details').hidden = false; $('job-title').textContent = String(record.action).replace(/_/g, ' ') + ' · ' + jobState(record);
-    const facts = clear($('job-facts')); const outcome = operationOutcome(record.operation_outcome); if (outcome) facts.append(outcome); facts.append(el('p', record.id, 'path'), exactRecord(record, 'Arguments, resolved settings and result evidence'), button('Prepare redacted support report…', () => diagnosticsDialog([record.id])));
+    const panel = $('job-details');
+    panel.hidden = false;
+    panel.dataset.jobId = id;
+    panel.dataset.state = record.state;
+    panel.dataset.attempt = String(record.attempt_count);
+    updateJobDetail(record);
+    const facts = clear($('job-facts')), outcome = operationOutcome(record.operation_outcome);
+    facts.append(el('p', record.id, 'path'));
+    if (outcome) {
+        const details = el('details');
+        details.append(el('summary', 'Operation steps and recorded evidence'), outcome);
+        facts.append(details);
+    }
+    facts.append(exactRecord(record, 'Arguments, resolved settings and result evidence'), button('Prepare redacted support report…', () => diagnosticsDialog([record.id])));
     if (record.action === 'collection_restore' && record.result && typeof record.result.session === 'string') facts.append(button('Continue collection recovery…', () => { view('restore'); $('collection-roots').value = ''; showCollectionRecovery(record.result); $('collection-session').focus(); }));
     const attempts = clear($('job-attempts')); attempts.append(el('h3', 'Attempts'));
     attempts.append(reportTable(['Attempt', 'State', 'Started', 'Completed'], (record.attempts || []).map(attempt => [attempt.ordinal, attempt.state, attempt.started, attempt.completed])));
     await jobEventPage(id); if (currentRead('job-details', ticket)) $('job-details').focus();
 }
 $('jobs-refresh').onclick = safe(() => openJobs(0));
+$('job-refresh').onclick = safe(() => selectedJob && showJob(selectedJob));
 $('job-close').onclick = () => { selectedJob = null; beginRead('job-details'); beginRead('job-events'); $('job-details').hidden = true; };
 $('pause-task').onclick = safe(async () => { if (S.active) await controlJob(S.active, 'pause'); });
 async function refresh() {
@@ -1554,7 +1587,9 @@ async function runWork(action, args, completed) {
         if (!response || typeof response.task_id !== 'string') { receipt.uncertain = true; saveSubmissionReceipts(); renderSubmissionReceipts(); throw new Error('The service did not confirm a durable job ID. Review the saved request receipt in Jobs before repeating work.'); }
         submissionReceipts.delete(receipt.key); saveSubmissionReceipts(); renderSubmissionReceipts();
         if (action === 'scan' && scanAttempt && !scanAttempt.id) scanAttempt.id = response.task_id;
-        notice(`Queued: ${action.replace(/_/g, ' ')}`);
+        // The activity footer follows the accepted job. Leave errors in
+        // place until dismissed, and retire an older success receipt.
+        if ($('notice').className !== 'error') $('notice-bar').hidden = true;
         const finished = new Promise((resolve, reject) => waitingTasks.set(response.task_id, { resolve, reject, absent: 0 }));
         schedulePolling(0);
         const t = await finished;
@@ -1562,7 +1597,7 @@ async function runWork(action, args, completed) {
         let refreshError = null;
         try { if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh(); } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
-        notice(`${action.replace(/_/g, ' ')}: ${t.state === 'WAITING' ? 'waiting for required media or resources' : 'complete'}`);
+        if (t.state === 'WAITING') notice(action.replace(/_/g, ' ') + ' is waiting for required media or resources.');
         if (completed) {
             try { await completed(t.result); }
             catch (error) { refreshError = error; }
@@ -1855,7 +1890,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: args.project || args.root ? 'RAM project save' : 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1863,6 +1898,10 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
     const explanationPanel = operationExplanation(explanation, { current: true });
     const target = writeTargetsReview(r);
+    if (action === 'export' && (args.project || args.root)) {
+        target.append(el('p', (args.project ? 'The working project stays in RAM. ' : 'The RAM session ends after export. ') +
+            'This compressed copy contains the scan and plans. Original files stay on the source.', 'review-note'));
+    }
     if (action === 'build' && args.from_archive) {
         const input = r.conversion;
         const expected = Array.isArray(args.from_archive) ? args.from_archive.length : 1;
@@ -1922,7 +1961,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();
         const closedVersion = dialogVersion;
-        try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { notice(`${action}: ${result.state || 'complete'}`); if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle); if (completed) await completed(result); }); }
+        try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { if (result.state && !['export', 'export_inventory'].includes(action)) notice(`${action}: ${result.state}`); if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle); if (completed) await completed(result); }); }
         catch (error) {
             if (action === 'batch_copy') { try { view('archive'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }
             // A refused approval is a recorded failed attempt, not permission to
@@ -2037,12 +2076,57 @@ function issueList(errors, issues) {
 }
 $('new-scan').onclick = safe(() => newScan());
 $('survey-source').onclick = safe(() => newSurvey());
-$('trial-source').onclick = safe(async () => {
-    const workspace = workspaceVersion, current = await read('ram_current');
-    if (workspace !== workspaceVersion) return;
+let ramStatus = {state: 'empty'};
+function ramPlanGuidance() {
+    const available = !!ramStatus.project && !S.plan;
+    $('plan-open-ram').hidden = !available;
+    $('plan-next').textContent = S.plan ? 'Select an archive to inspect its files before staging.'
+        : available ? 'Open your RAM plan to adjust grouping. To stage it, save a copy and import it into a new workspace.'
+        : eligibleScans().length ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
+}
+function renderRam(status) {
+    const changed = ramStatus.project !== status.project || ramStatus.state !== status.state;
+    ramStatus = status;
+    if (changed) ramPlanGuidance();
+    const preview = $('ram-changed');
+    if (preview && preview.dataset.project && status.state !== 'busy') {
+        const stale = preview.dataset.project !== status.project || preview.dataset.state !== status.state;
+        preview.hidden = !stale;
+        $('ram-summary').hidden = $('ram-actions').hidden = stale;
+        if (stale) setText(preview, status.state === 'empty' ? 'The RAM project was closed. This is an earlier preview.' : 'The RAM project changed. Open it again from the top bar to see the current version.');
+    }
+    const project = $('ram-project'), busy = status.state === 'busy', saved = status.state === 'saved';
+    const present = saved || status.state === 'unsaved';
+    const kind = busy ? 'Busy' : saved ? 'Copy saved' : 'Unsaved';
+    project.hidden = !present && !busy;
+    project.disabled = busy;
+    project.dataset.state = status.state;
+    setText(project, 'RAM · ' + kind);
+    project.setAttribute('aria-label', 'Open RAM project · ' + kind);
+    project.title = busy ? 'RAM operation in progress' : saved ? 'Saved to disk. The working project is still in RAM.' : 'Open this project to save it before quitting.';
+    $('trial-source').disabled = busy;
+    setText($('trial-source'), busy ? 'RAM busy' : present ? 'Open RAM plan…' : 'Plan in RAM…');
+    setText($('ram-heading'), present ? 'Your RAM project' : 'Try a plan in memory');
+    setText($('ram-hint'), present
+        ? status.proposals + (status.proposals === 1 ? ' proposal' : ' proposals') + (saved ? ' · A copy was saved to disk. Keep working in RAM or close this project.' : ' · Save this project before quitting the service.')
+        : 'Keep one scan and its plans in RAM. Save a compressed project when you want to keep it.');
+}
+async function openRam(create = false) {
+    const ticket = beginRead('ram-open'), page = dialogVersion, screen = S.view;
+    const current = await read('ram_current');
+    if (!currentRead('ram-open', ticket) || page !== dialogVersion || screen !== S.view || serviceStopped) return;
+    if (!current.retained && !create) {
+        renderRam({state: 'empty'});
+        notice('The RAM project was closed. Open Source to start a new plan.');
+        return;
+    }
+    if (dialogOpen() && surfaceKind === 'task') suspendTask();
+    if (dialogOpen()) return;
     if (current.retained) showTrial(current);
     else newPlan(null, true);
-});
+}
+$('trial-source').onclick = safe(() => openRam(ramStatus.state === 'empty'));
+$('plan-open-ram').onclick = $('ram-project').onclick = safe(() => openRam());
 $('rescan-source').onclick = safe(() => {
     if (!S.scanRecord || S.scanRecord.id !== S.scan || !S.scanRecord.source_id || !S.scanRecord.root) throw new Error('Select a recorded source observation before rescanning.');
     newScan(null, Object.assign({}, S.scanRecord));
@@ -2252,12 +2336,12 @@ function newPlan(suggestion = null, temporary = false, held = null) {
         const hard = Number(max.input.value), wanted = Number(target.input.value), value = String(slack.input.value).trim();
         const limit = value === '' ? hard : Math.min(hard, wanted * (1 + Number(value) / 100));
         const intact = Math.min(limit, Number(whole.input.value) || limit);
-        setText(fit, 'Prefer intact branches up to ' + size(Math.floor(intact * 1e9)) +
-            '. Blank uses the hard maximum. Zero aims for the target. Larger folders split deeper. A single file must fit within ' + size(Math.round(hard * 1e9)) + ' including overhead.');
+        setText(fit, 'Keep folders together up to ' + size(Math.floor(intact * 1e9)) +
+            '. Larger folders can split. ' + (value === '' ? 'Auto uses the maximum. Set 0% to aim for the target.' : 'Every file must fit within the maximum, including overhead.'));
     }
     for (const item of [slack, max, target, whole]) item.input.addEventListener('input', describeFit);
     describeFit();
-    const row = el('div', undefined, 'row'); row.append(min.label, target.label, max.label, slack.label);
+    const row = el('div', undefined, 'plan-limits'); row.append(min.label, target.label, max.label, slack.label);
     const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), headers.label, headerHelp, match.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Zero for merge threshold uses the minimum.', 'muted'));
     const heuristic = el('p', undefined, 'muted');
     function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
@@ -4219,7 +4303,7 @@ function handoffTask() {
     path.input.addEventListener('input', () => clear(panel));
     taskPage('Inspect and reconcile portable plan', [el('p', 'This is a control file, not a backup. Inspect it before selecting current local sources. No foreign path is executed.', 'muted'), path.label, bind, panel], '', null);
 }
-async function fileAction(action) { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
+async function fileAction(action, savedProject = '') { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
     taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch\npython RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch --to /safe/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
     return;
 } if (action === 'doctor') {
@@ -4234,8 +4318,22 @@ async function fileAction(action) { $('file-menu').open = false; if (dialogOpen(
     const details = el('details'); details.append(el('summary', 'Exact runtime details'), el('pre', JSON.stringify(r, null, 2))); body.append(details);
     taskPage('Runtime and tools', body, '', null); setDialogOperation('doctor', {});
     return;
+} if ((action === 'quit' && ramStatus.state === 'unsaved') || (action === 'open' && ramStatus.project)) {
+    const message = action === 'quit' ? 'Save or discard your RAM project before quitting. Closing this tab leaves the service running.' :
+        'Close the RAM project before switching workspaces. Save any changes you want to keep first.';
+    dialog('RAM project open', el('p', message), 'Open RAM project', async () => { closeDialog(); await openRam(); });
+    return;
 } if (action === 'quit') {
-    dialog('Quit local service', el('p', 'Active work must finish or be cancelled first. Closing this browser tab alone does not stop the service.'), 'Quit', async () => { await request('/api/stop', {}); serviceStopped = true; clearTimeout(pollingTimer); $('connection-state').textContent = 'Service stopped'; closeDialog(); notice('Service stopped. This tab can be closed.'); });
+    const saved = ramStatus.state === 'saved' ? 'The RAM session will end. Your saved copy stays on disk. ' : '';
+    dialog('Quit local service', el('p', saved + 'Finish or cancel active work first. Closing this tab leaves the service running.'), 'Quit', async () => {
+        if (pendingSubmissions || workspaceSwitching || waitingTasks.size) throw new Error('Wait for the pending operation to finish before quitting.');
+        const result = await request('/api/stop', {});
+        if (!result || !result.stopping) throw new Error('The service did not confirm shutdown. Check its status before trying again.');
+        serviceStopped = true;
+        clearTimeout(pollingTimer); clearTimeout(preferenceTimer);
+        setService('stopped', 'Service stopped');
+        closeDialog(); $('app-shell').hidden = true; $('service-closed').hidden = false; $('service-title').focus();
+    });
     setDialogOperation('service_stop', {});
     return;
 } if (action === 'open') {
@@ -4259,11 +4357,16 @@ async function fileAction(action) { $('file-menu').open = false; if (dialogOpen(
     setDialogOperation('migrate', () => ({ input: input.input.value }));
     return;
 } if (action === 'import') {
-    const workspace = workspaceVersion, input = field('Input .ap20 evidence file'), output = field('New workspace directory'), receipt = el('section');
+    const workspace = workspaceVersion, input = field('Input .ap20 evidence file', savedProject), output = field('New workspace directory'), receipt = el('section');
     taskPage('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted'), receipt], 'Import', async () => {
         const args = { input: input.input.value, output: output.input.value }, saved = captureForm();
         await reviewAndRun('import', args, r => {
-            const evidence = () => [el('p', r.workspace, 'path'), el('p', 'Imported evidence is not open for work and does not confer write authority.', 'review-note'), button('Review imported workspace', () => reviewWorkspace(r.workspace)), exactRecord(r, 'Import receipt')];
+            const review = () => {
+                if (ramStatus.state === 'saved') return discardTrial({ project: ramStatus.project, proposals: ramStatus.proposals, saved: true }, r.workspace);
+                if (ramStatus.state !== 'empty') throw new Error('Finish and save or discard your RAM project before switching workspaces.');
+                return reviewWorkspace(r.workspace);
+            };
+            const evidence = () => [el('p', r.workspace, 'path'), el('p', 'The imported workspace needs a separate review before you can open it.', 'review-note'), button('Review imported workspace', review), exactRecord(r, 'Import receipt')];
             openContextPanel('workspace-import-receipt', 'Workspace imported', evidence(), null, false);
             clear(receipt).append(el('h3', 'Workspace imported'), ...evidence());
             if (!dialogOpen() && S.view === saved.view && workspace === workspaceVersion) {
@@ -4284,7 +4387,10 @@ async function fileAction(action) { $('file-menu').open = false; if (dialogOpen(
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
 function renderEnvironment() {
     const r = S.doctor; syncOperationChoices();
-    $('environment-summary').textContent = r ? `PAX TAR, gzip, ZIP and 7z Copy ready. ${r.capabilities && r.capabilities.seven_zip && r.capabilities.seven_zip.lzma2 ? '7z LZMA2 ready.' : '7z LZMA2 requires Python lzma.'} ${r.zstd && r.zstd.path ? 'Zstandard executable found.' : 'Zstandard is optional; install it or choose TAR/gzip.'} ${r.platform.startsWith('Windows') ? 'Check Everything before indexed scanning.' : 'Filesystem acquisition available.'}` : 'Check tools before choosing an optional encoder or scanner.';
+    $('environment-summary').textContent = r ? 'TAR, ZIP and 7z Copy available. ' +
+        (r.zstd && r.zstd.path ? 'Zstandard detected.' : 'Zstandard unavailable.') +
+        (r.platform.startsWith('Windows') ? ' Check Everything before indexed scanning.' : '') :
+        'Check tools before choosing an optional encoder or scanner.';
 }
 $('check-tools').onclick = safe(() => fileAction('doctor'));
 async function activateWorkspace(path, approval, protectedSources = []) {
@@ -4314,13 +4420,14 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         }
         catch (error) {
             // These server rejections occur before its workspace assignment.
-            if (error.status && ['BUSY', 'WORKSPACE', 'WORKSPACE_APPROVAL_REQUIRED', 'APPROVAL_REQUIRED', 'APPROVAL', 'WRITE_APPROVAL', 'WRITE_SCOPE_CHANGED'].includes(error.code)) throw error;
+            if (error.status && ['BUSY', 'RAM_ACTIVE', 'WORKSPACE', 'WORKSPACE_APPROVAL_REQUIRED', 'APPROVAL_REQUIRED', 'APPROVAL', 'WRITE_APPROVAL', 'WRITE_SCOPE_CHANGED'].includes(error.code)) throw error;
             const message = 'Workspace switch could not be confirmed. Reload before submitting more work; the server may have changed workspace. ' + error.message;
             stopUncertainWorkspace(message);
             throw new Error(message);
         }
         switched = true;
         workspaceVersion++; suspendedDrafts.clear(); renderSuspendedDrafts();
+        renderRam({state: 'empty'});
         for (const id of ['snapshot-evidence', 'build-evidence', 'encoding-editor', 'sample-panel', 'calibration-panel', 'replica-history-panel', 'health-panel', 'media-health-panel', 'transport-inspector', 'media-transport-inspector', 'diagnostics-receipt', 'workspace-import-receipt']) closeContextPanel(id);
         for (const id of ['health-result', 'media-health-result', 'calibration-result', 'media-transport-result']) clear($(id));
         S.status = null;
@@ -4367,23 +4474,55 @@ function stopUncertainWorkspace(message) {
     serviceStopped = true;
     clearTimeout(pollingTimer);
     clearTimeout(preferenceTimer);
-    $('connection-state').textContent = 'Confirm workspace · reload';
-    $('connection-state').title = message;
+    setService('lost', 'Confirm workspace · reload', message);
     notice(message, true);
     for (const [id, waiter] of waitingTasks) waiter.reject(new Error(message + ' Review operation history before retrying task ' + id + '.'));
     waitingTasks.clear();
 }
+function setService(state, label, detail = '') {
+    const indicator = $('connection-state');
+    setText(indicator, label);
+    indicator.dataset.state = state;
+    indicator.title = detail;
+    if (state === 'lost') {
+        // Keep the tracked job ID for reconciliation. Do not let an old
+        // counter, or a cached "Ready", stand in for a live observation.
+        setText($('task-phase'), 'Activity unknown');
+        $('activity-bar').classList.add('activity-offline');
+        $('pause-task').disabled = $('cancel-task').disabled = true;
+        if (selectedJob && !$('job-details').hidden) {
+            setText($('job-live'), 'Current activity unavailable. Last recorded details below.');
+            setText($('job-title'), 'Job status unknown');
+        }
+        if (!$('ram-project').hidden) {
+            $('ram-project').disabled = true;
+            setText($('ram-project'), 'RAM · Last known');
+            $('ram-project').setAttribute('aria-label', 'RAM project status unavailable');
+            $('ram-project').title = 'Connection lost. Changes since the last save may be at risk.';
+        }
+    }
+}
+function taskCaption(task) {
+    const name = ({ram_plan: 'RAM plan', ram_discard: 'Close RAM project', export: 'Save to disk', export_inventory: 'Save inventory', replica_verify: 'Copy verification'})[task.action] ||
+        (task.action || 'Operation').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+    if (task.state === 'QUEUED') return name + ' · Queued';
+    if (task.state !== 'RUNNING') return name + ' · ' + jobState(task);
+    const verb = ({copy: 'Copying', batch_copy: 'Copying batch', build: 'Staging', staging_build: 'Staging', scan: 'Scanning', ram_plan: 'Planning in RAM', plan: 'Planning', export: 'Saving to disk', export_inventory: 'Saving inventory', restore: 'Restoring', verify: 'Verifying', replica_verify: 'Verifying copy'})[task.action] || name + ' in progress';
+    const phase = task.progress.phase;
+    if (task.action === 'copy' && /^Copy /.test(phase)) return phase.replace(/^Copy /, 'Copying ');
+    return phase && phase.toLowerCase() !== verb.toLowerCase() ? verb + ' · ' + phase : verb;
+}
 function progressText(t) {
     const p = t.progress, running = t.state === 'RUNNING';
-    const amountFor = count => p.unit === 'bytes' ? size(count) : count.toLocaleString() + ' ' + p.unit;
+    const amountFor = count => p.unit === 'bytes' ? byteLabel(count) : count.toLocaleString() + ' ' + p.unit;
     const inventory = running && p.inventory ? byteLabel(p.inventory.logical_bytes) + " observed · " : "";
     const amount = inventory + (Number.isFinite(p.done) ? amountFor(p.done) : 'Progress not measured') +
         (Number.isFinite(p.total) ? ' of ' + amountFor(p.total) : ' · total not yet measured');
-    const rate = running && p.idle_seconds < 10 && Number.isFinite(p.rate) && p.rate > 0 ? ` · ${p.unit === 'bytes' ? size(p.rate) : p.rate.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ' + p.unit}/s` : '';
+    const rate = running && p.idle_seconds < 10 && Number.isFinite(p.rate) && p.rate > 0 ? ` · ${p.unit === 'bytes' ? byteLabel(p.rate) : p.rate.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ' + p.unit}/s` : '';
     const idle = running && p.idle_seconds > 10 ? ' · no counter update ' + duration(p.idle_seconds) : '';
     const cancelled = running && p.cancel_requested ? ' · cancellation requested' : '';
     const paused = running && p.pause_requested && !p.cancel_requested ? ' · pause requested' : '';
-    return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running && Number.isFinite(p.eta_seconds) ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}${paused}`;
+    return `${amount} · elapsed ${duration(p.elapsed_seconds)}${rate}${running && Number.isFinite(p.eta_seconds) && p.eta_seconds >= 1 ? ' · ETA ' + duration(p.eta_seconds) : ''}${idle}${cancelled}${paused}`;
 }
 function renderScanTotals(t) {
     const active = t && t.action === 'scan' && t.state === 'RUNNING';
@@ -4405,35 +4544,42 @@ function renderScanTotals(t) {
 }
 function renderProgress(t) {
     renderScanTotals(t);
+    $('activity-bar').classList.remove('activity-offline');
+    $('activity-bar').dataset.state = t ? t.state : 'idle';
     const compact = !t || !['RUNNING','QUEUED'].includes(t.state);
     $('task-progress').hidden = compact;
     $('pause-task').hidden = $('cancel-task').hidden = compact; document.body.classList.toggle('compact-activity', compact); $('activity-bar').classList.toggle('activity-idle', compact);
     if (!t) {
-        S.active = null; $('task-phase').textContent = 'Ready'; $('task-metrics').textContent = '';
+        S.active = null; setText($('task-phase'), 'Ready'); $('task-metrics').textContent = '';
         $('task-metrics').title = ''; $('task-path').textContent = '';
         $('pause-task').disabled = $('cancel-task').disabled = true;
         $('task-batch').hidden = $('task-overall-progress').hidden = true;
         $('task-package').textContent = ''; return;
     }
-    S.active = ['RUNNING', 'QUEUED'].includes(t.state) ? t.id : null; const p = t.progress; $('task-phase').textContent = compact ? (t.action || 'Operation').replace(/_/g,' ') + ' · ' + t.state : t.state + ' · ' + p.phase; $('task-metrics').textContent = progressText(t); $('task-metrics').title = progressByteDetail(p); const bar = $('task-progress'); if (p.total !== null && p.total > 0) {
-    bar.max = p.total;
-    bar.value = p.done;
-}
-else if (S.active)
-    bar.removeAttribute('value');
-else {
-    bar.max = 1;
-    bar.value = t.state === 'COMPLETE' ? 1 : 0;
-} const overall = p.overall, totalBar = $('task-overall-progress');
+    S.active = compact ? null : t.id;
+    const p = t.progress, bar = $('task-progress');
+    const stale = t.durable_status_stale && t.progress_source !== 'WORKER_MEMORY';
+    setText($('task-phase'), (stale ? 'Last report · ' : '') + taskCaption(t));
+    setText($('task-metrics'), compact ? (t.state === 'COMPLETE' ? '' : 'Review in Jobs') : progressText(t));
+    $('task-metrics').title = progressByteDetail(p);
+    if (p.total > 0 && Number.isFinite(p.done)) {
+        bar.max = p.total;
+        bar.value = p.done;
+    } else bar.removeAttribute('value');
+    const overall = p.overall, totalBar = $('task-overall-progress');
     if (overall) {
         $('task-overall').textContent = `Overall: ${overall.done.toLocaleString()}${overall.total !== null ? ' of ' + overall.total.toLocaleString() : ''} ${overall.unit}${overall.total === null ? ' · total not yet measured' : ''}. Active step shown below.`;
         totalBar.hidden = compact || overall.total === null || overall.total <= 0;
         if (!totalBar.hidden) { totalBar.max = overall.total; totalBar.value = Math.min(overall.done, overall.total); }
-    } else { totalBar.hidden = true; $('task-overall').textContent = S.active ? 'Overall total not yet measured. Progress below is the active step only.' : `${t.action || 'Operation'}: ${t.state.toLowerCase()}.`; }
+    } else { totalBar.hidden = true; setText($('task-overall'), S.active && p.total > 0 ? 'Active step only · overall total unknown' : ''); }
     $('task-batch').hidden = !p.batch;
     $('task-batch').textContent = p.batch ? `Batch: ${p.batch.completed} of ${p.batch.total} targets recorded complete · target ${p.batch.target_index} · ${p.batch.destination_id}.` : '';
     $('task-package').textContent = p.package ? `Package ${p.package.index !== null && p.package.index !== undefined ? p.package.index + (p.package.total !== null && p.package.total !== undefined ? ' of ' + p.package.total : '') + ' · ' : ''}${p.package.id}` : '';
-    $('task-path').textContent = (t.error && t.error.message) || p.path || (S.active ? 'Waiting for the next recorded path or progress checkpoint.' : 'No active operation.'); $('task-path').title = p.path || ''; $('cancel-task').disabled = !S.active || p.cancel_requested; $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested; }
+    setText($('task-path'), (t.error && t.error.message) || p.path || '');
+    $('task-path').title = p.path || '';
+    $('cancel-task').disabled = !S.active || p.cancel_requested;
+    $('pause-task').disabled = !S.active || p.cancel_requested || p.pause_requested;
+}
 $('cancel-task').onclick = safe(async () => {
     if (!S.active) return;
     const id = S.active; $('cancel-task').disabled = true;
@@ -4459,7 +4605,10 @@ async function polling() {
     const current = () => !serviceStopped && !workspaceSwitching && generation === workspaceGeneration && currentRead('job-status', ticket);
     pollingBusy = true;
     try {
-        const rows = await request('/api/tasks'); if (!current()) return;
+        const status = await request('/api/tasks'); if (!current()) return;
+        const rows = Array.isArray(status) ? status : status.tasks;
+        if (!Array.isArray(rows)) throw new Error('No job status received.');
+        if (status.ram) renderRam(status.ram);
         const details = new Map(), tracked = new Set(waitingTasks.keys());
         if (S.active) tracked.add(S.active);
         // An active row on an older history page may stop and disappear from
@@ -4488,6 +4637,7 @@ async function polling() {
         S.tasks = rows;
         const stale = rows.some(record => record.durable_status_stale);
         if (S.view === 'jobs') {
+            updateJobDetail(rows.find(row => row.id === selectedJob));
             // The service appends off-page active jobs after the first history
             // page; tracked details can also be appended. Never count these
             // additions as extra history rows or fabricate a page from cache.
@@ -4495,8 +4645,8 @@ async function polling() {
             else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record);
             renderJobs();
         }
-        $('connection-state').textContent = stale ? 'Connected · durable status stale' : 'Connected';
-        $('connection-state').title = stale ? 'The service answered, but could not refresh every durable record. Worker progress and full recorded completion remain separate observations.' : '';
+        if (stale) setService('stale', 'Service running · records stale', 'The worker can report progress, but some job records could not be refreshed.');
+        else setService('running', 'Service running');
         const active = rows.find(t => t.state === 'RUNNING') || rows.find(t => t.state === 'QUEUED');
         renderProgress(active || rows[0] || null);
         for (const [id, waiter] of waitingTasks) {
@@ -4505,7 +4655,7 @@ async function polling() {
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
             const detail = details.get(id) || await request('/api/task/' + encodeURIComponent(id));
             if (!current()) return;
-            if (detail.details_incomplete || detail.durable_status_stale) { $('connection-state').textContent = 'Connected · completion awaiting durable details'; continue; }
+            if (detail.details_incomplete || detail.durable_status_stale) { setService('stale', 'Service running · completion awaiting durable details'); continue; }
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state)) continue;
             waitingTasks.delete(id);
             if (detail.state === 'COMPLETE' || detail.state === 'WAITING' && !detail.error && detail.result && detail.result.execution_state === 'WAITING') waiter.resolve(detail);
@@ -4518,13 +4668,12 @@ async function polling() {
         if (!current()) return;
         if (error.code === 'TOKEN' || error.code === 'HOST' || error.code === 'ORIGIN') {
             serviceStopped = true;
-            $('connection-state').textContent = 'Session changed · reload this page';
+            setService('lost', 'Session changed · reload this page', error.message);
             for (const [id, waiter] of waitingTasks) waiter.reject(new Error('The local session changed. Reload this page and review operation history before retrying task ' + id + '.'));
             waitingTasks.clear();
             notice('This page no longer matches the local service session. Reload to reconnect. Operations were not resubmitted.', true);
-        } else if (['READ_TIMEOUT', 'READ_PENDING', 'READ_BUSY', 'JOB_STATUS_BUSY'].includes(error.code)) $('connection-state').textContent = 'Status stale · reconnecting';
-        else if ($('connection-state').textContent !== 'Disconnected · reconnecting') $('connection-state').textContent = 'Disconnected · reconnecting';
-        $('connection-state').title = error.message;
+        } else if (['READ_TIMEOUT', 'READ_PENDING', 'READ_BUSY', 'JOB_STATUS_BUSY'].includes(error.code)) setService('lost', 'Status stale · reconnecting', error.message);
+        else setService('lost', 'Disconnected · reconnecting', error.message);
     } finally {
         pollingBusy = false;
         schedulePreferences();

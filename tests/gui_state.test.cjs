@@ -86,6 +86,7 @@ function harness(options = {}) {
         addEventListener(name, listener) { (this.listeners[name] ||= []).push(listener); }
     };
     document.documentElement.ownerDocument = document; document.body.ownerDocument = document; document.documentElement.append(document.body);
+    node('source-actions').insertBefore(node('use-plan'), null);
     const context = vm.createContext({
         document, console, navigator: options.navigator, AbortController: options.AbortController, TextEncoder, window: options.storage || options.crypto ? { sessionStorage: options.storage, crypto: options.crypto } : undefined, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
         Option: function(text, value) { const option = new Element('option'); option.textContent = text; option.value = value; return option; },
@@ -633,6 +634,107 @@ async function check(name, fn) {
         const finished = h.api.progressText({ state: 'COMPLETE', progress }); assert(!finished.includes('no new I/O')); assert(!finished.includes('ETA'));
         const running = h.api.progressText({ state: 'RUNNING', progress: { ...progress, idle_seconds: 1 } }); assert(running.includes('/s'));
     });
+    await check('One poll carries live RAM and job status without fetching a preview or writing preferences', async () => {
+        const h = harness();
+        let ram = { state: 'unsaved', project: 'plan-1', proposals: 2 };
+        h.respond(url => { assert.equal(url, '/api/tasks'); return { tasks: [], ram }; });
+        await h.api.polling();
+        assert.equal(h.requests[0].options.headers['X-AP20-Desktop'], '1');
+        assert.equal(h.node('ram-project').textContent, 'RAM · Unsaved');
+        assert.equal(h.node('trial-source').textContent, 'Open RAM plan…');
+        assert(h.node('ram-hint').textContent.includes('2 proposals'));
+        await h.api.fileAction('quit');
+        assert.equal(h.node('dialog-submit').textContent, 'Open RAM project');
+        h.api.closeDialog();
+        ram = { state: 'busy' };
+        await h.api.polling();
+        assert(h.node('ram-project').disabled);
+        ram = { state: 'saved', project: 'plan-1', proposals: 2 };
+        await h.api.polling();
+        assert.equal(h.node('ram-project').textContent, 'RAM · Copy saved');
+        assert(!h.node('ram-project').disabled);
+        ram = { state: 'empty' };
+        await h.api.polling();
+        assert(h.node('ram-project').hidden);
+        assert.equal(h.node('trial-source').textContent, 'Plan in RAM…');
+        assert.equal(h.requests.length, 4);
+        assert(h.requests.every(r => !r.options.method));
+    });
+    await check('A disconnected copy keeps its durable ID while live progress and stop controls become unavailable', async () => {
+        const h = harness(), job = { id: 'existing', action: 'copy', state: 'RUNNING', progress: { phase: 'Copy archive object', done: 16, total: 32, unit: 'bytes', elapsed_seconds: 2, idle_seconds: 0 } };
+        let online = true;
+        h.respond(() => {
+            if (!online) throw new Error('Transport unavailable');
+            return { tasks: [job], ram: { state: 'empty' } };
+        });
+        await h.api.polling();
+        assert.equal(h.node('task-phase').textContent, 'Copying archive object');
+        online = false; await h.api.polling();
+        assert.equal(h.node('task-phase').textContent, 'Activity unknown');
+        assert.equal(h.api.S.active, 'existing');
+        assert.notEqual(h.node('connection-state').textContent, 'Service stopped');
+        assert(h.node('cancel-task').disabled && h.node('pause-task').disabled);
+        online = true; await h.api.polling();
+        assert.equal(h.node('task-phase').textContent, 'Copying archive object');
+        assert(!h.node('cancel-task').disabled);
+        job.state = 'COMPLETE'; await h.api.polling();
+        assert.equal(h.node('task-phase').textContent, 'Copy · complete');
+        assert(h.node('task-progress').hidden && h.node('cancel-task').hidden);
+        assert(h.requests.every(r => r.url === '/api/tasks'));
+    });
+    await check('RAM export requires an explicit target and returning to keep ignores a stale output field', async () => {
+        const h = harness();
+        h.respond(url => readAction(url) === 'ram_current' ? {retained: false} : baseRead(url));
+        await h.node('trial-source').onclick();
+        const choice = input(h, 'After planning'), output = input(h, 'New project file');
+        assert.equal(choice.value, 'keep'); assert(output.disabled);
+        input(h, 'Folder to plan').value = '/originals';
+        choice.value = 'save'; choice.listeners.change[0]();
+        assert(!output.disabled);
+        await submit(h);
+        assert(h.node('dialog-error').textContent.includes('Choose a new file'));
+        output.value = '/review/project.ap20';
+        choice.value = 'keep'; choice.listeners.change[0]();
+        assert(output.disabled);
+        h.respondWork(() => { throw new Error('Stop after observing the requested inputs'); });
+        await submit(h);
+        assert.equal(posted(h, 'export').length, 0);
+        const args = posted(h, 'ram_plan')[0].args;
+        assert.equal(args.retain, true); assert(!('output' in args));
+    });
+    await check('A RAM plan finishing in the background leaves a later form intact', async () => {
+        const h = harness();
+        let release;
+        h.respond(url => readAction(url) === 'ram_current' ? {retained: false} : baseRead(url));
+        h.respondWork(() => new Promise(resolve => { release = resolve; }));
+        await h.node('trial-source').onclick();
+        input(h, 'Folder to plan').value = '/originals';
+        const pending = submit(h);
+        await new Promise(resolve => setImmediate(resolve));
+        await h.api.fileAction('import');
+        input(h, 'New workspace directory').value = '/next';
+        release({ retained: true, project: 'plan-1' });
+        await pending;
+        assert.equal(h.node('dialog-title').textContent, 'Import portable evidence');
+        assert.equal(input(h, 'New workspace directory').value, '/next');
+        assert(h.node('task-drafts').hidden);
+        assert.equal(posted(h, 'ram_plan').length, 1);
+        assert(h.node('notice').textContent.includes('Open it from the top bar'));
+    });
+    await check('Only an acknowledged shutdown replaces the workspace with the stopped screen', async () => {
+        const h = harness();
+        let stopped = false;
+        h.respond(url => { assert.equal(url, '/api/stop'); return { stopping: stopped }; });
+        await h.api.fileAction('quit');
+        await submit(h);
+        assert(h.node('dialog-error').textContent.includes('did not confirm'));
+        assert(!h.node('app-shell').hidden);
+        stopped = true; await submit(h);
+        assert(h.node('app-shell').hidden && !h.node('service-closed').hidden);
+        assert.equal(h.document.activeElement, h.node('service-title'));
+        await h.api.polling();
+        assert.equal(h.requests.length, 2);
+    });
     await check('Task polling fetches a terminal result once and resolves its waiter', async () => {
         const h = harness(); let resolved = null; const task = { id: 'task-1', state: 'COMPLETE', progress: { phase: 'Done', unit: 'items', done: 1, total: 1, elapsed_seconds: 1, eta_seconds: null, idle_seconds: 0 } };
         h.api.waitingTasks.set(task.id, { resolve: value => { resolved = value; }, reject: error => { throw error; } });
@@ -740,7 +842,7 @@ async function check(name, fn) {
         const h = harness({ AbortController }); let calls = 0;
         h.respondRaw((url, options) => { calls++; return calls === 1 ? new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')))) : Promise.resolve({ ok: true, status: 200, json: async () => [] }); });
         const pending = h.api.polling(); [...h.timers.values()].filter(t => t.ms === 5000).pop().fn(); await pending; await new Promise(resolve => setImmediate(resolve));
-        await h.api.polling(); assert.equal(calls, 2); assert.equal(h.node('connection-state').textContent, 'Connected');
+        await h.api.polling(); assert.equal(calls, 2); assert.equal(h.node('connection-state').textContent, 'Service running');
     });
     await check('A mutation response timeout is explicitly uncertain and never automatically replayed', async () => {
         const h = harness(); h.respond(() => new Promise(() => {}));

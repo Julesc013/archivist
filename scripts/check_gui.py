@@ -1173,7 +1173,7 @@ def main():
                         delivery_faults.release.set()
                         page.evaluate("schedulePolling(0)")
                         expect(page.locator("#connection-state")).to_have_text(
-                            "Connected", timeout=10000
+                            "Service running", timeout=10000
                         )
                         request_recovery_workflow[mode + "_deadline_and_reconnect"] = True
                     request_recovery_workflow["status"] = "PASS"

@@ -1158,11 +1158,11 @@ details.row-actions-menu[open] > summary { margin-bottom:8px; }
 
 /* Frame owns chrome in normal-size windows; constrained windows use document flow.
    Neither mode overlays the form or hides the last action under an activity dock. */
-@media (min-width:701px) and (min-height:640px) {
-  #app-shell { height:100vh; min-height:0; overflow:hidden; }
+@media (min-width:300px) and (min-height:640px) {
+  #app-shell { height:100vh; height:100dvh; min-height:0; overflow:hidden; }
   .appbar,.activity { flex-shrink:0; }
   main { flex:1 1 auto; overflow:auto; }
-  #notice-bar { max-height:18vh; overflow:auto; }
+  #notice-bar,.task-drafts { max-height:18vh; overflow:auto; }
   .activity { max-height:26vh; overflow:auto; }
 }
 @media(max-width:700px),(max-height:639px) {
@@ -1239,7 +1239,7 @@ body.task-open main > .view { display:none !important; }
    window. Scroll the form contents, not the review controls; on very short
    windows use document flow so nothing is clipped by an undersized frame. */
 @media (min-width:300px) and (min-height:640px) {
-  body.task-open #app-shell { height:100vh; min-height:0; overflow:hidden; }
+  body.task-open #app-shell { height:100vh; height:100dvh; min-height:0; overflow:hidden; }
   body.task-open .appbar, body.task-open .workflow,
   body.task-open .task-drafts, body.task-open .activity { flex-shrink:0; }
   body.task-open .task-drafts, body.task-open #notice-bar,
@@ -1367,8 +1367,20 @@ button.primary { font-weight:650; }
 .summary > span { padding:2px 0; border:0; background:transparent; }
 .summary > span + span::before { content:'·'; margin-right:8px; color:var(--muted); }
 #plan-revision-note { margin:14px 0; font-size:.84rem; }
-.source-intro { border-left:3px solid var(--accent); }
-.source-intro p + p { margin-top:8px; }
+.source-choices { padding:0 20px; }
+.source-choices > div { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:16px; align-items:center; padding:20px 0; }
+.source-choices > div + div { border-top:1px solid var(--rule); }
+.source-choices svg { box-sizing:content-box; width:24px; height:24px; padding:10px; border-radius:10px; color:var(--accent); background:var(--selection); fill:none; stroke:currentColor; stroke-width:1.65; stroke-linejoin:round; stroke-linecap:round; }
+.source-choices h2 { margin:0 0 4px; font-size:1.05rem; }
+.source-choices p,.source-caution { margin:0; color:var(--muted); font-size:.9rem; line-height:1.45; }
+.source-choices button { min-width:154px; min-height:40px; }
+.source-caution { margin:12px 0 0; }
+@media(max-width:600px) {
+  .source-choices { padding:0 14px; }
+  .source-choices > div { grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:start; padding:14px 0; }
+  .source-choices button { grid-column:2; min-height:44px; min-width:0; }
+  .source-choices svg { width:20px; height:20px; padding:6px; }
+}
 #view-sources .environment { margin:16px 0 8px; background:transparent; border:0; padding:0; font-size:.875rem; }
 .storage-map { margin:9px 0 12px; }
 .storage-summary select { font-size:.86rem; }
@@ -1409,7 +1421,7 @@ button.primary { font-weight:650; }
 @media(max-width:700px) {
   .appbar .brand { font-size:1rem; }
   .brand svg { width:20px; }
-  .appbar .development-tag,.appbar #connection-state,.appbar .workspace-name { display:none; }
+  .appbar .development-tag { display:none; }
   .appbar .appearance { margin-left:auto; }
   .appbar #file-menu { margin-left:8px; }
   #notice-bar { padding-inline:10px; }
@@ -1592,3 +1604,69 @@ body { font-variant-numeric:tabular-nums; }
 @media (max-width:640px) { .depth-choice { grid-template-columns:minmax(0,1fr) auto } .depth-choice label { grid-column:1/-1 } }
 
 #dialog.task-page.report-page .task-context-label { display:none; }
+
+/* One control workspace can coexist with a temporary project. */
+.workspace-location { flex:1 1 0; min-width:0; display:flex; gap:10px; align-items:center; color:var(--chrome-ink); font-size:.82rem; }
+.workspace-location > span:first-child { white-space:nowrap; font-weight:600; }
+.appbar .workspace-name { flex:1 1 0; order:0; font-size:.82rem; }
+#ram-project { border-color:var(--chrome-line); background:var(--chrome-hover); color:var(--chrome-ink); min-height:34px; font-size:.83rem; font-weight:600; padding:4px 10px; }
+#ram-project[data-state=unsaved] { color:#ffe1a3; border-color:#936d34; background:#453821; }
+#ram-project[data-state=saved] { color:var(--chrome-highlight); background:var(--chrome-active); }
+#ram-project:hover { border-color:currentColor; }
+#connection-state::before { content:""; display:inline-block; width:8px; height:8px; margin-right:7px; border-radius:50%; background:currentColor; }
+#connection-state[data-state=running]::before { background:var(--chrome-highlight); }
+#connection-state[data-state=lost],#connection-state[data-state=stale] { color:#ffe1a3; }
+.activity-offline #task-metrics,.activity-offline #pause-task,.activity-offline #cancel-task,
+.activity-offline .progress-scope,.activity-offline progress,.activity-offline #task-path { display:none; }
+.activity-offline #show-activity { margin-left:auto; }
+.activity[data-state=FAILED] #task-phase { color:var(--danger); }
+.activity[data-state=RUNNING]:not(.activity-offline) #task-phase { color:var(--accent); }
+#job-live:empty { display:none; }
+#job-facts > details { margin-bottom:10px; }
+#task-metrics:empty { display:none; }
+#dialog-body .plan-limits { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; align-items:end; }
+#dialog-body .plan-limits label { margin:0; }
+.ram-summary { background:var(--selection); padding:12px 16px; border-radius:var(--radius); overflow-wrap:anywhere; }
+.ram-summary h3 { font-size:1rem; margin:0; }
+.ram-summary p { margin:4px 0 0; font-size:.9rem; }
+.ram-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.ram-actions button { font-size:.9rem; }
+.ram-actions .secondary { margin-left:auto; }
+@media(max-width:1020px) {
+  .appbar .development-tag { display:none; }
+}
+@media(max-width:790px) {
+  .appbar { gap:4px 10px; }
+  .appbar > * + * { margin-left:0; }
+  .appbar .appearance { margin-left:auto; }
+  .workspace-location { order:3; flex:1 1 100%; padding-block:2px; }
+  #connection-state { margin-left:auto; }
+  #dialog-body .plan-limits { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:580px) {
+  .appbar { gap:4px 8px; }
+  #connection-state { order:4; margin-left:0; margin-right:auto; }
+  .workspace-location { flex:0 1 auto; }
+  .appbar .workspace-name { display:none; }
+  #ram-project { order:5; }
+  .ram-actions button { flex:1 1 auto; min-height:40px; }
+}
+@media(max-width:700px) {
+  .location-table,.location-table tbody,.location-table tr { display:block; width:100%; min-width:0; }
+  .location-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .location-table tr { padding-block:8px; border-bottom:1px solid var(--rule); }
+  .table-scroll .location-table td { display:block; min-width:0; max-width:none; border:0; padding:3px 5px; overflow-wrap:anywhere; }
+  .location-table td:nth-child(2)::before { content:"Plan · "; color:var(--muted); }
+  #replica-rows td:nth-child(2)::before { content:"Copy · "; }
+  #replica-rows td:nth-child(4)::before { content:"Recorded · "; }
+  .location-table .table-actions,.location-table td:last-child:not(.empty) { display:flex; flex-wrap:wrap; gap:6px; }
+  .location-table button,.location-table .row-actions-menu > summary { margin:0; min-height:38px; }
+  .activity .toolbar { align-items:center; }
+  .activity .toolbar > * { margin-bottom:2px; }
+  .activity button { min-height:36px; }
+  .activity #task-path { max-height:1.6em; }
+  .activity .progress-scope { font-size:.8rem; }
+  .activity:not(.activity-idle) #task-phase { flex-basis:100%; }
+  .activity .toolbar > .end { margin-left:0; }
+  .activity #show-activity { margin-left:auto; }
+}

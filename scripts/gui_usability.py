@@ -225,7 +225,10 @@ def first_use(page, base, app):
     expect(control("New plan…")).to_be_disabled()
     control("Go to Sources").click()
     expect(page.locator("#view-sources")).to_be_visible()
-    expect(control("Create plan…")).to_be_disabled()
+    expect(page.locator("#use-plan")).to_be_disabled()
+    expect(page.locator("#use-plan")).to_be_hidden()
+    for action in ("Scan a source…", "Plan in RAM…", "Survey…"):
+        expect(control(action)).to_be_enabled()
     control("Scan a source…").click()
     # A missing path produces an in-dialog, legible error instead of silence.
     control("Scan").click()

@@ -166,7 +166,7 @@ function scanForecast(source, choices, changes) {
 function newScan(snapshot = null, source = null) {
     if (!snapshot || typeof snapshot.id !== 'string') snapshot = null;
     const workspace = workspaceVersion;
-    const root = directoryField('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Absolute local or mounted path. Source content is never modified.'), label = field('Label (optional)', source ? source.label || '' : ''),
+    const root = directoryField('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Choose a mounted folder. Scan records go to the workspace on disk.'), label = field('Label (optional)', source ? source.label || '' : ''),
         backend = select('Acquisition', [['filesystem', 'Filesystem · enumerate directly'], ['everything', 'Everything · required, no fallback'], ['auto', 'Auto · explicitly permit fallback']], snapshot ? 'filesystem' : defaultOption('defaults.scan.backend')),
         frozen = field('Managed filesystem snapshot ID (optional)', snapshot ? snapshot.id : ''),
         es = field('es.exe path (Windows Everything only)', defaultOption('tools.everything.executable')),
@@ -329,50 +329,96 @@ function trialControls(held) {
     const panel = el('section');
     const root = directoryField('Folder to plan', '', 'text', 'A live mounted folder outside this project. Reads metadata only.');
     const allowance = field('RAM per database · MiB', 256, 'number', '1–8192 MiB per database. Sorting, the queue and other process memory are additional.');
-    const output = field('Save RAM project (optional)', '', 'text', 'Enter a new .ap20 file before starting. Leave blank to discard the scan and plan after preview.');
+    const output = field('New project file', '', 'text', 'Enter a new .ap20 file outside the source and workspace.');
     const mounts = checkbox('Include nested mounts');
     allowance.input.min = '1'; allowance.input.max = '8192'; allowance.input.step = '1';
-    const retain = checkbox('Keep in RAM to replan or save later', true);
-    if (held) panel.append(el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' recorded files offline. This adds a proposal to the same RAM project.', 'muted'));
-    else panel.append(root.label, retain.label, output.label, allowance.label, mounts.label,
-        el('p', 'The desktop saves job history. Return through Plan in RAM. Save before closing the service. A full save may use temporary disk space. Import the saved project to build it.', 'muted'));
+    const finish = select('After planning', [['keep', 'Keep in RAM'], ['save', 'Save to disk and close'], ['preview', 'Preview once and discard']], 'keep');
+    const note = el('p', '', 'field-help'), options = el('details');
+    note.setAttribute('role', 'status');
+    options.append(el('summary', 'Memory limit and nested mounts'), allowance.label, mounts.label);
+    if (held) panel.append(el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' files offline. The new proposal stays in RAM until you save another copy.', 'muted'));
+    else panel.append(root.label, finish.label, output.label, note, options);
     function args(label, policy) {
         if (held) return {project: held.project, label, policy};
         const n = Number(allowance.input.value);
         if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
         const value = { root: root.input.value.trim(), ram_budget: n * 1048576, cross_mounts: mounts.input.checked, label, policy };
         if (!value.root) throw new Error('Choose a folder to plan.');
-        if (retain.input.checked) value.retain = true;
-        else if (output.input.value.trim()) value.output = output.input.value.trim();
+        if (finish.input.value === 'keep') value.retain = true;
+        if (finish.input.value === 'save') {
+            value.output = output.input.value.trim();
+            if (!value.output) throw new Error('Choose a new file to save the project.');
+        }
         return value;
     }
     function inspect(get) {
         function update() {
-            output.label.hidden = output.input.disabled = retain.input.checked;
-            setDialogOperation(!held && !retain.input.checked && output.input.value.trim() ? 'export' : 'ram_plan', () => args(...get()));
+            const save = !held && finish.input.value === 'save', preview = finish.input.value === 'preview';
+            output.label.hidden = output.input.disabled = !save;
+            setText(note, (save ? 'Save a compressed scan and plan after review. This can use temporary disk space.'
+                : preview ? 'Only the preview remains. You cannot replan or save the project afterwards.'
+                : 'Replan offline and save later. Quitting the service ends the RAM session.') + ' Job history stays on disk.');
+            setText($('dialog-submit'), held ? 'Replan in RAM' : save ? 'Review save' : preview ? 'Preview once' : 'Plan in RAM');
+            setDialogOperation(save ? 'export' : 'ram_plan', () => args(...get()));
         }
-        output.input.addEventListener('input', update); retain.input.addEventListener('change', update); update();
+        finish.input.addEventListener('change', update); update();
     }
     function start(label, policy) {
-        const input = args(label, policy);
-        return input.output ? reviewAndRun('export', input, showTrial) : work('ram_plan', input, showTrial);
+        const input = args(label, policy), origin = activeFormContext;
+        if (input.output) return reviewAndRun('export', input, result => finishTrial(result));
+        return work('ram_plan', input, result => finishTrial(result, origin));
     }
     return {panel, inspect, start};
 }
 
+function finishTrial(result, origin = null) {
+    // A completed submission must not replace a different draft or offer
+    // the already accepted form for submission again after navigation.
+    if (origin && suspendedDrafts.delete(origin)) renderSuspendedDrafts();
+    if (origin ? activeFormContext !== origin : dialogOpen()) {
+        notice(result.retained ? 'RAM project updated. Open it from the top bar.' :
+            result.saved ? 'Project saved to ' + result.export.path : 'Preview complete. See the result in Jobs.');
+        return;
+    }
+    showTrial(result);
+}
+
 function showTrial(result) {
     const counts = result.plan.counts;
+    const copy = result.saved && result.export;
+    const summary = el('section', undefined, 'ram-summary');
+    summary.append(el('h3', result.retained ? (copy ? 'In RAM · Copy saved to disk' : 'In RAM · Unsaved') :
+        copy ? 'Saved to disk · RAM session closed' : 'Preview only · RAM session closed'));
+    if (result.retained) summary.append(el('p', result.proposals + (result.proposals === 1 ? ' proposal' : ' proposals') +
+        (copy ? ' · Changes need a new save.' : ' · Save before quitting the service.')));
+    if (copy) {
+        summary.append(el('p', 'Checked ' + copy.path + ' · ' + byteLabel(copy.bytes), 'path'),
+            el('p', 'To build archives, import this copy into a new workspace and reconnect the source.'));
+    } else if (!result.retained) summary.append(el('p', 'The scan and plan were discarded after this preview.'));
     const nodes = [el('p', result.state + ' · ' + counts.files.toLocaleString() + ' files · ' + counts.packages + ' packages · ' + byteLabel(result.planning_bytes) + ' budgeted'),
         el('p', 'Catalogue ' + byteLabel(result.database_bytes) + ' · ' + counts.source_errors + ' errors · ' + counts.excluded_observations + ' exclusions · ' + counts.blocked_packages + ' blocked packages'),
-        el('p', result.saved ? 'Checked ' + result.export.path + ' · ' + byteLabel(result.export.bytes) + '. Import into a new workspace and reconnect the source before building.' : result.retained ? 'Held in RAM · ' + result.proposals + (result.proposals === 1 ? ' proposal' : ' proposals') + '. Save before closing the service.' : 'The RAM project has been discarded.'),
+        summary,
         reportTable(['Folder', 'Kind', 'Files', 'Budget', 'Above maximum'], result.packages.map(r => [
             r.anchor || 'Root', r.kind, r.file_count, byteLabel(r.estimated_bytes), r.size_advice && r.size_advice.over_limit_bytes ? byteLabel(r.size_advice.over_limit_bytes) : '—']))];
+    const actions = el('div', undefined, 'ram-actions');
+    if (copy) actions.append(button('Import copy…', () => fileAction('import', copy.path), 'primary'));
     if (result.retained) {
-        const actions = el('div', undefined, 'row');
-        actions.append(button('Adjust grouping…', () => newPlan(null, true, result)), button('Survey RAM scan…', () => newSurvey(result)),
-            button('Save project…', () => saveTrial(result), 'primary'), button('Discard RAM project…', () => discardTrial(result)));
-        nodes.splice(3, 0, actions);
+        if (!copy) actions.append(button('Save project…', () => saveTrial(result), 'primary'));
+        actions.append(button('Adjust grouping…', () => newPlan(null, true, result)), button('Survey RAM scan…', () => newSurvey(result)));
+        if (copy) actions.append(button('Save another copy…', () => saveTrial(result)));
+        actions.append(button(copy ? 'Close RAM project…' : 'Discard RAM project…', () => discardTrial(result), 'secondary'));
     }
+    if (result.retained) {
+        const changed = el('p', '', 'review-note');
+        changed.id = 'ram-changed';
+        changed.hidden = true;
+        changed.dataset.project = result.project;
+        changed.dataset.state = copy ? 'saved' : 'unsaved';
+        summary.id = 'ram-summary';
+        actions.id = 'ram-actions';
+        nodes.splice(3, 0, changed);
+    }
+    if (result.retained || copy) nodes.splice(3, 0, actions);
     if (result.truncated) nodes.push(el('p', 'Only the largest groups that fit in the preview are shown.'));
     nodes.push(exactRecord(result, 'Inspect plan, settings and coverage'));
     taskPage('RAM plan results', nodes);
@@ -384,13 +430,24 @@ function saveTrial(result) {
     const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
     const args = () => Object.assign({project: result.project, output: output.input.value.trim()}, memoryOnly.input.checked ? {no_disk_scratch: true} : {});
     taskPage('Save RAM project', [output.label, memoryOnly.label, el('p', 'Save the scan and all ' + result.proposals + ' proposal(s). The compressed project contains paths and metadata. Automatic mode can use a temporary database. RAM-only export needs SQLite serialization and extra memory for copies of the catalogue.')], 'Review save', () =>
-        reviewAndRun('export', args(), receipt => showTrial(Object.assign({}, result, {saved: true, export: receipt}))));
+        reviewAndRun('export', args(), receipt => finishTrial(Object.assign({}, result, {saved: true, export: receipt}))));
     setDialogOperation('export', args);
 }
 
-function discardTrial(result) {
+function discardTrial(result, reviewPath = '') {
     const args = {project: result.project};
-    taskPage('Discard RAM project?', [el('p', 'Close the private scan and all ' + result.proposals + ' proposal(s). Unsaved changes will be lost. Saved files and job records remain.')], 'Discard project', () =>
-        work('ram_discard', args, () => { closeDialog(); notice('RAM project discarded.'); }));
+    const saved = result.saved;
+    dialog(saved ? 'Close RAM project?' : 'Discard RAM project?', el('p',
+        'Close the scan and all ' + result.proposals + ' proposal(s) in memory. ' +
+        (saved ? 'Your saved copy stays on disk.' : 'Unsaved changes will be lost. Earlier saves and job records remain.') +
+        (reviewPath ? ' Then review opening ' + reviewPath + '.' : '')),
+        reviewPath ? 'Close project and review' : saved ? 'Close project' : 'Discard project', () => work('ram_discard', args, () => {
+            if (dialogVersion !== page) return;
+            closeDialog(); notice(saved ? 'RAM project closed. Your saved copy stays on disk.' : 'RAM project discarded.');
+            if (reviewPath) return reviewWorkspace(reviewPath);
+            if (S.view === 'sources') $('trial-source').focus(); else $('main').focus();
+        }));
+    const page = dialogVersion;
+    $('dialog-cancel').focus();
     setDialogOperation('ram_discard', args);
 }

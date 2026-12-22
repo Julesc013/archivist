@@ -46,6 +46,11 @@
   </div>
   <p class="field-help">Opening the workspace does not approve writes to staging, replicas, tapes or recovery destinations. Every such operation still needs its own review.</p>
 </section>
+<section id="service-closed" class="compatibility" aria-labelledby="service-title" hidden>
+  <h1 id="service-title" tabindex="-1">Service stopped</h1>
+  <p>You can close this tab. Launch Archivist again to reopen your workspace.</p>
+  <p class="muted">Saved projects and job history remain on disk. The RAM session has ended.</p>
+</section>
 <div id="app-shell" hidden>
 <a class="skip" href="#main">Skip to workspace</a>
 <header class="appbar">
@@ -59,7 +64,11 @@
     <button data-file="efu">Import Everything export…</button><button data-file="scan-export">Export selected scan…</button><hr>
     <button data-file="doctor">Check tools</button><button data-file="help">Recovery instructions</button><button data-file="quit">Quit service</button>
   </div></details>
-  <span id="workspace-name" class="workspace-name" title="Active evidence workspace"></span>
+  <div class="workspace-location">
+    <span>Workspace on disk</span>
+    <span id="workspace-name" class="workspace-name"></span>
+  </div>
+  <button type="button" id="ram-project" hidden></button>
   <span id="connection-state" class="muted" role="status">Connecting…</span>
   <span id="preference-state" class="error" role="status" hidden></span>
     <button type="button" class="appearance" id="appearance" aria-label="Switch to dark mode" title="Switch to dark mode">
@@ -90,11 +99,26 @@
 <div id="notice-bar" hidden><div id="notice" role="status" aria-live="polite"></div><button id="notice-dismiss" type="button">Dismiss</button></div>
 <main id="main" tabindex="-1"><section id="workspace-import-receipt" class="context-panel" hidden></section>
   <section id="view-sources" class="view">
-    <div class="view-head"><div><h1 id="source-title">Choose your source</h1><p id="sources-next">Connect a source disk and scan its mounted directory. Add each disk separately, then create a shared plan.</p></div><div class="view-actions"><button id="retry-scan" class="primary" hidden>Edit failed scan…</button><button id="survey-source">Survey…</button><button id="trial-source">Plan in RAM…</button><button id="new-scan" class="primary">Scan a source…</button><button id="use-plan" disabled>Create plan…</button></div></div>
-    <section id="source-empty" class="panel source-intro">
-      <h2>Start with a fast scan</h2>
-      <p>Record names, sizes and metadata. The files stay on the source until you build an archive on separate storage.</p>
-      <p class="muted">If the drive is failing, pause here. Scanning still causes disk reads.</p>
+    <div class="view-head"><div><h1 id="source-title">Choose your source</h1><p id="sources-next">Connect a source disk and scan its mounted directory. Add each disk separately, then create a shared plan.</p></div><div id="source-actions" class="view-actions"><button id="retry-scan" class="primary" hidden>Edit failed scan…</button><button id="use-plan" hidden disabled>Create plan…</button></div></div>
+    <section id="source-empty" aria-label="Ways to start">
+      <div class="panel source-choices">
+        <div id="start-disk">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13 6 5h12l3 8v6H3zM3 13h18M6 16h2m2 0h1"/></svg>
+          <div><h2>Scan to this workspace</h2><p>Keep file names, sizes and metadata on disk. Add more sources and build archives later.</p></div>
+          <button id="new-scan" class="primary">Scan a source…</button>
+        </div>
+        <div id="start-ram">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>
+          <div><h2 id="ram-heading">Try a plan in memory</h2><p id="ram-hint">Keep one scan and its plans in RAM. Save a compressed project when you want to keep it.</p></div>
+          <button id="trial-source">Plan in RAM…</button>
+        </div>
+        <div id="start-summary">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v16h18M7 15v-3m5 3V5m5 10V9"/></svg>
+          <div><h2>Check folder sizes</h2><p>See totals and file types at a chosen depth. Export a summary without keeping a full scan.</p></div>
+          <button id="survey-source">Survey…</button>
+        </div>
+      </div>
+      <p class="muted source-caution">All three options read the drive. Pause here if it may be failing. Job history stays on disk.</p>
     </section>
     <div id="source-inspection" class="workpair source-pair" hidden><aside class="panel"><h2>Recorded scans</h2><div id="scan-list" class="object-list"></div><button id="scan-load-more" hidden>Load older scans</button><button id="source-bind" class="secondary">Bind a moved/imported source…</button></aside>
       <section class="panel"><div class="toolbar" id="source-browse"><button id="tree-up" title="Parent directory" disabled>↑ Up</button><span id="tree-path" class="path"></span><button id="compare-source" class="end" disabled>Compare observations…</button><button id="rescan-source" disabled>Rescan source…</button></div><div id="scan-summary" class="summary"><p class="empty">Scan a source to inspect its contents and exclusions.</p></div>
@@ -117,7 +141,7 @@
     </details>
   </section>
   <section id="view-plan" class="view" hidden>
-    <div class="view-head"><div><h1 id="plan-title">Review your plan</h1><p id="plan-next">Choose recorded source observations to create a plan. Every edit saves a separate revision.</p></div><div class="view-actions"><button id="new-plan" class="primary">New plan…</button><button id="open-build" class="primary" disabled>Build this plan…</button><button id="plan-go-sources" type="button" hidden>Go to Sources</button></div></div>
+    <div class="view-head"><div><h1 id="plan-title">Review your plan</h1><p id="plan-next">Choose recorded source observations to create a plan. Every edit saves a separate revision.</p></div><div class="view-actions"><button id="new-plan" class="primary">New plan…</button><button id="open-build" class="primary" disabled>Build this plan…</button><button id="plan-open-ram" type="button" hidden>Open RAM plan…</button><button id="plan-go-sources" type="button" hidden>Go to Sources</button></div></div>
     <div class="toolbar"><label class="grow">Saved plan <select id="plan-select" aria-label="Saved plan"></select></label><button id="plan-load-more" hidden>Load older plans</button><button id="edit-groups" aria-pressed="false" title="Select packages, files and folders for editing">Edit groups</button><button id="bulk-codec" disabled>Compression…</button><button id="merge-packages" disabled>Merge selected</button></div>
     <div id="plan-summary" class="summary"></div>
     <div id="plan-space" class="storage-map" hidden></div><div class="workpair package-pair"><section class="panel"><div class="table-scroll" tabindex="0" role="region" aria-label="Plan packages"><table><thead><tr><th class="select-col"><span class="sr-only">Select</span></th><th>Package / group</th><th>Files</th><th>Logical size</th><th>Encoding</th><th>State</th></tr></thead><tbody id="package-rows"></tbody></table></div><div id="package-pages" class="pager"></div></section>
@@ -146,9 +170,9 @@
         <li><a href="#stored-copies">Check stored copies</a> — finalize and check LTFS after remount; then test recovery into a new directory. Retain staging.</li>
       </ol>
     </details>
-    <section class="panel" id="stage-sets"><div class="toolbar"><h2>Staged archives</h2><button id="register-artifacts" class="end">Register existing archive set…</button><button id="calibrate-set">Calibrate from an archive set…</button></div><div class="evidence-pair"><div><div id="stage-space" class="storage-map" hidden></div><div class="table-scroll" tabindex="0" role="region" aria-label="Staged archive sets"><table><thead><tr><th>State</th><th>Plan</th><th>Staging location</th><th>Actions</th></tr></thead><tbody id="build-rows"></tbody></table></div><button id="build-load-more" hidden>Load older archive sets</button></div><section id="build-evidence" class="context-panel" hidden></section></div><div id="artifact-registration-result" aria-live="polite"></div><section id="calibration-panel" class="context-panel" hidden></section><div id="calibration-result" aria-live="polite"></div></section>
+    <section class="panel" id="stage-sets"><div class="toolbar"><h2>Staged archives</h2><button id="register-artifacts" class="end">Register existing archive set…</button><button id="calibrate-set">Calibrate from an archive set…</button></div><div class="evidence-pair"><div><div id="stage-space" class="storage-map" hidden></div><div class="table-scroll" tabindex="0" role="region" aria-label="Staged archive sets"><table class="location-table" role="table"><thead><tr><th scope="col">State</th><th scope="col">Plan</th><th scope="col">Staging location</th><th scope="col">Actions</th></tr></thead><tbody id="build-rows"></tbody></table></div><button id="build-load-more" hidden>Load older archive sets</button></div><section id="build-evidence" class="context-panel" hidden></section></div><div id="artifact-registration-result" aria-live="polite"></div><section id="calibration-panel" class="context-panel" hidden></section><div id="calibration-result" aria-live="polite"></div></section>
     <section id="archive-verification-result" class="panel" aria-live="polite" hidden></section>
-    <section class="panel" id="stored-copies"><h2>Stored copies</h2><p class="muted">Each copy keeps its own identity and recorded state. Verification is evidence from a particular run.</p><div id="copy-space" class="storage-map" hidden></div><div class="table-scroll" tabindex="0" role="region" aria-label="Stored copies"><table><thead><tr><th>Recorded state</th><th>Copy</th><th>Location</th><th>Recorded</th><th>Actions</th></tr></thead><tbody id="replica-rows"></tbody></table></div><button id="replica-load-more" hidden>Load older copies</button><section id="replica-history-panel" class="context-panel" hidden></section></section>
+    <section class="panel" id="stored-copies"><h2>Stored copies</h2><p class="muted">Each copy keeps its own identity and recorded state. Verification is evidence from a particular run.</p><div id="copy-space" class="storage-map" hidden></div><div class="table-scroll" tabindex="0" role="region" aria-label="Stored copies"><table class="location-table" role="table"><thead><tr><th scope="col">Recorded state</th><th scope="col">Copy</th><th scope="col">Location</th><th scope="col">Recorded</th><th scope="col">Actions</th></tr></thead><tbody id="replica-rows"></tbody></table></div><button id="replica-load-more" hidden>Load older copies</button><section id="replica-history-panel" class="context-panel" hidden></section></section>
     <details class="optional-panel" id="staging-pools"><summary>Staging pools</summary><div class="toolbar"><button id="new-staging-pool" class="end">Create staging pool…</button><button id="refresh-staging-pools">Refresh pools</button></div><p class="muted">Choose one or more registered disks. Review complete-package placements and shared free space before building; completed archives are retained.</p><div id="staging-pool-list"></div><div id="staging-pool-pages" class="pager"></div><div id="staging-result" aria-live="polite"></div></details>
     <details class="optional-panel" id="archive-fleet"><summary>Replication batches</summary><div class="toolbar"><button id="new-batch" class="end">Create replication batch…</button><button id="import-batch">Review saved manifest…</button><button id="refresh-batches">Refresh batches</button></div>
       <p class="muted">Duplicate or migrate sealed archives to several registered destinations. Each target receives its own readback. Successful copies remain recorded when another target is unavailable. Migration retains the source; deletion requires separate retention review.</p>
@@ -202,7 +226,7 @@
     <section id="submission-recovery" class="panel" hidden><h2>Unconfirmed requests</h2><p>These receipts recover acceptance without automatically repeating an operation. Arguments and approval tokens are not saved in browser storage.</p><div id="submission-recovery-list"></div></section>
     <section id="activity-diagnostics" class="panel" hidden aria-live="polite"></section><p id="jobs-summary" role="status" aria-live="polite"></p><div id="jobs-list"></div><div id="jobs-pages" class="pager"></div>
     <section class="panel"><div class="toolbar"><h2>Progress history maintenance</h2><button id="history-maintenance" class="end">Export and compact progress history…</button></div><p class="muted">Export and verify obsolete progress records before making their database pages reusable. Job intents, attempts, outcomes, errors, controls, archive receipts and recovery state remain retained. The private history export can contain recorded paths and event text.</p><div id="history-maintenance-result" aria-live="polite"></div></section>
-    <section id="job-details" class="panel" tabindex="-1" hidden><div class="toolbar"><h2 id="job-title">Job evidence</h2><button id="job-close" class="end">Close details</button></div><div id="job-facts"></div><div id="job-attempts"></div><h3>Recorded events</h3><div id="job-events"></div><div id="job-event-pages" class="pager"></div></section>
+    <section id="job-details" class="panel" tabindex="-1" hidden><div class="toolbar"><h2 id="job-title">Job evidence</h2><button id="job-refresh" class="end">Refresh evidence</button><button id="job-close">Close details</button></div><p id="job-live" class="muted"></p><p id="job-snapshot" class="review-note" hidden></p><div id="job-facts"></div><div id="job-attempts"></div><h3>Recorded events</h3><div id="job-events"></div><div id="job-event-pages" class="pager"></div></section>
   </section>
   <section id="view-settings" class="view" hidden>
     <div class="view-head"><div><h1>Settings</h1><p>Workspace defaults for new work. Existing plans, queued jobs and archive sets keep their recorded choices.</p></div><button id="settings-reload">Reload saved settings</button></div>
@@ -215,8 +239,8 @@
     <section class="panel"><h2>Support diagnostics</h2><p>Preview or export a bounded report of runtime capabilities, typed settings and recorded job status. Paths are omitted by default. Arguments, tokens and free-text errors are always excluded.</p><button id="diagnostics-open">Prepare support report…</button><section id="diagnostics-receipt" class="context-panel" hidden></section></section>
   </section>
 </main>
-<footer class="activity activity-idle" id="activity-bar"><div class="toolbar"><strong id="task-phase">Ready</strong><span id="task-metrics" class="muted"></span><button id="pause-task" class="end" disabled>Pause</button><button id="cancel-task" disabled>Cancel</button><button id="show-activity">Activity</button></div><div class="progress-scope"><span id="task-batch" hidden></span><span id="task-overall">Overall: no operation running.</span><span id="task-package"></span></div><progress id="task-overall-progress" value="0" max="1" aria-label="Overall recorded package progress" hidden></progress><label class="sr-only" for="task-progress">Active step progress</label><progress id="task-progress" hidden value="0" max="1"></progress><div id="task-path" class="path muted">No source reads or writes in progress.</div></footer>
+<footer class="activity activity-idle" id="activity-bar"><div class="toolbar"><strong id="task-phase" role="status" aria-atomic="true">Ready</strong><span id="task-metrics" class="muted"></span><button id="pause-task" class="end" disabled>Pause</button><button id="cancel-task" disabled>Cancel</button><button id="show-activity">Activity</button></div><div class="progress-scope"><span id="task-batch" hidden></span><span id="task-overall">Overall: no operation running.</span><span id="task-package"></span></div><progress id="task-overall-progress" value="0" max="1" aria-label="Overall recorded package progress" hidden></progress><label class="sr-only" for="task-progress">Active step progress</label><progress id="task-progress" hidden value="0" max="1"></progress><div id="task-path" class="path muted">No source reads or writes in progress.</div></footer>
 </div>
 <div id="dialog-backdrop" hidden></div>
-<dialog id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><form id="dialog-form"><header class="toolbar"><h2 id="dialog-title"></h2><span class="task-context-label">Draft in this tab only · navigation keeps choices; Cancel discards</span><button id="dialog-close" type="button" class="end" aria-label="Close dialog">×</button></header><div id="dialog-content" class="dialog-content"><div id="dialog-body"></div><aside id="task-inspector" class="task-inspector" aria-labelledby="task-inspector-title" hidden></aside><p id="dialog-status" role="status" aria-live="polite" class="muted"></p><p id="dialog-error" class="error" role="alert"></p></div><footer class="toolbar"><button id="dialog-cancel" type="button">Cancel</button><button id="dialog-edit" type="button" hidden>Back to edit</button><button id="dialog-operation-details" type="button" hidden>Operation details</button><button id="dialog-submit" type="submit" class="end primary">Continue</button></footer></form></dialog>
+<dialog id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><form id="dialog-form"><header class="toolbar"><h2 id="dialog-title"></h2><span class="task-context-label">Draft in this tab · Cancel clears your choices</span><button id="dialog-close" type="button" class="end" aria-label="Close dialog">×</button></header><div id="dialog-content" class="dialog-content"><div id="dialog-body"></div><aside id="task-inspector" class="task-inspector" aria-labelledby="task-inspector-title" hidden></aside><p id="dialog-status" role="status" aria-live="polite" class="muted"></p><p id="dialog-error" class="error" role="alert"></p></div><footer class="toolbar"><button id="dialog-cancel" type="button">Cancel</button><button id="dialog-edit" type="button" hidden>Back to edit</button><button id="dialog-operation-details" type="button" hidden>Operation details</button><button id="dialog-submit" type="submit" class="end primary">Continue</button></footer></form></dialog>
 </body></html>
