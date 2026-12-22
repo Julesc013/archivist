@@ -1,5 +1,6 @@
 """Archive-to-archive conversion uses accepted evidence and the ordinary writer."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import subprocess
@@ -188,7 +189,7 @@ class Conversion(Fixture):
         self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
         self.restore_without_parent(recovery.validate_kit(self.output)["index"])
 
-    def test_merge_four_distinct_mixed_inputs_and_refuse_excess_decoders(self):
+    def test_merge_four_distinct_mixed_inputs_with_one_decoder(self):
         self.seed()
         ids = list(self.ids.values())
         merged = approved_call(
@@ -202,10 +203,53 @@ class Conversion(Fixture):
         )
         args = dict(self.args, plan_id=merged["id"])
         self.source.rename(self.base / "offline")
-        with patch.object(conversion, "MAX_INPUTS", 3):
-            self.assert_problem("CONVERSION_FAN_IN", "preflight_build", args)
-        self.assertFalse(self.output.exists())
-        self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        with patch.object(conversion, "MAX_INPUTS", 1):
+            self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+
+    def test_many_sequential_packages_do_not_keep_their_readers_open(self):
+        self.files = {
+            "dir-%02d/file-%02d" % (d, f): bytes([d, f]) * 97 for d in range(12) for f in range(3)
+        }
+        for name, content in self.files.items():
+            self.file(name, content)
+        (self.source / "Empty").mkdir()
+        original = self.plan(codec="gzip")
+        self.parent = Path(self.build(original)["path"])
+        self.source.rename(self.base / "offline")
+        ids = [
+            p["id"]
+            for p in self.app.call("packages", {"plan_id": original["id"]})["packages"]
+            if p["kind"] == "data"
+        ]
+        self.assertEqual(len(ids), 12)
+        merged = approved_call(self.app, "revise", dict(plan_id=original["id"], merge=ids[::-1]))
+        self.output = self.base / "repacked"
+        args = dict(plan_id=merged["id"], output=str(self.output), from_archive=str(self.parent))
+        review = self.app.call("preflight_build", args)
+        self.assertEqual(review["conversion_reads"]["maximum_simultaneous_inputs"], 1)
+        real = conversion.members
+        active = set()
+        seen = []
+
+        @contextmanager
+        def tracked(binding, ref, progress):
+            self.assertFalse(active)
+            key = ref["package_id"]
+            active.add(key)
+            seen.append(key)
+            try:
+                with real(binding, ref, progress) as rows:
+                    yield rows
+            finally:
+                active.remove(key)
+
+        with patch.object(conversion, "members", tracked):
+            self.assertEqual(
+                self.app.call("build", dict(args, approval=review["approval"]))["state"], "COMPLETE"
+            )
+        self.assertFalse(active)
+        self.assertCountEqual([k for k in seen if k in ids], ids)
         self.restore_without_parent(recovery.validate_kit(self.output)["index"])
 
     def test_changed_membership_requires_all_contributing_input_receipts(self):
@@ -272,6 +316,16 @@ class Conversion(Fixture):
             dict(plan_id=fragmented["id"], move={"node_ids": [folder], "target": None}),
         )
         self.output = self.base / "new"
+        args = dict(plan_id=subtree["id"], from_archive=str(self.parent), output=str(self.output))
+        with patch.object(conversion, "MAX_INPUTS", 1):
+            self.assert_problem("CONVERSION_FAN_IN", "preflight_build", args)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(
+            self.app.call("preflight_build", args)["conversion_reads"][
+                "maximum_simultaneous_inputs"
+            ],
+            2,
+        )
         out = self.build(subtree, from_archive=str(self.parent), output=str(self.output))
         self.assertEqual(out["state"], "COMPLETE")
         self.restore_without_parent(recovery.validate_kit(self.output)["index"])

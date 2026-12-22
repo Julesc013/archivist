@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import hashlib
 import heapq
 from itertools import islice
@@ -39,13 +39,6 @@ def inputs_for(store, binding, refs, package, progress):
             if not ids:
                 break
             needed.update(membership.intersecting(store, parent, ids))
-            require(
-                len(needed) <= MAX_INPUTS,
-                "CONVERSION_FAN_IN",
-                "Too many simultaneous input packages. Merge in smaller groups first.",
-                package=pid,
-                maximum=MAX_INPUTS,
-            )
     require(
         needed and needed <= refs.keys(),
         "CONVERSION_MISSING",
@@ -54,6 +47,42 @@ def inputs_for(store, binding, refs, package, progress):
         missing=sorted(needed - refs.keys()),
     )
     return tuple(refs[key] for key in sorted(needed))
+
+
+def _schedule(store, plan, refs, progress):
+    """Partition closed ordinal intervals into the fewest sequential readers.
+
+    A package must be read to its end, even for a one-member selection.
+    Reuse a reader only after the previous package's last original ordinal.
+    The first and last positions come from the immutable parent, not the
+    edited selection. Membership.page handles both ranges and ownership masks.
+    """
+    bounds = []
+    for ref in refs:
+        progress.check()
+        key = ref["package_id"]
+        total = membership.count(store, plan, key)
+        require(total > 0, "CONVERSION_MEMBERSHIP", "Empty input package", package=key)
+        first = membership.page(store, plan, key, 1, 0, total=total)[0]["id"]
+        last = membership.page(store, plan, key, 1, total - 1, total=total)[0]["id"]
+        bounds.append((first, last, key, ref))
+    readers = []
+    for first, last, key, ref in sorted(bounds):
+        progress.check()
+        if readers and readers[0][0] < first:
+            _, index, sequence = heapq.heappop(readers)
+        else:
+            index, sequence = len(readers), []
+            require(
+                index < MAX_INPUTS,
+                "CONVERSION_FAN_IN",
+                "Too many interleaved input packages. Merge in smaller groups first.",
+                package=key,
+                maximum=MAX_INPUTS,
+            )
+        sequence.append(ref)
+        heapq.heappush(readers, (last, index, sequence))
+    return [seq for _, _, seq in readers]
 
 
 def reviewed_inputs(refs, reads, pid):
@@ -116,6 +145,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
 
     routes = {}
     uses = Counter()
+    peak = 1
     for package in packages:
         progress.check()
         selected = inputs_for(store, binding, refs, package, progress)
@@ -129,6 +159,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
                     "CONVERSION_MEMBERSHIP",
                     "Input archive and recorded plan disagree",
                 )
+            peak = max(peak, len(_schedule(store, index["plan_id"], selected, progress)))
             routes[package["id"]] = [r["package_id"] for r in selected]
         else:
             selected = (selected,)
@@ -160,6 +191,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
     return binding, {
         "repartitioned": routes,
         "distinct_input_packages": len(uses),
+        "maximum_simultaneous_inputs": peak,
         "maximum_passes_per_input": 2 * max(uses.values()),
         "input_payload_bytes_upper": sum(2 * refs[k]["actual_bytes"] * n for k, n in uses.items()),
         "repeated_inputs": {k: n for k, n in uses.items() if n > 1},
@@ -264,9 +296,19 @@ def _verify_unused(row, payload, progress):
     )
 
 
-def _positions(rows, key):
-    for row in rows:
-        yield row["id"], key
+def _positions(store, binding, sequence, streams, callback):
+    parent = binding["parent"]["plan_id"]
+    for ref in sequence:
+        key = ref["package_id"]
+        with members(binding, ref, callback) as rows, membership.identities(
+            store, parent, key
+        ) as ids:
+            streams[key] = rows
+            try:
+                for row in ids:
+                    yield row["id"], key
+            finally:
+                del streams[key]
 
 
 def _merge(positions, wanted, streams, progress):
@@ -302,11 +344,9 @@ def ordered_input(store, plan_id, pid, binding, refs, progress):
         streams = {}
         inputs = []
         parent = binding["parent"]["plan_id"]
-        for ref in refs:
-            key = ref["package_id"]
-            streams[key] = stack.enter_context(members(binding, ref, callback))
-            ids = stack.enter_context(membership.identities(store, parent, key))
-            inputs.append(_positions(ids, key))
+        for sequence in _schedule(store, parent, refs, progress):
+            positions = _positions(store, binding, sequence, streams, callback)
+            inputs.append(stack.enter_context(closing(positions)))
         wanted = stack.enter_context(membership.identities(store, plan_id, pid))
         rows = _merge(heapq.merge(*inputs), wanted, streams, progress)
         yield rows
