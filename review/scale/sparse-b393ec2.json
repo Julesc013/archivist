@@ -1,0 +1,315 @@
+{
+  "version": "3.0.0-alpha.gb393ec20869d",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "sqlite": "3.55.0",
+  "python": "3.12.16",
+  "filesystem": "ext4",
+  "files": 100000,
+  "logical_bytes": 8000000000000,
+  "allocated_file_bytes": 0,
+  "history": [
+    {
+      "mode": "summary-1",
+      "repeat": 0,
+      "issues": {
+        "SPARSE_EXPANDED": 80000
+      },
+      "errors": 0,
+      "files": 100000,
+      "logical": 8000000000000,
+      "state": "REVIEW",
+      "named": 0,
+      "collapsed": 1,
+      "seconds": 1.7041,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 30986240,
+      "peak_rss_bytes": 31485952,
+      "control_bytes": 0
+    },
+    {
+      "mode": "summary-16",
+      "repeat": 0,
+      "issues": {
+        "SPARSE_EXPANDED": 80000
+      },
+      "errors": 0,
+      "files": 100000,
+      "logical": 8000000000000,
+      "state": "REVIEW",
+      "named": 20000,
+      "collapsed": 20,
+      "seconds": 1.7387,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 30990336,
+      "peak_rss_bytes": 31485952,
+      "control_bytes": 0
+    },
+    {
+      "mode": "ram",
+      "repeat": 0,
+      "database_bytes": 105369600,
+      "planning_bytes": 8000308748800,
+      "payload_bytes_read": 0,
+      "fingerprint": "7edfc55c773bfb456f89a59021112b1eb26f45095e65f944787825cdc3f9d38d",
+      "counts": {
+        "packages": 391,
+        "logical_bytes": 8000000000000,
+        "files": 100000,
+        "directories": 1025,
+        "excluded_observations": 0,
+        "source_errors": 0,
+        "blocked_packages": 0,
+        "small_packages": 0,
+        "exact_once": true
+      },
+      "state": "READY",
+      "files": 100000,
+      "logical": 8000000000000,
+      "seconds": 9.2365,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 150163456,
+      "peak_rss_bytes": 149831680,
+      "control_bytes": 0
+    },
+    {
+      "mode": "disk",
+      "repeat": 0,
+      "database_bytes": 105369600,
+      "fingerprint": "7edfc55c773bfb456f89a59021112b1eb26f45095e65f944787825cdc3f9d38d",
+      "counts": {
+        "packages": 391,
+        "logical_bytes": 8000000000000,
+        "files": 100000,
+        "directories": 1025,
+        "excluded_observations": 0,
+        "source_errors": 0,
+        "blocked_packages": 0,
+        "small_packages": 0,
+        "exact_once": true
+      },
+      "state": "READY",
+      "files": 100000,
+      "logical": 8000000000000,
+      "seconds": 10.8776,
+      "linux_write_bytes": 236478464,
+      "current_rss_bytes": 39329792,
+      "peak_rss_bytes": 38871040,
+      "control_bytes": 105369602,
+      "exports": [
+        {
+          "depth": 0,
+          "bytes": 484,
+          "named": 0,
+          "collapsed": 0
+        },
+        {
+          "depth": 1,
+          "bytes": 515,
+          "named": 0,
+          "collapsed": 1
+        },
+        {
+          "depth": 4,
+          "bytes": 542,
+          "named": 0,
+          "collapsed": 1
+        },
+        {
+          "depth": 16,
+          "bytes": 2271479,
+          "named": 20000,
+          "collapsed": 20
+        },
+        {
+          "depth": "all",
+          "bytes": 11902536,
+          "named": 100000,
+          "collapsed": 0
+        }
+      ]
+    },
+    {
+      "mode": "summary-16",
+      "repeat": 1,
+      "issues": {
+        "SPARSE_EXPANDED": 80000
+      },
+      "errors": 0,
+      "files": 100000,
+      "logical": 8000000000000,
+      "state": "REVIEW",
+      "named": 20000,
+      "collapsed": 20,
+      "seconds": 1.746,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 30973952,
+      "peak_rss_bytes": 31485952,
+      "control_bytes": 0
+    },
+    {
+      "mode": "ram",
+      "repeat": 1,
+      "database_bytes": 105369600,
+      "planning_bytes": 8000308748800,
+      "payload_bytes_read": 0,
+      "fingerprint": "7edfc55c773bfb456f89a59021112b1eb26f45095e65f944787825cdc3f9d38d",
+      "counts": {
+        "packages": 391,
+        "logical_bytes": 8000000000000,
+        "files": 100000,
+        "directories": 1025,
+        "excluded_observations": 0,
+        "source_errors": 0,
+        "blocked_packages": 0,
+        "small_packages": 0,
+        "exact_once": true
+      },
+      "state": "READY",
+      "files": 100000,
+      "logical": 8000000000000,
+      "seconds": 9.3662,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 150163456,
+      "peak_rss_bytes": 149835776,
+      "control_bytes": 0
+    },
+    {
+      "mode": "disk",
+      "repeat": 1,
+      "database_bytes": 105369600,
+      "fingerprint": "7edfc55c773bfb456f89a59021112b1eb26f45095e65f944787825cdc3f9d38d",
+      "counts": {
+        "packages": 391,
+        "logical_bytes": 8000000000000,
+        "files": 100000,
+        "directories": 1025,
+        "excluded_observations": 0,
+        "source_errors": 0,
+        "blocked_packages": 0,
+        "small_packages": 0,
+        "exact_once": true
+      },
+      "state": "READY",
+      "files": 100000,
+      "logical": 8000000000000,
+      "seconds": 11.2988,
+      "linux_write_bytes": 236478464,
+      "current_rss_bytes": 39329792,
+      "peak_rss_bytes": 39026688,
+      "control_bytes": 105369602
+    },
+    {
+      "mode": "summary-1",
+      "repeat": 1,
+      "issues": {
+        "SPARSE_EXPANDED": 80000
+      },
+      "errors": 0,
+      "files": 100000,
+      "logical": 8000000000000,
+      "state": "REVIEW",
+      "named": 0,
+      "collapsed": 1,
+      "seconds": 1.7872,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 30994432,
+      "peak_rss_bytes": 31485952,
+      "control_bytes": 0
+    },
+    {
+      "mode": "ram",
+      "repeat": 2,
+      "database_bytes": 105369600,
+      "planning_bytes": 8000308748800,
+      "payload_bytes_read": 0,
+      "fingerprint": "7edfc55c773bfb456f89a59021112b1eb26f45095e65f944787825cdc3f9d38d",
+      "counts": {
+        "packages": 391,
+        "logical_bytes": 8000000000000,
+        "files": 100000,
+        "directories": 1025,
+        "excluded_observations": 0,
+        "source_errors": 0,
+        "blocked_packages": 0,
+        "small_packages": 0,
+        "exact_once": true
+      },
+      "state": "READY",
+      "files": 100000,
+      "logical": 8000000000000,
+      "seconds": 10.1557,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 150167552,
+      "peak_rss_bytes": 149975040,
+      "control_bytes": 0
+    },
+    {
+      "mode": "disk",
+      "repeat": 2,
+      "database_bytes": 105369600,
+      "fingerprint": "7edfc55c773bfb456f89a59021112b1eb26f45095e65f944787825cdc3f9d38d",
+      "counts": {
+        "packages": 391,
+        "logical_bytes": 8000000000000,
+        "files": 100000,
+        "directories": 1025,
+        "excluded_observations": 0,
+        "source_errors": 0,
+        "blocked_packages": 0,
+        "small_packages": 0,
+        "exact_once": true
+      },
+      "state": "READY",
+      "files": 100000,
+      "logical": 8000000000000,
+      "seconds": 12.1916,
+      "linux_write_bytes": 236478464,
+      "current_rss_bytes": 39342080,
+      "peak_rss_bytes": 38907904,
+      "control_bytes": 105369602
+    },
+    {
+      "mode": "summary-1",
+      "repeat": 2,
+      "issues": {
+        "SPARSE_EXPANDED": 80000
+      },
+      "errors": 0,
+      "files": 100000,
+      "logical": 8000000000000,
+      "state": "REVIEW",
+      "named": 0,
+      "collapsed": 1,
+      "seconds": 1.9627,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 30978048,
+      "peak_rss_bytes": 31485952,
+      "control_bytes": 0
+    },
+    {
+      "mode": "summary-16",
+      "repeat": 2,
+      "issues": {
+        "SPARSE_EXPANDED": 80000
+      },
+      "errors": 0,
+      "files": 100000,
+      "logical": 8000000000000,
+      "state": "REVIEW",
+      "named": 20000,
+      "collapsed": 20,
+      "seconds": 1.9057,
+      "linux_write_bytes": 0,
+      "current_rss_bytes": 30973952,
+      "peak_rss_bytes": 31485952,
+      "control_bytes": 0
+    }
+  ],
+  "medians": {
+    "disk": 11.2988,
+    "summary-1": 1.7872,
+    "summary-16": 1.746,
+    "ram": 9.3662
+  },
+  "temporary_tree_removed": true
+}

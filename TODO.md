@@ -1,11 +1,12 @@
 # Archivist development queue
 
-**3.0 Beta 1 · 22 December 2026** · [Campaign through RC 1](ROADMAP.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
+**3.0 Beta 1 · 23 December 2026** · [Campaign through RC 1](ROADMAP.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
 Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. Development builds use [3.0.0 alpha with the Git revision](docs/guides/installation.md#identify-a-development-build).
 
 ## What works on dev
 
+- [Nested residuals and interrupted project saves](docs/validation/3.0-alpha-working-data.md#sparse-trees-and-project-interruption) cover the eight-terabyte logical fixture, sizing correction, forced process exits and independent recovery. Continue qualifying checkpoints and real storage limits.
 - [Working mode and forecast measurements](docs/validation/3.0-alpha-working-data.md) cover one million real directory entries, two checked save policies and 66 paired builds. Full samples matched tested outputs. Six partial cases still missed 10%.
 - [Survey and planning controls](docs/guides/scan-options.md) include streaming live and recorded summaries, compressed reports, optional type counts, matching depth preferences, target flexibility and optional forecast caches.
 - [Working data trials](review/scale/retention.md) compare full project saves, in-memory copies and four preview depths. The same six default compression methods on five populations still miss a 10% individual target in some cases even with every byte sampled. Those trials predate the streaming summary. Automatic cleanup remains open.
@@ -23,7 +24,7 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 
 | Area | Finish and demonstrate |
 | --- | --- |
-| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning and later export. Measure process limits and interruption during temporary backup. Define recoverable checkpoints and safe local reclamation. Preserve scope, arbitrary edits and exact execution evidence. |
+| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning and later export. Measure process limits and repeat the forced exits at actual space and backup boundaries. Define recoverable checkpoints and safe local reclamation. Preserve scope, arbitrary edits and exact execution evidence. |
 | Inventory and resources | Extend the generated million-entry trials and real directory controls to larger mixed populations with repeatable timings. Measure transient cost of packing drafts and the remaining full-walk overhead. Extend the [hybrid observation trials](review/scale/observations.md) to deep mixed shapes and reverse filename lookup. Compare a bounded decoded cache against the indexed store and an independent expanded list. Budget journal, scratch, concurrent projects, reserve and recovery from full storage. |
 | Scan and source lifetime | Reproduce the reported terabyte failure with software controls. Extend checked long opens to complete enumeration and restoration. Report gaps, read budgets, cancellation latency, actual last source access and when disconnection is possible. Keep source disposal outside this decision. |
 | Planner and layout | Complete locks, inheritance and exceptions, split, merge, whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Measure tail errors separately for small and repetitive files. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |
