@@ -56,7 +56,7 @@ def main():
     corpus = revision(args.corpus)
     sys.path.insert(0, str(checkout))
     from scripts import benchmark_projection as bench
-    from archivist import sampling
+    from archivist import planning, sampling
 
     bench.LIMIT = 32 * 1024**2
     print(
@@ -87,7 +87,15 @@ def main():
             with tempfile.TemporaryDirectory() as base, mock.patch.object(
                 sampling, "_measure", counted
             ):
-                result = bench.measure(Path(base).resolve(), name, files, codec)
+                # The production namespace includes a random scan suffix. Hold that suffix
+                # fixed across the pair to isolate encoder and estimator differences.
+                namespace = planning.namespace
+
+                def fixed(source, snapshot):
+                    return namespace(source, snapshot[:-8] + "fedc1234")
+
+                with mock.patch.object(planning, "namespace", fixed):
+                    result = bench.measure(Path(base).resolve(), name, files, codec)
                 result.update(
                     input_digest=check.hexdigest(),
                     roundtrips=len(calls),

@@ -1047,11 +1047,12 @@ class Application:
                 "sources": sources,
             }
         if action == "package":
-            s.need("plans", a["plan_id"])
+            plan = s.need("plans", a["plan_id"])
             row = s.one(
                 "SELECT * FROM packages WHERE plan_id=? AND id=?", (a["plan_id"], a["package_id"])
             )
             require(row is not None, "NOT_FOUND", "Package not found", package_id=a["package_id"])
+            planning.Policy(**json.loads(plan["policy"])).validate().describe_groups([row])
             return row
         if action == "plan_diff":
             return catalogue.diff_plans(
