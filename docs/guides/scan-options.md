@@ -44,11 +44,27 @@ executable membership. To edit a plan later, retain an exact scan.
 Choose **Source → Plan in RAM** to assemble one exact observation and one
 automatic or custom plan. This uses the same directory planner and checks
 as a disk project. It never reads file contents. The desktop starts with
-**Keep in RAM to replan or save later** selected. Reopen **Plan in RAM**
-to see your current result. **Adjust grouping** adds another proposal without
-rescanning. **Survey RAM scan** reports to any detail depth. **Save project**
-keeps the scan and every proposal in a checked compressed file. The save does
-not close the RAM project. Discard it explicitly before switching projects.
+**After planning → Keep in RAM** selected.
+
+| Choice | What you can do afterwards |
+| --- | --- |
+| Keep in RAM | Return from any view with the RAM button. **Adjust grouping** adds a proposal offline. **Survey RAM scan** reports to any depth. |
+| Save to disk and close | Choose a new file first. Review the write, then create the compressed project and close the in-memory database. |
+| Preview once and discard | Look at the results once. Only the job record and its preview remain. To replan or make a project file you must scan again. |
+
+**Workspace on disk** identifies the control directory that holds job history
+and ordinary scans. A separate **RAM · Unsaved** button appears for the live
+in-memory project. After **Save project** it reads **RAM · Copy saved**.
+This records a checked save at that time. Replanning changes the button back
+to **Unsaved**. Earlier files stay unchanged. A new save includes the scan
+and every proposal. Closing a report or a tab leaves that project in the service.
+
+Use **Import copy** from the saved result, or **File → Import workspace**,
+to prepare a new disk workspace. Verify the input and choose a new directory.
+If the saved project is still in memory, you can close it when reviewing the
+imported workspace. Opening the directory takes a separate approval. Reconnect
+the source before building. The project file contains metadata and plans.
+Keep the original files until you have built and verified an independent copy.
 
 There is one retained project per local service or interactive shell. An
 unsaved project is lost if the service stops or crashes. The desktop keeps
@@ -113,8 +129,10 @@ without silently switching to disk scratch. The checked compressed output
 and control history still use disk. The OS may page memory to disk. For a
 retained project, keep the service open after a save refusal. Free memory
 or uncheck **Use extra RAM**, then review the save again. You can return
-to the current project from **Source → Plan in RAM** in the same service.
-Closing the service discards unsaved work.
+to the current project using the RAM button in the same service.
+The desktop refuses **Quit service** with unsaved work. A forced stop or
+a crash can still lose it. **Discard RAM project** closes the current
+in-memory project without removing saved copies or history.
 
 ## Exact scan options
 

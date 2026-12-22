@@ -1,5 +1,20 @@
 # GUI connection and job recovery
 
+## Check what is happening
+
+- **Service running** means the current local service has answered. **Records stale** means some durable records could not be refreshed.
+- **Activity** opens Jobs. During a copy, the step bar follows the current object. A separate count tracks completed packages where available. Neither a full step bar nor a successful write establishes readback. Check the recorded outcome.
+- **Activity unknown** means the page cannot confirm what is running. Wait for reconnection. Check the job ID and its state before doing anything that could repeat work.
+- **Refresh evidence** reads an updated set of attempts and events. The detail heading follows live changes while the previous evidence stays in place for reading.
+- **Service stopped** appears after this tab receives confirmation of a requested shutdown. A different tab may only know that contact was lost. Closing a tab leaves the local service running.
+
+A [RAM project](scan-options.md#try-a-plan-in-ram) is shared by tabs of the
+same local service. Save it before quitting. The control directory and the
+RAM project have independent lifetimes. Reopening a tab can recover a live
+project, but restarting the service requires a saved copy.
+
+## How recovery works
+
 The Jobs page follows durable job IDs independently of its bounded history page.
 Polling updates existing controls; keyboard focus, open details and scroll are
 retained while their records remain visible. Older completed history can be

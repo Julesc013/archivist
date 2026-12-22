@@ -10,6 +10,10 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Show the disk workspace, RAM save state and service connection across desktop views. Choose between a durable scan, in-memory planning and a folder survey. Open a saved copy through a reviewed import.
+- Protect unsaved RAM projects from normal desktop shutdown, including requests from another tab. Flag superseded previews and preserve newer drafts when earlier plans finish.
+- Follow copy progress and live job state without replacing the evidence being read. Keep pause and cancellation within reach in narrow windows. Label lost contact separately from confirmed shutdown.
+
 - Save a RAM project through approved scratch when the initial image allocation fails. Keep strict memory-only saves in RAM and let the operator retry a retained project after a refusal.
 - Accept the actual depth, memory and checkbox values during desktop review of compressed summaries and RAM project saves. Keep retained-session actions in the current process when showing command details.
 

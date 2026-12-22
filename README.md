@@ -89,8 +89,10 @@ covers the changing interface, remaining gaps and test scope.
 
 Use [the complete quickstart](docs/guides/quickstart.md) or the screenshot tutorial
 included in each applicable [release](https://github.com/Julesc013/archivist/releases).
-Closing the GUI tab does not stop the local service or cancel work; use **File →
-Quit service** when finished.
+The top bar identifies the disk workspace and any open
+[RAM project](docs/guides/scan-options.md#try-a-plan-in-ram). Open **Activity**
+to check a running copy or review its outcome. Closing the browser tab leaves
+the service running. Save or discard unsaved RAM changes before **File → Quit service**.
 
 ### The same workflow using the CLI
 

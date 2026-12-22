@@ -6,6 +6,8 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Desktop continuity](docs/validation/3.0-alpha-desktop.md) covers the storage and service indicators, explicit exit decisions, two-tab project changes, a reviewed import and a real copy across interrupted browser delivery. Repeat the constraints on native launchers, assistive technology and broader interruption cases.
+
 - [Memory pressure and file access](docs/validation/3.0-alpha-working-data.md#saving-under-memory-pressure) cover the two failed allocations and separate listing from opening original data. Automatic saves can use approved scratch. Strict saves stay in memory.
 - [Grouping and compression controls](docs/validation/3.0-alpha-fit.md) measure merge thresholds over sparse trees from 0.5 to 10 TB and a table of extension, codec and level across changing content. Desktop reviews now accept depth, RAM and scratch choices. Keep session operations local.
 

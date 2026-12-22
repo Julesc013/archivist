@@ -1,6 +1,6 @@
 # Archivist 3.0 Beta 1 implementation handoff
 
-**22 December 2026 · Implementation in progress on dev**
+**23 December 2026 · Implementation in progress on dev**
 
 Start with [schema 9 and the conversion baseline](../../validation/3.0-beta.1-conversion.md). Partial sets from several locations on the same input plan now support [streaming splits, moves and merges](../../guides/quickstart.md#re-encode-a-verified-set-on-dev). See the [desktop and recovery rehearsal](../../validation/3.0-beta.1-location-merge.md). Extend this to distinct parent plans and metadata profiles. Handle merges needing more than four live decoders with explicit scratch and read budgets. Preserve the rejection of missing inputs and the independent readback of every new package.
 
@@ -14,6 +14,17 @@ Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [
 - **One theme button.** Follow the system on open and while no override exists. Fall back to light. Each press immediately selects the opposite light/dark appearance, including by keyboard. Label the button with the action. Keep the choice in the current session and return to system at next launch. Change semantic CSS variables only. No dialog, settings write, form reconstruction or change to an active job. Keep colour, spacing and breakpoint values separate so later changes need no business logic.
 - **Portable first.** Extract once, open the platform GUI launcher, land on Sources. No terminal input, shell, project wizard or default workspace confirmation. Existing work is reachable from the project control and Jobs. Recover and external inspection are always reachable. A CLI user can run an individual command, a shell or the optional `ui` alias. Each client enters the same application independently. Preserve the existing portable runtime checks and actionable dependency errors. An installer, self-contained runtime and machine-wide configuration are separate decisions.
 - **Compatibility begins at 3.0 stable.** Break pre-3.0 interfaces where it simplifies the product. Preserve published artifacts and old readers separately. The 3.x series must honour every published stable 3.x contract.
+
+## Desktop state
+
+Use [the desktop continuity checks](../../validation/3.0-alpha-desktop.md)
+when changing retained projects, job reporting or shutdown. Keep the ordinary
+workspace on disk by default, retain the last in-memory proposal until the
+user closes it, and treat saved copies as explicit exports. Keep controls
+reachable during long operations. A connection failure cannot establish a
+terminal job state. Keep the evidence snapshot stable during live updates.
+Next exercise delayed acknowledgements across multiple windows, disk exhaustion
+during export, native accessibility and abrupt service loss.
 
 ## Working data review
 

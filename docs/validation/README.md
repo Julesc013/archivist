@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Desktop continuity and real copy progress](3.0-alpha-desktop.md) records the RAM, service and job transitions checked with Chromium.
+
 - [Group sizes and extension-based forecasts](3.0-alpha-fit.md) compares 50 offline plans and a three-axis table with sampled and verified archive lengths.
 - [RAM planning, depth exports and complete sample trials](3.0-alpha-working-data.md) compares a million mounted files, paired snapshot storage and 66 archive forecasts.
 
