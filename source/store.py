@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+from contextlib import contextmanager, closing
 import os
 import sqlite3
 import sys
@@ -10,7 +11,7 @@ from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
-from . import node_schema, owner_schema, workspace_access
+from . import node_schema, owner_schema, recovery, workspace_access
 from .schema import (
     EXTRA_SCHEMA,
     MEMBERS_VIEW,
@@ -106,6 +107,45 @@ def remember_workspace(path):
 
 
 class Store:
+    memory_limit = None
+
+    @classmethod
+    def in_memory(cls, limit):
+        """Private project for one exact planning run. Never acquire a disk role."""
+        require_runtime()
+        require(
+            type(limit) is int and 1024**2 <= limit <= 8 * 1024**3,
+            "RAM_LIMIT",
+            "Allow 1 MiB to 8 GiB per SQLite database",
+        )
+        store = cls.__new__(cls)
+        store.root = None
+        store.memory_limit = limit
+        store.db = sqlite3.connect(":memory:")
+        store._configure(True, False, 0)
+        return store
+
+    def _bound_memory(self, db):
+        page = db.execute("PRAGMA page_size").fetchone()[0]
+        limit = self.memory_limit // page
+        require(
+            db.execute("PRAGMA max_page_count=" + str(limit)).fetchone()[0] == limit
+            and not db.execute("PRAGMA database_list").fetchone()[2],
+            "RAM_LIMIT",
+            "SQLite could not confirm the private page bound",
+        )
+
+    @contextmanager
+    def temporary_database(self, prefix):
+        if self.memory_limit is None:
+            with recovery.temporary_database(prefix) as db:
+                yield db
+        else:
+            with closing(sqlite3.connect(":memory:")) as db:
+                configure_sqlite(db)
+                self._bound_memory(db)
+                yield db
+
     def __init__(
         self,
         workspace: str | Path,
@@ -138,9 +178,14 @@ class Store:
         require(not new or create, "WORKSPACE_MISSING", "Workspace database not found")
         require(not path.is_symlink(), "DATABASE_LINK", "Database cannot be a symbolic link")
         self.db = sqlite3.connect(path, timeout=busy_timeout / 1000)
+        self._configure(new, migrate, busy_timeout)
+
+    def _configure(self, new, migrate, busy_timeout):
         try:
             self.db.row_factory = sqlite3.Row
             configure_sqlite(self.db)
+            if self.memory_limit is not None:
+                self._bound_memory(self.db)
             self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
             self.db.execute("PRAGMA temp_store=MEMORY")
             self.db.execute("PRAGMA cache_size=-8192")
@@ -181,7 +226,7 @@ class Store:
             self.db.execute(owner_schema.VIEW)
             self.db.execute(RANGES_VIEW)
             self.db.execute(MEMBERS_VIEW)
-            wanted_mode = workspace_journal_mode()
+            wanted_mode = "memory" if self.memory_limit is not None else workspace_journal_mode()
             mode = self.db.execute("PRAGMA journal_mode").fetchone()
             if not mode or str(mode[0]).lower() != wanted_mode:
                 mode = self.db.execute("PRAGMA journal_mode=" + wanted_mode).fetchone()

@@ -2036,6 +2036,7 @@ function issueList(errors, issues) {
 }
 $('new-scan').onclick = safe(() => newScan());
 $('survey-source').onclick = safe(() => newSurvey());
+$('trial-source').onclick = safe(() => newPlan(null, true));
 $('rescan-source').onclick = safe(() => {
     if (!S.scanRecord || S.scanRecord.id !== S.scan || !S.scanRecord.source_id || !S.scanRecord.root) throw new Error('Select a recorded source observation before rescanning.');
     newScan(null, Object.assign({}, S.scanRecord));
@@ -2208,9 +2209,9 @@ function depthSlider(control, title, zero, changed) {
     return box;
 }
 
-function newPlan(suggestion = null) {
-    const workspace = workspaceVersion, eligible = eligibleScans();
-    if (!eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
+function newPlan(suggestion = null, temporary = false) {
+    const workspace = workspaceVersion, eligible = temporary ? [] : eligibleScans();
+    if (!temporary && !eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
     const chosen = el('div', undefined, 'object-checks'), checks = [];
     for (const scan of eligible) {
         const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
@@ -2260,8 +2261,13 @@ function newPlan(suggestion = null) {
         if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
         return value;
     }
-    const selection = el('details'); selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
-    selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
+    const selection = el('details');
+    const trial = temporary ? trialControls() : null;
+    if (trial) mix.input.checked = false;
+    else {
+        selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
+        selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
+    }
     function selectedPolicy() {
         const extra = {};
         if (slack.input.validity && slack.input.validity.badInput) throw new Error('Enter a whole target flexibility percentage or leave it blank.');
@@ -2273,18 +2279,20 @@ function newPlan(suggestion = null) {
         return Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
     }
     advanced.append(heuristic, mix.label, el('small', 'Off saves space. Forecasts can rebuild type totals from the saved names without opening source files.', 'muted'));
-    taskPage('Create directory-first plan', [selection, label.label, row, fit, groupBox, encoding.panel, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], 'Create plan', async () => {
+    taskPage(trial ? 'Plan in RAM' : 'Create directory-first plan', [trial ? trial.panel : selection, label.label, row, fit, groupBox, encoding.panel, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], trial ? 'Continue' : 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
         const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
-        if (!snapshots.length) throw new Error('Select at least one completed scan.');
+        if (!trial && !snapshots.length) throw new Error('Select at least one completed scan.');
         const policy = selectedPolicy();
         if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > 524288) throw new Error('Grouping depth must be a whole number from 0 to 524288.');
         if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
         if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
+        if (trial) return trial.start(label.input.value, policy);
         const args = { snapshots, label: label.input.value, policy };
         await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '. ' + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
     });
+    if (trial) return trial.inspect(() => [label.input.value, selectedPolicy()]);
     setDialogOperation('plan', () => ({ snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id), label: label.input.value, policy: selectedPolicy() }));
 }
 

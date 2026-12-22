@@ -126,7 +126,8 @@ class Policy:
             "Compression level outside supported range",
         )
         require(
-            0 <= self.text_fraction <= 1
+            type(self.text_fraction) in (int, float)
+            and 0 <= self.text_fraction <= 1
             and type(self.outer_depth) is int
             and 0 <= self.outer_depth <= 32
             and type(self.group_depth) is int
@@ -838,12 +839,23 @@ def finalize(
     }
 
 
-def create_plan(store, snapshots, progress, label="Archive plan", policy=None):
+def resolve_policy(policy):
+    require(
+        policy is None
+        or isinstance(policy, dict)
+        and set(policy) <= set(Policy.__dataclass_fields__),
+        "POLICY_OPTIONS",
+        "Unknown planning option",
+    )
     values = dict(policy or {})
     values["codec"], values["level"] = compression.recipe(
         values.get("codec", Policy.codec), values.get("level")
     )
-    policy = Policy(**values).validate()
+    return Policy(**values).validate()
+
+
+def create_plan(store, snapshots, progress, label="Archive plan", policy=None):
+    policy = resolve_policy(policy)
     try:
         planner = Planner(store, policy, progress, label, snapshots)
         progress.phase("Plan directories", None, "directories")

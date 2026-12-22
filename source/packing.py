@@ -164,7 +164,7 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
     threshold = policy.merge_below or policy.minimum
     if not threshold:
         return
-    with recovery.temporary_database("archivist-groups-") as db:
+    with store.temporary_database("archivist-groups-") as db:
         db.row_factory = sqlite3.Row
         db.executescript("""
             CREATE TABLE units(id TEXT PRIMARY KEY,anchor TEXT,parent TEXT,codec TEXT,level INTEGER,size INTEGER,cost INTEGER,members INTEGER);

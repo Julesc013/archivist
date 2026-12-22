@@ -86,6 +86,50 @@ def index_options(parser):
         )
 
 
+def plan_options(s):
+    s.add_argument("--minimum", type=bytes_value)
+    s.add_argument("--target", type=bytes_value)
+    s.add_argument("--maximum", type=bytes_value)
+    s.add_argument(
+        "--codec",
+        choices=list(compression.PROFILES),
+        help="New workspace default is PAX + Zstandard. Choose none for plain TAR.",
+    )
+    s.add_argument(
+        "--level",
+        type=int,
+        help="0 stores uncompressed. Zstandard 1–22 (default 3, 20–22 use extra memory), gzip, XZ, 7z LZMA2 and ZIP Deflate 1–9 (default 6), bzip2 1–9 (default 9).",
+    )
+    s.add_argument(
+        "--tar-format",
+        choices=("pax", "ustar", "gnu"),
+        help="Header format of TAR file payloads (default pax). GNU and USTAR store seconds, with nanoseconds in the recovery manifest. Directory metadata stays PAX.",
+    )
+    s.add_argument(
+        "--outer-depth", type=int, help="Folder levels outside packages (0–32, default 4)"
+    )
+    s.add_argument(
+        "--group-depth",
+        type=lambda value: 0 if value.lower() == "auto" else int(value),
+        help="Prefer intact subtrees this many folders below the root (auto or 0 = automatic)",
+    )
+    s.add_argument(
+        "--target-slack",
+        type=int,
+        metavar="PERCENT",
+        help="Allow 0–100 percent above target for automatic grouping, capped by maximum. Omit to favour whole folders up to maximum.",
+    )
+    s.add_argument(
+        "--no-cache-mix",
+        dest="cache_mix",
+        action="store_false",
+        default=None,
+        help="Skip storing reusable file type totals for this plan",
+    )
+    s.add_argument("--keep-whole", type=bytes_value)
+    s.add_argument("--merge-below", type=bytes_value)
+
+
 def detail_depth(value):
     return "all" if value.lower() == "all" else int(value)
 
@@ -383,47 +427,32 @@ def parser():
         type=bytes_value,
         help="Stop at this much free control space, e.g. 25GB",
     )
-    s.add_argument("--minimum", type=bytes_value)
-    s.add_argument("--target", type=bytes_value)
-    s.add_argument("--maximum", type=bytes_value)
+    plan_options(s)
+    s = sub.add_parser(
+        "ram-plan", help="Scan and plan once in RAM. Save a compressed project only on request."
+    )
+    s.add_argument("root")
+    s.add_argument("--label", default="Archive plan")
     s.add_argument(
-        "--codec",
-        choices=list(compression.PROFILES),
-        help="New workspace default is PAX + Zstandard. Choose none for plain TAR.",
+        "--ram-budget",
+        type=bytes_value,
+        default=argparse.SUPPRESS,
+        help="Per database page budget, default 256 MiB. Other process memory is additional.",
     )
     s.add_argument(
-        "--level",
-        type=int,
-        help="0 stores uncompressed. Zstandard 1–22 (default 3, 20–22 use extra memory), gzip, XZ, 7z LZMA2 and ZIP Deflate 1–9 (default 6), bzip2 1–9 (default 9).",
+        "--queue-bytes",
+        type=bytes_value,
+        default=argparse.SUPPRESS,
+        help="Path queue budget, default 16 MiB",
     )
+    s.add_argument("--cross-mounts", action="store_true")
     s.add_argument(
-        "--tar-format",
-        choices=("pax", "ustar", "gnu"),
-        help="Header format of TAR file payloads (default pax). GNU and USTAR store seconds, with nanoseconds in the recovery manifest. Directory metadata stays PAX.",
+        "--output",
+        default=argparse.SUPPRESS,
+        help="Save this scan and plan to a new .ap20 file via a reviewed control workspace",
     )
-    s.add_argument(
-        "--outer-depth", type=int, help="Folder levels outside packages (0–32, default 4)"
-    )
-    s.add_argument(
-        "--group-depth",
-        type=lambda value: 0 if value.lower() == "auto" else int(value),
-        help="Prefer intact subtrees this many folders below the root (auto or 0 = automatic)",
-    )
-    s.add_argument(
-        "--target-slack",
-        type=int,
-        metavar="PERCENT",
-        help="Allow 0–100 percent above target for automatic grouping, capped by maximum. Omit to favour whole folders up to maximum.",
-    )
-    s.add_argument(
-        "--no-cache-mix",
-        dest="cache_mix",
-        action="store_false",
-        default=None,
-        help="Skip storing reusable file type totals for this plan",
-    )
-    s.add_argument("--keep-whole", type=bytes_value)
-    s.add_argument("--merge-below", type=bytes_value)
+    plan_options(s)
+    s.set_defaults(cache_mix=False)
     s = sub.add_parser("packages")
     s.add_argument("plan_id")
     s.add_argument("--limit", type=int, default=100)
@@ -989,6 +1018,55 @@ def parser():
 def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
+        return
+    if isinstance(value, dict) and value.get("format") == "ArchivistTrial/1":
+        counts = value["plan"]["counts"]
+        print(
+            value["state"],
+            "·",
+            counts["files"],
+            "files ·",
+            counts["packages"],
+            "packages ·",
+            counts["logical_bytes"],
+            "logical bytes",
+        )
+        print(
+            "Budgeted archive bytes",
+            value["planning_bytes"],
+            "· SQLite bytes",
+            value["database_bytes"],
+        )
+        print(
+            "Source errors",
+            counts["source_errors"],
+            "· exclusions",
+            counts["excluded_observations"],
+            "· blocked packages",
+            counts["blocked_packages"],
+        )
+        if value["saved"]:
+            print(
+                "Checked",
+                ascii(value["export"]["path"]),
+                "·",
+                value["export"]["bytes"],
+                "bytes · SHA-256",
+                value["export"]["sha256"],
+            )
+        else:
+            print("Preview only. This RAM project has been discarded.")
+        for row in value["packages"]:
+            print(
+                row["kind"],
+                ascii(row["anchor"]),
+                row["file_count"],
+                "files",
+                row["estimated_bytes"],
+                "budgeted bytes",
+            )
+        if value["truncated"]:
+            print("Showing the largest groups that fit in the preview.")
         return
     if isinstance(value, dict) and value.get("format") == "ArchivistSummary/1":
         totals = value["totals"]
@@ -1607,7 +1685,26 @@ def execute(argv, *, session_app=None):
         result = forecast.evaluate(None, args)
         print_result(result, global_args.json)
         return result
-    if command == "survey":
+    if command in ("plan", "ram-plan"):
+        names = (
+            "minimum",
+            "target",
+            "maximum",
+            "codec",
+            "level",
+            "tar_format",
+            "outer_depth",
+            "group_depth",
+            "target_slack",
+            "cache_mix",
+            "keep_whole",
+            "merge_below",
+        )
+        args["policy"] = {
+            key: value for key, value in ((k, args.pop(k)) for k in names) if value is not None
+        }
+    if command in ("survey", "ram-plan"):
+        is_trial = command == "ram-plan"
         if "root" in args and global_args.workspace is not None:
             from .util import disjoint, no_links
 
@@ -1620,14 +1717,17 @@ def execute(argv, *, session_app=None):
                 "Choose a control workspace outside the source",
             )
         if "output" in args:
-            command = "export_inventory"
+            command = "export" if is_trial else "export_inventory"
         elif "root" in args and session_app is None and global_args.workspace is None:
             from .application import Application
 
             with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
-                result = Application.survey_source(args, progress)
+                run = Application.trial_plan if is_trial else Application.survey_source
+                result = run(args, progress)
             print_result(result, global_args.json)
             return result
+        elif is_trial:
+            command = "ram_plan"
     if command == "doctor":
         from .application import diagnose_runtime
 
@@ -1845,25 +1945,7 @@ def execute(argv, *, session_app=None):
                     **({} if reset_all else {"keys": args["keys"]}),
                 }
                 command = "settings_reset"
-    if command == "plan":
-        names = (
-            "minimum",
-            "target",
-            "maximum",
-            "codec",
-            "level",
-            "tar_format",
-            "outer_depth",
-            "group_depth",
-            "target_slack",
-            "cache_mix",
-            "keep_whole",
-            "merge_below",
-        )
-        args["policy"] = {
-            key: value for key, value in ((k, args.pop(k)) for k in names) if value is not None
-        }
-    elif command == "package-selection":
+    if command == "package-selection":
         args["criteria"] = {
             key: value
             for key, value in (

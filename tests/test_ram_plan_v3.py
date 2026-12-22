@@ -1,0 +1,174 @@
+"""Parity, limits and authority boundaries for disposable exact plans."""
+
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import sqlite3
+from unittest import mock
+import zipfile
+
+from approval_helpers import approved_call, approved_arguments, reviewed_app, reviewed_restore
+from test_core import Fixture
+from archivist import cli, evidence, inventory, recovery, trial
+from archivist.progress import Progress
+from archivist.store import Store
+from archivist.util import Problem
+
+
+class RamPlanTests(Fixture):
+    def request(self):
+        for name in ("doc/a.txt", "doc/b.txt", "series/2026/clip.mkv", "loose.csv"):
+            self.file(name, name.encode() * 2048)
+        (self.source / "empty").mkdir()
+        return dict(
+            root=str(self.source),
+            policy=dict(
+                minimum=30000,
+                target=60000,
+                maximum=120000,
+                group_depth=1,
+                outer_depth=1,
+                target_slack=10,
+                codec="none",
+                cache_mix=False,
+            ),
+        )
+
+    def test_offline_preview_matches_durable_scan_and_package_boundaries(self):
+        args = self.request()
+        with mock.patch.object(inventory, "FOLD_BATCH", 1), mock.patch.object(
+            recovery, "temporary_database", side_effect=AssertionError
+        ), mock.patch.object(inventory, "regular_source", side_effect=AssertionError):
+            run = self.app.call("ram_plan", args)
+        self.assertFalse(run["saved"])
+        self.assertEqual(self.app.call("scans"), [])
+        self.assertEqual(self.app.call("plans"), [])
+        scan = self.scan(cache_extensions=False)
+        self.assertEqual(run["scan"]["fingerprint"], scan["fingerprint"])
+        plan = self.plan(scan["snapshot_id"], **args["policy"])
+        self.assertEqual(run["plan"]["counts"], plan["counts"])
+        rows = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+
+        def project(row):
+            return [row[k] for k in ("kind", "anchor", "file_count", "estimated_bytes", "codec")]
+
+        self.assertCountEqual(list(map(project, rows)), list(map(project, run["packages"])))
+        self.assertEqual(run["planning_bytes"], sum(row["estimated_bytes"] for row in rows))
+        self.assertEqual(run["payload_bytes_read"], 0)
+
+    def test_cli_uses_only_private_connections_and_never_creates_a_workspace(self):
+        args = self.request()
+        stream = io.StringIO()
+        connect = sqlite3.connect
+
+        def memory(name, *pos, **kwargs):
+            self.assertEqual(name, ":memory:")
+            return connect(name, *pos, **kwargs)
+
+        with mock.patch.object(sqlite3, "connect", side_effect=memory), redirect_stdout(stream):
+            cli.execute(
+                [
+                    "ram-plan",
+                    args["root"],
+                    "--quiet",
+                    "--json",
+                    "--group-depth",
+                    "auto",
+                    "--ram-budget",
+                    "8MiB",
+                    "--target-slack",
+                    "0",
+                    "--no-cache-mix",
+                ]
+            )
+        result = json.loads(stream.getvalue())
+        self.assertEqual(result["limit_per_database"], 8 * 1024**2)
+        self.assertEqual(result["grouping"]["target_slack"], 0)
+        self.assertTrue(result["plan"]["counts"]["exact_once"])
+        self.assertFalse(result["plan"]["policy"]["cache_mix"])
+
+    def test_save_only_this_plan_then_import_rebind_build_and_restore_without_project(self):
+        args = self.request()
+        self.plan()
+        dest = self.base / "trial.ap20"
+        saved = approved_call(self.app, "export", dict(args, output=str(dest)))
+        self.assertTrue(saved["saved"])
+        self.assertTrue(saved["export"]["readback"])
+        with zipfile.ZipFile(dest) as z:
+            self.assertEqual(set(z.namelist()), {"FORMAT.json", "workspace.sqlite"})
+            self.assertEqual(z.getinfo("workspace.sqlite").file_size, saved["database_bytes"])
+        other_root = self.base / "new-control"
+        approved_call(self.app, "import", dict(input=str(dest), output=str(other_root)))
+        other = reviewed_app(other_root)
+        self.assertEqual(len(other.call("plans")), 1)
+        self.assertEqual(other.call("plans")[0]["fingerprint"], saved["plan"]["fingerprint"])
+        plan_id = saved["plan"]["id"]
+        build = dict(plan_id=plan_id, output=str(self.base / "stage"))
+        with self.assertRaises(Problem) as e:
+            other.call("preflight_build", build)
+        self.assertEqual(e.exception.code, "SOURCE_UNBOUND")
+        approved_call(
+            other, "bind", dict(source_id=saved["scan"]["source_id"], root=str(self.source))
+        )
+        built = approved_call(other, "build", build)
+        namespace = other.call("packages", {"plan_id": plan_id})["sources"][0]["namespace"]
+        self.source.rename(self.base / "offline")
+        other_root.rename(self.base / "gone")
+        restored = self.base / "restored"
+        self.assertEqual(
+            reviewed_restore(Path(built["path"]), restored)["state"], "RESTORED_VERIFIED"
+        )
+        self.assertEqual((restored / namespace / "doc/a.txt").read_bytes(), b"doc/a.txt" * 2048)
+        self.assertTrue((restored / namespace / "empty").is_dir())
+
+    def test_limits_and_cancellation_never_spill(self):
+        args = self.request()
+        for limit in (True, 999, 9 * 1024**3, None):
+            self.assert_problem("RAM_LIMIT", "ram_plan", dict(args, ram_budget=limit))
+        self.assert_problem("RAM_OPTIONS", "ram_plan", dict(args, hash_files=True))
+        self.assert_problem("POLICY_OPTIONS", "ram_plan", dict(args, policy={"bad": 1}))
+        self.assert_problem("SOURCE_WORKSPACE", "ram_plan", dict(args, root=str(self.base)))
+        p = Progress()
+        p.cancelled.set()
+        with self.assertRaises(Problem) as error:
+            trial.run(None, args, p)
+        self.assertEqual(error.exception.code, "CANCELLED")
+        with Store.in_memory(1024**2) as store:
+            self.assertFalse(store.db.execute("PRAGMA database_list").fetchone()[2])
+            self.assertEqual(store.db.execute("PRAGMA temp_store").fetchone()[0], 2)
+            with store.temporary_database("scratch-") as db:
+                with self.assertRaises(sqlite3.OperationalError):
+                    db.execute("CREATE TABLE test AS SELECT zeroblob(2000000)")
+        # Exhaust the real main database during a scan, without a huge fixture.
+        with mock.patch.object(
+            inventory,
+            "scan_filesystem",
+            side_effect=lambda s, *a, **kw: s.db.execute(
+                "CREATE TABLE t AS SELECT zeroblob(2000000)"
+            ),
+        ):
+            self.assert_problem("RAM_LIMIT", "ram_plan", dict(args, ram_budget=1024**2))
+        for i in range(96):
+            (self.source / ("nested-long-folder-%d" % i)).mkdir()
+        with mock.patch.object(recovery, "temporary_file", side_effect=AssertionError):
+            self.assert_problem("SCAN_FRONTIER", "ram_plan", dict(args, queue_bytes=1024))
+
+    def test_approval_binds_source_and_bad_readback_does_not_publish(self):
+        args = self.request()
+        output = self.base / "output.ap20"
+        self.assert_problem(
+            "WRITE_TARGET_OVERLAP",
+            "preflight_export",
+            dict(args, output=str(self.source / "bad.ap20")),
+        )
+        args["output"] = str(output)
+        frozen = approved_arguments(self.app, "export", args)
+        old = self.source.rename(self.base / "old")
+        self.source.mkdir()
+        self.assert_problem("APPROVAL", "export", frozen)
+        self.source.rmdir()
+        old.rename(self.source)
+        with mock.patch.object(evidence.zipfile.ZipFile, "read", return_value=b"corrupt"):
+            self.assert_approved_problem("EXPORT_READBACK", "export", args)
+        self.assertFalse(output.exists())

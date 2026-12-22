@@ -64,6 +64,7 @@ from . import (
     staging,
     storage_capabilities,
     survey,
+    trial,
     workflow_review,
     volumes,
     write_access,
@@ -100,6 +101,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         *(operations.approval_action(name) for name in operations.PLAN_CHANGES),
         "scans",
         "survey",
+        "ram_plan",
         "scan_diff",
         "browse",
         "types",
@@ -260,6 +262,7 @@ HEAVY_READ_ACTIONS = frozenset(
         "preflight_batch_copy",
         "package_selection",
         "survey",
+        "ram_plan",
         "scan_diff",
         "staging_allocate",
         "preflight_staging_build",
@@ -656,7 +659,7 @@ class Application:
                                     execution["_checked_source"] = raw["source_identity"]
                                 if action == "compare_source":
                                     execution = {"review": raw}
-                                if action == "export_inventory" and "root" in execution:
+                                if action in ("export_inventory", "export") and "root" in execution:
                                     execution["_checked_source"] = raw["source_identity"]
                                 if action == "sealed_copy_manifest":
                                     execution["_checked_closure"] = raw["closure"]
@@ -742,7 +745,13 @@ class Application:
     def survey_source(args, progress):
         return survey.run(None, args, progress)
 
+    @staticmethod
+    def trial_plan(args, progress):
+        return trial.run(None, args, progress)
+
     def _read(self, s, action, a, p):
+        if action == "ram_plan":
+            return trial.run(s, a, p)
         if action == "survey":
             return survey.run(s, a, p)
         if action == "archive_open":
@@ -1615,6 +1624,14 @@ class Application:
             self.restore_boundaries(s, Path(review["session"]))
             return collection_restore.restore(progress=p, **a)
         if action == "export":
+            if "root" in a:
+                return trial.run(
+                    s,
+                    {k: v for k, v in a.items() if k not in ("output", "_checked_source")},
+                    p,
+                    output=a["output"],
+                    checked_source=a["_checked_source"],
+                )
             return evidence.export_workspace(s, a["output"], p)
         if action == "import":
             return evidence.import_workspace(a["input"], a["output"], p)

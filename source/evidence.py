@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import gzip
 import hashlib
 import json
@@ -143,19 +144,24 @@ def check_database(db):
         )
 
 
-def export_workspace(store, output, progress):
-    source_media.require_transfer_supported(store.root)
-    output = no_links(Path(output), missing_ok=True)
-    require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
-    for src in store.rows("SELECT root FROM sources"):
-        require(
-            disjoint(Path(src["root"]), output),
-            "EXPORT_SOURCE",
-            "Evidence export must not be written inside any recorded source, including an offline source",
+@contextmanager
+def _export_image(store, progress):
+    """Keep small private images in memory. Stream larger backups from approved scratch."""
+    if store.root is None and callable(getattr(store.db, "serialize", None)):
+        length = (
+            store.db.execute("PRAGMA page_size").fetchone()[0]
+            * store.db.execute("PRAGMA page_count").fetchone()[0]
         )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    progress.phase("Export evidence", None, "pages")
-    temp = output.with_name("." + output.name + ".partial-" + uid("export"))
+        if length <= 64 * 1024**2:
+            progress.check()
+            image = memoryview(store.db.serialize())
+            require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
+            yield (
+                length,
+                hashlib.sha256(image).hexdigest(),
+                (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
+            )
+            return
     with tempfile.TemporaryDirectory(
         prefix=".ap20-export-", dir=recovery.scratch_directory()
     ) as td:
@@ -177,13 +183,31 @@ def export_workspace(store, output, progress):
                 target.close()
             except sqlite3.Error:
                 pass
+        with dbpath.open("rb") as source:
+            yield dbpath.stat().st_size, hash_file(dbpath), iter(lambda: source.read(1024**2), b"")
+
+
+def export_workspace(store, output, progress, *, control_root=None):
+    source_media.require_transfer_supported(store.root if control_root is None else control_root)
+    output = no_links(Path(output), missing_ok=True)
+    require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
+    for src in store.rows("SELECT root FROM sources"):
+        require(
+            disjoint(Path(src["root"]), output),
+            "EXPORT_SOURCE",
+            "Evidence export must not be written inside any recorded source, including an offline source",
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    progress.phase("Export evidence", None, "pages")
+    temp = output.with_name("." + output.name + ".partial-" + uid("export"))
+    with _export_image(store, progress) as (length, digest, chunks):
         metadata = {
             "format": "AP20Workspace/" + str(SCHEMA_VERSION),
             "workspace_schema": SCHEMA_VERSION,
             "created": now(),
             "database": "workspace.sqlite",
-            "bytes": dbpath.stat().st_size,
-            "sha256": hash_file(dbpath),
+            "bytes": length,
+            "sha256": digest,
             "contains_payload": False,
             "contains_reusable_approvals": False,
             "description": "Observations, plans and operation history; no source files or built archives",
@@ -193,13 +217,33 @@ def export_workspace(store, output, progress):
             temp, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True
         ) as z:
             z.writestr("FORMAT.json", canonical(metadata) + b"\n")
-            with z.open("workspace.sqlite", "w", force_zip64=True) as out, dbpath.open("rb") as inp:
-                while block := inp.read(1024 * 1024):
+            with z.open("workspace.sqlite", "w", force_zip64=True) as out:
+                for block in chunks:
                     progress.check()
                     out.write(block)
                     progress.advance(len(block))
         with temp.open("r+b") as stream:
             os.fsync(stream.fileno())
+        progress.phase("Check compressed project", length, "bytes")
+        actual = hashlib.sha256()
+        with zipfile.ZipFile(temp) as archive:
+            require(
+                archive.read("FORMAT.json") == canonical(metadata) + b"\n"
+                and archive.getinfo("workspace.sqlite").file_size == length,
+                "EXPORT_READBACK",
+                "Project descriptor or length differs",
+            )
+            with archive.open("workspace.sqlite") as saved:
+                while block := saved.read(1024**2):
+                    progress.check()
+                    actual.update(block)
+                    progress.advance(len(block))
+        require(
+            actual.hexdigest() == digest,
+            "EXPORT_READBACK",
+            "Saved project differs from the database",
+        )
+        progress.check()
         require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
         publish_new(temp, output)
         fsync_dir(output.parent)
@@ -207,6 +251,7 @@ def export_workspace(store, output, progress):
         "path": str(output),
         "bytes": output.stat().st_size,
         "sha256": hash_file(output),
+        "readback": True,
         "format": "AP20Workspace/" + str(SCHEMA_VERSION),
         "contains_payload": False,
     }

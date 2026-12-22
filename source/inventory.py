@@ -459,9 +459,10 @@ class InventoryBuilder:
                         yield ident, parent, name, folded
                     continue
                 if scratch is None:
-                    contexts.enter_context(recovery.scratch_scope(self.s.root))
+                    if self.s.root is not None:
+                        contexts.enter_context(recovery.scratch_scope(self.s.root))
                     scratch = contexts.enter_context(
-                        recovery.temporary_database("archivist-portability-")
+                        self.s.temporary_database("archivist-portability-")
                     )
                     contexts.enter_context(self.p.sqlite(scratch))
                     scratch.execute(
@@ -612,6 +613,7 @@ def scan_filesystem(
     *,
     cache_fingerprints=False,
     cache_extensions=False,
+    queue_bytes=None,
 ):
     root = no_links(Path(root))
     require(root.is_dir(), "SOURCE_DIR", "Source must be a directory")
@@ -632,7 +634,16 @@ def scan_filesystem(
     )
     try:
         return walk_filesystem(
-            b, root, store.root, DirectoryFrontier(store.root), progress, cross_mounts, hash_files
+            b,
+            root,
+            store.root,
+            DirectoryFrontier(store.root)
+            if queue_bytes is None
+            else DirectoryFrontier(store.root, queue_bytes),
+            progress,
+            cross_mounts,
+            hash_files,
+            show_paths=store.root is not None,
         )
     except BaseException as exc:
         b.failed(exc)

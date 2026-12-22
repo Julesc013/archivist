@@ -5,6 +5,16 @@
 [Working data](WorkingData.md) gives measurements, portability limits and the provider matrix.
 [Grouping](DirectoryPlans.md) describes the existing planner. [Queue](../../../TODO.md) records implementation status.
 
+## Development status
+
+The [operator guide](../../guides/scan-options.md) covers the live and offline
+summary, disk project, disposable exact trial and optional checked full save.
+The exact trial runs one scan and plan. It closes on completion. Interactive
+replanning of a retained private project, later save without a rerun, optional
+crash checkpoints and safe retirement of old durable projects remain open.
+The driver [working_modes.py](../../../review/scale/working_modes.py) compares
+five runs in fresh processes. Use a clean checkout and a disposable local parent.
+
 ## One walk, three uses
 
 | Use | Minimum evidence | Consequence |

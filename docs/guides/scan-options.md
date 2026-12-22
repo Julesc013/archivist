@@ -39,6 +39,37 @@ Summary exports require review and a new file outside the source and control
 workspace. An interrupted output may leave a partial file. A summary has no
 executable membership. To edit a plan later, retain an exact scan.
 
+## Try a plan in RAM
+
+Choose **Source → Plan in RAM** to assemble one exact observation and one
+automatic or custom plan. This uses the same directory planner and checks
+as a disk project. It never reads file contents. Choose the save path before
+starting. Without one, the preview survives but the private catalogue closes
+on completion, cancellation or failure. A crash loses unsaved work. Use the
+usual disk scan if you want to keep editing without rescanning.
+
+```sh
+python archivist.py ram-plan /mnt/source --group-depth auto --codec none --no-cache-mix
+python archivist.py --workspace /control ram-plan /mnt/source --output /exports/day.ap20 --ram-budget 512MiB --group-depth 4 --target 100GB --target-slack 10 --maximum 150GB
+python archivist.py --workspace /control import /exports/day.ap20 /projects/day
+```
+
+The first command opens no disk workspace. The second creates a new compressed
+project containing only this scan and plan. It leaves the control project and
+its operation history intact. The third imports into a new directory. Bind
+the recorded source to its current location before building. Keep the original
+files. The project contains metadata and plans only.
+
+The default 256 MiB allowance applies to the main SQLite database and separately
+to each temporary index. The directory queue allows 16 MiB by default.
+Process memory also includes caches, sorting, journals and runtime overhead.
+Request a larger allowance or switch to a disk scan if a limit stops the run.
+No automatic switch to a disk catalogue takes place. Saving may temporarily
+need another image up to 64 MiB in RAM on supported runtimes. Larger databases
+and runtimes without SQLite serialization need approved disk scratch for a
+full uncompressed snapshot. A failed save can leave a partial output.
+The compressed image is decoded and checked before publication.
+
 ## Exact scan options
 
 By default only **Cache extensions for file type reports** is checked. It uses the names already read. Leave hashing off to avoid a full content pass. Clear all three boxes for the smallest current inventory. In **Sources**, select **Scan a source…** and review the directory and the control workspace before starting. Save the control workspace on separate, healthy storage. An observation can be incomplete. Always read reported exclusions and coverage before planning.

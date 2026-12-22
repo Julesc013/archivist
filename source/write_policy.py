@@ -58,7 +58,9 @@ def protected_paths(store, action, arguments, raw=None):
         value = arguments.get(key)
         if isinstance(value, str) and value:
             roots.add(str(no_links(Path(value), missing_ok=True)))
-    if action in ("scan", "import_efu", "bind", "export_inventory") and arguments.get("root"):
+    if action in ("scan", "import_efu", "bind", "export_inventory", "export") and arguments.get(
+        "root"
+    ):
         # EFU's foreign root is logical evidence, not a host pathname.
         if action != "import_efu":
             roots.add(str(no_links(Path(arguments["root"]), missing_ok=True)))
@@ -120,6 +122,22 @@ def output_review(store, action, arguments, progress):
         "arguments": arguments,
         "effect": "Create a new reviewed output and its owned working files; existing output is never replaced",
     }
+    if action == "export" and "root" in arguments:
+        from . import trial
+        from .util import root_identity
+
+        root, limit, queue, policy = trial.options(
+            store, {k: v for k, v in arguments.items() if k != "output"}
+        )
+        value.update(
+            source_identity=root_identity(root),
+            limit_per_database=limit,
+            queue_bytes=queue,
+            policy=policy.record(),
+            effect="Scan live metadata and save just this RAM scan and plan in a new compressed project. A temporary database may be needed on approved scratch storage. The control project keeps job history.",
+        )
+    elif action == "export":
+        require(set(arguments) == {"output"}, "RAM_OPTIONS", "Supply a root for a RAM project")
     if action == "export_inventory":
         if "depth" in arguments:
             from . import survey

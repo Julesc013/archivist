@@ -321,3 +321,42 @@ function newSurvey() {
     for (const input of [choice.input, all.input, output.input]) input.addEventListener('input', refresh);
     refresh();
 }
+
+function trialControls() {
+    const panel = el('section');
+    const root = directoryField('Folder to plan', '', 'text', 'A live mounted folder outside this project. Reads metadata only.');
+    const allowance = field('RAM per database · MiB', 256, 'number', '1–8192 MiB per database. Sorting, the queue and other process memory are additional.');
+    const output = field('Save RAM project (optional)', '', 'text', 'Enter a new .ap20 file before starting. Leave blank to discard the scan and plan after preview.');
+    const mounts = checkbox('Include nested mounts');
+    allowance.input.min = '1'; allowance.input.max = '8192'; allowance.input.step = '1';
+    panel.append(root.label, output.label, allowance.label, mounts.label,
+        el('p', 'One private scan and plan. The desktop saves job history in this project. A save may use temporary disk space. Import a saved project to edit or build it.', 'muted'));
+    function args(label, policy) {
+        const n = Number(allowance.input.value);
+        if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
+        const value = { root: root.input.value.trim(), ram_budget: n * 1048576, cross_mounts: mounts.input.checked, label, policy };
+        if (!value.root) throw new Error('Choose a folder to plan.');
+        if (output.input.value.trim()) value.output = output.input.value.trim();
+        return value;
+    }
+    function inspect(get) {
+        function update() { setDialogOperation(output.input.value.trim() ? 'export' : 'ram_plan', () => args(...get())); }
+        output.input.addEventListener('input', update); update();
+    }
+    function show(result) {
+        const counts = result.plan.counts;
+        const nodes = [el('p', result.state + ' · ' + counts.files.toLocaleString() + ' files · ' + counts.packages + ' packages · ' + byteLabel(result.planning_bytes) + ' budgeted'),
+            el('p', 'Catalogue ' + byteLabel(result.database_bytes) + ' · ' + counts.source_errors + ' errors · ' + counts.excluded_observations + ' exclusions · ' + counts.blocked_packages + ' blocked packages'),
+            el('p', result.saved ? 'Checked ' + result.export.path + ' · ' + byteLabel(result.export.bytes) + '. Import into a new workspace and reconnect the source before building.' : 'The RAM project has been discarded. Run again with a save path to keep a project.'),
+            reportTable(['Folder', 'Kind', 'Files', 'Budget', 'Above maximum'], result.packages.map(r => [
+                r.anchor || 'Root', r.kind, r.file_count, byteLabel(r.estimated_bytes), r.size_advice && r.size_advice.over_limit_bytes ? byteLabel(r.size_advice.over_limit_bytes) : '—']))];
+        if (result.truncated) nodes.push(el('p', 'Only the largest groups that fit in the preview are shown.'));
+        nodes.push(exactRecord(result, 'Inspect plan, settings and coverage'));
+        taskPage('RAM plan results', nodes, 'Close', closeDialog);
+    }
+    function start(label, policy) {
+        const input = args(label, policy);
+        return input.output ? reviewAndRun('export', input, show) : work('ram_plan', input, show);
+    }
+    return {panel, inspect, start};
+}
