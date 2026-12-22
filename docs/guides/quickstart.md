@@ -217,9 +217,11 @@ Both sets must use ordinary files. Supply all contributing packages.
 If the input has PAR2, keep at least its percentage with `--parity-percent`.
 A foreign archive or a new scan cannot replace this input.
 
-Each output may use up to four input packages from this set. To merge more,
-build smaller groups first, verify the intermediate set and use it as input
-for the next revision. Keep the previous sets intact.
+Check how many input packages the review expects to open at once. For example,
+twelve folders packaged in separate, consecutive runs can merge with one reader.
+Interleaved files keep readers open between the first and last file in each
+input. If more than four must stay open, merge smaller groups first, verify
+the intermediate set and use it for the next revision. Keep the previous sets intact.
 
 Review the catalogue digest, read estimate and output allowance. Each output
 checks and decodes every contributing input in full. Moving one file from A

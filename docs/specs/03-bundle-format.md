@@ -132,7 +132,10 @@ directory packages. The approved read budget counts two logical passes per
 input and output pair. The parent identity stays constant on resume even
 when the next selection differs. One output can read up to four input
 packages concurrently. Each can hold a dictionary, archive index or decoder
-process. Merge inventory positions in ascending order with a bounded heap.
+process. Schedule each contributing package from its first through last
+parent ordinal. Reuse the earliest finishing reader only for a strictly later
+start. This allows sequential merges with more than four inputs. Include peak
+reader count in the preflight. Merge inventory positions in ascending order with a bounded heap.
 Check every skipped payload and drain all streams before publishing a package.
 Refuse missing coverage, overlapping input positions or unexpected members.
 

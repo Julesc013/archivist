@@ -1082,11 +1082,12 @@ async function check(name, fn) {
     await check('Continue conversion binds the archive input and discloses its read cost before approval', async () => {
         const h = harness(); h.api.S.plan = plan.id;
         h.respond(url => readAction(url) === 'build_resume' ? { build_id: 'repack', plan_id: plan.id, path: '/new', from_archive: '/old', preservation: 'logical-files-v1', parity_percent: 0 } : baseRead(url));
-        h.respondWork((action, args) => action === 'preflight_build' ? { approval: 'converted', output: args.output, conversion_reads: { maximum_passes_per_input: 4, distinct_input_packages: 3, input_payload_bytes_upper: '9007199254740993' }, conversion: { path: '/old', parent: { catalogue_sha256: 'b'.repeat(64) }, original_payload_passes: 0 } } : { state: 'COMPLETE' });
+        h.respondWork((action, args) => action === 'preflight_build' ? { approval: 'converted', output: args.output, conversion_reads: { maximum_simultaneous_inputs: 2, maximum_passes_per_input: 4, distinct_input_packages: 3, input_payload_bytes_upper: '9007199254740993' }, conversion: { path: '/old', parent: { catalogue_sha256: 'b'.repeat(64) }, original_payload_passes: 0 } } : { state: 'COMPLETE' });
         await h.api.resumeBuild({ id: 'repack', plan_id: plan.id, path: '/new' });
         assert.equal(input(h, 'Re-encode from archive (optional)').value, '/old');
         await submit(h); assert.equal(posted(h, 'preflight_build')[0].args.from_archive, '/old');
         assert(h.node('dialog-body').textContent.includes('No original file contents'));
+        assert(h.node('dialog-body').textContent.includes('up to 2 open at once'));
         assert(h.node('dialog-body').textContent.includes('up to 4 passes per input'));
         assert(h.node('dialog-body').textContent.includes('9007199254740993 B'));
         assert(h.node('dialog-body').textContent.includes('Splitting a package'));

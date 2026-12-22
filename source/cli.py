@@ -534,7 +534,7 @@ def parser():
         "--from-archive",
         default=argparse.SUPPRESS,
         metavar="DIRECTORY",
-        help="Regroup or re-encode from an accepted set from the same scan. Up to four input packages per output. No original file content reads.",
+        help="Regroup or re-encode from an accepted set from the same scan. Up to four interleaved readers. Sequential packages reuse readers. No original file content reads.",
     )
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--package", dest="packages", action="append")
