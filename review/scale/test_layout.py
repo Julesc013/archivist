@@ -106,6 +106,21 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             binary.encode([row, row])
 
+    @unittest.skipUnless(binary, "Optional Zstandard module is unavailable")
+    def test_hybrid_merges_singletons_with_blocks_in_ordinal_order(self):
+        with tempfile.TemporaryDirectory(dir=fixture.ROOT.parent) as tmp, redirect_stdout(
+            io.StringIO()
+        ):
+            base = Path(tmp).resolve()
+            fixture.fixture(base, 17, 8, "mixed", True, extensions=True, fingerprints=True)
+            with redirect_stdout(io.StringIO()) as report:
+                layout.trial(base, "hybrid", 7)
+            result = json.loads(report.getvalue())
+            self.assertTrue(result["verified_all_rows"])
+            self.assertEqual(result["entries"], 21)
+            self.assertIn("name_only_lookup", result)
+            self.assertTrue({"blocks", "facts"} <= result["bytes"].keys())
+
     def test_independent_lookup_handles_overlapping_extents_and_detects_damage(self):
         from archivist.owner_schema import encode
 

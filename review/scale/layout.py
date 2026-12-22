@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import heapq
 import itertools
 import json
 from pathlib import Path
@@ -63,12 +64,12 @@ def check(condition, message):
 
 
 def codec(name):
-    if name in ("zstd", "binary"):
+    if name in ("zstd", "binary", "hybrid"):
         try:
             from compression import zstd
         except ImportError:
             from backports import zstd
-        return (Binary(zstd) if name == "binary" else zstd), zstd.zstd_version
+        return (Binary(zstd) if name in ("binary", "hybrid") else zstd), zstd.zstd_version
     return zlib, zlib.ZLIB_RUNTIME_VERSION
 
 
@@ -99,13 +100,13 @@ def encode(group, library):
     return first, parent, len(batch), library.compress(raw, level=1), hashlib.sha256(raw).digest()
 
 
-def pages(source, library, limit):
+def batches(source, limit):
     for _, group in itertools.groupby(source.execute(SELECT_FILES), key=lambda r: r[1]):
         while True:
             part = list(itertools.islice(group, limit))
             if not part:
                 break
-            yield encode(part, library)
+            yield part
 
 
 def decode(block, library):
@@ -122,7 +123,9 @@ def decode(block, library):
 
 
 def build(db, source, mode, library, limit):
-    db.executescript(SCHEMA + (ROWS if mode == "sql" else BLOCKS))
+    db.executescript(
+        SCHEMA + (ROWS if mode in ("sql", "hybrid") else "") + (BLOCKS if mode != "sql" else "")
+    )
     (sid,) = source.execute("SELECT id FROM snapshots WHERE state IN ('COMPLETE','REVIEW')")
     if source.execute("SELECT count(*) FROM issues").fetchone()[0]:
         # Only this exact fixture notice can be represented with a shared descriptor.
@@ -151,13 +154,25 @@ def build(db, source, mode, library, limit):
             ),
         )
     else:
-        db.executemany("INSERT INTO blocks VALUES(?,?,?,?,?)", pages(source, library, limit))
+        for batch in batches(source, limit):
+            if mode == "hybrid" and len(batch) == 1:
+                row = batch[0]
+                db.execute(
+                    "INSERT INTO facts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    row[:-1] + (bytes.fromhex(row[-1]) if row[-1] else None,),
+                )
+            else:
+                db.execute("INSERT INTO blocks VALUES(?,?,?,?,?)", encode(batch, library))
     db.executemany("INSERT INTO spans VALUES(?,?,?)", ranges(source))
     db.commit()
 
 
 def replay_files(db, mode, library):
-    if mode == "sql":
+    if mode == "hybrid":
+        yield from heapq.merge(
+            replay_files(db, "sql", library), replay_files(db, "binary", library)
+        )
+    elif mode == "sql":
         for row in db.execute("SELECT * FROM facts ORDER BY id"):
             yield row[:-1] + (row[-1].hex() if row[-1] else None,)
     else:
@@ -294,9 +309,15 @@ def probes(db, source, mode, library, *, name_only=False):
     for _ in range(250):
         i = rng.randint(lo, hi)
         start = time.perf_counter_ns()
-        if mode == "sql":
-            name = db.execute("SELECT name FROM facts WHERE id=?", (i,)).fetchone()[0]
+        ordinary = (
+            db.execute("SELECT name FROM facts WHERE id=?", (i,)).fetchone()
+            if mode in ("sql", "hybrid")
+            else None
+        )
+        if ordinary:
+            name = ordinary[0]
         else:
+            check(mode != "sql", "missing indexed file")
             page = db.execute(
                 "SELECT * FROM blocks WHERE first<=? ORDER BY first DESC LIMIT 1", (i,)
             ).fetchone()
@@ -359,7 +380,7 @@ def trial(base, mode, limit):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path)
-    parser.add_argument("mode", choices=("sql", "zlib", "zstd", "binary"))
+    parser.add_argument("mode", choices=("sql", "zlib", "zstd", "binary", "hybrid"))
     parser.add_argument("--page-rows", type=int, default=512)
     args = parser.parse_args()
     if not 1 <= args.page_rows <= 4096:
