@@ -3105,9 +3105,21 @@ def main():
                     assert catalogue_title.evaluate(
                         "el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1"
                     ), "Long catalogue title must fit its narrow page"
-                    assert page.locator("#stored-copies .table-scroll").evaluate(
-                        "el => el.scrollWidth > el.clientWidth && el.getBoundingClientRect().right <= innerWidth + 1 && el.tabIndex === 0"
-                    ), "Dense copy columns must scroll in a focusable local region"
+                    for rows in ("#build-rows", "#replica-rows"):
+                        # A stacked record must keep the location and every
+                        # visible row action inside its keyboard-reachable region.
+                        assert page.locator(rows).evaluate("""body => {
+                            const region = body.closest('.table-scroll');
+                            const bounds = region.getBoundingClientRect();
+                            const controls = Array.from(body.querySelectorAll('button, summary'))
+                                .filter(el => el.getClientRects().length);
+                            return region.tabIndex === 0 && bounds.left >= -1 &&
+                                bounds.right <= innerWidth + 1 && region.scrollWidth <= region.clientWidth + 1 &&
+                                controls.length > 0 && controls.every(el => {
+                                    const r = el.getBoundingClientRect();
+                                    return r.width > 0 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
+                                });
+                        }"""), f"Narrow rows must keep their actions in view: {rows}"
                     open_disclosure("#staging-pools")
                     page.locator("#new-staging-pool").click()
                     expect(page.locator("#dialog-title")).to_have_text(
