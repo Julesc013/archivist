@@ -63,6 +63,7 @@ from . import (
     native_command_recipes,
     staging,
     storage_capabilities,
+    survey,
     workflow_review,
     volumes,
     write_access,
@@ -98,6 +99,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "forecast",
         *(operations.approval_action(name) for name in operations.PLAN_CHANGES),
         "scans",
+        "survey",
         "scan_diff",
         "browse",
         "types",
@@ -257,6 +259,7 @@ HEAVY_READ_ACTIONS = frozenset(
         "batch_plan",
         "preflight_batch_copy",
         "package_selection",
+        "survey",
         "scan_diff",
         "staging_allocate",
         "preflight_staging_build",
@@ -653,6 +656,8 @@ class Application:
                                     execution["_checked_source"] = raw["source_identity"]
                                 if action == "compare_source":
                                     execution = {"review": raw}
+                                if action == "export_inventory" and "root" in execution:
+                                    execution["_checked_source"] = raw["source_identity"]
                                 if action == "sealed_copy_manifest":
                                     execution["_checked_closure"] = raw["closure"]
                                 if action == "handoff_export":
@@ -733,7 +738,13 @@ class Application:
             progress=progress.recovery_callback(),
         )
 
+    @staticmethod
+    def survey_source(args, progress):
+        return survey.run(None, args, progress)
+
     def _read(self, s, action, a, p):
+        if action == "survey":
+            return survey.run(s, a, p)
         if action == "archive_open":
             return self.archive_open(a, p)
         if action == "preflight_archive_restore":
@@ -1619,6 +1630,14 @@ class Application:
                 a.get("trial"),
             )
         if action == "export_inventory":
+            if "depth" in a:
+                return survey.export(
+                    s,
+                    {k: v for k, v in a.items() if k not in ("output", "_checked_source")},
+                    a["output"],
+                    p,
+                    a.get("_checked_source"),
+                )
             return evidence.export_inventory(s, a["snapshot_id"], a["output"], p)
         if action == "set_preferences":
             # Validate the complete update before touching the settings table.

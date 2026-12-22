@@ -10,6 +10,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Survey live folders without a workspace or reduce a saved scan offline. Choose totals, a listing depth or all names, optionally skip file mix counters and export checked gzip summaries.
+- Allow grouping at a preferred depth with an optional target tolerance. Keep hard maxima in force, display oversize advice and make stored mix totals optional.
+
 - Identify development builds by Git revision in the CLI, desktop, portable distributions, private installation and Python packages. Keep alpha builds out of publication. The existing archive and workspace formats are unchanged.
 
 - Add schema 9 ownership bitmaps for fragmented drafts, preserve range-only plans and verify migration, checksum evidence and shared ownership on reopening.

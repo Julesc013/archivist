@@ -86,6 +86,10 @@ def index_options(parser):
         )
 
 
+def detail_depth(value):
+    return "all" if value.lower() == "all" else int(value)
+
+
 def parser():
     p = argparse.ArgumentParser(
         prog="archivist",
@@ -250,6 +254,29 @@ def parser():
     s.add_argument("--root", help="Check this source's availability and bounded IPC query")
     s.add_argument("--es")
     s.add_argument("--instance")
+    s = sub.add_parser(
+        "survey",
+        help="Count a mounted tree in RAM or summarise a saved scan. No source content reads.",
+    )
+    scope = s.add_mutually_exclusive_group(required=True)
+    scope.add_argument("root", nargs="?", default=argparse.SUPPRESS)
+    scope.add_argument("--snapshot", dest="snapshot_id", default=argparse.SUPPRESS)
+    s.add_argument(
+        "--depth",
+        type=detail_depth,
+        default=1,
+        help="Retain names this many listings deep, all, or 0 for totals only",
+    )
+    s.add_argument(
+        "--no-mix", dest="mix", action="store_false", help="Skip classification and file mix totals"
+    )
+    s.add_argument("--cross-mounts", action="store_true")
+    s.add_argument("--queue-bytes", type=bytes_value, default=argparse.SUPPRESS)
+    s.add_argument(
+        "--output",
+        default=argparse.SUPPRESS,
+        help="Write a new checked gzip report via a reviewed control workspace",
+    )
     s = sub.add_parser(
         "scan", help="Record a source; filesystem traversal is the default on every OS"
     )
@@ -765,6 +792,13 @@ def parser():
     s = sub.add_parser("export-inventory", help="Generate an optional full gzip JSONL listing")
     s.add_argument("snapshot_id")
     s.add_argument("output")
+    s.add_argument(
+        "--depth",
+        type=detail_depth,
+        default=argparse.SUPPRESS,
+        help="Write a minimal summary instead of the full evidence listing",
+    )
+    s.add_argument("--no-mix", dest="mix", action="store_false", default=argparse.SUPPRESS)
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("import", help="Import a .ap20 bundle into a NEW unbound workspace")
     s.add_argument("input")
@@ -955,6 +989,38 @@ def parser():
 def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
+        return
+    if isinstance(value, dict) and value.get("format") == "ArchivistSummary/1":
+        totals = value["totals"]
+        print(
+            value["state"],
+            "·",
+            totals["files"],
+            "files ·",
+            totals["directories"],
+            "directories ·",
+            totals["logical_bytes"],
+            "logical bytes",
+        )
+        print(value["scope"], "Planning requires an exact scan.")
+        print(
+            "Depth",
+            value["depth"],
+            "· named files",
+            value["named_files"],
+            "· grouped files",
+            value["summarised_files"],
+        )
+        if value["issues"]:
+            print("Issues", value["issues"])
+        for row in value.get("preview", []):
+            print(row["record"], ascii(row["path"]), row.get("size", row.get("logical_bytes", "")))
+        if value.get("truncated"):
+            print("Preview limited. Use --output for every record.")
+        if value.get("readback"):
+            print(
+                "Checked", ascii(value["path"]), value["bytes"], "bytes · SHA-256", value["sha256"]
+            )
         return
     if isinstance(value, dict) and value.get("format") == "ArchivistSourceComparison/1":
         print(
@@ -1541,6 +1607,27 @@ def execute(argv, *, session_app=None):
         result = forecast.evaluate(None, args)
         print_result(result, global_args.json)
         return result
+    if command == "survey":
+        if "root" in args and global_args.workspace is not None:
+            from .util import disjoint, no_links
+
+            require(
+                disjoint(
+                    no_links(Path(args["root"])),
+                    no_links(Path(global_args.workspace), missing_ok=True),
+                ),
+                "SOURCE_WORKSPACE",
+                "Choose a control workspace outside the source",
+            )
+        if "output" in args:
+            command = "export_inventory"
+        elif "root" in args and session_app is None and global_args.workspace is None:
+            from .application import Application
+
+            with ConsoleProgress(global_args.quiet, global_args.progress_jsonl) as progress:
+                result = Application.survey_source(args, progress)
+            print_result(result, global_args.json)
+            return result
     if command == "doctor":
         from .application import diagnose_runtime
 

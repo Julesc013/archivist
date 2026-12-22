@@ -125,3 +125,22 @@ frontier measurements, not whole-process memory or physical-device throughput.
 `test_scan_frontier_v24.py` checks a 20,000-entry spill with bounded Python
 allocation, exact LIFO/Unicode paths, short/corrupt spool handling, cleanup error
 precedence, real hashed scan equivalence and exclusion propagation after eviction.
+
+## Optional summaries on dev
+
+`survey` accepts exactly one live root or saved observation. Zero stores no
+entry paths in the result. Finite N keeps files with fewer than N separators.
+At directory depth N emit its name and eligible subtree totals, including
+that directory. All retains every eligible name. The root contributes one
+directory to overall counts. Logical bytes, largest file, TAR member budget,
+padding and optional category-by-size counters remain additive except for the
+maximum. A live walk checks directory binding and exclusions but omits
+collision reconciliation. Recorded scope inherits the original coverage gaps.
+
+A reviewed reduced `export_inventory` emits gzip UTF-8 JSON Lines with an
+`ArchivistSummary/1` header, zero or more file, directory or subtree records
+and exactly one totals trailer containing state, issue counts and scope.
+Read the complete trailer and verify the stream before relying on any count.
+The producer checks its decoded bytes before no-replace publication. No
+summary is an observation, a recovery manifest or executable authority.
+Full inventory export without a depth retains the established format.

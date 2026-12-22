@@ -58,7 +58,7 @@ def protected_paths(store, action, arguments, raw=None):
         value = arguments.get(key)
         if isinstance(value, str) and value:
             roots.add(str(no_links(Path(value), missing_ok=True)))
-    if action in ("scan", "import_efu", "bind") and arguments.get("root"):
+    if action in ("scan", "import_efu", "bind", "export_inventory") and arguments.get("root"):
         # EFU's foreign root is logical evidence, not a host pathname.
         if action != "import_efu":
             roots.add(str(no_links(Path(arguments["root"]), missing_ok=True)))
@@ -120,6 +120,34 @@ def output_review(store, action, arguments, progress):
         "arguments": arguments,
         "effect": "Create a new reviewed output and its owned working files; existing output is never replaced",
     }
+    if action == "export_inventory":
+        if "depth" in arguments:
+            from . import survey
+
+            survey.options({k: v for k, v in arguments.items() if k != "output"})
+            value["effect"] = (
+                "Create a compressed, non-executable inventory summary. The project keeps operation history."
+            )
+            if "root" in arguments:
+                from .util import root_identity
+
+                root = no_links(Path(arguments["root"]))
+                require(
+                    root.is_dir() and disjoint(root, store.root),
+                    "SOURCE_WORKSPACE",
+                    "Choose a directory outside the control workspace",
+                )
+                value["source_identity"] = root_identity(root)
+            else:
+                value["fingerprint"] = store.need("snapshots", arguments["snapshot_id"])[
+                    "fingerprint"
+                ]
+        else:
+            require(
+                set(arguments) == {"snapshot_id", "output"},
+                "SUMMARY_OPTIONS",
+                "Supply --depth for a reduced inventory report",
+            )
     if action == "sealed_copy_manifest":
         require(target.parent.is_dir(), "SEALED_COPY_TARGET", "Choose an existing export parent")
         value["closure"] = sealed_copy.review(arguments["bundle"], progress)

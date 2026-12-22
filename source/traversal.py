@@ -85,6 +85,11 @@ class DirectoryFrontier:
         )
         record = encoded + len(encoded).to_bytes(4, "big")
         if not self.spilled and self.bytes + len(record) > self.memory_bytes:
+            require(
+                self.workspace is not None,
+                "SCAN_FRONTIER",
+                "Directory queue exceeds the RAM budget. Use a larger budget or a disk project.",
+            )
             self._spill()
         self.stream.seek(self.bytes)
         require(

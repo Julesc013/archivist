@@ -36,6 +36,7 @@ GROUPS = {
     "plan": "plan revise revert package_selection allocate collection_allocate staging_allocate plan_review estimates duplicates batch_plan freeze_allocation".split(),
     "control": "bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
     "acquire": "scan import_efu handoff_bind".split(),
+    "summary": ["survey"],
     "build": ["build", "staging_build"],
     "copy": ["copy", "batch_copy"],
     "readback": "verify compare_source replica_verify calibrate register_artifacts catalogue_adopt".split(),
@@ -247,7 +248,10 @@ _arguments(
     accept_metadata_differences=False,
     accept_unhashed=False,
 )
-_arguments("export_inventory", "snapshot_id output", "snapshot_id output")
+_arguments("survey", "root snapshot_id depth mix queue_bytes cross_mounts")
+_arguments(
+    "export_inventory", "snapshot_id output root depth mix queue_bytes cross_mounts", "output"
+)
 _arguments(
     "export_review",
     "plan_id output media bundle preservation limit offset format",
@@ -447,6 +451,7 @@ GROUP_EFFECTS = {
     "catalogue": {"control_read"},
     "plan": {"control_read"},
     "control": {"control_read", "control_write"},
+    "summary": {"control_read", "metadata_read", "host_read_effects"},
     "acquire": {
         "metadata_read",
         "control_write",
@@ -582,6 +587,16 @@ PROCEDURES = {
         (
             "Record control change",
             "Update only approved workspace evidence. This does not move source payloads or permanently unlock a disk.",
+        ),
+    ],
+    "summary": [
+        (
+            "Count eligible entries",
+            "Walk live metadata or read the selected observation offline. No payloads are opened.",
+        ),
+        (
+            "Reduce detail",
+            "Keep totals and a bounded preview. Queued work saves job history. The result cannot authorise a build.",
         ),
     ],
     "acquire": [
@@ -1166,6 +1181,10 @@ def _effects(action, arguments):
             result.discard("owned_cleanup")
     if base == "compare_source":
         result -= {"owned_cleanup", "scratch_write"}
+    if base == "survey" and "snapshot_id" in arguments:
+        result -= {"metadata_read", "host_read_effects"}
+    if base == "export_inventory" and "root" in arguments:
+        result |= {"metadata_read", "host_read_effects"}
     if base == "forecast":
         result.add("metadata_read")
     if base == "settings_resolve":

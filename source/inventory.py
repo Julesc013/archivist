@@ -231,6 +231,11 @@ class InventoryBuilder:
         self.ensure_dir("")
         store.commit()
 
+    def begin_directory(self, key, anchored):
+        if anchored:
+            row = self.s.one("SELECT device,inode FROM nodes WHERE id=?", (self.ensure_dir(key),))
+            return row["device"], row["inode"]
+
     def ensure_dir(self, path):
         if path in self.dirs:
             return self.dirs[path]
@@ -625,260 +630,264 @@ def scan_filesystem(
         progress,
         source_id,
     )
-    progress.phase("Scan", None, "entries")
-    progress.set_overall(0, None, "entries")
-    seen = 0
     try:
-        rootstat = root.stat()
-        b.add(
-            "",
-            "directory",
-            mtime_ns=rootstat.st_mtime_ns,
-            mode=stat.S_IMODE(rootstat.st_mode),
-            device=rootstat.st_dev,
-            inode=rootstat.st_ino,
+        return walk_filesystem(
+            b, root, store.root, DirectoryFrontier(store.root), progress, cross_mounts, hash_files
         )
-        # Only paths constructed from the verified root and a DirEntry name
-        # reach the frontier. Avoid iterating over every ancestor for every
-        # relative path on deep POSIX trees. Preserve Windows case handling.
-        root_parts = root.parts
-        workspace_parts = store.root.parts
-        with DirectoryFrontier(store.root) as queue, DirectoryCursor(not cross_mounts) as cursor:
-            queue.bind_root(root)
-            queue.append(root)
-            while queue:
-                directory = queue.pop()
-                progress.check()
-                expected = None
-                require(
-                    directory.parts[: len(root_parts)] == root_parts,
-                    "SCAN_FRONTIER",
-                    "Queued directory is outside the source",
-                )
-                key = "/".join(directory.parts[len(root_parts) :])
-                if cursor.anchored:
-                    identity = store.one(
-                        "SELECT device,inode FROM nodes WHERE id=?", (b.ensure_dir(key),)
-                    )
-                    expected = (identity["device"], identity["inode"])
-                try:
-                    with cursor.entries(directory, expected) as entries:
-                        for e in entries:
-                            progress.check()
-                            path = directory / e.name
-                            rel = key + "/" + e.name if key else e.name
-                            seen += 1
-                            b.counts["input_rows"] += 1
-                            hashing = False
-                            if (
-                                path.parts[: len(workspace_parts)] == workspace_parts
-                                if os.name == "posix"
-                                else within(path, store.root)
-                            ):
-                                b.issue(
-                                    rel,
-                                    "WORKSPACE_EXCLUDED",
-                                    "Working evidence is never included in its own source",
-                                )
-                                b.counts["excluded_rows"] += 1
-                                continue
-                            try:
-                                st = entry_stat(e)
-                                attrs = getattr(st, "st_file_attributes", 0)
-                                common = {
-                                    "mtime_ns": st.st_mtime_ns,
-                                    "ctime_ns": st.st_ctime_ns,
-                                    "mode": stat.S_IMODE(st.st_mode),
-                                    "device": st.st_dev,
-                                    "inode": st.st_ino,
-                                    "attributes": attrs,
-                                }
-                                if is_link(st):
-                                    ident = b.add(rel, "link", eligible=False, **common)
-                                    b.issue(
-                                        rel,
-                                        "LINK_EXCLUDED",
-                                        "No link traversal or link reconstruction",
-                                        node_id=ident,
-                                    )
-                                    b.counts["excluded_rows"] += 1
-                                elif stat.S_ISDIR(st.st_mode):
-                                    allowed = cross_mounts or st.st_dev == rootstat.st_dev
-                                    ident = b.add(rel, "directory", eligible=allowed, **common)
-                                    if allowed:
-                                        try:
-                                            queue.append(path)
-                                        except OSError as exc:
-                                            # Never misreport local scratch exhaustion as
-                                            # an unreadable source or a skipped entry.
-                                            raise Problem(
-                                                "SCAN_FRONTIER",
-                                                "Cannot store the pending directory queue",
-                                                reason=str(exc),
-                                            ) from exc
-                                        b.counts["accepted_rows"] += 1
-                                    else:
-                                        b.issue(
-                                            rel,
-                                            "MOUNT_EXCLUDED",
-                                            "Cross-filesystem traversal is disabled",
-                                            node_id=ident,
-                                        )
-                                        b.counts["excluded_rows"] += 1
-                                elif stat.S_ISREG(st.st_mode):
-                                    eligible = not bool(attrs & RISK_ATTRIBUTES)
-                                    sha = None
-                                    if hash_files and eligible:
-                                        hashing = True
-                                        # Phase/path is visible even while opening or
-                                        # waiting for the next read. Short per-file
-                                        # transitions obey the normal callback budget
-                                        # instead of forcing a SQL checkpoint each time.
-                                        progress.phase(
-                                            "Hash source", st.st_size, "bytes", force=False
-                                        )
-                                        progress.update(0, rel)
-                                        h = hashlib.sha256()
-                                        stream_context = (
-                                            regular_source(root, rel, max_bytes=b.path_limit)
-                                            if len(rel) > recovery.MAX_MEMBER_PATH_BYTES // 4
-                                            else regular_source(root, rel)
-                                        )
-                                        with stream_context as (stream, opened):
-                                            require(
-                                                (
-                                                    opened.st_dev,
-                                                    opened.st_ino,
-                                                    opened.st_size,
-                                                    opened.st_mtime_ns,
-                                                )
-                                                == (
-                                                    st.st_dev,
-                                                    st.st_ino,
-                                                    st.st_size,
-                                                    st.st_mtime_ns,
-                                                )
-                                                and (
-                                                    sys.platform == "win32"
-                                                    or opened.st_ctime_ns == st.st_ctime_ns
-                                                ),
-                                                "SOURCE_CHANGED",
-                                                "File changed before hashing",
-                                                path=rel,
-                                            )
-                                            while block := stream.read(1024 * 1024):
-                                                progress.check()
-                                                h.update(block)
-                                                progress.advance(len(block), rel)
-                                            after = os.fstat(stream.fileno())
-                                            # On affected Windows runtimes, stat(path)
-                                            # exposes birth time as ctime while fstat
-                                            # exposes change time (CPython #157671).
-                                            # Compare the same descriptor API before
-                                            # and after reading; do not discard ctime.
-                                            require(
-                                                (
-                                                    after.st_dev,
-                                                    after.st_ino,
-                                                    after.st_size,
-                                                    after.st_mtime_ns,
-                                                    after.st_ctime_ns,
-                                                )
-                                                == (
-                                                    opened.st_dev,
-                                                    opened.st_ino,
-                                                    opened.st_size,
-                                                    opened.st_mtime_ns,
-                                                    opened.st_ctime_ns,
-                                                ),
-                                                "SOURCE_CHANGED",
-                                                "File changed while hashing",
-                                                path=rel,
-                                            )
-                                        sha = h.hexdigest()
-                                    ident = b.add(
-                                        rel,
-                                        "file",
-                                        size=st.st_size,
-                                        eligible=eligible,
-                                        sha256=sha,
-                                        **common,
-                                    )
-                                    b.counts["accepted_rows" if eligible else "excluded_rows"] += 1
-                                    if not eligible:
-                                        b.issue(
-                                            rel,
-                                            "SPECIAL_ATTRIBUTE",
-                                            "Offline, encrypted or recall-on-access file is excluded",
-                                            node_id=ident,
-                                        )
-                                    if st.st_nlink > 1:
-                                        b.issue(
-                                            rel,
-                                            "HARDLINK_FLATTENED",
-                                            "Each path is preserved as an independent regular file",
-                                            "info",
-                                            ident,
-                                        )
-                                    if (
-                                        getattr(st, "st_blocks", (st.st_size + 511) // 512) * 512
-                                        < st.st_size
-                                    ):
-                                        b.issue(
-                                            rel,
-                                            "SPARSE_EXPANDED",
-                                            "Logical bytes will be archived; sparse allocation is not preserved",
-                                            "info",
-                                            ident,
-                                        )
-                                else:
-                                    ident = b.add(rel, "special", eligible=False, **common)
-                                    b.issue(
-                                        rel,
-                                        "SPECIAL_EXCLUDED",
-                                        "Not a regular file/directory",
-                                        node_id=ident,
-                                    )
-                                    b.counts["excluded_rows"] += 1
-                            except (OSError, Problem, UnicodeError) as exc:
-                                if isinstance(exc, Problem) and exc.code in (
-                                    "WRITE_ACCESS_REQUIRED",
-                                    "WORKSPACE_APPROVAL_REQUIRED",
-                                    "SCAN_FRONTIER",
-                                    "WORKSPACE_SPACE",
-                                    "PAUSED",
-                                    "CANCELLED",
-                                ):
-                                    # A broken control workspace/frontier is an
-                                    # operation failure, not an unreadable source
-                                    # entry that may be omitted from membership.
-                                    raise
-                                b.counts["invalid_rows"] += 1
-                                b.issue(
-                                    rel.encode("utf-8", "backslashreplace").decode(),
-                                    "ENTRY_ERROR",
-                                    str(exc),
-                                    "error",
-                                )
-                            if hashing:
-                                progress.phase("Scan", None, "entries", force=False)
-                            progress.set_overall(seen, None, "entries", force=False)
-                            progress.update(seen, rel)
-                except (OSError, Problem) as exc:
-                    if isinstance(exc, Problem) and exc.code not in ("LINK_PATH", "MISSING_PATH"):
-                        raise
-                    b.issue(
-                        key or ".",
-                        "ENUMERATION_ERROR",
-                        str(exc),
-                        "error",
-                    )
-            b.counts.update(queue.metrics())
-        progress.set_overall(seen, seen, "entries")
-        return b.finish()
     except BaseException as exc:
         b.failed(exc)
         raise
+
+
+def walk_filesystem(
+    b, root, workspace, frontier, progress, cross_mounts, hash_files=False, *, show_paths=True
+):
+    """One traversal for exact inventories and transient counts. Sinks own retention."""
+    progress.phase("Scan", None, "entries")
+    progress.set_overall(0, None, "entries")
+    seen = 0
+    rootstat = root.stat()
+    b.add(
+        "",
+        "directory",
+        mtime_ns=rootstat.st_mtime_ns,
+        mode=stat.S_IMODE(rootstat.st_mode),
+        device=rootstat.st_dev,
+        inode=rootstat.st_ino,
+    )
+    # Only paths constructed from the verified root and a DirEntry name
+    # reach the frontier. Avoid iterating over every ancestor for every
+    # relative path on deep POSIX trees. Preserve Windows case handling.
+    root_parts = root.parts
+    workspace_parts = workspace.parts if workspace is not None else ()
+    with frontier as queue, DirectoryCursor(not cross_mounts) as cursor:
+        queue.bind_root(root)
+        queue.append(root)
+        while queue:
+            directory = queue.pop()
+            progress.check()
+            require(
+                directory.parts[: len(root_parts)] == root_parts,
+                "SCAN_FRONTIER",
+                "Queued directory is outside the source",
+            )
+            key = "/".join(directory.parts[len(root_parts) :])
+            expected = b.begin_directory(key, cursor.anchored)
+            try:
+                with cursor.entries(directory, expected) as entries:
+                    for e in entries:
+                        progress.check()
+                        path = directory / e.name
+                        rel = key + "/" + e.name if key else e.name
+                        seen += 1
+                        b.counts["input_rows"] += 1
+                        hashing = False
+                        if workspace is not None and (
+                            path.parts[: len(workspace_parts)] == workspace_parts
+                            if os.name == "posix"
+                            else within(path, workspace)
+                        ):
+                            b.issue(
+                                rel,
+                                "WORKSPACE_EXCLUDED",
+                                "Working evidence is never included in its own source",
+                            )
+                            b.counts["excluded_rows"] += 1
+                            continue
+                        try:
+                            st = entry_stat(e)
+                            attrs = getattr(st, "st_file_attributes", 0)
+                            common = {
+                                "mtime_ns": st.st_mtime_ns,
+                                "ctime_ns": st.st_ctime_ns,
+                                "mode": stat.S_IMODE(st.st_mode),
+                                "device": st.st_dev,
+                                "inode": st.st_ino,
+                                "attributes": attrs,
+                            }
+                            if is_link(st):
+                                ident = b.add(rel, "link", eligible=False, **common)
+                                b.issue(
+                                    rel,
+                                    "LINK_EXCLUDED",
+                                    "No link traversal or link reconstruction",
+                                    node_id=ident,
+                                )
+                                b.counts["excluded_rows"] += 1
+                            elif stat.S_ISDIR(st.st_mode):
+                                allowed = cross_mounts or st.st_dev == rootstat.st_dev
+                                ident = b.add(rel, "directory", eligible=allowed, **common)
+                                if allowed:
+                                    try:
+                                        queue.append(path)
+                                    except OSError as exc:
+                                        # Never misreport local scratch exhaustion as
+                                        # an unreadable source or a skipped entry.
+                                        raise Problem(
+                                            "SCAN_FRONTIER",
+                                            "Cannot store the pending directory queue",
+                                            reason=str(exc),
+                                        ) from exc
+                                    b.counts["accepted_rows"] += 1
+                                else:
+                                    b.issue(
+                                        rel,
+                                        "MOUNT_EXCLUDED",
+                                        "Cross-filesystem traversal is disabled",
+                                        node_id=ident,
+                                    )
+                                    b.counts["excluded_rows"] += 1
+                            elif stat.S_ISREG(st.st_mode):
+                                eligible = not bool(attrs & RISK_ATTRIBUTES)
+                                sha = None
+                                if hash_files and eligible:
+                                    hashing = True
+                                    # Phase/path is visible even while opening or
+                                    # waiting for the next read. Short per-file
+                                    # transitions obey the normal callback budget
+                                    # instead of forcing a SQL checkpoint each time.
+                                    progress.phase("Hash source", st.st_size, "bytes", force=False)
+                                    progress.update(0, rel)
+                                    h = hashlib.sha256()
+                                    stream_context = (
+                                        regular_source(root, rel, max_bytes=b.path_limit)
+                                        if len(rel) > recovery.MAX_MEMBER_PATH_BYTES // 4
+                                        else regular_source(root, rel)
+                                    )
+                                    with stream_context as (stream, opened):
+                                        require(
+                                            (
+                                                opened.st_dev,
+                                                opened.st_ino,
+                                                opened.st_size,
+                                                opened.st_mtime_ns,
+                                            )
+                                            == (
+                                                st.st_dev,
+                                                st.st_ino,
+                                                st.st_size,
+                                                st.st_mtime_ns,
+                                            )
+                                            and (
+                                                sys.platform == "win32"
+                                                or opened.st_ctime_ns == st.st_ctime_ns
+                                            ),
+                                            "SOURCE_CHANGED",
+                                            "File changed before hashing",
+                                            path=rel,
+                                        )
+                                        while block := stream.read(1024 * 1024):
+                                            progress.check()
+                                            h.update(block)
+                                            progress.advance(len(block), rel)
+                                        after = os.fstat(stream.fileno())
+                                        # On affected Windows runtimes, stat(path)
+                                        # exposes birth time as ctime while fstat
+                                        # exposes change time (CPython #157671).
+                                        # Compare the same descriptor API before
+                                        # and after reading; do not discard ctime.
+                                        require(
+                                            (
+                                                after.st_dev,
+                                                after.st_ino,
+                                                after.st_size,
+                                                after.st_mtime_ns,
+                                                after.st_ctime_ns,
+                                            )
+                                            == (
+                                                opened.st_dev,
+                                                opened.st_ino,
+                                                opened.st_size,
+                                                opened.st_mtime_ns,
+                                                opened.st_ctime_ns,
+                                            ),
+                                            "SOURCE_CHANGED",
+                                            "File changed while hashing",
+                                            path=rel,
+                                        )
+                                    sha = h.hexdigest()
+                                ident = b.add(
+                                    rel,
+                                    "file",
+                                    size=st.st_size,
+                                    eligible=eligible,
+                                    sha256=sha,
+                                    **common,
+                                )
+                                b.counts["accepted_rows" if eligible else "excluded_rows"] += 1
+                                if not eligible:
+                                    b.issue(
+                                        rel,
+                                        "SPECIAL_ATTRIBUTE",
+                                        "Offline, encrypted or recall-on-access file is excluded",
+                                        node_id=ident,
+                                    )
+                                if st.st_nlink > 1:
+                                    b.issue(
+                                        rel,
+                                        "HARDLINK_FLATTENED",
+                                        "Each path is preserved as an independent regular file",
+                                        "info",
+                                        ident,
+                                    )
+                                if (
+                                    getattr(st, "st_blocks", (st.st_size + 511) // 512) * 512
+                                    < st.st_size
+                                ):
+                                    b.issue(
+                                        rel,
+                                        "SPARSE_EXPANDED",
+                                        "Logical bytes will be archived; sparse allocation is not preserved",
+                                        "info",
+                                        ident,
+                                    )
+                            else:
+                                ident = b.add(rel, "special", eligible=False, **common)
+                                b.issue(
+                                    rel,
+                                    "SPECIAL_EXCLUDED",
+                                    "Not a regular file/directory",
+                                    node_id=ident,
+                                )
+                                b.counts["excluded_rows"] += 1
+                        except (OSError, Problem, UnicodeError) as exc:
+                            if isinstance(exc, Problem) and exc.code in (
+                                "WRITE_ACCESS_REQUIRED",
+                                "WORKSPACE_APPROVAL_REQUIRED",
+                                "SCAN_FRONTIER",
+                                "WORKSPACE_SPACE",
+                                "SUMMARY_LIMIT",
+                                "SUMMARY_OUTPUT",
+                                "PAUSED",
+                                "CANCELLED",
+                            ):
+                                # A broken control workspace/frontier is an
+                                # operation failure, not an unreadable source
+                                # entry that may be omitted from membership.
+                                raise
+                            b.counts["invalid_rows"] += 1
+                            b.issue(
+                                rel.encode("utf-8", "backslashreplace").decode(),
+                                "ENTRY_ERROR",
+                                str(exc),
+                                "error",
+                            )
+                        if hashing:
+                            progress.phase("Scan", None, "entries", force=False)
+                        progress.set_overall(seen, None, "entries", force=False)
+                        progress.update(seen, rel if show_paths else "")
+            except (OSError, Problem) as exc:
+                if isinstance(exc, Problem) and exc.code not in ("LINK_PATH", "MISSING_PATH"):
+                    raise
+                b.issue(
+                    key or ".",
+                    "ENUMERATION_ERROR",
+                    str(exc),
+                    "error",
+                )
+        b.counts.update(queue.metrics())
+    progress.set_overall(seen, seen, "entries")
+    return b.finish()
 
 
 def listing_identity(st):

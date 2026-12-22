@@ -2035,6 +2035,7 @@ function issueList(errors, issues) {
     for (const issue of issues) errors.append(el('p', `${issue.code} · ${issue.path} · ${issue.detail}`, issue.severity === 'error' ? 'error' : ''));
 }
 $('new-scan').onclick = safe(() => newScan());
+$('survey-source').onclick = safe(() => newSurvey());
 $('rescan-source').onclick = safe(() => {
     if (!S.scanRecord || S.scanRecord.id !== S.scan || !S.scanRecord.source_id || !S.scanRecord.root) throw new Error('Select a recorded source observation before rescanning.');
     newScan(null, Object.assign({}, S.scanRecord));
@@ -2197,7 +2198,7 @@ function depthSlider(control, title, zero, changed) {
     function refresh() {
         const n = Number(control.input.value);
         if (!Number.isInteger(n) || n < 0 || n > Number(control.input.max)) return;
-        slider.max = String(Math.max(32, n)); slider.value = String(n);
+        slider.max = String(Math.max(32, n, Number(slider.max) || 0)); slider.value = String(n);
         const text = n ? 'Depth ' + n : zero;
         slider.setAttribute('aria-valuetext', text); setText(hint, text);
     }
@@ -2207,7 +2208,7 @@ function depthSlider(control, title, zero, changed) {
     return box;
 }
 
-function newPlan() {
+function newPlan(suggestion = null) {
     const workspace = workspaceVersion, eligible = eligibleScans();
     if (!eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
     const chosen = el('div', undefined, 'object-checks'), checks = [];
@@ -2222,7 +2223,8 @@ function newPlan() {
     const encoding = encodingControls(policyDefaults.codec, policyDefaults.level, 'plan');
     const headers = select('TAR file headers', [['pax', 'PAX · full timestamps'], ['ustar', 'USTAR · strict names and sizes'], ['gnu', 'GNU TAR · long names']], 'pax');
     const headerHelp = el('p', 'Applies to all TAR file groups in this plan. ZIP and 7z use their own headers. Directory metadata stays PAX. GNU and USTAR require ordinary files and store whole seconds. Use RESTORE.py to recover the full timestamps.', 'muted');
-    const group = field('Prefer grouping at depth', policyDefaults.group_depth || 0, 'number');
+    const suggested = Number.isInteger(suggestion) && suggestion > 0;
+    const group = field('Prefer grouping at depth', suggested ? suggestion : policyDefaults.group_depth || 0, 'number');
     group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
@@ -2230,12 +2232,12 @@ function newPlan() {
     const slack = field('Target flexibility · %', '', 'number');
     slack.input.min = '0'; slack.input.max = '100'; slack.input.step = '1'; slack.input.placeholder = 'Auto';
     const mix = checkbox('Cache the file mix for repeat forecasts', true);
-    const match = checkbox('Match outer folders to grouping depth (up to 32)', false);
+    const match = checkbox('Match outer folders to grouping depth (up to 32)', suggested);
     function matchDepth() {
         depth.input.disabled = match.input.checked;
         if (match.input.checked) depth.input.value = String(Math.min(32, Number(group.input.value)));
     }
-    match.input.addEventListener('change', matchDepth);
+    match.input.addEventListener('change', matchDepth); matchDepth();
     const groupBox = depthSlider(group, 'Grouping depth slider', 'Automatic grouping', matchDepth);
     const fit = el('p', undefined, 'muted');
     function describeFit() {

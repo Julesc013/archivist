@@ -266,3 +266,58 @@ function newScan(snapshot = null, source = null) {
     });
     setDialogOperation('scan', scanArguments);
 }
+
+function newSurvey() {
+    const workspace = workspaceVersion;
+    const sources = [['live', 'Live folder · read metadata only']].concat(eligibleScans().map(s => [s.id, s.label + ' · ' + s.id]));
+    const choice = select('Survey input', sources, 'live');
+    const root = directoryField('Folder to survey', '', 'text', 'Use a mounted folder outside this workspace.');
+    const depth = field('Keep listings through depth', 1, 'number');
+    depth.input.min = '0'; depth.input.max = '524288'; depth.input.step = '1';
+    const box = depthSlider(depth, 'Survey depth slider', 'Totals only');
+    const all = checkbox('Keep every listing');
+    const mix = checkbox('Count bytes by file family and size', true);
+    const mounts = checkbox('Include nested mounts');
+    const output = field('New summary file (optional)', '', 'text', 'Enter a new .jsonl.gz path for a checked compressed report. Leave blank for a preview.');
+    const note = el('p', undefined, 'muted');
+    function argumentsForSurvey() {
+        const args = choice.input.value === 'live' ? {root: root.input.value.trim(), cross_mounts: mounts.input.checked} : {snapshot_id: choice.input.value};
+        args.depth = all.input.checked ? 'all' : Number(depth.input.value);
+        if (args.depth !== 'all' && (!depth.input.value || !Number.isInteger(args.depth) || args.depth < 0 || args.depth > 524288)) throw new Error('Enter a whole depth from 0 to 524288 or keep every listing.');
+        args.mix = mix.input.checked;
+        if (output.input.value.trim()) args.output = output.input.value.trim();
+        return args;
+    }
+    function refresh() {
+        const live = choice.input.value === 'live';
+        root.label.hidden = mounts.label.hidden = !live;
+        box.hidden = all.input.checked;
+        setText(note, (live ? 'Visit every reachable folder. ' : 'Use recorded entries offline. ') +
+            'Depth 1 shows root files and one total per child folder. Zero omits all names. The project keeps job inputs and preview history. A summary cannot be built or restored.');
+        setDialogOperation(output.input.value.trim() ? 'export_inventory' : 'survey', argumentsForSurvey);
+    }
+    function show(result, args) {
+        const t = result.totals;
+        const nodes = [el('p', result.state + ' · ' + t.files.toLocaleString() + ' files · ' + t.directories.toLocaleString() + ' folders · ' + byteLabel(t.logical_bytes)),
+            el('p', result.scope + ' ' + result.summarised_files.toLocaleString() + ' files grouped below the boundary.', 'muted')];
+        if (Object.keys(result.issues).length) nodes.push(exactRecord(result.issues, 'Review exclusions and errors'));
+        if (result.path) nodes.push(el('p', 'Checked ' + result.path + ' · ' + byteLabel(result.bytes)));
+        if (result.preview && result.preview.length) nodes.push(reportTable(['Path', 'Record', 'Files', 'Logical size'], result.preview.map(r => [
+            r.path, r.record, r.files, r.record === 'directory' ? null : byteLabel(r.record === 'file' ? r.size : r.logical_bytes)])));
+        if (result.truncated) nodes.push(el('p', 'Preview limited. Choose an output file for every record.'));
+        if (args.snapshot_id && args.snapshot_id === S.scan && Number.isInteger(args.depth) && args.depth > 0)
+            nodes.push(button('Plan from the exact scan at this depth…', () => newPlan(args.depth)));
+        nodes.push(exactRecord(result, 'Inspect totals and file mix'));
+        taskPage('Survey results', nodes, 'Close', closeDialog);
+    }
+    taskPage('Survey a source', [choice.label, root.label, note, all.label, box, mix.label, mounts.label, output.label], 'Continue', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Reopen the survey in the current workspace.');
+        const args = argumentsForSurvey();
+        if (args.root === '') throw new Error('Choose a folder to survey.');
+        const done = result => show(result, args);
+        if (args.output) await reviewAndRun('export_inventory', args, done);
+        else await work('survey', args, done);
+    });
+    for (const input of [choice.input, all.input, output.input]) input.addEventListener('input', refresh);
+    refresh();
+}

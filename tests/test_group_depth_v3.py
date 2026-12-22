@@ -171,3 +171,21 @@ class GroupingTests(Fixture):
                 )
                 mixes.append((row["logical_id"], composition.lookup(store, row, Progress())))
         self.assertEqual(mixes[0], mixes[1])
+
+    def test_8tb_branch_and_oversized_singleton_with_offline_sizes(self):
+        rows = [[f"D:\\a\\b\\c\\d\\e\\f\\{i}\\file", 99 * 10**9, "", 32] for i in range(81)]
+        rows.append(["D:\\a\\b\\c\\d\\e\\huge", 101 * 10**9, "", 32])
+        scan = self.import_rows(rows)
+        plan = self.plan(
+            scan["snapshot_id"],
+            group_depth=4,
+            target=100 * 10**9,
+            maximum=100 * 10**9,
+            target_slack=20,
+        )
+        result = self.app.call("packages", {"plan_id": plan["id"], "kind": "data", "limit": 100})
+        self.assertEqual(plan["state"], "BLOCKED")
+        self.assertTrue(plan["counts"]["exact_once"])
+        self.assertEqual(result["total"], 82)
+        self.assertEqual(sum(p["estimated_bytes"] > 100 * 10**9 for p in result["packages"]), 1)
+        self.assertTrue(all(p["anchor"].startswith("a/b/c/d/e") for p in result["packages"]))

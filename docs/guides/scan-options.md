@@ -2,6 +2,45 @@
 
 **Development build on dev · 3.0 Beta 1 in progress**
 
+## Count first or keep an exact scan
+
+Use **Source → Survey** for a quick overview. Choose a live folder or an existing
+scan, even with that source disconnected. Choose a depth with the slider or enter
+a number through 524288. **Keep every listing** includes all levels.
+
+| Depth | Report contents |
+| --- | --- |
+| 0 | Totals only. Untick the file mix for the least detail. |
+| 1 | Root files by name and a total for each direct subfolder. |
+| 16 | Files in the first 16 listings and a summary of each remaining branch. |
+| All | Every eligible name and file size. No recovery metadata. |
+
+A live survey still visits every reachable directory. It skips payloads and
+optional hashes. A missing or denied branch leaves incomplete coverage.
+A mounted tree can change during enumeration. The totals count each eligible
+name at its logical size, including sparse holes and repeated hard links.
+The preview shows up to 100 entries and 128 KiB of record data. A checked
+gzip report streams every selected record. Queued desktop work keeps job
+inputs, progress and results in the open control workspace.
+
+```sh
+python archivist.py survey /mnt/source --depth 0 --no-mix
+python archivist.py --workspace /control survey /mnt/source --depth 1 --output /reports/tree.jsonl.gz
+python archivist.py --workspace /control survey --snapshot SCAN_ID --depth 16
+python archivist.py --workspace /control export-inventory SCAN_ID /reports/tree16.jsonl.gz --depth 16
+```
+
+The first command requires no project. Use `--json` for machine-readable
+totals. Use `--queue-bytes 64MiB` for a wider tree. The default queue budget
+is 16 MiB. It covers queued paths with a separate count limit for identities.
+It is not a process memory limit. Exceeding it stops the survey without
+spilling a path list to disk. The OS may cache metadata or page memory.
+Summary exports require review and a new file outside the source and control
+workspace. An interrupted output may leave a partial file. A summary has no
+executable membership. To edit a plan later, retain an exact scan.
+
+## Exact scan options
+
 By default only **Cache extensions for file type reports** is checked. It uses the names already read. Leave hashing off to avoid a full content pass. Clear all three boxes for the smallest current inventory. In **Sources**, select **Scan a source…** and review the directory and the control workspace before starting. Save the control workspace on separate, healthy storage. An observation can be incomplete. Always read reported exclusions and coverage before planning.
 
 | Optional index data | When to tick it | Additional work or space |
