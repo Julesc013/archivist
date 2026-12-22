@@ -464,6 +464,12 @@ def parser():
         default=argparse.SUPPRESS,
         help="Keep the project in the current interactive shell",
     )
+    s.add_argument(
+        "--no-disk-scratch",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Keep the uncompressed database image in additional memory during --output",
+    )
     s.set_defaults(cache_mix=False)
     s = sub.add_parser("ram-current", help="Show this shell's retained proposal and ID")
     s = sub.add_parser(
@@ -840,6 +846,12 @@ def parser():
     s.add_argument("snapshot_id")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("export", help="Export a checked workspace; no source/archive payloads")
+    s.add_argument(
+        "--no-disk-scratch",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Keep the database image in memory during --ram-project export",
+    )
     s.add_argument(
         "--ram-project",
         dest="project",

@@ -260,3 +260,35 @@ class RamPlanTests(Fixture):
         with self.assertRaises(Problem) as error:
             cli.execute(["ram-plan", args["root"], "--retain", "--quiet"])
         self.assertEqual(error.exception.code, "RAM_SESSION")
+
+    def test_snapshot_storage_is_explicit_and_no_scratch_never_falls_back(self):
+        args = self.request()
+        project = self.app.call("ram_plan", dict(args, retain=True))["project"]
+
+        def save(name, **options):
+            return approved_call(
+                self.app, "export", dict(project=project, output=str(self.base / name), **options)
+            )
+
+        with mock.patch.object(evidence, "AUTO_RAM_IMAGE_BYTES", 0):
+            self.assertEqual(save("auto.ap20")["database_image"], "scratch")
+            with mock.patch.object(
+                evidence.tempfile, "TemporaryDirectory", side_effect=AssertionError
+            ):
+                if callable(getattr(sqlite3.Connection, "serialize", None)):
+                    result = save("memory.ap20", no_disk_scratch=True)
+                    self.assertEqual(result["database_image"], "memory")
+                    self.assertTrue(result["readback"])
+                    self.assertEqual(
+                        result["database_bytes"], self.app.call("ram_current")["database_bytes"]
+                    )
+                else:
+                    with self.assertRaises(Problem) as caught:
+                        save("memory.ap20", no_disk_scratch=True)
+                    self.assertEqual(caught.exception.code, "RAM_IMAGE")
+                self.assert_problem(
+                    "RAM_IMAGE",
+                    "preflight_export",
+                    dict(project=project, output=str(self.base / "invalid"), no_disk_scratch=1),
+                )
+        self.app.call("ram_discard", dict(project=project))

@@ -71,7 +71,42 @@ def worker(mode, base):
             app = Application(
                 path, workspace_approval=Application.review_workspace(path)["approval"]
             )
-        if mode == "disk":
+        if mode == "retained":
+            result = app.call("ram_plan", dict(args, retain=True))
+            scan, plan = result["scan"], result["plan"]
+            record.update(database_bytes=result["database_bytes"])
+            record["saves"] = []
+            (base / "tree").rename(base / "offline")
+            for memory_only in (False, True):
+                path_out = base / ("project-" + str(memory_only) + ".ap20")
+                w = written()
+                stamp = time.perf_counter()
+                receipt = approved_call(
+                    app,
+                    "export",
+                    dict(
+                        output=str(path_out), project=result["project"], no_disk_scratch=memory_only
+                    ),
+                )
+                after_write = written()
+                if not receipt["readback"] or (
+                    memory_only and receipt["database_image"] != "memory"
+                ):
+                    raise ValueError("Unexpected save policy or failed readback")
+                record["saves"].append(
+                    dict(
+                        no_disk_scratch=memory_only,
+                        seconds=round(time.perf_counter() - stamp, 4),
+                        database_image=receipt["database_image"],
+                        bytes=receipt["bytes"],
+                        linux_write_bytes=after_write - w
+                        if w is not None and after_write is not None
+                        else None,
+                        **rss(),
+                    )
+                )
+            app.call("ram_discard", dict(project=result["project"]))
+        elif mode == "disk":
             scan = approved_call(
                 app,
                 "scan",
@@ -144,7 +179,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parent", type=Path)
     parser.add_argument("--per-folder", type=int, default=500)
-    parser.add_argument("--worker", choices=["totals", "survey", "ram", "disk", "save"])
+    parser.add_argument("--worker", choices=["totals", "survey", "ram", "disk", "save", "retained"])
+    parser.add_argument(
+        "--compare-saves",
+        action="store_true",
+        help="Compare automatic and RAM-only save of one offline scan. Requires SQLite serialization.",
+    )
     options = parser.parse_args()
     if options.worker:
         print(json.dumps(worker(options.worker, options.parent)))
@@ -171,7 +211,9 @@ def main():
             flush=True,
         )
         exact = None
-        for mode in ("totals", "survey", "ram", "disk", "save"):
+        for mode in (
+            ("retained",) if options.compare_saves else ("totals", "survey", "ram", "disk", "save")
+        ):
             run = json.loads(
                 subprocess.check_output(
                     [sys.executable, "-B", __file__, str(base), "--worker", mode]

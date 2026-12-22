@@ -381,8 +381,9 @@ function showTrial(result) {
 
 function saveTrial(result) {
     const output = field('New RAM project file', '', 'text', 'Enter a new .ap20 file outside the source and workspace.');
-    const args = () => ({project: result.project, output: output.input.value.trim()});
-    taskPage('Save RAM project', [output.label, el('p', 'Save the scan and all ' + result.proposals + ' proposal(s). The compressed project contains paths and metadata. An uncompressed temporary database may be required.')], 'Review save', () =>
+    const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
+    const args = () => Object.assign({project: result.project, output: output.input.value.trim()}, memoryOnly.input.checked ? {no_disk_scratch: true} : {});
+    taskPage('Save RAM project', [output.label, memoryOnly.label, el('p', 'Save the scan and all ' + result.proposals + ' proposal(s). The compressed project contains paths and metadata. Automatic mode can use a temporary database. RAM-only export needs SQLite serialization and extra memory for copies of the catalogue.')], 'Review save', () =>
         reviewAndRun('export', args(), receipt => showTrial(Object.assign({}, result, {saved: true, export: receipt}))));
     setDialogOperation('export', args);
 }

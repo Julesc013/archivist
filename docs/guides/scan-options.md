@@ -100,6 +100,14 @@ and runtimes without SQLite serialization need approved disk scratch for a
 full uncompressed snapshot. A failed save can leave a partial output.
 The compressed image is decoded and checked before publication.
 
+To prevent an uncompressed scratch database when saving a RAM project, tick
+**Use extra RAM** or supply `--no-disk-scratch` with `ram-plan --output` or
+`export --ram-project`. This requires SQLite serialization. Allow additional
+process memory for copies of the full database. The database page limit
+does not include those copies. If this mode is unavailable the save fails
+without silently switching to disk scratch. The checked compressed output
+and control history still use disk. The OS may page memory to disk.
+
 ## Exact scan options
 
 By default only **Cache extensions for file type reports** is checked. It uses the names already read. Leave hashing off to avoid a full content pass. Clear all three boxes for the smallest current inventory. In **Sources**, select **Scan a source…** and review the directory and the control workspace before starting. Save the control workspace on separate, healthy storage. An observation can be incomplete. Always read reported exclusions and coverage before planning.

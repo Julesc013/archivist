@@ -36,6 +36,7 @@ from .util import (
 )
 
 MAX_DATABASE = 16 * 1024**3
+AUTO_RAM_IMAGE_BYTES = 64 * 1024**2
 
 
 def readonly(path):
@@ -145,23 +146,36 @@ def check_database(db):
 
 
 @contextmanager
-def _export_image(store, progress):
+def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
     if store.root is None and callable(getattr(store.db, "serialize", None)):
         length = (
             store.db.execute("PRAGMA page_size").fetchone()[0]
             * store.db.execute("PRAGMA page_count").fetchone()[0]
         )
-        if length <= 64 * 1024**2:
+        if memory_only or length <= AUTO_RAM_IMAGE_BYTES:
             progress.check()
-            image = memoryview(store.db.serialize())
+            try:
+                image = memoryview(store.db.serialize())
+            except (MemoryError, OverflowError):
+                require(
+                    False,
+                    "RAM_IMAGE",
+                    "Cannot allocate a RAM image. Try a smaller project or allow approved scratch.",
+                )
             require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
             yield (
                 length,
                 hashlib.sha256(image).hexdigest(),
                 (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
+                "memory",
             )
             return
+    require(
+        not memory_only,
+        "RAM_IMAGE",
+        "This runtime cannot save from RAM without an uncompressed scratch image",
+    )
     with tempfile.TemporaryDirectory(
         prefix=".ap20-export-", dir=recovery.scratch_directory()
     ) as td:
@@ -184,10 +198,15 @@ def _export_image(store, progress):
             except sqlite3.Error:
                 pass
         with dbpath.open("rb") as source:
-            yield dbpath.stat().st_size, hash_file(dbpath), iter(lambda: source.read(1024**2), b"")
+            yield (
+                dbpath.stat().st_size,
+                hash_file(dbpath),
+                iter(lambda: source.read(1024**2), b""),
+                "scratch",
+            )
 
 
-def export_workspace(store, output, progress, *, control_root=None):
+def export_workspace(store, output, progress, *, control_root=None, memory_only=False):
     source_media.require_transfer_supported(store.root if control_root is None else control_root)
     output = no_links(Path(output), missing_ok=True)
     require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
@@ -200,7 +219,7 @@ def export_workspace(store, output, progress, *, control_root=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     progress.phase("Export evidence", None, "pages")
     temp = output.with_name("." + output.name + ".partial-" + uid("export"))
-    with _export_image(store, progress) as (length, digest, chunks):
+    with _export_image(store, progress, memory_only) as (length, digest, chunks, image_storage):
         metadata = {
             "format": "AP20Workspace/" + str(SCHEMA_VERSION),
             "workspace_schema": SCHEMA_VERSION,
@@ -252,6 +271,8 @@ def export_workspace(store, output, progress, *, control_root=None):
         "bytes": output.stat().st_size,
         "sha256": hash_file(output),
         "readback": True,
+        "database_image": image_storage,
+        "database_bytes": length,
         "format": "AP20Workspace/" + str(SCHEMA_VERSION),
         "contains_payload": False,
     }

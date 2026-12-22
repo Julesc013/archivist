@@ -126,6 +126,14 @@ def output_review(store, action, arguments, progress, *, retained=None):
         "arguments": arguments,
         "effect": "Create a new reviewed output and its owned working files; existing output is never replaced",
     }
+    memory_only = arguments.get("no_disk_scratch", False)
+    if action == "export" and "no_disk_scratch" in arguments:
+        require(
+            type(memory_only) is bool
+            and (not memory_only or callable(getattr(store.db, "serialize", None))),
+            "RAM_IMAGE",
+            "SQLite serialization is required to avoid an uncompressed scratch image",
+        )
     if retained is not None:
         require(
             arguments.get("project") == retained["project"],
@@ -135,12 +143,14 @@ def output_review(store, action, arguments, progress, *, retained=None):
         value["memory_project"] = retained
         if action == "export":
             require(
-                set(arguments) == {"project", "output"},
+                set(arguments) - {"no_disk_scratch"} == {"project", "output"},
                 "RAM_OPTIONS",
                 "Select only a RAM proposal and output",
             )
             value["effect"] = (
-                "Save this in-memory scan and all its proposals. No source content is read. Approved scratch may hold a temporary database."
+                "Save this in-memory scan and all proposals using additional RAM for the database image. No uncompressed scratch database will be created."
+                if memory_only
+                else "Save this in-memory scan and all its proposals. No source content is read. Approved scratch may hold a temporary database."
             )
         else:
             from . import survey
@@ -166,14 +176,16 @@ def output_review(store, action, arguments, progress, *, retained=None):
         from .util import root_identity
 
         root, limit, queue, policy = trial.options(
-            store, {k: v for k, v in arguments.items() if k != "output"}
+            store, {k: v for k, v in arguments.items() if k not in ("output", "no_disk_scratch")}
         )
         value.update(
             source_identity=root_identity(root),
             limit_per_database=limit,
             queue_bytes=queue,
             policy=policy.record(),
-            effect="Scan live metadata and save just this RAM scan and plan in a new compressed project. A temporary database may be needed on approved scratch storage. The control project keeps job history.",
+            effect="Scan live metadata and save this RAM project using additional memory for the database image. No uncompressed scratch database will be created."
+            if memory_only
+            else "Scan live metadata and save just this RAM scan and plan in a new compressed project. A temporary database may be needed on approved scratch storage. The control project keeps job history.",
         )
     elif action == "export":
         require(set(arguments) == {"output"}, "RAM_OPTIONS", "Supply a root for a RAM project")

@@ -219,7 +219,9 @@ _arguments(
     "bundles",
 )
 _arguments(
-    "export", "output root ram_budget policy label cross_mounts queue_bytes project", "output"
+    "export",
+    "output root ram_budget policy label cross_mounts queue_bytes project no_disk_scratch",
+    "output",
 )
 _arguments("ram_plan", "root ram_budget policy label cross_mounts queue_bytes retain project")
 _arguments("ram_current", "")
@@ -1196,6 +1198,8 @@ def _effects(action, arguments):
         result -= {"metadata_read", "host_read_effects"}
     if base == "export" and "root" in arguments:
         result |= {"metadata_read", "host_read_effects", "scratch_write"}
+    if base == "export" and arguments.get("no_disk_scratch") is True:
+        result.discard("scratch_write")
     if base == "export_inventory" and "root" in arguments:
         result |= {"metadata_read", "host_read_effects"}
     if base == "forecast":

@@ -128,6 +128,9 @@ def _capacity(limit):
 
 
 def run(control, args, progress, *, output=None, checked_source=None, retain=None):
+    memory_only = args.get("no_disk_scratch", False)
+    if output is not None:
+        args = {k: v for k, v in args.items() if k != "no_disk_scratch"}
     root, limit, queue, policy = options(control, args)
     identity = root_identity(root)
     if output is not None:
@@ -162,7 +165,7 @@ def run(control, args, progress, *, output=None, checked_source=None, retain=Non
                     "Source changed before export",
                 )
                 result["export"] = evidence.export_workspace(
-                    store, output, progress, control_root=control.root
+                    store, output, progress, control_root=control.root, memory_only=memory_only
                 )
                 result["saved"] = True
         if retain is not None:
@@ -258,7 +261,11 @@ class Session:
             self._check(args["project"])
             with p.sqlite(self.store.db):
                 result = evidence.export_workspace(
-                    self.store, args["output"], p, control_root=control.root
+                    self.store,
+                    args["output"],
+                    p,
+                    control_root=control.root,
+                    memory_only=args.get("no_disk_scratch", False),
                 )
             self.latest.update(saved=True, export=result)
             return {**result, "project": args["project"], "proposals": self.latest["proposals"]}
