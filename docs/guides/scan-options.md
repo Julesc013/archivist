@@ -94,7 +94,9 @@ The default 256 MiB allowance applies to the main SQLite database and separately
 to each temporary index. The directory queue allows 16 MiB by default.
 Process memory also includes caches, sorting, journals and runtime overhead.
 Request a larger allowance or switch to a disk scan if a limit stops the run.
-No automatic switch to a disk catalogue takes place. Saving may temporarily
+No automatic switch to a disk catalogue takes place. Operation details
+can describe the current RAM project. A command copied to another process
+cannot access it. Use the desktop or shell where you started that project. Saving may temporarily
 need another image up to 64 MiB in RAM on supported runtimes. Larger databases
 and runtimes without SQLite serialization need approved disk scratch for a
 full uncompressed snapshot. A failed save can leave a partial output.
@@ -267,6 +269,13 @@ from different parents keep filling after they reach the minimum. With
 a 10 GB minimum, a 100 GB goal and 10% flexibility, two 8 GB groups can
 accept more small groups until the next one would exceed 110 GB. The
 planner also checks whether it can keep enough for a final group.
+**Merge small packages below** controls which groups can be combined.
+Zero uses the minimum goal. A group exactly at that threshold is large
+enough to stay separate. To combine groups of 10 GB each, try 11 GB here
+or `--merge-below 11GB`. A higher value can combine separate projects.
+Review the grouping before accepting it. [Measured examples](../validation/3.0-alpha-fit.md)
+show how this differs from changing target flexibility.
+
 A lower keep-whole threshold can request earlier descent.
 Counts and header costs matter. An oversized single file stays visible.
 Raising a hard limit requires a new plan and independent capacity review.

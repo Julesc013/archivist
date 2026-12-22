@@ -6,6 +6,8 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Grouping and compression controls](docs/validation/3.0-alpha-fit.md) measure merge thresholds over sparse trees from 0.5 to 10 TB and a table of extension, codec and level across changing content. Desktop reviews now accept depth, RAM and scratch choices. Keep session operations local.
+
 - [Nested residuals and interrupted project saves](docs/validation/3.0-alpha-working-data.md#sparse-trees-and-project-interruption) cover the eight-terabyte logical fixture, sizing correction, forced process exits and independent recovery. Continue qualifying checkpoints and real storage limits.
 - [Working mode and forecast measurements](docs/validation/3.0-alpha-working-data.md) cover one million real directory entries, two checked save policies and 66 paired builds. Full samples matched tested outputs. Six partial cases still missed 10%.
 - [Survey and planning controls](docs/guides/scan-options.md) include streaming live and recorded summaries, compressed reports, optional type counts, matching depth preferences, target flexibility and optional forecast caches.

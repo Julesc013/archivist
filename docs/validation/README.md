@@ -7,6 +7,7 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Group sizes and extension-based forecasts](3.0-alpha-fit.md) compares 50 offline plans and a three-axis table with sampled and verified archive lengths.
 - [RAM planning, depth exports and complete sample trials](3.0-alpha-working-data.md) compares a million mounted files, paired snapshot storage and 66 archive forecasts.
 
 - [Combining partial sets](3.0-beta.1-location-merge.md) covers scheduled readers, receipt budgeting and a packaged desktop rehearsal with three replicas.

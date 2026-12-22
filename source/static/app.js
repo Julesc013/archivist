@@ -2234,7 +2234,7 @@ function newPlan(suggestion = null, temporary = false, held = null) {
     const suggested = Number.isInteger(suggestion) && suggestion > 0;
     const group = field('Prefer grouping at depth', suggested ? suggestion : policyDefaults.group_depth || 0, 'number');
     group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
-    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number');
+    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number', 'Zero uses the minimum goal. To combine 10 GB groups, choose a value above 10. This can join separate folders.');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
     depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
     const slack = field('Target flexibility · %', held && held.plan.policy.target_slack !== undefined ? held.plan.policy.target_slack : '', 'number');

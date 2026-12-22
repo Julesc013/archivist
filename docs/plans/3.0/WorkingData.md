@@ -219,6 +219,12 @@ sources or unknown files as workspace cleanup.
 
 ### Proposed coefficient data
 
+The [first controlled comparison](../../validation/3.0-alpha-fit.md) showed how quickly
+accuracy changes when the same producer starts writing different content.
+Keep learned coefficients as optional offline advice. Preserve the ability to
+skip all sample reads. A stable extension alone cannot establish that the
+previous producer or content pattern still applies.
+
 Start with the requested family × algorithm × level table. Partition each
 family by size band. Version the container, framing, provider, effective
 options, dictionary or window, order policy and training corpus alongside
