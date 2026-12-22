@@ -1,0 +1,85 @@
+{
+  "python": "3.12.16",
+  "platform": "linux",
+  "sqlite": "3.55.0",
+  "files": 100000,
+  "positions_per_bitmap": 512,
+  "cases": [
+    {
+      "packages": 1,
+      "ranges": {
+        "rows": 14,
+        "bitmaps": 0,
+        "tree_bytes": 8192,
+        "plan_seconds": 1.3887,
+        "full_walk_seconds": 0.3414,
+        "three_pages_per_group_ms": 1.617
+      },
+      "adaptive": {
+        "rows": 14,
+        "bitmaps": 0,
+        "tree_bytes": 8192,
+        "plan_seconds": 1.2965,
+        "full_walk_seconds": 0.3026,
+        "three_pages_per_group_ms": 1.633
+      }
+    },
+    {
+      "packages": 2,
+      "ranges": {
+        "rows": 100002,
+        "bitmaps": 0,
+        "tree_bytes": 2514944,
+        "plan_seconds": 1.5799,
+        "full_walk_seconds": 0.3959,
+        "three_pages_per_group_ms": 38.137
+      },
+      "adaptive": {
+        "rows": 394,
+        "bitmaps": 392,
+        "tree_bytes": 57344,
+        "plan_seconds": 1.8903,
+        "full_walk_seconds": 0.3481,
+        "three_pages_per_group_ms": 17.572
+      }
+    },
+    {
+      "packages": 8,
+      "ranges": {
+        "rows": 100008,
+        "bitmaps": 0,
+        "tree_bytes": 2596864,
+        "plan_seconds": 1.7026,
+        "full_walk_seconds": 0.4217,
+        "three_pages_per_group_ms": 48.752
+      },
+      "adaptive": {
+        "rows": 1569,
+        "bitmaps": 1569,
+        "tree_bytes": 217088,
+        "plan_seconds": 2.1589,
+        "full_walk_seconds": 0.6236,
+        "three_pages_per_group_ms": 90.859
+      }
+    },
+    {
+      "packages": 257,
+      "ranges": {
+        "rows": 100257,
+        "bitmaps": 0,
+        "tree_bytes": 2732032,
+        "plan_seconds": 2.14,
+        "full_walk_seconds": 0.5341,
+        "three_pages_per_group_ms": 389.192
+      },
+      "adaptive": {
+        "rows": 100002,
+        "bitmaps": 1,
+        "tree_bytes": 2727936,
+        "plan_seconds": 1.9745,
+        "full_walk_seconds": 0.4388,
+        "three_pages_per_group_ms": 486.882
+      }
+    }
+  ]
+}
