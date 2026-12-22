@@ -92,7 +92,7 @@ def reviewed_inputs(refs, reads, pid):
     return tuple(refs[key] for key in route) if route else refs[pid]
 
 
-def review(store, path, output, packages, sources, profile, parity_percent, progress):
+def _inspect(store, path, output, sources, profile, parity_percent, progress):
     require(
         isinstance(path, str) and path.strip(),
         "CONVERSION_PATH",
@@ -122,7 +122,6 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
         "CONVERSION_PARITY",
         "Retain at least the input set's PAR2 percentage when re-encoding",
     )
-    refs = {r["package_id"]: r for r in index["packages"]}
     namespaces = {s["snapshot_id"]: s["namespace"] for s in index["sources"]}
     require(
         all(namespaces.get(s["snapshot_id"]) == s["namespace"] for s in sources),
@@ -142,6 +141,86 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
         "original_payload_passes": 0,
         "passes_per_input_output_pair": 2,
     }
+
+    return binding, index, namespaces
+
+
+def _location(binding, ref):
+    if "locations" in binding:
+        return binding["locations"][ref["_location"]]
+    return binding
+
+
+def _receipt(location, ref):
+    return recovery.read_json(recovery.located(Path(location["path"]), ref["receipt"]))
+
+
+def _collect(refs, locations, index, position, report):
+    """Route each package to the first declared copy. Never fail over silently."""
+    items = index["packages"]
+    for done, item in enumerate(items, 1):
+        pid = item["package_id"]
+        if report and (done % 64 == 1 or done == len(items)):
+            report("Check archive inputs", done, len(items), pid)
+        if pid in refs:
+            # Partial builds normally contain the same directory evidence.
+            # Equal logical IDs alone cannot prove unchanged file content when
+            # the scan did not record early hashes. Compare sealed manifests.
+            old = refs[pid]
+            before = _receipt(locations[old["_location"]], old)
+            after = _receipt(locations[position], item)
+            require(
+                before["logical_package_id"] == after["logical_package_id"]
+                and before["manifest_sha256"] == after["manifest_sha256"]
+                and before["verification"] == after["verification"] == "DECODE_VERIFIED",
+                "CONVERSION_CONFLICT",
+                "Input locations disagree about the contents of a shared package",
+                package=pid,
+            )
+        else:
+            refs[pid] = dict(item, _location=position)
+
+
+def review(store, path, output, packages, sources, profile, parity_percent, progress):
+    paths = path if isinstance(path, list) else [path]
+    require(paths, "CONVERSION_PATH", "Choose at least one sealed input archive directory")
+    locations = []
+    refs = {}
+    parent = None
+    for position, name in enumerate(paths):
+        progress.check()
+        location, index, namespaces = _inspect(
+            store, name, output, sources, profile, parity_percent, progress
+        )
+        identity = (index["plan_id"], index["plan_fingerprint"])
+        if parent is None:
+            parent = identity
+        require(
+            parent == identity,
+            "CONVERSION_PLAN",
+            "Input locations must contain accepted builds of the same saved plan",
+        )
+        require(
+            all(
+                disjoint(Path(location["path"]), Path(other["path"]))
+                and location["identity"] != other["identity"]
+                for other in locations
+            ),
+            "CONVERSION_OVERLAP",
+            "Choose separate input locations",
+        )
+        locations.append(location)
+        _collect(refs, locations, index, position, progress.recovery_callback())
+    binding = (
+        locations[0]
+        if len(locations) == 1
+        else {
+            "locations": locations,
+            "parent": {"plan_id": index["plan_id"], "sets": [loc["parent"] for loc in locations]},
+            "original_payload_passes": 0,
+            "passes_per_input_output_pair": 2,
+        }
+    )
 
     routes = {}
     uses = Counter()
@@ -177,7 +256,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
             prior = store.one(
                 "SELECT * FROM packages WHERE plan_id=? AND id=?", (index["plan_id"], pid)
             )
-            r = recovery.read_json(recovery.located(root, ref["receipt"]))
+            r = _receipt(_location(binding, ref), ref)
             require(
                 prior
                 and prior["snapshot_id"] == package["snapshot_id"]
@@ -196,6 +275,11 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
             )
     return binding, {
         "repartitioned": routes,
+        **(
+            {"input_locations": {key: refs[key]["_location"] for key in uses}}
+            if len(locations) > 1
+            else {}
+        ),
         "distinct_input_packages": len(uses),
         "maximum_simultaneous_inputs": peak,
         "receipt_lineage_bytes": lineage_bytes,
@@ -217,7 +301,7 @@ def same_input(recorded, current):
     return recorded == current
 
 
-def reopen(binding, progress):
+def _reopen(binding, progress):
     root = no_links(Path(binding["path"]))
     kit = recovery.validate_kit(root, progress=progress)
     require(
@@ -227,7 +311,47 @@ def reopen(binding, progress):
         "CONVERSION_CHANGED",
         "Input archive changed after review",
     )
-    return {r["package_id"]: r for r in kit["index"]["packages"]}
+    return kit["index"]
+
+
+def reopen(binding, progress):
+    locations = binding.get("locations", [binding])
+    refs = {}
+    for position, location in enumerate(locations):
+        _collect(refs, locations, _reopen(location, progress), position, progress)
+    return refs
+
+
+def resume_paths(binding):
+    """Read paths from an owned marker. Fresh preflight rechecks every seal."""
+    require(
+        isinstance(binding, dict) and isinstance(binding.get("parent"), dict),
+        "BUILD_IDENTITY",
+        "Invalid conversion marker",
+    )
+    locations = binding.get("locations", [binding])
+    require(
+        isinstance(locations, list)
+        and locations
+        and all(
+            isinstance(loc, dict)
+            and isinstance(loc.get("path"), str)
+            and loc["path"].strip()
+            and isinstance(loc.get("parent"), dict)
+            for loc in locations
+        ),
+        "BUILD_IDENTITY",
+        "Invalid conversion locations",
+    )
+    if "locations" in binding:
+        require(
+            len(locations) > 1
+            and binding["parent"].get("sets") == [loc["parent"] for loc in locations],
+            "BUILD_IDENTITY",
+            "Conversion locations disagree with the accepted parents",
+        )
+        return [loc["path"] for loc in locations]
+    return binding["path"]
 
 
 def lineage(binding, ref=None):
@@ -236,6 +360,17 @@ def lineage(binding, ref=None):
     if ref is None:
         return binding["parent"]
     if isinstance(ref, tuple):
+        if "locations" in binding:
+            return {
+                "plan_id": binding["parent"]["plan_id"],
+                "inputs": [
+                    {
+                        "catalogue_sha256": _location(binding, item)["parent"]["catalogue_sha256"],
+                        **{k: item[k] for k in ("package_id", "receipt_sha256", "artifact_sha256")},
+                    }
+                    for item in ref
+                ],
+            }
         return {
             **binding["parent"],
             "inputs": [
@@ -244,7 +379,7 @@ def lineage(binding, ref=None):
             ],
         }
     return {
-        **binding["parent"],
+        **_location(binding, ref)["parent"],
         "receipt_sha256": ref["receipt_sha256"],
         "artifact_sha256": ref["artifact_sha256"],
     }
@@ -252,6 +387,7 @@ def lineage(binding, ref=None):
 
 @contextmanager
 def members(binding, ref, progress):
+    binding = _location(binding, ref)
     root = no_links(Path(binding["path"]))
     require(
         root_identity(root) == binding["identity"],

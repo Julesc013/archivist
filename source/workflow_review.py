@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, build_history, kit_publication, preservation, retention
+from . import artifacts, build_history, conversion, kit_publication, preservation, retention
 from .util import json_read, no_links, require, hash_file
 
 
@@ -30,17 +30,7 @@ def build_resume(store, build_id, progress):
         "The build marker does not match this workspace's recorded build and plan",
     )
     origin = marker.get("conversion")
-    require(
-        origin is None
-        or (
-            isinstance(origin, dict)
-            and isinstance(origin.get("path"), str)
-            and origin["path"]
-            and isinstance(origin.get("parent"), dict)
-        ),
-        "BUILD_IDENTITY",
-        "Invalid conversion marker",
-    )
+    from_archive = conversion.resume_paths(origin) if origin is not None else None
     profile = marker.get("preservation", preservation.BASE)
     parity = marker.get("parity_percent", 0)
     require(profile in preservation.PROFILES, "PRESERVATION", "Unknown build preservation profile")
@@ -63,7 +53,7 @@ def build_resume(store, build_id, progress):
         )
     return {
         "build_id": build_id,
-        **({"from_archive": origin["path"]} if origin else {}),
+        **({"from_archive": from_archive} if origin else {}),
         "plan_id": row["plan_id"],
         "path": str(root),
         "preservation": profile,

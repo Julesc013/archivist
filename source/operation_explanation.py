@@ -972,6 +972,8 @@ def _typed_arguments(action, arguments):
             valid = type(value) is int or (
                 key == "timeout" and type(value) is float and math.isfinite(value)
             )
+        elif key == "from_archive" and isinstance(value, list):
+            valid = bool(value) and all(isinstance(item, str) and item.strip() for item in value)
         elif key in LIST_FIELDS:
             valid = isinstance(value, list)
         elif key in OBJECT_FIELDS:
@@ -1023,7 +1025,10 @@ def _path_slots(action, arguments):
     if operation == "settings_check":
         fields.add("root")
     for field in fields:
-        if field in arguments:
+        if field == "from_archive" and isinstance(arguments.get(field), list):
+            for index in range(len(arguments[field])):
+                yield arguments[field], index
+        elif field in arguments:
             yield arguments, field
     if (
         operation in ("collection_restore", "transport_write")
@@ -1308,7 +1313,10 @@ def _roles(action, arguments, workspace):
     if any(effect["code"] == "scratch_write" for effect in _effects(action, arguments)):
         add("scratch", workspace, access="temporary-write-after-workspace-approval")
     for field in ("root", "source", "input", "bundle", "image", "from_archive"):
-        if arguments.get(field):
+        if field == "from_archive" and isinstance(arguments.get(field), list):
+            for path in arguments[field]:
+                add("archive_source", path)
+        elif arguments.get(field):
             add(
                 "source" if field in ("root", "source", "input") else "archive_source",
                 arguments[field],

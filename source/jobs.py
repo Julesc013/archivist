@@ -119,7 +119,9 @@ def _freeze_paths(action, arguments):
         return str(no_links(Path(value), missing_ok=True))
 
     for key in PATH_ARGUMENTS.get(operation, ()):
-        if key in arguments:
+        if key == "from_archive" and isinstance(arguments.get(key), list):
+            arguments[key] = [freeze(item, key) for item in arguments[key]]
+        elif key in arguments:
             arguments[key] = freeze(arguments[key], key)
     if operation == "handoff_bind" and isinstance(arguments.get("bindings"), dict):
         for group in ("sources", "protection"):

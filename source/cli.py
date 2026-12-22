@@ -532,9 +532,10 @@ def parser():
     s.add_argument("--output", required=True)
     s.add_argument(
         "--from-archive",
+        action="append",
         default=argparse.SUPPRESS,
         metavar="DIRECTORY",
-        help="Regroup or re-encode from an accepted set from the same scan. Up to four interleaved readers. Sequential packages reuse readers. No original file content reads.",
+        help="Regroup or re-encode from an accepted set. Repeat to combine partial sets built from the same plan in priority order. Up to four interleaved readers. Sequential packages reuse readers. No original file content reads.",
     )
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--package", dest="packages", action="append")
@@ -1363,6 +1364,8 @@ def execute(argv, *, session_app=None):
     p = parser()
     args = vars(p.parse_args(remaining))
     command = args.pop("command")
+    if command == "build" and len(args.get("from_archive", ())) == 1:
+        args["from_archive"] = args["from_archive"][0]
     explicit_yes = bool(global_args.yes or args.get("yes", False))
     if "yes" in args:
         args["yes"] = explicit_yes

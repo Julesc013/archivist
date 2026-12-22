@@ -346,6 +346,158 @@ class Conversion(Fixture):
         self.assertEqual(out["state"], "COMPLETE")
         self.restore_without_parent(recovery.validate_kit(self.output)["index"])
 
+    def separate_inputs(self):
+        self.seed()
+        self.north = self.base / "north"
+        self.south = self.base / "south"
+        for path, names in [(self.north, ["Docs", "Media"]), (self.south, ["Copy", "Box"])]:
+            part = self.build(self.mixed, output=str(path), packages=[self.ids[n] for n in names])
+            self.assertEqual(part["state"], "PARTIAL_PLAN")
+        self.parent.rename(self.base / "not-in-scope")
+        self.parent = self.north
+        self.source.rename(self.base / "unplugged")
+        return [str(self.north), str(self.south)]
+
+    def test_cross_location_move_resume_and_restore_without_any_input(self):
+        paths = self.separate_inputs()
+        other = self.ids["Copy"]
+        docs = self.ids["Docs"]
+        args = dict(self.moved(other), from_archive=paths)
+        review = self.app.call("preflight_build", args)
+        self.assertEqual(review["conversion_reads"]["input_locations"][docs], 0)
+        self.assertEqual(review["conversion_reads"]["input_locations"][other], 1)
+        self.assertEqual(review["conversion_reads"]["repeated_inputs"], {docs: 2})
+        self.assert_problem(
+            "APPROVAL", "build", dict(args, from_archive=paths[::-1], approval=review["approval"])
+        )
+        self.assertFalse(self.output.exists())
+        part = approved_call(self.app, "build", dict(args, packages=[other]))
+        self.assertEqual(part["state"], "PARTIAL_PLAN")
+        resume = self.app.call("build_resume", dict(build_id=part["build_id"]))
+        self.assertEqual(resume["from_archive"], paths)
+        previous = recovery.validate_kit(self.output)["index"]
+        self.assert_problem(
+            "CONVERSION_RESUME", "preflight_build", dict(args, from_archive=paths[::-1])
+        )
+        self.south.rename(self.base / "detached-other")
+        self.assert_problem("MISSING_PATH", "preflight_build", args)
+        self.assertEqual(previous, recovery.validate_kit(self.output)["index"])
+        (self.base / "detached-other").rename(self.south)
+        result = approved_call(self.app, "build", args)
+        self.assertEqual(result["state"], "COMPLETE")
+        index = recovery.validate_kit(self.output)["index"]
+        self.assertTrue(all(i in index["packages"] for i in previous["packages"]))
+        digs = [recovery.validate_kit(Path(path))["catalogue_sha256"] for path in paths]
+        self.assertEqual([p["catalogue_sha256"] for p in index["converted_from"]["sets"]], digs)
+        ref = next(r for r in index["packages"] if r["package_id"] == other)
+        receipt, _, _ = recovery.validate_receipt(self.output, ref)
+        self.assertEqual(
+            {r["package_id"]: r["catalogue_sha256"] for r in receipt["converted_from"]["inputs"]},
+            {docs: digs[0], other: digs[1]},
+        )
+        self.assertNotIn(str(self.base), str(receipt["converted_from"]))
+        self.south.rename(self.base / "detached-other")
+        self.restore_without_parent(index)
+
+    def test_combining_inputs_refuses_different_plans_conflicts_and_repeated_paths(self):
+        self.seed()
+        self.assert_problem("CONVERSION_PATH", "preflight_build", dict(self.args, from_archive=[]))
+        self.assert_problem(
+            "CONVERSION_OVERLAP",
+            "preflight_build",
+            dict(self.args, from_archive=[str(self.parent)] * 2),
+        )
+        other = self.base / "earlier"
+        self.build(self.initial, output=str(other))
+        self.assert_problem(
+            "CONVERSION_PLAN",
+            "preflight_build",
+            dict(self.args, from_archive=[str(self.parent), str(other)]),
+        )
+        # A second set has the same observations and memberships. Force a
+        # conflicting manifest digest in the comparison
+        # after both sealed input catalogues have been independently checked.
+        part = self.base / "same-plan"
+        self.build(self.mixed, output=str(part), packages=[self.ids["Copy"]])
+        args = dict(self.args, from_archive=[str(self.parent), str(part)])
+        self.assertTrue(
+            all(
+                i == 0
+                for i in self.app.call("preflight_build", args)["conversion_reads"][
+                    "input_locations"
+                ].values()
+            )
+        )
+        real = conversion._receipt
+
+        def different(location, ref):
+            receipt = real(location, ref)
+            if location["path"] == str(part) and ref["package_id"] == self.ids["Copy"]:
+                receipt["manifest_sha256"] = "a" * 64
+            return receipt
+
+        with patch.object(conversion, "_receipt", different):
+            self.assert_problem("CONVERSION_CONFLICT", "preflight_build", args)
+        self.assertFalse(self.output.exists())
+
+    def test_secondary_input_damage_prevents_publication_of_merged_output(self):
+        paths = self.separate_inputs()
+        target = self.ids["Copy"]
+        args = dict(self.moved(target), from_archive=paths, packages=[target])
+        review = self.app.call("preflight_build", args)
+        references = recovery.validate_kit(self.south)["index"]["packages"]
+        ref = next(r for r in references if r["package_id"] == target)
+        _, artifact, _ = recovery.validate_receipt(self.south, ref)
+        data = artifact.read_bytes()
+        artifact.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        with self.assertRaisesRegex((Problem, recovery.RecoveryError), "Archive checksum"):
+            self.app.call("build", dict(args, approval=review["approval"]))
+        self.assertFalse((self.output / "ARCHIVE.json").exists())
+        self.assertFalse((self.output / ref["receipt"]).exists())
+        artifact.write_bytes(data)
+        self.assertEqual(approved_call(self.app, "build", args)["state"], "PARTIAL_PLAN")
+
+    def test_multilocation_replay_job_freeze_and_repeated_cli_input(self):
+        from archivist import jobs
+
+        paths = self.separate_inputs()
+        args = dict(self.args, from_archive=paths)
+        description = self.app.describe_operation("build", args)
+        self.assertTrue(description["command"]["copyable"], description["blockers"])
+        self.assertEqual(description["arguments"]["from_archive"], paths)
+        intent = description["command"]["alternatives"]["posix"]["argv"][-1]
+        self.assertIn("north", intent)
+        self.assertIn("south", intent)
+        relative = dict(args, from_archive=["disk1", "disk2"])
+        jobs._freeze_paths("build", relative)
+        self.assertEqual(
+            relative["from_archive"], [str(Path.cwd() / p) for p in ["disk1", "disk2"]]
+        )
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).resolve().parents[1] / "archivist.py"),
+                "--workspace",
+                str(self.workspace),
+                "--json",
+                "build",
+                self.child["id"],
+                "--output",
+                str(self.output),
+                "--from-archive",
+                paths[0],
+                "--from-archive",
+                paths[1],
+                "--yes",
+            ],
+            cwd=self.base,
+            timeout=60,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1300:] + proc.stdout[-500:])
+        self.assertEqual(recovery.validate_kit(self.output)["index"]["scope"], "COMPLETE_PLAN")
+
     def test_input_bytes_must_still_match_at_execution(self):
         self.seed()
         review = self.app.call("preflight_build", self.args)
