@@ -33,6 +33,18 @@ or archive payloads. It does not establish that disks remain online or payloads
 remain intact. The JSON digest identifies the review document's contents; it is
 not a signature or an execution approval.
 
+## Estimate plain TAR with the source disconnected
+
+Open **Size, time and tape estimates** beside the saved plan totals.
+The baseline forecast includes the separate PAX archive of directory
+metadata. For plain PAX and USTAR, Archivist uses stored lengths, file
+padding, headers, end records and 10 KiB rounding. It accounts for
+additional PAX path blocks using the existing plan allowance. Names
+near a block boundary and extra numeric records can change the result.
+GNU long-name headers require a walk of the saved paths. None of
+these calculations read original contents. Space checks still use
+the larger safety allowance.
+
 ## When every byte already fits
 
 For a fully covered small group, Archivist reuses the approved bytes. A

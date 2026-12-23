@@ -13,6 +13,8 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 - Share repeated scan diagnostics in RAM, disk and compressed projects.
   Upgrade to schema 10 with a checked backup and preserve every occurrence.
 - Use smaller file identity fields and indexes in new projects.
+- Forecast ordinary TAR file and directory archives separately, with end
+  records, block rounding and long names. Keep space checks conservative.
 - Preview both archive size preferences, offer native tape size presets and
   keep the absolute maximum separate from flexibility.
 - Start desktop measurements with the planned recipe. Budget empty archive
