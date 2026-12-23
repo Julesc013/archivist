@@ -401,7 +401,97 @@ class Conversion(Fixture):
         self.south.rename(self.base / "detached-other")
         self.restore_without_parent(index)
 
-    def test_combining_inputs_refuses_different_plans_conflicts_and_repeated_paths(self):
+    def split_parents(self, *, include_empty=True, overlap=False):
+        self.seed()
+        # Each revision adds a different file under the same new package ID.
+        north = self.moved(None, "empty")["plan_id"]
+        south = self.moved(None, "note")["plan_id"]
+        added = []
+        paths = []
+        for revision, names in [(north, ["Docs"]), (south, ["Box", "Media"])]:
+            rows = self.app.call("packages", dict(plan_id=revision, kind="data"))["packages"]
+            (new,) = {r["id"] for r in rows} - set(self.ids.values())
+            added.append(new)
+            packages = [self.ids[n] for n in names]
+            if revision == south or include_empty:
+                packages.append(new)
+            if overlap:
+                if revision == south:
+                    packages.remove(self.ids["Box"])
+                    packages.append(self.ids["Docs"])
+                else:
+                    packages.append(self.ids["Box"])
+            path = str(self.base / ("part-" + revision))
+            out = approved_call(
+                self.app, "build", dict(plan_id=revision, output=path, packages=packages)
+            )
+            self.assertEqual(out["state"], "PARTIAL_PLAN")
+            paths.append(path)
+        self.assertEqual(*added)
+        self.source.rename(self.base / "offline")
+        self.parent.rename(self.base / "other-sets")
+        self.parent = Path(paths[0])
+        return paths, [north, south], added[0]
+
+    def test_two_parent_revisions_disambiguate_package_ids_and_restore_independently(self):
+        paths, plans, added = self.split_parents()
+        other = self.ids["Copy"]
+        args = dict(self.moved(other), from_archive=paths)
+        with patch.object(artifacts, "regular_source", side_effect=AssertionError), patch.object(
+            artifacts, "directory_stat", side_effect=AssertionError
+        ), patch.object(conversion, "members", side_effect=AssertionError):
+            review = self.app.call("preflight_build", args)
+        self.assertEqual(review["conversion"]["parent"]["plan_ids"], plans)
+        reads = review["conversion_reads"]
+        for position, plan in enumerate(plans):
+            self.assertEqual(reads["input_locations"][plan + "/" + added], position)
+        self.assertEqual(len(reads["repartitioned"][other]), 2)
+        self.assertEqual(review["conversion"]["original_payload_passes"], 0)
+        self.assert_problem(
+            "APPROVAL", "build", dict(args, from_archive=paths[::-1], approval=review["approval"])
+        )
+        partial = approved_call(self.app, "build", dict(args, packages=[other]))
+        self.assertEqual(partial["state"], "PARTIAL_PLAN")
+        resume = self.app.call("build_resume", dict(build_id=partial["build_id"]))
+        self.assertEqual(resume["from_archive"], paths)
+        self.assert_problem(
+            "CONVERSION_RESUME", "preflight_build", dict(args, from_archive=paths[::-1])
+        )
+        before = recovery.validate_kit(self.output)["index"]["packages"]
+        result = approved_call(self.app, "build", args)
+        self.assertEqual(result["state"], "COMPLETE")
+        index = recovery.validate_kit(self.output)["index"]
+        self.assertTrue(all(item in index["packages"] for item in before))
+        self.assertEqual(index["converted_from"]["plan_ids"], plans)
+        ref = next(r for r in index["packages"] if r["package_id"] == other)
+        receipt, _, _ = recovery.validate_receipt(self.output, ref)
+        evidence = receipt["converted_from"]["inputs"]
+        self.assertEqual({r["plan_id"] for r in evidence}, set(plans))
+        self.assertEqual(
+            {r["catalogue_sha256"] for r in evidence},
+            {recovery.validate_kit(Path(p))["catalogue_sha256"] for p in paths},
+        )
+        self.assertNotIn(str(self.base), str(receipt["converted_from"]))
+        Path(paths[1]).rename(self.base / "removed-south")
+        self.restore_without_parent(index)
+
+    def test_distinct_plans_refuse_a_missing_empty_member_before_payload_reads(self):
+        paths, _, _ = self.split_parents(include_empty=False)
+        with patch.object(conversion, "members", side_effect=AssertionError):
+            self.assert_problem(
+                "CONVERSION_MISSING", "preflight_build", dict(self.args, from_archive=paths)
+            )
+        self.assertFalse(self.output.exists())
+
+    def test_distinct_plans_refuse_partial_overlap_before_payload_reads(self):
+        paths, _, _ = self.split_parents(overlap=True)
+        with patch.object(conversion, "members", side_effect=AssertionError):
+            self.assert_problem(
+                "CONVERSION_PLAN", "preflight_build", dict(self.args, from_archive=paths)
+            )
+        self.assertFalse(self.output.exists())
+
+    def test_combining_inputs_refuses_overlapping_plans_conflicts_and_repeated_paths(self):
         self.seed()
         self.assert_problem("CONVERSION_PATH", "preflight_build", dict(self.args, from_archive=[]))
         self.assert_problem(

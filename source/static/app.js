@@ -1947,7 +1947,10 @@ async function reviewAndRun(action, args, completed, current = () => true) {
             }
         }
         target.append(el('h3', expected > 1 ? 'Re-encode from ' + expected + ' sealed sets' : 'Re-encode from a sealed archive'));
+        const revisions = input.parent && input.parent.plan_ids;
+        if (Array.isArray(revisions)) target.append(el('p', 'Combining ' + revisions.length + ' plans from the same inventory. Each requested file has one recorded source.', 'review-note'));
         locations.forEach((location, index) => {
+            if (Array.isArray(revisions)) target.append(el('p', 'Source plan · ' + location.parent.plan_id, 'path'));
             if (expected > 1) target.append(el('h4', 'Input ' + (index + 1) + ' · ' + counts[index] + (counts[index] === 1 ? ' selected package' : ' selected packages')));
             target.append(el('p', operationVisible(location.path), 'path'), el('p', 'Input catalogue SHA-256 · ' + location.parent.catalogue_sha256, 'path'));
         });
@@ -3017,7 +3020,7 @@ function buildDialog(options = {}) {
     const workspace = workspaceVersion, output = directoryField('Staging output directory', options.path || '', 'text', 'New directory on your staging drive; separate from source roots. Reuse this exact directory to resume this plan.', 'Archivist-Stage'), accept = checkbox('I reviewed and accept this scan’s recorded exclusions', false),
         preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
         inputPaths = Array.isArray(options.from_archive) ? options.from_archive : [options.from_archive || ''],
-        archiveInput = directoryField('Re-encode from archive (optional)', inputPaths[0], 'text', 'Leave blank to read original files. To combine partial sets, choose verified directories built from the same saved plan, in preferred order. Use a separate output and retain the highest PAR2 percentage. Ordinary files only.'),
+        archiveInput = directoryField('Re-encode from archive (optional)', inputPaths[0], 'text', 'Leave blank to read original files. To combine partial sets, choose verified sets from the same scan in preferred order. Groups from different plans must cover distinct files. Use a separate output and retain the highest PAR2 percentage. Ordinary files only.'),
         moreInputs = el('div'), additional = [], addInput = button('Add input location', () => { taskInputsChanged(); addArchive('').input.focus(); }),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),

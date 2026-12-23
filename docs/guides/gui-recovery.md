@@ -160,7 +160,9 @@ approval or source/destination validation.
 ## Rebuilding from an earlier set
 
 In **Stage**, select **Re-encode from archive (optional)** for a revised
-plan. Use **Add input location** for partial sets of the same saved plan.
+plan. Use **Add input location** for partial sets of the same saved scan.
+Groups from different plans must cover distinct files. Check each source plan
+when the review shows more than one.
 Check the package count and catalogue digest at each location, the read budget,
 the number of simultaneous readers and the output location. Keep every input
 connected. The first matching location supplies each package. Splitting an archive can require many reads of that archive.

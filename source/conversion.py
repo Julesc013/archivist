@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 import hashlib
 import heapq
 from itertools import islice
@@ -22,12 +22,34 @@ def inputs_for(store, binding, refs, package, progress):
     """Return a direct reference, or the exact inputs for one edited group."""
     if binding is None:
         return None
-    parent = binding["parent"]["plan_id"]
+    origin = binding["parent"]
+    plans = origin.get("plan_ids")
     pid = package["id"]
-    prior = store.one("SELECT logical_id FROM packages WHERE plan_id=? AND id=?", (parent, pid))
-    if prior and prior["logical_id"] == package["logical_id"]:
-        require(pid in refs, "CONVERSION_MISSING", "Missing input package", package=pid)
-        return refs[pid]
+    if not plans:
+        prior = store.one(
+            "SELECT logical_id FROM packages WHERE plan_id=? AND id=?", (origin["plan_id"], pid)
+        )
+        if prior and prior["logical_id"] == package["logical_id"]:
+            require(pid in refs, "CONVERSION_MISSING", "Missing input package", package=pid)
+            return refs[pid]
+    elif package["kind"] == "directories":
+        # Directory metadata stays intact. Identical copies may occur in
+        # every partial build, even when the payload groups have changed.
+        copies = [refs[plan + "/" + pid] for plan in plans if plan + "/" + pid in refs]
+        require(copies, "CONVERSION_MISSING", "Missing directory package", package=pid)
+        first = copies[0]
+        for other in copies[1:]:
+            _check_copy(_location(binding, first), first, _location(binding, other), other)
+        prior = store.one(
+            "SELECT logical_id FROM packages WHERE plan_id=? AND id=?", (first["_plan"], pid)
+        )
+        require(
+            prior and prior["logical_id"] == package["logical_id"],
+            "CONVERSION_MEMBERSHIP",
+            "Directory packages differ across revisions",
+            package=pid,
+        )
+        return first
     require(
         package["kind"] == "data", "CONVERSION_MEMBERSHIP", "Directory evidence must remain intact"
     )
@@ -38,7 +60,14 @@ def inputs_for(store, binding, refs, package, progress):
             ids = [row["id"] for row in islice(rows, membership.MAX_SPAN)]
             if not ids:
                 break
-            needed.update(membership.intersecting(store, parent, ids))
+            if plans:
+                for plan in plans:
+                    for source in membership.intersecting(store, plan, ids):
+                        key = plan + "/" + source
+                        if key in refs:
+                            needed.add(key)
+            else:
+                needed.update(membership.intersecting(store, origin["plan_id"], ids))
     require(
         needed and needed <= refs.keys(),
         "CONVERSION_MISSING",
@@ -49,7 +78,7 @@ def inputs_for(store, binding, refs, package, progress):
     return tuple(refs[key] for key in sorted(needed))
 
 
-def _schedule(store, plan, refs, progress):
+def _schedule(store, refs, progress):
     """Partition closed ordinal intervals into the fewest sequential readers.
 
     A package must be read to its end, even for a one-member selection.
@@ -60,12 +89,12 @@ def _schedule(store, plan, refs, progress):
     bounds = []
     for ref in refs:
         progress.check()
-        key = ref["package_id"]
+        key, plan = ref["package_id"], ref["_plan"]
         total = membership.count(store, plan, key)
         require(total > 0, "CONVERSION_MEMBERSHIP", "Empty input package", package=key)
         first = membership.page(store, plan, key, 1, 0, total=total)[0]["id"]
         last = membership.page(store, plan, key, 1, total - 1, total=total)[0]["id"]
-        bounds.append((first, last, key, ref))
+        bounds.append((first, last, ref["_key"], ref))
     readers = []
     for first, last, key, ref in sorted(bounds):
         progress.check()
@@ -89,7 +118,11 @@ def reviewed_inputs(refs, reads, pid):
     if not reads:
         return None
     route = reads["repartitioned"].get(pid)
-    return tuple(refs[key] for key in route) if route else refs[pid]
+    return (
+        tuple(refs[key] for key in route)
+        if route
+        else refs[reads.get("direct_inputs", {}).get(pid, pid)]
+    )
 
 
 def _inspect(store, path, output, sources, profile, parity_percent, progress):
@@ -155,30 +188,42 @@ def _receipt(location, ref):
     return recovery.read_json(recovery.located(Path(location["path"]), ref["receipt"]))
 
 
-def _collect(refs, locations, index, position, report):
-    """Route each package to the first declared copy. Never fail over silently."""
+def _check_copy(first, old, second, item):
+    # Equal logical IDs alone cannot establish file content on an unhashed scan.
+    before, after = _receipt(first, old), _receipt(second, item)
+    require(
+        before["logical_package_id"] == after["logical_package_id"]
+        and before["manifest_sha256"] == after["manifest_sha256"]
+        and before["verification"] == after["verification"] == "DECODE_VERIFIED",
+        "CONVERSION_CONFLICT",
+        "Input locations disagree about the contents of a shared package",
+        package=item["package_id"],
+    )
+
+
+def _collect(refs, locations, index, position, report, mixed):
+    """Use the first matching copy per plan. A package number is local to a plan."""
     items = index["packages"]
+    plan = index["plan_id"]
     for done, item in enumerate(items, 1):
         pid = item["package_id"]
+        key = plan + "/" + pid if mixed else pid
         if report and (done % 64 == 1 or done == len(items)):
             report("Check archive inputs", done, len(items), pid)
-        if pid in refs:
-            # Partial builds normally contain the same directory evidence.
-            # Equal logical IDs alone cannot prove unchanged file content when
-            # the scan did not record early hashes. Compare sealed manifests.
-            old = refs[pid]
-            before = _receipt(locations[old["_location"]], old)
-            after = _receipt(locations[position], item)
-            require(
-                before["logical_package_id"] == after["logical_package_id"]
-                and before["manifest_sha256"] == after["manifest_sha256"]
-                and before["verification"] == after["verification"] == "DECODE_VERIFIED",
-                "CONVERSION_CONFLICT",
-                "Input locations disagree about the contents of a shared package",
-                package=pid,
-            )
+        if key in refs:
+            old = refs[key]
+            _check_copy(locations[old["_location"]], old, locations[position], item)
         else:
-            refs[pid] = dict(item, _location=position)
+            refs[key] = dict(item, _location=position, _plan=plan, _key=key)
+
+
+def _validate_parent(store, plan_id, fingerprint, progress):
+    plan, _, _ = planning.validate_plan(store, plan_id, progress)
+    require(
+        plan["fingerprint"] == fingerprint,
+        "CONVERSION_MEMBERSHIP",
+        "Input archive and recorded plan disagree",
+    )
 
 
 def review(store, path, output, packages, sources, profile, parity_percent, progress):
@@ -186,19 +231,18 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
     require(paths, "CONVERSION_PATH", "Choose at least one sealed input archive directory")
     locations = []
     refs = {}
-    parent = None
-    for position, name in enumerate(paths):
+    indices = []
+    parents = {}
+    for name in paths:
         progress.check()
         location, index, namespaces = _inspect(
             store, name, output, sources, profile, parity_percent, progress
         )
-        identity = (index["plan_id"], index["plan_fingerprint"])
-        if parent is None:
-            parent = identity
+        parent, seal = index["plan_id"], index["plan_fingerprint"]
         require(
-            parent == identity,
+            parents.setdefault(parent, seal) == seal,
             "CONVERSION_PLAN",
-            "Input locations must contain accepted builds of the same saved plan",
+            "Input sets disagree about their saved plan",
         )
         require(
             all(
@@ -210,19 +254,27 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
             "Choose separate input locations",
         )
         locations.append(location)
-        _collect(refs, locations, index, position, progress.recovery_callback())
+        indices.append(index)
+    mixed = len(parents) > 1
+    if mixed:
+        for plan_id, fingerprint in parents.items():
+            _validate_parent(store, plan_id, fingerprint, progress)
+    for position, index in enumerate(indices):
+        _collect(refs, locations, index, position, progress.recovery_callback(), mixed)
+    identity = {"plan_ids": list(parents)} if mixed else {"plan_id": parent}
     binding = (
         locations[0]
         if len(locations) == 1
         else {
             "locations": locations,
-            "parent": {"plan_id": index["plan_id"], "sets": [loc["parent"] for loc in locations]},
+            "parent": {**identity, "sets": [loc["parent"] for loc in locations]},
             "original_payload_passes": 0,
             "passes_per_input_output_pair": 2,
         }
     )
 
     routes = {}
+    direct = {}
     uses = Counter()
     peak = 1
     lineage_bytes = {}
@@ -235,26 +287,32 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
             len(canonical({"converted_from": lineage(binding, selected)})) - 1
         )
         if isinstance(selected, tuple):
-            if not routes:
-                # Parent membership will determine which payload to open for
-                # each ordinal. Check it against the accepted sealed plan.
-                plan, _, _ = planning.validate_plan(store, index["plan_id"], progress)
-                require(
-                    plan["fingerprint"] == index["plan_fingerprint"],
-                    "CONVERSION_MEMBERSHIP",
-                    "Input archive and recorded plan disagree",
-                )
-            peak = max(peak, len(_schedule(store, index["plan_id"], selected, progress)))
-            routes[package["id"]] = [r["package_id"] for r in selected]
+            if not mixed and not routes:
+                _validate_parent(store, parent, parents[parent], progress)
+            schedule = _schedule(store, selected, progress)
+            peak = max(peak, len(schedule))
+            if mixed:
+                # Rehearse the writer's exact merge using only saved ordinals.
+                # Missing empty files and partial overlaps count, regardless of bytes.
+                with _routing(store, package["plan_id"], package["id"], schedule, progress) as (
+                    positions,
+                    wanted,
+                ):
+                    for _ in _align(positions, wanted, progress):
+                        pass
+            routes[package["id"]] = [r["_key"] for r in selected]
         else:
+            if mixed:
+                direct[package["id"]] = selected["_key"]
             selected = (selected,)
         for ref in selected:
             pid = ref["package_id"]
-            uses[pid] += 1
-            if uses[pid] > 1:
+            key = ref["_key"]
+            uses[key] += 1
+            if uses[key] > 1:
                 continue
             prior = store.one(
-                "SELECT * FROM packages WHERE plan_id=? AND id=?", (index["plan_id"], pid)
+                "SELECT * FROM packages WHERE plan_id=? AND id=?", (ref["_plan"], pid)
             )
             r = _receipt(_location(binding, ref), ref)
             require(
@@ -262,7 +320,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
                 and prior["snapshot_id"] == package["snapshot_id"]
                 and prior["kind"] == package["kind"]
                 and r["package_id"] == pid
-                and r["plan_id"] == index["plan_id"]
+                and r["plan_id"] == ref["_plan"]
                 and r["logical_package_id"] == prior["logical_id"]
                 and r["member_count"] == prior["file_count"] + prior["dir_count"]
                 and r["logical_bytes"] == prior["logical_bytes"]
@@ -275,6 +333,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
             )
     return binding, {
         "repartitioned": routes,
+        **({"direct_inputs": direct} if direct else {}),
         **(
             {"input_locations": {key: refs[key]["_location"] for key in uses}}
             if len(locations) > 1
@@ -318,7 +377,14 @@ def reopen(binding, progress):
     locations = binding.get("locations", [binding])
     refs = {}
     for position, location in enumerate(locations):
-        _collect(refs, locations, _reopen(location, progress), position, progress)
+        _collect(
+            refs,
+            locations,
+            _reopen(location, progress),
+            position,
+            progress,
+            "plan_ids" in binding["parent"],
+        )
     return refs
 
 
@@ -361,10 +427,12 @@ def lineage(binding, ref=None):
         return binding["parent"]
     if isinstance(ref, tuple):
         if "locations" in binding:
+            mixed = "plan_ids" in binding["parent"]
             return {
-                "plan_id": binding["parent"]["plan_id"],
+                **({} if mixed else {"plan_id": binding["parent"]["plan_id"]}),
                 "inputs": [
                     {
+                        **({"plan_id": item["_plan"]} if mixed else {}),
                         "catalogue_sha256": _location(binding, item)["parent"]["catalogue_sha256"],
                         **{k: item[k] for k in ("package_id", "receipt_sha256", "artifact_sha256")},
                     }
@@ -440,57 +508,75 @@ def _verify_unused(row, payload, progress):
 
 
 def _positions(store, binding, sequence, streams, callback):
-    parent = binding["parent"]["plan_id"]
     for ref in sequence:
-        key = ref["package_id"]
-        with members(binding, ref, callback) as rows, membership.identities(
-            store, parent, key
-        ) as ids:
-            streams[key] = rows
+        key = ref["_key"]
+        reader = members(binding, ref, callback) if streams is not None else nullcontext()
+        with reader as rows, membership.identities(store, ref["_plan"], ref["package_id"]) as ids:
+            if streams is not None:
+                streams[key] = rows
             try:
                 for row in ids:
                     yield row["id"], key
             finally:
-                del streams[key]
+                if streams is not None:
+                    del streams[key]
 
 
-def _merge(positions, wanted, streams, progress):
+def _align(positions, wanted, progress):
+    """Review and execution use exactly the same ordered coverage test."""
     target = next(wanted, None)
     last = 0
     for node, key in positions:
         progress.check()
         require(
-            node > last and (target is None or node <= target["id"]),
-            "CONVERSION_MEMBERSHIP",
-            "Missing or duplicate input member",
+            node > last,
+            "CONVERSION_PLAN",
+            "Input packages overlap. Choose disjoint groups.",
+            node=node,
+        )
+        require(
+            target is None or node <= target["id"],
+            "CONVERSION_MISSING",
+            "Input sets do not cover every requested member",
         )
         last = node
-        row, payload = take(streams[key])
-        if target is not None and target["id"] == node:
-            yield row, payload
+        selected = target is not None and target["id"] == node
+        yield key, selected
+        if selected:
             target = next(wanted, None)
+    require(target is None, "CONVERSION_MISSING", "Input sets do not cover every requested member")
+
+
+def _merge(positions, wanted, streams, progress):
+    for key, selected in _align(positions, wanted, progress):
+        row, payload = take(streams[key])
+        if selected:
+            yield row, payload
         else:
             _verify_unused(row, payload, progress)
-    require(target is None, "CONVERSION_SHORT", "Input does not cover requested members")
+
+
+@contextmanager
+def _routing(store, plan_id, pid, schedule, progress, binding=None, streams=None):
+    with ExitStack() as stack:
+        inputs = []
+        for sequence in schedule:
+            positions = _positions(store, binding, sequence, streams, progress.recovery_callback())
+            inputs.append(stack.enter_context(closing(positions)))
+        wanted = stack.enter_context(membership.identities(store, plan_id, pid))
+        yield heapq.merge(*inputs), wanted
 
 
 @contextmanager
 def ordered_input(store, plan_id, pid, binding, refs, progress):
-    callback = progress.recovery_callback()
     if not isinstance(refs, tuple):
-        with members(binding, refs, callback) as rows:
+        with members(binding, refs, progress.recovery_callback()) as rows:
             yield rows
         return
-    with ExitStack() as stack:
-        # Merge only immutable inventory positions. Keep each decoded byte
-        # stream open until its current member is consumed by the writer.
-        streams = {}
-        inputs = []
-        parent = binding["parent"]["plan_id"]
-        for sequence in _schedule(store, parent, refs, progress):
-            positions = _positions(store, binding, sequence, streams, callback)
-            inputs.append(stack.enter_context(closing(positions)))
-        wanted = stack.enter_context(membership.identities(store, plan_id, pid))
-        rows = _merge(heapq.merge(*inputs), wanted, streams, progress)
+    # Leave each decoder open until the writer has consumed its current member.
+    streams = {}
+    schedule = _schedule(store, refs, progress)
+    with _routing(store, plan_id, pid, schedule, progress, binding, streams) as (positions, wanted):
+        rows = _merge(positions, wanted, streams, progress)
         yield rows
         require(next(rows, None) is None, "CONVERSION_EXTRA", "Unexpected output member")

@@ -210,7 +210,7 @@ python3 archivist.py --workspace ./control build REVISED_PLAN_ID \
   --from-archive ./old-set --output ./new-set
 ```
 
-For partial sets built from the **same saved input plan**, add a directory with
+For partial sets built from **the same saved scan**, add a directory with
 **Add input location** for each additional set. Repeat the CLI option in the
 order you want to use the copies.
 
@@ -222,8 +222,13 @@ python3 archivist.py --workspace ./control build REVISED_PLAN_ID \
 
 Use sealed sets accepted in this workspace. An identical replica works.
 Keep all selected sets connected through readback, including during resume.
-The first matching location supplies each package. Common directory evidence
-is expected. If two copies disagree about the same package's members or hashes,
+Within one plan the first matching location supplies each package. Across
+plans, use disjoint input groups. For example, combine the Documents group from
+one revision with the Media group from a later revision that split it in two.
+Review checks the saved file identities, including empty files, before opening
+the payloads. An overlap or missing member stops the build. Package numbers
+can repeat across plans. The receipt records the plan and catalogue that
+supplied each group. Common directory evidence is expected. If two copies disagree about the same package's members or hashes,
 review stops. To change input order after starting a build, use a fresh output.
 Use the same observations, source namespaces and directory evidence. A file
 or folder may change packages while retaining its complete original path.
