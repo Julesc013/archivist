@@ -23,13 +23,11 @@ class GroupEdits(Fixture):
     def groups(self, plan):
         return self.app.call("packages", dict(plan_id=plan["id"], kind="data"))["packages"]
 
+    def members(self, plan, pid):
+        return self.app.call("members", dict(plan_id=plan["id"], package_id=pid, limit=500))["rows"]
+
     def ids(self, plan, pid):
-        return [
-            row["id"]
-            for row in self.app.call(
-                "members", dict(plan_id=plan["id"], package_id=pid, limit=500)
-            )["rows"]
-        ]
+        return [row["id"] for row in self.members(plan, pid)]
 
     def revise(self, parent, **args):
         return approved_call(self.app, "revise", dict(plan_id=parent["id"], **args))
@@ -37,12 +35,16 @@ class GroupEdits(Fixture):
     def test_split_reuses_override_and_anchor_without_mutating_parent(self):
         base = self.prepare()
         edited = self.revise(base, codec_changes={self.a: {"codec": "zip-deflate", "level": 8}})
-        ids = self.ids(edited, self.a)
+        # Native directory enumeration can differ. Compare the two-row preview
+        # to the saved order shown in the full list and then to both children.
+        original = self.members(edited, self.a)
+        ids = [row["id"] for row in original]
         args = dict(plan_id=edited["id"], split=dict(package_id=self.a, after=4))
         with patch.object(membership, "ordered", side_effect=AssertionError):
             review = self.app.call("preflight_revise", args)
         self.assertEqual(review["split"]["files"], [4, 5])
-        self.assertEqual(review["split"]["first_moved"], "A/0004.txt")
+        self.assertEqual(review["split"]["last_kept"], original[3]["path"])
+        self.assertEqual(review["split"]["first_moved"], original[4]["path"])
         self.assert_problem(
             "APPROVAL",
             "revise",
