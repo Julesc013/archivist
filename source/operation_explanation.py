@@ -131,7 +131,7 @@ _arguments(
 )
 _arguments("import_efu", "input root label", "input root")
 _arguments("plan", "snapshots label policy workspace_reserve", "snapshots", label="Archive plan")
-_arguments("revise", "plan_id compression codec_changes merge move", "plan_id")
+_arguments("revise", "plan_id compression codec_changes merge move lock split", "plan_id")
 _arguments("revert", "plan_id target_plan_id", "plan_id target_plan_id")
 _arguments("bind", "source_id root", "source_id root")
 _arguments("archive_overview", "plan_id", "plan_id")
@@ -886,7 +886,7 @@ LIST_FIELDS = frozenset(
     "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()
 )
 OBJECT_FIELDS = frozenset(
-    "policy criteria selection manifest changes compression trial codec_changes move arguments draft intent bindings".split()
+    "policy criteria selection manifest changes compression trial codec_changes move split lock arguments draft intent bindings".split()
 )
 SECRET_FIELDS = frozenset(
     "approval workspace_approval write_approval token session_token session_id idempotency_key password credential credentials authorization api_key".split()

@@ -397,6 +397,7 @@ class Validator:
             sid: dict.fromkeys(("files", "directories", "excluded", "issues", "errors"), 0)
             for sid in self.sources
         }
+        self.pending_locks = set(header["policy"].get("locked_packages", []))
         self.plan_hash = hashlib.sha256(canonical(header["policy"]))
         for sid in sorted(self.sources):
             r = self.sources[sid]
@@ -464,6 +465,8 @@ class Validator:
             )
             self.counts["packages"] += 1
             _check(self.counts["packages"] <= MAX_PACKAGES, "Package count exceeds limit")
+            if p["kind"] == "data":
+                self.pending_locks.discard(p["id"])
             self.previous_package = p["id"]
             self.package = p
             self.package_hash = hashlib.sha256(sid.encode())
@@ -554,6 +557,7 @@ class Validator:
 
     def finish(self):
         self.finish_package()
+        _check(not self.pending_locks, "Missing locked payload package")
         _check(
             self.plan_hash.hexdigest() == self.header["plan"]["fingerprint"],
             "Plan fingerprint differs",

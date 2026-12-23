@@ -518,12 +518,12 @@ def parser():
     s.add_argument("package_id")
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
-    s = sub.add_parser("edit", help="Create a revision from codec/merge/move JSON")
+    s = sub.add_parser("edit", help="Revise compression, locks or group layout from JSON")
     s.add_argument("plan_id")
     s.add_argument(
         "--changes",
         required=True,
-        help="JSON file with compression (packages, codec or level), codec_changes, merge and/or move",
+        help="JSON file with compression (packages, codec or level), codec_changes, merge and/or move, or a separate split or lock",
     )
     s = sub.add_parser("allocate", help="Read-only first-fit allocation")
     s.add_argument(
@@ -1420,6 +1420,13 @@ def print_result(value, machine=False):
         return
     if isinstance(value, dict) and "before_plan" in value and "after_plan" in value:
         print("Compare", value["before_plan"], "→", value["after_plan"])
+        for change in value.get("lock_changes", []):
+            print(
+                "Locked" if change["locked"] else "Unlocked",
+                change["total"],
+                "·",
+                ", ".join(change["examples"]),
+            )
         for row in value["rows"]:
             before = (
                 f"{row['before_package'] or '-'} {row['before_codec'] or '-'}:{row['before_level']}"
@@ -1487,6 +1494,8 @@ def print_result(value, machine=False):
             print(
                 f"{row['id']}  {row['status']:9} {row['codec']:5} {sizes(row['logical_bytes']):32} {row['file_count']:8,} files  {row['reason']}  {row['anchor']}"
             )
+            if row.get("locked"):
+                print("  Locked · membership and encoding")
             if row["id"] in value.get("layout", {}):
                 print("  " + value["layout"][row["id"]])
         print(
@@ -2071,7 +2080,7 @@ def execute(argv, *, session_app=None):
         changes = json_read(Path(args.pop("changes")))
         require(isinstance(changes, dict), "CHANGES", "Changes must be a JSON object")
         require(
-            set(changes) <= {"compression", "codec_changes", "merge", "move"},
+            set(changes) <= {"compression", "codec_changes", "merge", "move", "split", "lock"},
             "CHANGES",
             "Unknown edit field",
         )

@@ -5,6 +5,7 @@ Searching verified manifests does not read or verify archive payload contents.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import shutil
@@ -427,7 +428,16 @@ def diff_plans(
             continuation = token(high, seen)
             break
 
+    before, after_locks = (
+        set(json.loads(plan["policy"]).get("locked_packages", [])) for plan in plans
+    )
+    lock_changes = [
+        {"locked": locked, "total": len(delta), "examples": sorted(delta)[:20]}
+        for locked, delta in [(True, after_locks - before), (False, before - after_locks)]
+        if delta
+    ]
     return {
+        **({"lock_changes": lock_changes} if lock_changes else {}),
         "before_plan": plan_id,
         "after_plan": target_plan_id,
         "rows": rows,

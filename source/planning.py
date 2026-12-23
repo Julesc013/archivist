@@ -7,7 +7,7 @@ import re
 import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from . import composition, compression, membership
+from . import composition, compression, group_edits, membership
 from . import capacity, packing, recovery, seven
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
@@ -33,6 +33,11 @@ class Policy:
     tar_format: str = "pax"
     target_slack: int | None = None
     cache_mix: bool = True
+    locked_packages: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if isinstance(self.locked_packages, list):
+            object.__setattr__(self, "locked_packages", tuple(self.locked_packages))
 
     def preferred_limit(self):
         """Byte ceiling for automatic joins. A single file may exceed it."""
@@ -45,8 +50,11 @@ class Policy:
 
     def describe_groups(self, packages):
         preferred = self.preferred_limit()
+        locked = set(self.locked_packages)
         for row in packages:
             if row["kind"] == "data":
+                if locked and row["id"] in locked:
+                    row["locked"] = True
                 amount = row["estimated_bytes"]
                 row["size_advice"] = {
                     "above_preference": amount > preferred,
@@ -64,6 +72,10 @@ class Policy:
     def record(self):
         # Preserve the identity of frozen automatic plans, including handoffs.
         values = asdict(self)
+        if self.locked_packages:
+            values["locked_packages"] = list(self.locked_packages)
+        else:
+            del values["locked_packages"]
         if self.target_slack is None:
             del values["target_slack"]
         if self.cache_mix:
@@ -87,6 +99,16 @@ class Policy:
             and 0 <= self.target_slack <= 100,
             "POLICY_RANGE",
             "Target flexibility must be a whole percentage from 0 to 100",
+        )
+        require(
+            isinstance(self.locked_packages, tuple)
+            and all(
+                isinstance(pid, str) and re.fullmatch(r"P[0-9]{6,}", pid)
+                for pid in self.locked_packages
+            )
+            and self.locked_packages == tuple(sorted(set(self.locked_packages))),
+            "POLICY_LOCKS",
+            "Invalid locked package list",
         )
         require(type(self.cache_mix) is bool, "POLICY_RANGE", "The file mix cache is on or off")
         require(
@@ -203,12 +225,33 @@ def _check_revert_scope(store, plan_id, target_plan_id):
         "Revert requires identical observations and restore namespaces",
     )
 
+    # Reverting may restore locks, but must never silently discard or change one.
+    current = json.loads(store.need("plans", plan_id)["policy"]).get("locked_packages", [])
+    if current:
+        target = set(
+            json.loads(store.need("plans", target_plan_id)["policy"]).get("locked_packages", [])
+        )
 
-def review_change(store, action, arguments):
-    """Bind a proposed workspace write to immutable evidence without walking members."""
+        def decisions(plan, pid):
+            return store.one(
+                "SELECT logical_id,codec,level,anchor FROM packages WHERE plan_id=? AND id=?",
+                (plan, pid),
+            )
+
+        for pid in current:
+            require(
+                pid in target and decisions(plan_id, pid) == decisions(target_plan_id, pid),
+                "PACKAGE_LOCKED",
+                f"Unlock {pid} before reverting to a different group.",
+                package=pid,
+            )
+
+
+def review_change(store, action, arguments, progress=None):
+    """Bind a proposed workspace write to immutable evidence using only saved inventory."""
     fields = {
         "plan": {"snapshots", "label", "policy", "workspace_reserve"},
-        "revise": {"plan_id", "compression", "codec_changes", "merge", "move"},
+        "revise": {"plan_id", "compression", "codec_changes", "merge", "move", "lock", "split"},
         "revert": {"plan_id", "target_plan_id"},
     }
     require(
@@ -243,23 +286,43 @@ def review_change(store, action, arguments):
         "arguments": args,
         "effect": effect,
     }
-    if action == "revise" and "move" in args:
-        _, value["movement"] = _move_request(
-            store, args["plan_id"], args["move"], Policy(**json.loads(plan["policy"]))
-        )
-    if action == "revise" and ("compression" in args or "codec_changes" in args):
-        require(
-            "compression" not in args or isinstance(args["compression"], dict),
-            "EDIT_CODEC",
-            "Compression must be an object",
-        )
-        value["encoding"] = _encoding_review(
-            store,
-            args["plan_id"],
-            args.get("compression"),
-            args.get("codec_changes"),
-            value.get("movement"),
-        )
+    if action == "revise":
+        ident = args["plan_id"]
+        policy = Policy(**json.loads(plan["policy"])).validate()
+        group_edits.check_shape(set(args) - {"plan_id"})
+        if "lock" in args:
+            _, value["lock"] = group_edits.change_locks(store, ident, policy, args["lock"])
+        if "split" in args:
+            value["split"], _ = group_edits.split_point(store, ident, policy, args["split"])
+        if "move" in args:
+            rows, value["movement"] = _move_request(store, ident, args["move"], policy)
+            if policy.locked_packages:
+                locked = set(policy.locked_packages)
+                for row in rows:
+                    if row["kind"] == "directory":
+                        for ids in membership.folder_batches(
+                            store, row["id"], progress or Progress()
+                        ):
+                            group_edits.editable(locked, membership.intersecting(store, ident, ids))
+        recipes = {}
+        if "compression" in args or "codec_changes" in args:
+            require(
+                "compression" not in args or isinstance(args["compression"], dict),
+                "EDIT_CODEC",
+                "Compression must be an object",
+            )
+            value["encoding"] = _encoding_review(
+                store,
+                ident,
+                args.get("compression"),
+                args.get("codec_changes"),
+                value.get("movement"),
+                policy,
+                args.get("merge"),
+                recipes,
+            )
+        if "merge" in args:
+            value["merge"] = group_edits.merge_summary(store, ident, policy, args["merge"], recipes)
     return {**value, "approval": digest(value)}
 
 
@@ -724,6 +787,7 @@ def finalize(
         membership.compact_draft(store, plan_id, progress)
     checked_members = 0
     count = logical = assigned_files = assigned_dirs = blocked = small = 0
+    remaining_locks = set(policy.locked_packages)
     for package in _package_pages(store, plan_id):
         if not persist:
             capacity.require_readable_count(package["file_count"] + package["dir_count"])
@@ -794,7 +858,10 @@ def finalize(
                 "UPDATE packages SET logical_id=?,logical_bytes=?,estimated_bytes=?,file_count=?,dir_count=?,status=? WHERE plan_id=? AND id=?",
                 (lid, size, budget, files, dirs, status, plan_id, package["id"]),
             )
+        if package["kind"] == "data":
+            remaining_locks.discard(package["id"])
         _hash_package(h, package, lid)
+    require(not remaining_locks, "POLICY_LOCKS", "Locked packages are missing from the plan")
     require(
         (assigned_files, assigned_dirs) == (expected_files, expected_dirs),
         "COVERAGE",
@@ -843,7 +910,7 @@ def resolve_policy(policy):
     require(
         policy is None
         or isinstance(policy, dict)
-        and set(policy) <= set(Policy.__dataclass_fields__),
+        and set(policy) <= set(Policy.__dataclass_fields__) - {"locked_packages"},
         "POLICY_OPTIONS",
         "Unknown planning option",
     )
@@ -961,14 +1028,16 @@ def _detach(store, plan_id, pid, progress):
     store.db.execute("DELETE FROM shared_packages WHERE plan_id=? AND package_id=?", (plan_id, pid))
 
 
-def _encoding_edits(store, plan_id, batch, overrides):
+def _encoding_edits(store, plan_id, batch, overrides, policy):
     """Yield each payload once, including off-page selections, without expanding membership."""
+    locked = set(policy.locked_packages)
     if overrides is None:
         overrides = {}
     require(isinstance(overrides, dict), "EDIT_CODEC", "Package overrides must be an object")
 
     def package(pid):
         require(isinstance(pid, str) and pid, "PACKAGE", "Invalid package ID")
+        group_edits.editable(locked, [pid])
         row = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
         require(row is not None, "PACKAGE", "Unknown package", package=pid)
         require(row["kind"] == "data", "DIRECTORY_CODEC", "Directory metadata stays uncompressed")
@@ -981,7 +1050,11 @@ def _encoding_edits(store, plan_id, batch, overrides):
         scope = batch["packages"]
         setting = {k: v for k, v in batch.items() if k != "packages"}
         if scope == "all":
-            rows = (r for r in _package_pages(store, plan_id) if r["kind"] == "data")
+            rows = (
+                r
+                for r in _package_pages(store, plan_id)
+                if r["kind"] == "data" and r["id"] not in locked
+            )
         else:
             require(
                 isinstance(scope, list)
@@ -997,17 +1070,24 @@ def _encoding_edits(store, plan_id, batch, overrides):
             matched = True
             if row["id"] not in overrides:
                 yield row, *compression.replacement(row, setting)
-        require(matched, "PACKAGE", "Plan contains no payload packages")
+        require(
+            matched,
+            "PACKAGE_LOCKED" if locked else "PACKAGE",
+            "Plan contains no unlocked payload packages",
+        )
     for pid, setting in overrides.items():
         row = package(pid)
         yield row, *compression.replacement(row, setting)
 
 
-def _encoding_review(store, plan_id, batch, overrides, movement):
+def _encoding_review(store, plan_id, batch, overrides, movement, policy, merge, recipes):
     # Bounded by the number of methods and levels, even for an all-plan edit.
     counts = {}
     changed = total = files = 0
-    for row, codec, level in _encoding_edits(store, plan_id, batch, overrides):
+    merging = {pid for pid in merge if isinstance(pid, str)} if isinstance(merge, list) else set()
+    for row, codec, level in _encoding_edits(store, plan_id, batch, overrides, policy):
+        if row["id"] in merging:
+            recipes[row["id"]] = (codec, level)
         total += 1
         files += row["file_count"]
         changed += (row["codec"], row["level"]) != (codec, level)
@@ -1018,6 +1098,11 @@ def _encoding_review(store, plan_id, batch, overrides, movement):
         "packages": total,
         "files": files,
         "changed": changed,
+        **(
+            {"locked_skipped": len(policy.locked_packages)}
+            if policy.locked_packages and batch and batch.get("packages") == "all"
+            else {}
+        ),
         "recipes": [
             {"codec": codec, "level": level, "packages": n}
             for (codec, level), n in sorted(counts.items())
@@ -1088,6 +1173,9 @@ def _move_request(store, plan_id, move, policy):
         codec, level = compression.recipe(
             codec_for(policy, size, sum(r["text_bytes"] for r in rows)), policy.level
         )
+    locked = set(policy.locked_packages)
+    group_edits.editable(locked, [target])
+    group_edits.editable(locked, (r["package_id"] for r in rows if r["kind"] == "file"))
     summary = {
         "snapshot_id": snapshot,
         "directories": len(folders),
@@ -1101,13 +1189,18 @@ def _move_request(store, plan_id, move, policy):
     return rows, summary
 
 
+def _next_package(store, plan_id):
+    last = store.one(
+        "SELECT max(cast(substr(id,2) AS INTEGER)) seq FROM packages WHERE plan_id=?", (plan_id,)
+    )
+    return f"P{last['seq'] + 1:06d}"
+
+
 def _move_members(store, plan_id, move, policy, progress):
     rows, summary = _move_request(store, plan_id, move, policy)
     target = summary["target"]
     if target is None:
-        target = "P" + str(max(int(r["id"][1:]) for r in _package_pages(store, plan_id)) + 1).zfill(
-            6
-        )
+        target = _next_package(store, plan_id)
         store.db.execute(
             "INSERT INTO packages VALUES (?,?,?,?,?,'','MANUAL_MOVE',?,?,0,0,0,0,'DRAFT')",
             (
@@ -1126,12 +1219,14 @@ def _move_members(store, plan_id, move, policy, progress):
         for pid in sorted({r["package_id"] for r in files}):
             _detach(store, plan_id, pid, progress)
         membership.move(store, plan_id, target, [r["id"] for r in files], progress)
+    locked = set(policy.locked_packages)
     for folder in rows:
         if folder["kind"] != "directory":
             continue
         seen = 0
         for ids in membership.folder_batches(store, folder["id"], progress):
             for pid in membership.intersecting(store, plan_id, ids):
+                group_edits.editable(locked, [pid])
                 _detach(store, plan_id, pid, progress)
             membership.move(store, plan_id, target, ids, progress)
             seen += len(ids)
@@ -1150,13 +1245,42 @@ def _move_members(store, plan_id, move, policy, progress):
     return {**summary, "target": target}
 
 
-def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=None, batch=None):
+def revise_plan(
+    store,
+    plan_id,
+    progress,
+    codec_changes=None,
+    merge=None,
+    move=None,
+    batch=None,
+    split=None,
+    lock=None,
+):
     """Create a new immutable revision. Never mutate a saved plan used by a build."""
     old = store.need("plans", plan_id)
-    policy = Policy(**json.loads(old["policy"]))
+    policy = Policy(**json.loads(old["policy"])).validate()
+    group_edits.check_shape(
+        {
+            k
+            for k, v in (
+                ("lock", lock),
+                ("split", split),
+                ("merge", merge),
+                ("move", move),
+                ("compression", batch),
+                ("codec_changes", codec_changes),
+            )
+            if v is not None
+        }
+    )
     try:
         new = _clone_plan(store, plan_id, plan_id, progress)
-        for row, codec, level in _encoding_edits(store, new, batch, codec_changes):
+        if lock is not None:
+            policy, _ = group_edits.change_locks(store, new, policy, lock)
+            store.db.execute(
+                "UPDATE plans SET policy=? WHERE id=?", (canonical(policy.record()).decode(), new)
+            )
+        for row, codec, level in _encoding_edits(store, new, batch, codec_changes, policy):
             progress.check()
             pid = row["id"]
             if codec != row["codec"] and (
@@ -1185,39 +1309,32 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
                 "UPDATE packages SET codec=?,level=? WHERE plan_id=? AND id=?",
                 (codec, level, new, pid),
             )
-        if merge:
-            require(
-                len(set(merge)) >= 2 and len(merge) == len(set(merge)),
-                "MERGE",
-                "Select at least two distinct packages",
-            )
-            rows = [
-                store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (new, p))
-                for p in merge
-            ]
-            require(all(rows), "PACKAGE", "Unknown merge package")
-            first = rows[0]
-            require(
-                all(
-                    r["snapshot_id"] == first["snapshot_id"]
-                    and r["kind"] == "data"
-                    and r["codec"] == first["codec"]
-                    and r["level"] == first["level"]
-                    for r in rows
-                ),
-                "MERGE_SCOPE",
-                "Merge requires payload packages from one scan with the same codec settings",
-            )
-            capacity.require_readable_count(sum(r["file_count"] for r in rows))
+        if merge is not None:
+            summary = group_edits.merge_summary(store, new, policy, merge)
+            target = summary["target"]
             for pid in merge:
                 _detach(store, new, pid, progress)
-            for r in rows[1:]:
-                membership.transfer(store, new, r["id"], first["id"])
-                store.db.execute("DELETE FROM packages WHERE plan_id=? AND id=?", (new, r["id"]))
-            membership.coalesce(store, new, first["id"], progress)
+            for pid in merge[1:]:
+                membership.transfer(store, new, pid, target)
+                store.db.execute("DELETE FROM packages WHERE plan_id=? AND id=?", (new, pid))
+            membership.coalesce(store, new, target, progress)
             store.db.execute(
                 "UPDATE packages SET reason='MANUAL_MERGE',anchor='' WHERE plan_id=? AND id=?",
-                (new, first["id"]),
+                (new, target),
+            )
+        if split is not None:
+            summary, boundary = group_edits.split_point(store, new, policy, split)
+            source = summary["package_id"]
+            _detach(store, new, source, progress)
+            target = _next_package(store, new)
+            store.db.execute(
+                """INSERT INTO packages SELECT plan_id,?,'',snapshot_id,kind,anchor,'MANUAL_SPLIT',
+                codec,level,0,0,0,0,'DRAFT' FROM packages WHERE plan_id=? AND id=?""",
+                (target, new, source),
+            )
+            membership.split(store, new, source, target, boundary)
+            store.db.execute(
+                "UPDATE packages SET reason='MANUAL_SPLIT' WHERE plan_id=? AND id=?", (new, source)
             )
         moved = _move_members(store, new, move, policy, progress) if move is not None else None
         return finalize(
@@ -1229,6 +1346,9 @@ def revise_plan(store, plan_id, progress, codec_changes=None, merge=None, move=N
                 "revision_of": plan_id,
                 "manual_edit": True,
                 **({"movement": moved} if moved else {}),
+                **({"lock": lock} if lock else {}),
+                **({"split": dict(split, target=target)} if split else {}),
+                **({"merge": merge} if merge else {}),
                 "codec_changes": codec_changes or {},
                 **({"compression": batch} if batch is not None else {}),
             },

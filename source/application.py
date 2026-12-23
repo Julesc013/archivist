@@ -787,7 +787,7 @@ class Application:
         if action == "preflight_handoff_bind":
             return handoff.review_bind(s, progress=p, **a)
         if action.startswith("preflight_") and action[10:] in operations.PLAN_CHANGES:
-            return planning.review_change(s, action[10:], a)
+            return planning.review_change(s, action[10:], a, p)
         if action == "forecast":
             return forecast.evaluate(s, a, p)
         if action.startswith("preflight_") and action[10:] in operations.SETTINGS_WRITES:
@@ -1509,6 +1509,8 @@ class Application:
                 codec_changes=a.get("codec_changes"),
                 batch=a.get("compression"),
                 merge=a.get("merge"),
+                split=a.get("split"),
+                lock=a.get("lock"),
                 move=a.get("move"),
             )
         if action == "revert":

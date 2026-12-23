@@ -349,6 +349,35 @@ def coalesce(store, plan_id, target, progress):
         after = batch[-1][0]
 
 
+def split(store, plan_id, source, target, boundary):
+    """Split an unpacked private draft at the first node of its second group."""
+    draft = Draft(store, plan_id)
+    plan, old = draft.keys(source)
+    _, new = draft.keys(target)
+    row = store.db.execute(
+        """SELECT node_id,span,mask FROM members WHERE plan_key=? AND package_key=?
+        AND node_id<=? ORDER BY node_id DESC LIMIT 1""",
+        (plan, old, boundary),
+    ).fetchone()
+    require(
+        row and row[2] is None and boundary < row[0] + row[1], "MEMBERSHIP", "Split point changed"
+    )
+    start, span, _ = row
+    if start != boundary:
+        store.db.execute(
+            "UPDATE members SET span=? WHERE plan_key=? AND node_id=?",
+            (boundary - start, plan, start),
+        )
+        store.db.execute(
+            "INSERT INTO members(plan_key,node_id,package_key,span) VALUES (?,?,?,?)",
+            (plan, boundary, new, start + span - boundary),
+        )
+    store.db.execute(
+        "UPDATE members SET package_key=? WHERE plan_key=? AND package_key=? AND node_id>=?",
+        (new, plan, old, boundary),
+    )
+
+
 def transfer(store, plan_id, source, target):
     """Move all members between two existing physical groups in the same draft."""
     rows = store.db.execute(
