@@ -786,7 +786,14 @@ def parser():
     s.add_argument("plan_id")
     s.add_argument("package_id")
     s.add_argument("--max-bytes", type=bytes_value, default=32 * 1024 * 1024)
-    s.add_argument(
+    modes = s.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--planned",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Test the planned setting and any requested trial. Measure the whole package when it fits, otherwise sample up to 48 files.",
+    )
+    modes.add_argument(
         "--whole",
         action="store_true",
         default=argparse.SUPPRESS,

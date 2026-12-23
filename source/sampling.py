@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from dataclasses import dataclass
 import time
 import tarfile
 from pathlib import Path
@@ -117,10 +118,12 @@ MAX_READ_BYTES = 64 * 1024**2
 NAME_BYTES = 256 * 1024
 
 
-def _whole_windows(store, package, maximum, progress):
+def _whole_windows(store, package, maximum, progress, *, optional=False):
     """A bounded metadata pass replaces the candidate heaps for an explicit full read."""
     files, length = package["file_count"], package["logical_bytes"]
     if files > WHOLE_FILES or length > maximum:
+        if optional:
+            return None
         if files > WHOLE_FILES:
             reason = f"This package has {files:,} files. The limit is {WHOLE_FILES:,}."
         elif length > MAX_READ_BYTES:
@@ -151,6 +154,8 @@ def _whole_windows(store, package, maximum, progress):
             count += 1
             total += size
             names += prefix_size + len(store.observed_path(row).encode())
+            if optional and (names > NAME_BYTES or row["mtime_ns"] is None):
+                return None
             require(
                 count <= WHOLE_FILES
                 and total <= maximum
@@ -173,7 +178,17 @@ def _whole_windows(store, package, maximum, progress):
     return composition.describe(groups), windows
 
 
-def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None, *, whole=False):
+@dataclass(frozen=True)
+class _Methods:
+    executable: str | None
+    choices: list
+    selected: tuple
+    extra: tuple | None
+
+
+def _inputs(
+    store, plan_id, package_id, max_bytes, trial=None, progress=None, *, whole=False, planned=False
+):
     require(
         type(max_bytes) is int and 1024 <= max_bytes <= MAX_READ_BYTES,
         "SAMPLE_LIMIT",
@@ -207,19 +222,24 @@ def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None, *,
             "Choose a trial method and optionally its level",
         )
         extra = compression.recipe(trial["codec"], trial.get("level"))
-    require(type(whole) is bool, "SAMPLE_WHOLE", "Choose a sample or a whole package")
+    require(
+        type(whole) is bool and type(planned) is bool and not (whole and planned),
+        "SAMPLE_WHOLE",
+        "Choose one measurement mode",
+    )
+    compare_common = not (whole or planned)
     needs_zstd = package["codec"] == "zstd" or (extra and extra[0] == "zstd")
-    exe = shutil.which("zstd") if needs_zstd or not whole else None
+    exe = shutil.which("zstd") if needs_zstd or compare_common else None
     require(
         not needs_zstd or exe,
         "ZSTD_MISSING",
         "Install zstd to sample the requested methods",
     )
-    experiments = [] if whole else [("gzip", 3), ("gzip", 6)]
-    if exe and not whole:
+    experiments = [("gzip", 3), ("gzip", 6)] if compare_common else []
+    if exe and compare_common:
         experiments.extend(("zstd", level) for level in (1, 3, 6))
     selected = compression.recipe(package["codec"], package["level"])
-    for choice in (selected, extra, None if whole else ("none", 0)):
+    for choice in (selected, extra, ("none", 0) if compare_common else None):
         if choice and choice not in experiments:
             experiments.append(choice)
     for codec, _ in experiments:
@@ -228,22 +248,33 @@ def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None, *,
                 recovery.wrapper_module("xz" if codec == "7z-lzma2" else codec)
             except recovery.RecoveryError as exc:
                 require(False, "CODEC_MISSING", str(exc))
-    if whole:
-        basis, windows = _whole_windows(store, package, max_bytes, progress)
-    else:
-        basis, windows = composition.selection(store, plan_id, package_id, max_bytes, progress)
+    complete = (
+        None
+        if compare_common
+        else _whole_windows(store, package, max_bytes, progress, optional=planned)
+    )
+    basis, windows = complete or composition.selection(
+        store, plan_id, package_id, max_bytes, progress
+    )
     require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
-    return package, src, windows, exe, experiments, selected, extra, basis
+    return (
+        package,
+        src,
+        windows,
+        _Methods(exe, experiments, selected, extra),
+        basis,
+        complete is not None,
+    )
 
 
 def review(store, args, progress=None):
     """Resolve actual read intervals from the offline catalogue only."""
     require(
-        set(args) <= {"plan_id", "package_id", "max_bytes", "trial", "whole"},
+        set(args) <= {"plan_id", "package_id", "max_bytes", "trial", "whole", "planned"},
         "ARGUMENTS",
         "Unknown sample field",
     )
-    package, src, windows, exe, experiments, _, _, basis = _inputs(
+    package, src, windows, methods, basis, whole = _inputs(
         store,
         args.get("plan_id"),
         args.get("package_id"),
@@ -251,6 +282,7 @@ def review(store, args, progress=None):
         args.get("trial"),
         progress,
         whole=args.get("whole", False),
+        planned=args.get("planned", False),
     )
     value = {
         "operation": "sample",
@@ -267,10 +299,13 @@ def review(store, args, progress=None):
         "selection_sha256": digest(
             [[row["id"], store.path(row["id"]), regions] for row, regions in windows]
         ),
-        "zstd": exe,
-        "experiments": [{"codec": codec, "level": level} for codec, level in experiments],
+        "zstd": methods.executable,
+        "whole": whole,
+        "experiments": [{"codec": codec, "level": level} for codec, level in methods.choices],
         "effect": "Read all nonempty original files in this package once. Measure the planned setting and any selected comparison in RAM. Keep the result in this workspace. No archive is written."
-        if args.get("whole")
+        if whole
+        else "The complete package does not fit the trial limits. Estimate from the selected regions using only the requested settings. Unread files may differ."
+        if args.get("planned")
         else "Read the selected original files once per region and save measurements in the workspace. No plan or archive changes.",
     }
     return {**value, "approval": digest(value)}
@@ -665,11 +700,20 @@ def _projection_record(report):
 
 
 def sample(
-    store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=None, *, whole=False
+    store,
+    plan_id,
+    package_id,
+    progress,
+    max_bytes=32 * 1024**2,
+    trial=None,
+    *,
+    whole=False,
+    planned=False,
 ):
-    package, src, windows, exe, experiments, selected, extra, basis = _inputs(
-        store, plan_id, package_id, max_bytes, trial, progress, whole=whole
+    package, src, windows, methods, basis, whole = _inputs(
+        store, plan_id, package_id, max_bytes, trial, progress, whole=whole, planned=planned
     )
+    experiments, exe = methods.choices, methods.executable
     from .planning import Policy
 
     policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
@@ -709,7 +753,7 @@ def sample(
                     sample_buffer.write(chunk)
                     remaining -= len(chunk)
                     progress.advance(len(chunk), relative)
-                if not whole and offset == 0:
+                if not (whole or planned) and offset == 0:
                     start = sample_buffer.tell() - length
                     with sample_buffer.getbuffer() as view:
                         signatures.append(
@@ -772,8 +816,8 @@ def sample(
             result = _experiment(
                 data, bands, basis, codec, level, exe, version, progress, policy.tar_format
             )
-        result["planned"] = (codec, level) == selected
-        result["trial"] = (codec, level) == extra
+        result["planned"] = (codec, level) == methods.selected
+        result["trial"] = (codec, level) == methods.extra
         results.append(result)
         progress.update(len(results))
     progress.check()
@@ -802,8 +846,8 @@ def sample(
         "positions": samples,
         "population": basis,
         "content_signatures": signatures,
-        "content_sniffing": "Off for whole packages. Membership is already recorded in the plan."
-        if whole
+        "content_sniffing": "Off for planned and whole-package measurements."
+        if whole or planned
         else "At most 4 KiB from each sampled file's beginning. Signatures are hints. No archive decoding or settings changes.",
         "results": results,
         "basis": (

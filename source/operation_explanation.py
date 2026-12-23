@@ -337,7 +337,7 @@ _arguments(
 _arguments("settings_check", "tool root es instance timeout", tool="everything")
 _arguments(
     "sample",
-    "plan_id package_id max_bytes trial whole",
+    "plan_id package_id max_bytes trial whole planned",
     "plan_id package_id",
     max_bytes=32 * 1024 * 1024,
 )
@@ -877,7 +877,7 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch recoveries whole".split()
+    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch recoveries whole planned".split()
 )
 INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget".split()

@@ -53,6 +53,15 @@ filesystem allocation and tape-drive hardware compression are separate.
 
 ### Measure the planned setting on a whole package
 
+For one setting, choose **Measurement → Estimate the planned setting
+automatically** or add `--planned` to `sample`. The preflight chooses a
+whole measurement when the file count, byte limit, names and recorded times
+allow it. Otherwise it shows a partial sample of up to 48 files. Check
+the actual file and byte counts before confirming. This can open more files
+than a comparison. It skips unrequested settings and prefix hints. You can
+still compare one other setting on the same bytes. The default remains
+the ordinary comparison.
+
 Choose **Measurement → Measure the whole package at the planned setting**
 in the compression sample controls. Review the original folder, file count,
 total bytes and selected methods. For a terminal, review the proposed read

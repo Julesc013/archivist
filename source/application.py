@@ -1667,6 +1667,7 @@ class Application:
                 a.get("max_bytes", 32 * 1024 * 1024),
                 a.get("trial"),
                 whole=a.get("whole", False),
+                planned=a.get("planned", False),
             )
         if action == "export_inventory":
             if "project" in a:

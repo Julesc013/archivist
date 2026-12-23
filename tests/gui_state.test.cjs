@@ -434,6 +434,28 @@ async function check(name, fn) {
         assert.match(h.node('dialog-error').textContent, /expired/);
         h.api.closeDialog(); assert.equal(posted(h, 'sample').length, 0);
     });
+    await check('Automatic measurement binds the resolved coverage and only the planned setting', async () => {
+        const h = harness();
+        Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
+        h.respond(url => {
+            if (readAction(url) !== 'preflight_sample') return baseRead(url);
+            const args = readArgs(url);
+            assert.equal(args.planned, true); assert.equal(args.whole, undefined);
+            return {operation:'sample', arguments:args, write_targets:[], approval:'partial', files:48, read_bytes:65536, source:'/projects', whole:false, experiments:[{codec:'gzip',level:6}], effect:'Estimate from selected regions'};
+        });
+        h.respondWork(() => ({whole:false, sample_bytes:65536, logical_bytes:99999, results:[{codec:'gzip',level:6,planned:true,forecast_encoded_bytes:16384,no_further_savings_bytes:20000}]}));
+        await h.node('sample-codec').onclick();
+        const mode = input(h,'Measurement','sample-panel');
+        mode.value='planned'; mode.listeners.change[0]();
+        await clickIn(h,'sample-panel','Review sample');
+        assert.match(h.node('dialog-body').textContent,/Partial sample/);
+        assert.equal(posted(h,'sample').length,0);
+        await submit(h);
+        assert.equal(posted(h,'sample')[0].args.planned,true);
+        assert.match(h.node('sample-results').textContent,/estimated archive/);
+        assert.match(h.node('sample-results').textContent,/unread data/);
+        assert.doesNotMatch(h.node('sample-results').textContent,/Suggested setting/);
+    });
     await check('Whole-package measurement is an explicit choice and shows one framed length', async () => {
         const h = harness();
         Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });

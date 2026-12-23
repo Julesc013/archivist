@@ -1981,7 +1981,8 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         if (r.members.length) target.append(exactRecord(r.members, 'Selected paths'));
     }
     if (action === 'sample') {
-        clear(target).append(el('h3', 'Read ' + byteLabel(r.read_bytes) + ' from ' + r.files + ' original files'), el('p', r.source, 'path'),
+        const coverage = args.planned ? (r.whole ? 'Whole package · ' : 'Partial sample · ') : '';
+        clear(target).append(el('h3', coverage + 'Read ' + byteLabel(r.read_bytes) + ' from ' + r.files + (r.files === 1 ? ' original file' : ' original files')), el('p', r.source, 'path'),
             el('p', r.experiments.map(item => encodingLabel(item.codec, item.level)).join(' • ')),
             el('p', r.effect, 'review-note'));
     }
@@ -2749,9 +2750,13 @@ $('sample-codec').onclick = safe(() => {
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
     const limits = [1, 4, 16, 32, 64];
     const limit = select('Maximum original read', limits.map(n => [String(n), n + ' MiB']), '32');
-    const mode = select('Measurement', [['sample', 'Compare common settings on a sample'], ['whole', 'Measure the whole package at the planned setting']], 'sample');
+    const mode = select('Measurement', [['sample', 'Compare common settings on a sample'], ['planned', 'Estimate the planned setting automatically'], ['whole', 'Measure the whole package at the planned setting']], 'sample');
     const help = el('p', '', 'review-note');
     function explainMode() {
+        if (mode.input.value === 'planned') {
+            setText(help, 'Test the planned setting on the whole package if it fits the read limit, 512 files and 256 KiB of names. Otherwise sample up to 48 files. Review the exact read before starting.');
+            return;
+        }
         if (mode.input.value !== 'whole') {
             setText(help, 'Compare common settings on the same bytes from up to 48 files across types and sizes. Review the source and byte count before reading.');
             return;
@@ -2779,6 +2784,7 @@ $('sample-codec').onclick = safe(() => {
     const args = () => {
         const request = { plan_id: planId, package_id: packageId, max_bytes: Number(limit.input.value) * 1048576 };
         if (mode.input.value === 'whole') request.whole = true;
+        if (mode.input.value === 'planned') request.planned = true;
         if (compare.input.checked) request.trial = extra.read();
         return request;
     };
@@ -2792,6 +2798,13 @@ $('sample-codec').onclick = safe(() => {
             if (!current()) throw new Error('Select the sampled package again.');
             await openEncoding(v, r.results);
         }, 'link');
+        if (!r.whole && ranked.length === 1 && ranked[0].planned) {
+            const v = ranked[0];
+            out.append(el('h3', 'Partial sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)),
+                el('p', encodingLabel(v.codec, v.level) + ' · estimated archive ' + byteLabel(v.forecast_encoded_bytes), 'review-note'),
+                el('p', byteLabel(v.no_further_savings_bytes) + ' if unread data does not compress. Framing may vary. The build keeps its full space allowance.', 'muted'));
+            return;
+        }
         if (r.whole) {
             out.append(el('h3', 'Whole package · ' + byteLabel(r.logical_bytes) + ' of file data'));
             for (const v of ranked) {

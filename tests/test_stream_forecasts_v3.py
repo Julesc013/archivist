@@ -226,6 +226,45 @@ class WholeTrials(Fixture):
             self.assertEqual(result["roundtrip_sha256"], report["sample_sha256"])
             self.assertNotIn("framed_input_bytes", result)
 
+    def test_planned_mode_selects_coverage_before_approval_and_requests_no_other_methods(self):
+        for i in range(64):
+            self.file(f"{i}.txt", b"data" * 256)
+        plan = self.plan(codec="gzip", level=7)
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True, max_bytes=65536)
+        for budget, whole in [(65536, True), (65535, False), (1024, False)]:
+            request = dict(args, max_bytes=budget)
+            with self.subTest(budget=budget), mock.patch.object(
+                sampling.shutil, "which", return_value=None
+            ), mock.patch.object(sampling, "inspect_prefix", side_effect=AssertionError):
+                with mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
+                    before = self.app.call("preflight_sample", request)
+                self.assertEqual(before["whole"], whole)
+                self.assertEqual(before["experiments"], [{"codec": "gzip", "level": 7}])
+                self.assertLessEqual(before["read_bytes"], budget)
+                self.assertLessEqual(before["files"], 64 if whole else 48)
+                with mock.patch.object(
+                    sampling, "regular_source", wraps=sampling.regular_source
+                ) as opened:
+                    result = self.app.call("sample", dict(request, approval=before["approval"]))
+                self.assertEqual(opened.call_count, before["files"])
+                self.assertEqual(result["whole"], whole)
+                self.assertEqual(result["sample_bytes"], before["read_bytes"])
+                self.assertFalse(result["content_signatures"] or result["recommendation"])
+                self.assertEqual([r["level"] for r in result["results"]], [7])
+        with mock.patch.object(sampling, "NAME_BYTES", 128):
+            self.assertFalse(self.app.call("preflight_sample", args)["whole"])
+        first = self.app.call("preflight_sample", args)
+        self.assert_problem(
+            "APPROVAL", "sample", dict(args, planned=False, approval=first["approval"])
+        )
+        for option in (dict(whole=True), dict(planned=1)):
+            self.assert_problem("SAMPLE_WHOLE", "preflight_sample", dict(args, **option))
+        extra = approved_call(
+            self.app, "sample", dict(args, max_bytes=1024, trial=dict(codec="zip-store"))
+        )
+        self.assertEqual([r["codec"] for r in extra["results"]], ["gzip", "zip-store"])
+        self.assertIsNotNone(extra["recommendation"])
+
     def test_whole_read_boundary_and_one_optional_comparison(self):
         for n in range(512):
             self.file(str(n), b"hi")
@@ -249,6 +288,12 @@ class WholeTrials(Fixture):
         self.assertIn("513 files", str(over))
         self.assertIn("512", str(over))
         self.assertNotIn("Increase", str(over))
+        auto = self.app.call(
+            "preflight_sample",
+            dict(args, plan_id=other["id"], max_bytes=2048, whole=False, planned=True),
+        )
+        self.assertFalse(auto["whole"])
+        self.assertLessEqual(auto["files"], 48)
 
     def test_partial_sample_does_not_claim_complete_replay(self):
         self.file("doc", b"x" * 3000)
