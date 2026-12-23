@@ -2254,6 +2254,7 @@ function encodingControls(initial, initialLevel, mode, trials) {
         ['both', 'Method and level'], ['method', 'Method only · retain compatible levels'],
         ['level', 'Level only · retain each method']
     ], 'both');
+    if (mode === 'plan') panel.classList.add('plan-codec');
     if (mode === 'bulk') panel.append(change.label);
     panel.append(method.label, level.label);
     const warning = el('p', '', 'review-note');
@@ -2559,7 +2560,9 @@ async function compareRevision(plan) {
 }
 async function packages() { if (!S.plan)
     return; const ticket = beginRead('packages'), planId = S.plan, offset = S.packageOffset; const r = await read('packages', { plan_id: planId, offset }); if (S.plan !== planId || S.packageOffset !== offset || !currentRead('packages', ticket)) return; S.packages = r.packages; S.planRecord = r.plan; renderPlanSelector(); const revision = clear($('plan-revision-note')); revision.append(el('span', `Saved ${localDate(r.plan.created)}. ${r.plan.parent_plan ? 'Revision of ' + r.plan.parent_plan + '.' : 'Original plan.'} TAR file headers · ${(r.plan.policy && r.plan.policy.tar_format || 'pax').toUpperCase()}. Directory metadata · PAX. Membership was checked when this revision was saved.`)); if (r.plan.parent_plan) revision.append(button('Compare changes', () => compareRevision(r.plan), 'link'), button('Open previous revision', async () => { selectPlan(r.plan.parent_plan); await packages(); prefs(); }, 'link')); const summary = clear($('plan-summary')); for (const text of [r.plan.state, `${r.plan.counts.files.toLocaleString()} files`, byteLabel(r.plan.counts.logical_bytes), `${r.total} packages`, `${r.plan.counts.excluded_observations} excluded`])
-    summary.append(el('span', text)); const rows = clear($('package-rows')); for (const p of r.packages) {
+    summary.append(el('span', text));
+    summary.append(resourcePanel('Size, time and tape estimates', () => ({ plan_id: planId })));
+    const rows = clear($('package-rows')); for (const p of r.packages) {
     const tr = el('tr');
     tr.dataset.select = p.id;
     if (S.package === p.id)
@@ -2823,6 +2826,8 @@ $('sample-codec').onclick = safe(() => {
     contextTask('sample-panel', 'Read compression samples', [
         mode.label, limit.label, compare.label, extra.panel, help
     ], 'Review sample', 'sample', args, r => {
+        const previous = $('plan-summary').querySelector('details');
+        if (previous) previous.open = false;
         const out = clear($('sample-results'));
         const ranked = r.results.slice().sort((a, b) => a.forecast_encoded_bytes - b.forecast_encoded_bytes || a.encode_seconds - b.encode_seconds);
         const pick = r.recommendation;
@@ -2954,7 +2959,6 @@ async function planReport(action, offset = 0) {
         if (result.allocation) out.append(el('p', `${result.allocation.unallocated_count} unallocated packages. Metadata dependency completeness: ${result.allocation.metadata_dependencies_complete ? 'complete' : 'incomplete'}.`, result.allocation.unallocated_count || !result.allocation.metadata_dependencies_complete ? 'error' : 'muted'));
         out.append(el('p', result.basis, 'muted'));
     } else if (action === 'estimates') {
-        out.append(resourcePanel('Estimate resources for the full plan', () => ({ plan_id: args.plan_id })));
         out.append(el('h2', 'Compression estimates'), el('p', `${result.history_samples} measured history samples${result.history_truncated ? ' (history window truncated)' : ''}. Matching: ${result.sample_match}.`, 'muted'));
         const evidence = row => row.exact_observation ? 'Same package verified' :
             row.basis === 'CALIBRATED' ? 'Forecast from measured history' :

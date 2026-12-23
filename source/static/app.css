@@ -1627,6 +1627,17 @@ body { font-variant-numeric:tabular-nums; }
 #dialog-body .plan-identity { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:10px; align-items:end; }
 #dialog-body .plan-limits { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; align-items:end; }
 #dialog-body .plan-limits label { margin:0; }
+#plan-summary .forecast-panel { margin-top:0; }
+#plan-summary .forecast-panel:not([open]) { border:0; padding:0; background:transparent; color:var(--accent); }
+#plan-summary .forecast-panel[open] { flex:1 1 100%; }
+#dialog-body .plan-codec .review-note { margin:0; }
+@media(min-width:790px) {
+  #dialog-body .plan-codec { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+  #dialog-body .plan-codec .review-note { grid-column:1/-1; }
+  #dialog-body .plan-codec label:nth-of-type(2) { grid-template-columns:1fr auto; }
+  #dialog-body .plan-codec output { grid-row:1; grid-column:2; }
+  #dialog-body .plan-codec input, #dialog-body .plan-codec .field-help { grid-column:1/-1; margin:0; }
+}
 .whole-result { padding:10px 0; border-block-start:1px solid var(--rule); overflow-wrap:anywhere; }
 .whole-result p { margin:4px 0; font-variant-numeric:tabular-nums; }
 .ram-summary { background:var(--selection); padding:12px 16px; border-radius:var(--radius); overflow-wrap:anywhere; }

@@ -1410,6 +1410,11 @@ def main():
                     passed(
                         "Preference saves finish before task submission without retrying user work"
                     )
+                    forecast = page.locator("#plan-summary .forecast-panel")
+                    forecast.locator("summary").click()
+                    expect(forecast).to_contain_text("Projected archives", timeout=15000)
+                    expect(forecast).to_contain_text("no drive savings assumed")
+                    forecast.locator("summary").first.click()
                     page.locator("#plan-analysis summary").click()
                     page.locator("#review-plan").click()
                     expect(page.locator("#plan-report")).to_contain_text(
