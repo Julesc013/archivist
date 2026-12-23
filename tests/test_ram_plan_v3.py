@@ -280,7 +280,7 @@ class RamPlanTests(Fixture):
                     self.assertEqual(refused.exception.code, "RAM_IMAGE")
                     with recovery.scratch_scope(self.base), evidence._export_image(
                         store, Progress()
-                    ) as (length, _, chunks, kind):
+                    ) as (length, chunks, kind):
                         self.assertEqual(kind, "scratch")
                         self.assertEqual(sum(map(len, chunks)), length)
                     self.assertEqual(db.serialize.call_count, 2)
@@ -289,6 +289,75 @@ class RamPlanTests(Fixture):
             with self.assertRaisesRegex(sqlite3.OperationalError, "interrupted"):
                 with evidence._export_image(store, Progress()):
                     self.fail("Unexpectedly retried an unrelated failure")
+
+    def test_scratch_image_is_read_once_and_released_before_output_verification(self):
+        project = self.app.call("ram_plan", dict(self.request(), retain=True))["project"]
+        path = self.base / "checked.ap20"
+        opened = []
+        original = Path.open
+        verify = zipfile.ZipFile.read
+
+        def record(p, mode="r", *args, **kwargs):
+            if (
+                p.name == "workspace.sqlite"
+                and p.parent.name.startswith(".ap20-export-")
+                and mode == "rb"
+            ):
+                opened.append(p)
+            return original(p, mode, *args, **kwargs)
+
+        def check(archive, name, *args, **kwargs):
+            if name == "FORMAT.json":
+                self.assertEqual(len(opened), 1)
+                self.assertFalse(opened[0].exists())
+            return verify(archive, name, *args, **kwargs)
+
+        with mock.patch.object(evidence, "AUTO_RAM_IMAGE_BYTES", 0), mock.patch.object(
+            Path, "open", record
+        ), mock.patch.object(zipfile.ZipFile, "read", check):
+            result = approved_call(self.app, "export", dict(project=project, output=str(path)))
+        self.assertEqual(result["database_image"], "scratch")
+        with zipfile.ZipFile(path) as archive:
+            data = archive.read("workspace.sqlite")
+            manifest = json.loads(archive.read("FORMAT.json"))
+            self.assertEqual(len(data), manifest["bytes"])
+            self.assertEqual(evidence.hashlib.sha256(data).hexdigest(), manifest["sha256"])
+            self.assertEqual(manifest["sha256"], result["database_sha256"])
+
+    def test_a_changed_scratch_image_cannot_be_published(self):
+        project = self.app.call("ram_plan", dict(self.request(), retain=True))["project"]
+        dest = self.base / "changed.ap20"
+        original = Path.open
+
+        def record(p, mode="r", *args, **kwargs):
+            if (
+                p.name == "workspace.sqlite"
+                and p.parent.name.startswith(".ap20-export-")
+                and mode == "rb"
+            ):
+                temp.append(p)
+            return original(p, mode, *args, **kwargs)
+
+        def touch(progress, amount, *args, **kwargs):
+            if temp and not touched:
+                import os
+
+                before = temp[0].stat()
+                os.utime(temp[0], ns=(before.st_atime_ns, before.st_mtime_ns + 10**10))
+                touched.append(True)
+            return advance(progress, amount, *args, **kwargs)
+
+        advance = Progress.advance
+        temp, touched = [], []
+        with mock.patch.object(evidence, "AUTO_RAM_IMAGE_BYTES", 0), mock.patch.object(
+            Path, "open", record
+        ), mock.patch.object(Progress, "advance", touch):
+            self.assert_approved_problem(
+                "EXPORT_IMAGE", "export", dict(project=project, output=str(dest))
+            )
+        self.assertTrue(touched)
+        self.assertFalse(dest.exists())
+        self.assertEqual(self.app.call("ram_current")["project"], project)
 
     def test_snapshot_storage_is_explicit_and_no_scratch_never_falls_back(self):
         args = self.request()

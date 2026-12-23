@@ -175,13 +175,13 @@ def _export_image(store, progress, memory_only=False):
             progress.check()
             image = _try_image(store.db)
             if image is not None:
-                require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
-                yield (
-                    length,
-                    hashlib.sha256(image).hexdigest(),
-                    (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
-                    "memory",
-                )
+                with image:
+                    require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
+                    yield (
+                        length,
+                        (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
+                        "memory",
+                    )
                 return
             progress.check()
             require(
@@ -216,12 +216,50 @@ def _export_image(store, progress, memory_only=False):
             except sqlite3.Error:
                 pass
         with dbpath.open("rb") as source:
-            yield (
-                dbpath.stat().st_size,
-                hash_file(dbpath),
-                iter(lambda: source.read(1024**2), b""),
-                "scratch",
+            before = os.fstat(source.fileno())
+            yield before.st_size, iter(lambda: source.read(1024**2), b""), "scratch"
+            after = os.fstat(source.fileno())
+            require(
+                (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                == (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                and os.path.samestat(before, dbpath.stat()),
+                "EXPORT_IMAGE",
+                "The scratch database changed during compression",
             )
+
+
+def _compress_image(store, temp, progress, memory_only):
+    # Keep the final memoryview and all scratch handles local to this pass.
+    # Write the descriptor last so the database is read and hashed just once.
+    with _export_image(store, progress, memory_only) as (length, chunks, storage):
+        progress.phase("Compress evidence", length, "bytes")
+        h = hashlib.sha256()
+        written = 0
+        with zipfile.ZipFile(
+            temp, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True
+        ) as z:
+            with z.open("workspace.sqlite", "w", force_zip64=True) as out:
+                for block in chunks:
+                    progress.check()
+                    written += len(block)
+                    require(written <= length, "EXPORT_IMAGE", "Database is longer than expected")
+                    h.update(block)
+                    out.write(block)
+                    progress.advance(len(block))
+            require(written == length, "EXPORT_IMAGE", "Database is shorter than expected")
+            metadata = {
+                "format": "AP20Workspace/" + str(SCHEMA_VERSION),
+                "workspace_schema": SCHEMA_VERSION,
+                "created": now(),
+                "database": "workspace.sqlite",
+                "bytes": length,
+                "sha256": h.hexdigest(),
+                "contains_payload": False,
+                "contains_reusable_approvals": False,
+                "description": "Observations, plans and operation history. No source files or built archives.",
+            }
+            z.writestr("FORMAT.json", canonical(metadata) + b"\n")
+        return metadata, storage
 
 
 def export_workspace(store, output, progress, *, control_root=None, memory_only=False):
@@ -237,53 +275,32 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     output.parent.mkdir(parents=True, exist_ok=True)
     progress.phase("Export evidence", None, "pages")
     temp = output.with_name("." + output.name + ".partial-" + uid("export"))
-    with _export_image(store, progress, memory_only) as (length, digest, chunks, image_storage):
-        metadata = {
-            "format": "AP20Workspace/" + str(SCHEMA_VERSION),
-            "workspace_schema": SCHEMA_VERSION,
-            "created": now(),
-            "database": "workspace.sqlite",
-            "bytes": length,
-            "sha256": digest,
-            "contains_payload": False,
-            "contains_reusable_approvals": False,
-            "description": "Observations, plans and operation history; no source files or built archives",
-        }
-        progress.phase("Compress evidence", metadata["bytes"], "bytes")
-        with zipfile.ZipFile(
-            temp, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True
-        ) as z:
-            z.writestr("FORMAT.json", canonical(metadata) + b"\n")
-            with z.open("workspace.sqlite", "w", force_zip64=True) as out:
-                for block in chunks:
-                    progress.check()
-                    out.write(block)
-                    progress.advance(len(block))
-        with temp.open("r+b") as stream:
-            os.fsync(stream.fileno())
-        progress.phase("Check compressed project", length, "bytes")
-        actual = hashlib.sha256()
-        with zipfile.ZipFile(temp) as archive:
-            require(
-                archive.read("FORMAT.json") == canonical(metadata) + b"\n"
-                and archive.getinfo("workspace.sqlite").file_size == length,
-                "EXPORT_READBACK",
-                "Project descriptor or length differs",
-            )
-            with archive.open("workspace.sqlite") as saved:
-                while block := saved.read(1024**2):
-                    progress.check()
-                    actual.update(block)
-                    progress.advance(len(block))
+    metadata, image_storage = _compress_image(store, temp, progress, memory_only)
+    length, digest = metadata["bytes"], metadata["sha256"]
+    with temp.open("r+b") as stream:
+        os.fsync(stream.fileno())
+    progress.phase("Check compressed project", length, "bytes")
+    actual = hashlib.sha256()
+    with zipfile.ZipFile(temp) as archive:
         require(
-            actual.hexdigest() == digest,
+            sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"]
+            and archive.read("FORMAT.json") == canonical(metadata) + b"\n"
+            and archive.getinfo("workspace.sqlite").file_size == length,
             "EXPORT_READBACK",
-            "Saved project differs from the database",
+            "Project descriptor or length differs",
         )
-        progress.check()
-        require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
-        publish_new(temp, output)
-        fsync_dir(output.parent)
+        with archive.open("workspace.sqlite") as saved:
+            while block := saved.read(1024**2):
+                progress.check()
+                actual.update(block)
+                progress.advance(len(block))
+    require(
+        actual.hexdigest() == digest, "EXPORT_READBACK", "Saved project differs from the database"
+    )
+    progress.check()
+    require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
+    publish_new(temp, output)
+    fsync_dir(output.parent)
     return {
         "path": str(output),
         "bytes": output.stat().st_size,

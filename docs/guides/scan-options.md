@@ -128,7 +128,9 @@ need another image up to 64 MiB in RAM on supported runtimes. Larger databases
 and runtimes without SQLite serialization need approved disk scratch for a
 full uncompressed snapshot. In automatic mode, if that initial memory
 allocation fails, Archivist can use the same approved scratch space for a
-smaller project too. It never retries a failed write or readback this way. A failed save can leave a partial output.
+smaller project too. The writer hashes each database block while compressing it,
+releases the image, then reopens and checks the compressed project before
+publication. It never retries a failed write or readback this way. A failed save can leave a partial output.
 The compressed image is decoded and checked before publication.
 
 To prevent an uncompressed scratch database when saving a RAM project, tick
