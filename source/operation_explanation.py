@@ -221,11 +221,13 @@ _arguments(
 )
 _arguments(
     "export",
-    "output root ram_budget policy label cross_mounts queue_bytes project no_disk_scratch",
+    "output root ram_budget policy label cross_mounts queue_bytes project no_disk_scratch retain",
     "output",
 )
-_arguments("ram_plan", "root ram_budget policy label cross_mounts queue_bytes retain project")
-_arguments("ram_current", "")
+_arguments(
+    "ram_plan", "root ram_budget policy label cross_mounts queue_bytes retain project recover_job"
+)
+_arguments("ram_current", "recoveries before")
 _arguments("ram_discard", "project", "project")
 _arguments("export_intent", "output intent", "output intent")
 _arguments(
@@ -872,7 +874,7 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch".split()
+    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch recoveries".split()
 )
 INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget".split()
@@ -1195,6 +1197,8 @@ def _effects(action, arguments):
         result -= {"owned_cleanup", "scratch_write"}
     if base == "ram_current" or (base in ("survey", "ram_plan") and "project" in arguments):
         result -= {"metadata_read", "host_read_effects"}
+    if base == "ram_plan" and "recover_job" in arguments:
+        result.add("content_read")
     if base == "export" and "project" in arguments:
         result.add("scratch_write")
     if base == "survey" and "snapshot_id" in arguments:
@@ -1684,7 +1688,9 @@ def _input_blockers(action, arguments):
     ]
     # A fresh CLI process has no access to the desktop or shell's private connection.
     if (
-        base in ("ram_current", "ram_discard")
+        (base == "ram_current" and not arguments.get("recoveries"))
+        or base == "ram_discard"
+        or "recover_job" in arguments
         or arguments.get("retain") is True
         or "project" in arguments
     ):
@@ -2355,6 +2361,34 @@ def describe(
         {"id": "step-" + str(index + 1), "title": title_, "detail": detail, "condition": None}
         for index, (title_, detail) in enumerate(PROCEDURES[GROUP[base]])
     ]
+    if base == "ram_current":
+        listing = arguments.get("recoveries")
+        procedure = [
+            dict(
+                id="ram-status",
+                title="List local recovery records" if listing else "Inspect this RAM session",
+                detail="Read completed jobs without opening saved projects or source files."
+                if listing
+                else "Show the current proposal without reading the original drive.",
+                condition=None,
+            )
+        ]
+    if base == "ram_plan" and "recover_job" in arguments:
+        title = "Recover RAM project"
+        procedure = [
+            dict(
+                id="ram-save",
+                title="Verify the selected save",
+                condition=None,
+                detail="Read the original compressed project and check both digests against local history. Loading needs RAM for the image and the database.",
+            ),
+            dict(
+                id="ram-replay",
+                title="Reproduce later proposals offline",
+                condition=None,
+                detail="Compare every plan fingerprint before opening the session. Original files stay offline. Save a new copy to include the recovered changes.",
+            ),
+        ]
     if base == "compare_source":
         procedure = [
             {

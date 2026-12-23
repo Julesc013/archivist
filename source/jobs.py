@@ -747,7 +747,7 @@ class Journal:
                 "has_more": more,
             }
 
-    def enqueue(self, app, action, arguments, idempotency_key=None):
+    def enqueue(self, app, action, arguments, idempotency_key=None, *, _inline=None):
         require(_queueable(action), "ACTION", "Only work/review actions can be queued")
         require(isinstance(arguments, dict), "ARGUMENTS", "Job arguments must be an object")
         if idempotency_key is not None:
@@ -800,6 +800,10 @@ class Journal:
                 ),
             )
             self.event(store, ident, "QUEUED", {"intent_digest": fingerprint})
+            if _inline:
+                # A shell-only project must never be left queued for a different
+                # process, even if the owner dies immediately after this commit.
+                self._start(store, ident, 1, *_inline)
             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
         with self.control_lock():
@@ -841,22 +845,50 @@ class Journal:
                 store.db.commit()
                 self.publish_binding(row)
                 return None
-            attempt, ordinal, timestamp = uid("attempt"), row["attempt_count"] + 1, now()
-            store.db.execute(
-                "UPDATE jobs SET state='RUNNING',attempt_count=?,updated=?,completed=NULL,"
-                "error=NULL,wait_reason=NULL WHERE id=?",
-                (ordinal, timestamp, ident),
-            )
-            store.db.execute(
-                "INSERT INTO job_attempts(id,job_id,ordinal,owner,state,started) "
-                "VALUES(?,?,?,?,'RUNNING',?)",
-                (attempt, ident, ordinal, owner, timestamp),
-            )
-            self.event(store, ident, "RUNNING", {"ordinal": ordinal, "owner": owner}, attempt)
+            attempt = uid("attempt")
+            self._start(store, ident, row["attempt_count"] + 1, attempt, owner)
             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
             store.db.commit()
             self.publish_binding(row)
             return attempt
+
+    def _start(self, store, ident, ordinal, attempt, owner):
+        timestamp = now()
+        store.db.execute(
+            "UPDATE jobs SET state='RUNNING',attempt_count=?,updated=?,completed=NULL,"
+            "error=NULL,wait_reason=NULL WHERE id=?",
+            (ordinal, timestamp, ident),
+        )
+        store.db.execute(
+            "INSERT INTO job_attempts(id,job_id,ordinal,owner,state,started) "
+            "VALUES(?,?,?,?,'RUNNING',?)",
+            (attempt, ident, ordinal, owner, timestamp),
+        )
+        self.event(store, ident, "RUNNING", {"ordinal": ordinal, "owner": owner}, attempt)
+
+    def run_session(self, app, action, arguments, progress):
+        """Journal one foreground shell operation without draining unrelated queued work."""
+        require(action in ("export", "ram_plan"), "ACTION", "Choose a RAM project operation")
+        with workspace_access.scope(self.workspace), locked(self.workspace / ".jobs.lock"):
+            attempt = uid("attempt")
+            row = self.enqueue(app, action, arguments, _inline=(attempt, uid("shell")))
+            ident = progress.job_id = row["id"]
+            progress.control_poll = self.poller(row, row["control_generation"])
+            try:
+                progress.check()
+                result = app.call(action, row["arguments"], progress)
+            except BaseException as exc:
+                error = _error(exc)
+                state = {"CANCELLED": "CANCELLED", "PAUSED": "PAUSED"}.get(error["code"], "FAILED")
+                try:
+                    progress.finish()
+                    self.finish(ident, attempt, state, progress.state(), error=error)
+                except Exception as journal:
+                    raise exc from journal
+                raise
+            progress.finish()
+            self.finish(ident, attempt, "COMPLETE", progress.state(), result=result)
+            return result
 
     def recover(self):
         """Called only after acquiring exclusive coordinator ownership."""

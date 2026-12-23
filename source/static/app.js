@@ -4323,7 +4323,7 @@ function handoffTask() {
     path.input.addEventListener('input', () => clear(panel));
     taskPage('Inspect and reconcile portable plan', [el('p', 'This is a control file, not a backup. Inspect it before selecting current local sources. No foreign path is executed.', 'muted'), path.label, bind, panel], '', null);
 }
-async function fileAction(action, savedProject = '') { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
+async function fileAction(action, savedProject = '') { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'recover-ram') return recoverRam(); if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
     taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch\npython RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch --to /safe/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
     return;
 } if (action === 'doctor') {

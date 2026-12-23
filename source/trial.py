@@ -247,6 +247,10 @@ class Session:
         with self._locked():
             return deepcopy(self.latest) if self.latest is not None else {"retained": False}
 
+    def has_checkpoint(self):
+        with self._locked():
+            return bool(self.latest and self.latest.get("checkpoint"))
+
     def _empty(self):
         require(
             self.store is None,

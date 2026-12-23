@@ -1,4 +1,4 @@
-"""Stop a disposable child service after two plans and recover the saved one.
+"""Stop a disposable child service and reproduce a later proposal from a checked save.
 
 Run with the kit root and its tests directory on PYTHONPATH. Linux only.
 The script uses a new temporary tree and a new screenshot directory.
@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as td:
     source = base / "Sessions"
     workspace = base / "Control"
     saved = base / "Recordings.ap20"
+    revised = base / "Recovered.ap20"
     expected = {}
     for folder in range(32):
         for n in range(64):
@@ -100,10 +101,9 @@ with tempfile.TemporaryDirectory() as td:
             put("Folder to plan", source)
             put("Plan name", "Saved session")
             put("Prefer grouping at depth", 1)
-            submit()
-            expect(ram).to_have_text("RAM · Unsaved")
-            press("Save project…")
-            put("New RAM project file", saved)
+            tab.get_by_label("After planning", exact=True).select_option("checkpoint")
+            put("New project file", saved)
+            tab.screenshot(path=out / "save-choice.png")
             submit()
             expect(tab.locator("#dialog-title")).to_have_text("Review RAM project save")
             assert not saved.exists()
@@ -111,8 +111,9 @@ with tempfile.TemporaryDirectory() as td:
             expect(ram).to_have_text("RAM · Copy saved")
             result["export_bytes"] = saved.stat().st_size
             tab.screenshot(path=out / "checked-save.png")
+            source.rename(base / "Offline")
             press("Adjust grouping…")
-            put("Plan name", "Unsaved changes")
+            put("Plan name", "Recorded changes")
             put("Prefer grouping at depth", 2)
             submit()
             expect(tab.locator("#dialog-body")).to_contain_text("2 proposals")
@@ -134,6 +135,39 @@ with tempfile.TemporaryDirectory() as td:
             expect(status).to_have_text("Service running")
             expect(ram).to_be_hidden()
             tab.locator("#file-menu summary").click()
+            tab.locator("[data-file=recover-ram]").click()
+            expect(tab.locator("#dialog-title")).to_have_text("Recover RAM project")
+            expect(tab.locator("#dialog-body")).to_contain_text(str(saved))
+            choices = tab.get_by_label("Saved project or later change", exact=True)
+            expect(choices.locator("option")).to_have_count(2)
+            choices.select_option(index=1)
+            expect(tab.locator("#dialog-body")).to_contain_text("open the saved proposal")
+            choices.select_option(index=0)
+            expect(tab.locator("#dialog-body")).to_contain_text("reproduce 1 change")
+            for width in (320, 390, 768, 1280):
+                tab.set_viewport_size({"width": width, "height": 860})
+                assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                if width in (390, 1280):
+                    tab.screenshot(path=out / f"recover-{width}.png")
+            put("RAM per database · MiB", 32)
+            press("Recover in RAM")
+            expect(tab.locator("#dialog-body")).to_contain_text("Recovered in RAM")
+            expect(tab.locator("#dialog-body")).to_contain_text("2 proposals")
+            expect(ram).to_have_text("RAM · Unsaved")
+            tab.screenshot(path=out / "replayed.png")
+            press("Save project…")
+            put("New RAM project file", revised)
+            submit()
+            expect(tab.locator("#dialog-body")).to_contain_text(str(revised))
+            assert not revised.exists()
+            submit()
+            expect(ram).to_have_text("RAM · Copy saved")
+            expect(tab.locator("#dialog-title")).to_have_text("RAM plan results")
+            result["recovered_bytes"] = revised.stat().st_size
+            press("Close RAM project…")
+            press("Close project")
+            expect(ram).to_be_hidden()
+            tab.locator("#file-menu summary").click()
             tab.locator("[data-file=quit]").click()
             submit()
             expect(tab.locator("#service-title")).to_be_visible()
@@ -149,17 +183,31 @@ with tempfile.TemporaryDirectory() as td:
     assert not original.call("plans") and not original.call("scans")
     jobs = original.call("jobs", {"limit": 100})
     assert sum(1 for j in jobs if j["action"] == "ram_plan") == 2
-    assert sum(1 for j in jobs if j["action"] == "export") == 1
-    result["accepted_plans"] = 2
-    result["accepted_exports"] = 1
+    assert sum(1 for j in jobs if j["action"] == "export") == 2
+    assert all(j["state"] == "COMPLETE" for j in jobs)
+    records = [
+        original.call("job", dict(job_id=j["id"]))["result"]
+        for j in jobs
+        if j["action"] == "ram_plan"
+    ]
+    assert records[0]["plan"]["fingerprint"] == records[1]["plan"]["fingerprint"]
+    assert records[0]["plan"]["id"] != records[1]["plan"]["id"]
+    result["reproduced_fingerprint"] = records[0]["plan"]["fingerprint"]
+    result["accepted_exports"] = 2
     result["journal_actions"] = [(j["action"], j["state"]) for j in jobs]
     dest = base / "Imported project"
-    approved_call(original, "import", dict(input=str(saved), output=str(dest)))
+    initial = base / "Initial"
+    approved_call(original, "import", dict(input=str(saved), output=str(initial)))
+    assert [p["label"] for p in reviewed_app(initial).call("plans")] == ["Saved session"]
+    approved_call(original, "import", dict(input=str(revised), output=str(dest)))
     app = reviewed_app(dest)
     plans = app.call("plans")
-    assert len(plans) == 1 and plans[0]["label"] == "Saved session"
+    assert sorted(p["label"] for p in plans) == ["Recorded changes", "Saved session"]
+    (changed,) = [p for p in plans if p["label"] == "Recorded changes"]
+    assert changed["fingerprint"] == result["reproduced_fingerprint"]
     result["recovered_plans"] = [p["label"] for p in plans]
-    args = dict(plan_id=plans[0]["id"], output=str(base / "Stage"))
+    (base / "Offline").rename(source)
+    args = dict(plan_id=changed["id"], output=str(base / "Stage"))
     try:
         app.call("preflight_build", args)
     except Problem as exc:
@@ -176,7 +224,7 @@ with tempfile.TemporaryDirectory() as td:
     assert replica["state"] == "COPY_READBACK"
     location = Path(replica["path"])
     namespace = app.call("packages", {"plan_id": args["plan_id"]})["sources"][0]["namespace"]
-    for path in [source, workspace, dest, saved, base / "Stage"]:
+    for path in [source, workspace, dest, saved, revised, initial, base / "Stage"]:
         path.rename(path.with_name("unavailable-" + path.name))
     scratch = base / "Scratch"
     scratch.mkdir()

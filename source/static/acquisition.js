@@ -332,10 +332,12 @@ function trialControls(held) {
     const output = field('New project file', '', 'text', 'Enter a new .ap20 file outside the source and workspace.');
     const mounts = checkbox('Include nested mounts');
     allowance.input.min = '1'; allowance.input.max = '8192'; allowance.input.step = '1';
-    const finish = select('After planning', [['keep', 'Keep in RAM'], ['save', 'Save to disk and close'], ['preview', 'Preview once and discard']], 'keep');
+    const finish = select('After planning', [['keep', 'Keep in RAM'], ['checkpoint', 'Save to disk and keep in RAM'], ['save', 'Save to disk and close'], ['preview', 'Preview once and discard']], 'keep');
+    const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
+    const saving = () => !held && ['save', 'checkpoint'].includes(finish.input.value);
     const note = el('p', '', 'field-help'), options = el('details');
     note.setAttribute('role', 'status');
-    options.append(el('summary', 'Memory limit and nested mounts'), allowance.label, mounts.label);
+    options.append(el('summary', 'Memory limit and nested mounts'), allowance.label, mounts.label, memoryOnly.label);
     if (held) panel.append(el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' files offline. The new proposal stays in RAM until you save another copy.', 'muted'));
     else panel.append(root.label, finish.label, output.label, note, options);
     function args(label, policy) {
@@ -344,8 +346,9 @@ function trialControls(held) {
         if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
         const value = { root: root.input.value.trim(), ram_budget: n * 1048576, cross_mounts: mounts.input.checked, label, policy };
         if (!value.root) throw new Error('Choose a folder to plan.');
-        if (finish.input.value === 'keep') value.retain = true;
-        if (finish.input.value === 'save') {
+        if (['keep', 'checkpoint'].includes(finish.input.value)) value.retain = true;
+        if (saving()) {
+            if (memoryOnly.input.checked) value.no_disk_scratch = true;
             value.output = output.input.value.trim();
             if (!value.output) throw new Error('Choose a new file to save the project.');
         }
@@ -353,9 +356,11 @@ function trialControls(held) {
     }
     function inspect(get) {
         function update() {
-            const save = !held && finish.input.value === 'save', preview = finish.input.value === 'preview';
+            const save = saving(), preview = finish.input.value === 'preview';
             output.label.hidden = output.input.disabled = !save;
-            setText(note, (save ? 'Save a compressed scan and plan after review. This can use temporary disk space.'
+            memoryOnly.label.hidden = memoryOnly.input.disabled = !save;
+            setText(note, (finish.input.value === 'checkpoint' ? 'Check a compressed copy after review. Recover later grouping changes from File while you keep the copy and local job history.'
+                : save ? 'Save a compressed scan and plan after review. This can use temporary disk space.'
                 : preview ? 'Only the preview remains. You cannot replan or save the project afterwards.'
                 : 'Replan offline and save later. Quitting the service ends the RAM session.') + ' Job history stays on disk.');
             setText($('dialog-submit'), held ? 'Replan in RAM' : save ? 'Review save' : preview ? 'Preview once' : 'Plan in RAM');
@@ -391,6 +396,12 @@ function showTrial(result) {
         copy ? 'Saved to disk · RAM session closed' : 'Preview only · RAM session closed'));
     if (result.retained) summary.append(el('p', result.proposals + (result.proposals === 1 ? ' proposal' : ' proposals') +
         (copy ? ' · Changes need a new save.' : ' · Save before quitting the service.')));
+    if (result.recovered) {
+        const n = result.checkpoint.changes;
+        summary.append(el('p', 'Recovered in RAM · ' + (n ? n + (n === 1 ? ' change replayed' : ' changes replayed') : 'Checked saved proposal') + '. No source files were opened.'));
+    }
+    if (result.recovery_limit) summary.append(el('p', 'Recovery covers the first ' + result.recovery_limit + ' changes since the last save. Save another copy to include this proposal.', 'review-note'));
+    else if (result.checkpoint) summary.append(el('p', 'File → Recover RAM project uses the checked copy and local job history. Only saved proposals travel with the file.', 'muted'));
     if (copy) {
         summary.append(el('p', 'Checked ' + copy.path + ' · ' + byteLabel(copy.bytes), 'path'),
             el('p', 'To build archives, import this copy into a new workspace and reconnect the source.'));
@@ -430,7 +441,7 @@ function saveTrial(result) {
     const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
     const args = () => Object.assign({project: result.project, output: output.input.value.trim()}, memoryOnly.input.checked ? {no_disk_scratch: true} : {});
     taskPage('Save RAM project', [output.label, memoryOnly.label, el('p', 'Save the scan and all ' + result.proposals + ' proposal(s). The compressed project contains paths and metadata. Automatic mode can use a temporary database. RAM-only export needs SQLite serialization and extra memory for copies of the catalogue.')], 'Review save', () =>
-        reviewAndRun('export', args(), receipt => finishTrial(Object.assign({}, result, {saved: true, export: receipt}))));
+        reviewAndRun('export', args(), receipt => finishTrial(Object.assign({}, result, {saved: true, export: receipt, checkpoint: receipt.checkpoint, recovered: false, recovery_limit: null}))));
     setDialogOperation('export', args);
 }
 
@@ -450,4 +461,61 @@ function discardTrial(result, reviewPath = '') {
     const page = dialogVersion;
     $('dialog-cancel').focus();
     setDialogOperation('ram_discard', args);
+}
+
+async function recoverRam(cursors = []) {
+    const ticket = beginRead('ram-history'), page = dialogVersion, screen = S.view, workspace = workspaceVersion;
+    const query = {recoveries: true};
+    if (cursors.length) query.before = cursors[cursors.length - 1];
+    const history = await read('ram_current', query);
+    if (!currentRead('ram-history', ticket) || workspace !== workspaceVersion ||
+        page !== dialogVersion || screen !== S.view || serviceStopped) return;
+    const title = 'Recover RAM project';
+    if (ramStatus.state !== 'empty') {
+        taskPage(title, [el('p', 'Close the current RAM project before recovering another one. Save any changes you need first.'),
+            button('Open current project…', () => { closeDialog(); return openRam(); })]);
+        return;
+    }
+    const rows = history.recoveries, navigation = el('div', undefined, 'ram-actions');
+    if (cursors.length) navigation.append(button('Newer entries', () => recoverRam(cursors.slice(0, -1))));
+    if (history.before) navigation.append(button('Older entries', () => recoverRam(cursors.concat(history.before))));
+    if (!rows.length) {
+        taskPage(title, [el('p', history.before || cursors.length ? 'No recovery records on this page.' :
+            'No local saves found. Choose “Save to disk and keep in RAM” when planning, or save an open RAM project. For a portable copy, use File → Import workspace.'), navigation]);
+        return;
+    }
+    const choice = select('Saved project or later change', rows.map(row => [row.job,
+        (row.changes ? 'Change ' + row.changes : 'Saved copy') + ' · ' + operationVisible(row.label) + ' · ' + localDate(row.completed)]), rows[0].job);
+    const detail = el('section', undefined, 'ram-summary');
+    detail.setAttribute('role', 'status');
+    const selected = () => rows.find(row => row.job === choice.input.value);
+    const memory = field('RAM per database · MiB', 256, 'number', 'Allow extra memory for a second copy of the saved database while opening it.');
+    memory.input.min = '1'; memory.input.max = '8192'; memory.input.step = '1';
+    function update() {
+        const row = selected();
+        memory.input.value = Math.ceil(row.limit / 1048576);
+        clear(detail).append(el('strong', operationVisible(row.label), 'path'), el('p', localDate(row.completed), 'muted'), el('p', operationVisible(row.path), 'path'),
+            el('p', byteLabel(row.database_bytes) + ' database · ' + row.proposals + (row.proposals === 1 ? ' proposal' : ' proposals')),
+            el('p', row.changes ? 'Check the file, then reproduce ' + row.changes + (row.changes === 1 ? ' change' : ' changes') + ' from Jobs. Save a new copy to take the changes with you.' : 'Check the file and open the saved proposal in RAM.'));
+    }
+    choice.input.addEventListener('change', update);
+    update();
+    if (!history.available) {
+        taskPage(title, [choice.label, detail, navigation, el('p', 'This runtime cannot reopen a database in RAM. Import the saved copy on disk. Later changes need a runtime with SQLite deserialization.'),
+            button('Import saved copy…', () => fileAction('import', selected().path))]);
+        return;
+    }
+    function args() {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen the recovery list.');
+        const n = Number(memory.input.value);
+        if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
+        return {recover_job: selected().job, retain: true, ram_budget: n * 1048576};
+    }
+    taskPage(title, [choice.label, detail, navigation, memory.label,
+        el('p', 'Keep the original save at the path shown. Source files can stay offline. No archive will be written.', 'muted')],
+        'Recover in RAM', () => {
+            const origin = activeFormContext;
+            return work('ram_plan', args(), result => finishTrial(result, origin));
+        });
+    setDialogOperation('ram_plan', args);
 }

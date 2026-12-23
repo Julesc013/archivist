@@ -97,6 +97,11 @@ class PassiveExplanationTests(Fixture):
             ("ram_plan", dict(root=str(self.source), ram_budget=256 << 20, retain=True)),
             ("ram_plan", dict(project="current", policy=dict(group_depth=4))),
             ("ram_current", {}),
+            ("ram_plan", dict(retain=True, recover_job="task-aaa", ram_budget=8 << 20)),
+            (
+                "export",
+                dict(root=str(self.source), retain=True, output=output, no_disk_scratch=True),
+            ),
             ("ram_discard", dict(project="current")),
             ("survey", dict(project="current", depth="all", mix=True)),
             ("export_inventory", dict(project="current", depth=16, mix=False, output=output)),
@@ -122,6 +127,7 @@ class PassiveExplanationTests(Fixture):
             ("survey", dict(queue_bytes="1024")),
             ("export", dict(no_disk_scratch=1)),
             ("ram_plan", dict(retain="false")),
+            ("ram_current", dict(recoveries="yes")),
             ("ram_plan", dict(ram_budget=True)),
         ):
             with self.subTest(action=action, args=args), self.assertRaises(Problem):

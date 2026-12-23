@@ -473,6 +473,22 @@ def parser():
     s.set_defaults(cache_mix=False)
     s = sub.add_parser("ram-current", help="Show this shell's retained proposal and ID")
     s = sub.add_parser(
+        "ram-recoveries", help="List recent local saves and recoverable planning decisions"
+    )
+    s.add_argument("--before", default=argparse.SUPPRESS, help="Cursor from a previous page")
+    s.set_defaults(recoveries=True)
+    s = sub.add_parser(
+        "ram-recover", help="Reopen a local save and reproduce its decisions in this shell"
+    )
+    s.add_argument("recover_job", metavar="JOB")
+    s.add_argument(
+        "--ram-budget",
+        type=bytes_value,
+        default=argparse.SUPPRESS,
+        help="Per database page budget. Loading also needs memory for the saved image.",
+    )
+    s.set_defaults(retain=True)
+    s = sub.add_parser(
         "ram-replan",
         help="Replan from the RAM scan with no source reads. Omitted settings carry forward.",
     )
@@ -1061,6 +1077,26 @@ def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
         return
+    if isinstance(value, dict) and isinstance(value.get("recoveries"), list):
+        if not value["available"]:
+            print("This runtime needs a disk import to reopen saved projects.")
+        if not value["recoveries"]:
+            print("No saved RAM projects on this page.")
+        for item in value["recoveries"]:
+            print(
+                item["job"],
+                item["completed"],
+                ascii(item["label"]),
+                "·",
+                item["changes"],
+                "changes since save ·",
+                ascii(item["path"]),
+            )
+        if value["before"]:
+            print("Older entries · ram-recoveries --before", value["before"])
+        if value["available"] and value["recoveries"]:
+            print("In the interactive shell use ram-recover JOB to open a proposal.")
+        return
     if isinstance(value, dict) and value.get("format") == "ArchivistTrial/1":
         counts = value["plan"]["counts"]
         print(
@@ -1095,6 +1131,10 @@ def print_result(value, machine=False):
                 value["proposals"],
                 "proposals · save before closing",
             )
+            if value.get("checkpoint"):
+                print("Local recovery · ram-recover", value["checkpoint"]["job"])
+            elif value.get("recovery_limit"):
+                print("Recovery limit reached. Save a new copy to include this change.")
         if value["saved"]:
             print(
                 "Checked",
@@ -1745,11 +1785,6 @@ def execute(argv, *, session_app=None):
             "RAM_SESSION",
             "Use these RAM project options inside the interactive shell",
         )
-        require(
-            not (args.get("retain") and "output" in args),
-            "RAM_OPTIONS",
-            "Choose --retain to save later, or --output to save now",
-        )
     if command in ("plan", "ram-plan", "ram-replan"):
         names = (
             "minimum",
@@ -2133,6 +2168,8 @@ def execute(argv, *, session_app=None):
         "migrate-v13": "migrate",
         "export-inventory": "export_inventory",
         "ram-current": "ram_current",
+        "ram-recoveries": "ram_current",
+        "ram-recover": "ram_plan",
         "ram-replan": "ram_plan",
         "ram-discard": "ram_discard",
         "sealed-copy-manifest": "sealed_copy_manifest",
@@ -2172,7 +2209,15 @@ def execute(argv, *, session_app=None):
                     "No write performed",
                 )
             args["approval"] = review["approval"]
-        result = app.call(command, args, progress)
+        if session_app is not None and (
+            (command == "export" and ("project" in args or args.get("retain")))
+            or (command == "ram_plan" and "project" in args and app.trials.has_checkpoint())
+        ):
+            from .jobs import Journal
+
+            result = Journal(app.workspace).run_session(app, command, args, progress)
+        else:
+            result = app.call(command, args, progress)
     print_result(result, global_args.json)
     if command == "batch_copy" and result.get("execution_state") == "WAITING":
         raise BatchOutcome(result)

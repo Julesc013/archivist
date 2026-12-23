@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+import io
 import json
 import sqlite3
 import unittest
@@ -9,7 +11,7 @@ from unittest import mock
 
 from approval_helpers import approved_arguments, approved_call, reviewed_app
 from test_core import Fixture
-from archivist import inventory, jobs, planning, ram_recovery, recovery
+from archivist import cli, inventory, jobs, planning, ram_recovery, recovery
 from archivist.progress import Progress
 from archivist.util import Problem
 
@@ -78,6 +80,50 @@ class Checkpoints(Fixture):
         with self.assertRaises(Problem) as refused:
             copied.call("ram_plan", dict(retain=True, recover_job=first["checkpoint"]["job"]))
         self.assertEqual(refused.exception.code, "RAM_HISTORY")
+
+    def shell(self, *params):
+        with redirect_stdout(io.StringIO()):
+            return cli.execute(
+                ["--workspace", str(self.workspace), "--json", "--quiet", *params],
+                session_app=self.app,
+            )
+
+    def test_shell_records_only_after_save_and_leaves_unrelated_jobs_queued(self):
+        unrelated = self.journal.enqueue(self.app, "ram_plan", dict(root=str(self.source)))
+        first = self.shell("ram-plan", str(self.source), "--retain")
+        second = self.shell("ram-replan", first["project"], "--group-depth", "16")
+        self.assertEqual(len(self.journal.list()), 1)
+        anchor = self.shell("export", str(self.save), "--ram-project", second["project"], "--yes")
+        change = self.shell("ram-replan", second["project"], "--group-depth", "4")
+        self.assertEqual(change["checkpoint"]["base"], anchor["checkpoint"]["job"])
+        self.reopen()
+        entries = self.shell("ram-recoveries")
+        self.assertEqual(len(entries["recoveries"]), 2)
+        self.assertEqual(entries["recoveries"][0]["path"], str(self.save))
+        self.assertEqual(self.journal.show(unrelated["id"])["state"], "QUEUED")
+        if entries["available"]:
+            self.source.rename(self.base / "offline")
+            result = self.shell(
+                "ram-recover", entries["recoveries"][0]["job"], "--ram-budget", "8MiB"
+            )
+            self.assertEqual(result["plan"]["fingerprint"], change["plan"]["fingerprint"])
+            self.assertEqual(result["proposals"], 3)
+        with self.assertRaises(Problem) as stopped:
+            cli.execute(["ram-recover", "aaa", "--quiet"])
+        self.assertEqual(stopped.exception.code, "RAM_SESSION")
+
+    def test_shell_single_operation_saves_once_and_stops_at_change_bound(self):
+        first = self.shell(
+            "ram-plan", str(self.source), "--retain", "--output", str(self.save), "--yes"
+        )
+        self.assertTrue(first["saved"] and first["retained"])
+        with mock.patch.object(ram_recovery, "MAX_CHANGES", 1):
+            second = self.shell("ram-replan", first["project"], "--group-depth", "1")
+            third = self.shell("ram-replan", second["project"], "--group-depth", "2")
+            self.assertEqual(third["recovery_limit"], 1)
+            self.assertNotIn("checkpoint", third)
+            self.assertEqual(len(self.shell("ram-recoveries")["recoveries"]), 2)
+            self.assertEqual(self.app.call("ram_current")["proposals"], 3)
 
     def test_no_replacement_and_no_accidental_retention(self):
         self.assert_problem("RAM_OPTIONS", "preflight_export", dict(self.request, retain=1))

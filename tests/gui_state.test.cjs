@@ -718,6 +718,32 @@ async function check(name, fn) {
         const args = posted(h, 'ram_plan')[0].args;
         assert.equal(args.retain, true); assert(!('output' in args));
     });
+    await check('Recovery lists local records and submits only the selected job and RAM bound', async () => {
+        const h = harness();
+        const entry = {job: 'saved', label: 'Saved', changes: 0, proposals: 1, path: '/copy.ap20', limit: 8 << 20, database_bytes: 1000000, completed: '2026-01-02T03:04:05Z'};
+        h.respond(url => readAction(url) === 'ram_current' ? {available: true, recoveries: [Object.assign({}, entry, {job:'later', label:'Adjusted', changes:1, proposals:2}), entry]} : baseRead(url));
+        await h.api.fileAction('recover-ram');
+        assert.equal(posted(h, 'ram_plan').length, 0);
+        const choice = input(h, 'Saved project or later change');
+        assert.equal(choice.value, 'later');
+        choice.value = 'saved'; choice.listeners.change[0]();
+        input(h, 'RAM per database · MiB').value = '16';
+        h.respondWork(() => { throw new Error('Save unavailable'); });
+        await submit(h);
+        assert.deepEqual(posted(h, 'ram_plan')[0].args, {recover_job: 'saved', retain: true, ram_budget: 16 << 20});
+        assert.equal(posted(h, 'export').length, 0);
+        assert(h.node('dialog-error').textContent.includes('Save unavailable'));
+    });
+    await check('An older runtime offers disk import without attempting a RAM replay', async () => {
+        const h = harness();
+        h.respond(url => readAction(url) === 'ram_current' ? {available: false, recoveries: [{job:'old', label:'Saved', changes:0, proposals:1, path:'/copy.ap20', database_bytes:10000, limit:8<<20}]} : baseRead(url));
+        await h.api.fileAction('recover-ram');
+        assert(h.node('dialog-submit').hidden);
+        await clickIn(h, 'dialog-body', 'Import saved copy…');
+        assert.equal(input(h, 'Input .ap20 evidence file').value, '/copy.ap20');
+        assert.equal(posted(h, 'import').length, 0);
+        assert.equal(posted(h, 'ram_plan').length, 0);
+    });
     await check('A RAM plan finishing in the background leaves a later form intact', async () => {
         const h = harness();
         let release;
