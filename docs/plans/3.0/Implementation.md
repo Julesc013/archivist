@@ -2,7 +2,7 @@
 
 **23 December 2026 · Implementation in progress on dev**
 
-Start with [schema 9 and the conversion baseline](../../validation/3.0-beta.1-conversion.md). Partial sets from several locations on the same input plan now support [streaming splits, moves and merges](../../guides/quickstart.md#re-encode-a-verified-set-on-dev). See the [desktop and recovery rehearsal](../../validation/3.0-beta.1-location-merge.md). Extend this to distinct parent plans and metadata profiles. Handle merges needing more than four live decoders with explicit scratch and read budgets. Preserve the rejection of missing inputs and the independent readback of every new package.
+Start with [schema 9 and the conversion baseline](../../validation/3.0-beta.1-conversion.md). Partial sets from several locations and compatible frozen plans now support [streaming splits, moves and merges](../../guides/quickstart.md#re-encode-a-verified-set-on-dev). See the [desktop and recovery rehearsal](../../validation/3.0-beta.1-location-merge.md). Review the [group editing and measurement trials](../../validation/3.0-alpha-group-editing.md) before extending this to different metadata profiles or generations. Handle merges needing more than four live decoders with explicit scratch and read budgets. Preserve the rejection of missing inputs and the independent readback of every new package.
 
 Resume with [the integrated scale programme](ScaleQualification.md) and [open work](../../../TODO.md). The launch and acquisition cases below are retained controls. Keep the working sidebar, shared revisions and reader limits in [the measured baseline](../../validation/3.0-beta.1-implementation.md). Do not restart completed work.
 

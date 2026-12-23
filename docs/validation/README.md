@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Group editing, cross-plan conversion and measurement costs](3.0-alpha-group-editing.md) covers protected edits, lower peak memory and six independent restores at the count and path limits.
+
 - [RAM recovery, interrupted builds and whole-package measurements](3.0-alpha-checkpoints.md) covers one saved project, offline changes, a failed first save, twelve independent restores and 66 matched forecast pairs.
 
 - [Interrupted disk copies](3.0-alpha-copy-recovery.md) covers both stop controls, forced service exit, exact capacity, catalogue repair and isolated restore.

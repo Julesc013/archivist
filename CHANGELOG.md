@@ -10,6 +10,16 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Split a saved group at a file boundary, merge compatible groups and lock
+  groups against bulk changes. Desktop and CLI reviews use the same revisions.
+- Combine sealed partial builds from compatible plan revisions. Check ordered
+  coverage before opening payloads and retain each input in the new receipts.
+- Add an automatic measurement of the planned setting with an explicit read
+  limit. Prefer complete evidence for that recipe, shrink the offline cache
+  and compare trial decodes in bounded chunks. Hash project saves as they stream.
+- Fix a Linux enumeration gap on long paths when crossing mounts is allowed.
+  [Editing, memory and standalone recovery trials](docs/validation/3.0-alpha-group-editing.md).
+
 - Save a checked copy while keeping the plan open in RAM. Reopen that copy and reproduce up to 64 later changes from local jobs without the source drive. Keep a finished scan available when the first export fails.
 - Resolve relative paths before reviewing exports and imports. A queued operation keeps the reviewed target when it starts from another folder.
 - Protect unsaved work when leaving the interactive shell. When the job database fills, keep the RAM proposal open and show which saves have confirmed recovery records.
