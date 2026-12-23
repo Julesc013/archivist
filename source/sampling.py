@@ -113,7 +113,10 @@ def run_codec(arguments, payload, progress, *, expected=None):
                 proc.kill()
 
 
+# Budget payload opens separately from empty headers. Even at the
+# maximum name budget the extra headers must fit the 2 MiB framing allowance.
 WHOLE_FILES = 512
+WHOLE_MEMBERS = 768
 MAX_READ_BYTES = 64 * 1024**2
 NAME_BYTES = 256 * 1024
 
@@ -121,11 +124,11 @@ NAME_BYTES = 256 * 1024
 def _whole_windows(store, package, maximum, progress, *, optional=False):
     """A bounded metadata pass replaces the candidate heaps for an explicit full read."""
     files, length = package["file_count"], package["logical_bytes"]
-    if files > WHOLE_FILES or length > maximum:
+    if files > WHOLE_MEMBERS or length > maximum:
         if optional:
             return None
-        if files > WHOLE_FILES:
-            reason = f"This package has {files:,} files. The limit is {WHOLE_FILES:,}."
+        if files > WHOLE_MEMBERS:
+            reason = f"This package has {files:,} files. The limit including empty entries is {WHOLE_MEMBERS:,}."
         elif length > MAX_READ_BYTES:
             reason = f"This package needs {length:,} bytes. The largest read limit is 64 MiB."
         else:
@@ -154,10 +157,20 @@ def _whole_windows(store, package, maximum, progress, *, optional=False):
             count += 1
             total += size
             names += prefix_size + len(store.observed_path(row).encode())
+            if size and len(windows) == WHOLE_FILES:
+                if optional:
+                    return None
+                raise Problem(
+                    "SAMPLE_WHOLE",
+                    f"This package has {files:,} files. At most {WHOLE_FILES:,} can be nonempty. Choose a sample.",
+                    files=files,
+                    bytes=length,
+                    limit=maximum,
+                )
             if optional and (names > NAME_BYTES or row["mtime_ns"] is None):
                 return None
             require(
-                count <= WHOLE_FILES
+                count <= WHOLE_MEMBERS
                 and total <= maximum
                 and names <= NAME_BYTES
                 and row["mtime_ns"] is not None,
@@ -445,7 +458,9 @@ def _framed(band, block):
 def _ordered_frame(store, package, namespace, data, bands, dialect, progress, *, need_tar):
     """Reassemble approved bytes in writer order. Omit gaps and use the observed lengths."""
     count = package["file_count"]
-    if count > WHOLE_FILES or not composition.stream_coverage(len(data), package["logical_bytes"]):
+    if count > WHOLE_MEMBERS or not composition.stream_coverage(
+        len(data), package["logical_bytes"]
+    ):
         return None
     entries = {}
     offset = 0
@@ -460,6 +475,7 @@ def _ordered_frame(store, package, namespace, data, bands, dialect, progress, *,
         # Empty members are absent from the byte sample but still cost headers.
         with membership.ordered(store, package["plan_id"], package["id"]) as rows:
             for item in rows:
+                progress.check()
                 if item["size"] == 0:
                     node = dict(item)
                     entries[node["id"]] = (namespace + "/" + store.observed_path(node), node, None)
@@ -496,6 +512,8 @@ def _ordered_frame(store, package, namespace, data, bands, dialect, progress, *,
             frame.write(bytes((-size) % 512))
     frame.write(bytes(1024))
     frame.write(bytes((-frame.tell()) % tarfile.RECORDSIZE))
+    if frame.tell() > len(data) + 2 * 1024**2:
+        return None
     framed = frame.getvalue()
     checked = hashlib.sha256()
     for start, pos, size in sorted(slices):

@@ -89,7 +89,8 @@ def run(base, name, contents, codec, level, limit=1048576):
 
     cold = estimate()
     logical = sum(map(len, contents.values()))
-    expected = logical <= args["max_bytes"] and len(contents) <= 512
+    nonempty = sum(bool(data) for data in contents.values())
+    expected = logical <= args["max_bytes"] and nonempty <= 512 and len(contents) <= 768
     with patch.object(sampling, "regular_source", wraps=sampling.regular_source) as opened:
         info = app.call("preflight_sample", args)
         assert (
@@ -98,7 +99,7 @@ def run(base, name, contents, codec, level, limit=1048576):
         report = approved_call(app, "sample", args)
         assert report["sample_bytes"] == info["read_bytes"] <= args["max_bytes"]
         assert opened.call_count == info["files"] == report["sampled_files"]
-        assert opened.call_count == len(contents) if expected else opened.call_count <= 48
+        assert opened.call_count == nonempty if expected else opened.call_count <= 48
     predicted = estimate()
     result = report["results"][0]
     assert report["whole"] == expected and len(report["results"]) == 1 and result["planned"]

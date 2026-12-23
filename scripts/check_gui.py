@@ -1450,6 +1450,9 @@ def main():
                     if mixed:
                         original_id = page.locator("#plan-select").input_value()
                         page.locator("#sample-codec").click()
+                        measurement = page.get_by_label("Measurement", exact=True)
+                        expect(measurement).to_have_value("planned")
+                        measurement.select_option("sample")
                         page.get_by_label("Maximum original read", exact=True).select_option("1")
                         page.get_by_label(
                             "Try another setting on the same bytes", exact=True

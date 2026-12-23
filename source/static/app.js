@@ -2782,11 +2782,11 @@ $('sample-codec').onclick = safe(() => {
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
     const limits = [1, 4, 16, 32, 64];
     const limit = select('Maximum original read', limits.map(n => [String(n), n + ' MiB']), '32');
-    const mode = select('Measurement', [['sample', 'Compare common settings on a sample'], ['planned', 'Estimate the planned setting automatically'], ['whole', 'Measure the whole package at the planned setting']], 'sample');
+    const mode = select('Measurement', [['planned', 'Estimate the planned setting automatically'], ['sample', 'Compare common settings on a sample'], ['whole', 'Measure the whole package at the planned setting']], 'planned');
     const help = el('p', '', 'review-note');
     function explainMode() {
         if (mode.input.value === 'planned') {
-            setText(help, 'Test the planned setting on the whole package if it fits the read limit, 512 files and 256 KiB of names. Otherwise sample up to 48 files. Review the exact read before starting.');
+            setText(help, 'Test the planned setting once. Read all data within the limit for up to 512 nonempty files, 768 total and 256 KiB of names. Otherwise sample up to 48 files by type and size. Review the read before starting.');
             return;
         }
         if (mode.input.value !== 'whole') {
@@ -2794,13 +2794,13 @@ $('sample-codec').onclick = safe(() => {
             return;
         }
         const record = S.packageRecord;
-        let message = 'Read the entire package once. Up to 512 files and 256 KiB of names.';
+        let message = 'Read the entire package once. Up to 512 nonempty files, 768 total and 256 KiB of names.';
         if (record && record.id === packageId && S.packagePlan === planId) {
             const least = limits.find(n => n * 1048576 >= record.logical_bytes);
-            if (!least || record.file_count > 512) message = 'This package exceeds the 512-file or 64 MiB limit. Choose a sample.';
+            if (!least || record.file_count > 768) message = 'This package exceeds the 768-entry or 64 MiB limit. Choose a sample.';
             else if (!Number(record.logical_bytes)) message = 'This package contains no file data to measure.';
             else message = 'Read ' + byteLabel(record.logical_bytes) + ' once. ' + (Number(limit.input.value) < least ?
-                'Select at least ' + least + ' MiB or choose a sample.' : 'Allow extra RAM for encoding and checking. File names must fit in 256 KiB. No archive is saved.');
+                'Select at least ' + least + ' MiB or choose a sample.' : 'Allow extra RAM for encoding and checking. Up to 512 nonempty files and 256 KiB of names. No archive is saved.');
         }
         setText(help, message);
     }

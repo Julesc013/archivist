@@ -267,7 +267,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = 'plan-one'; h.api.S.package = 'P001001';
         h.respond((url, options) => explanation(JSON.parse(options.body).action));
         await h.node('sample-codec').onclick(); await clickIn(h, 'sample-panel', 'Operation details');
-        assert.deepEqual(JSON.parse(h.requests[0].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001', max_bytes: 32 * 1024 * 1024 });
+        assert.deepEqual(JSON.parse(h.requests[0].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001', max_bytes: 32 * 1024 * 1024, planned: true });
         assert.equal(posted(h, 'sample').length, 0); h.api.closeDialog();
         h.api.cancelBatchDialog({ id: 'batch-one', label: 'Pending intent' }); await h.node('dialog-operation-details').onclick();
         assert.deepEqual(JSON.parse(h.requests[1].options.body).arguments, { batch_id: 'batch-one' });
@@ -450,7 +450,7 @@ async function check(name, fn) {
         });
         await h.node('sample-codec').onclick();
         const mode = input(h,'Measurement','sample-panel');
-        mode.value='planned'; mode.listeners.change[0]();
+        assert.equal(mode.value,'planned');
         await clickIn(h,'sample-panel','Review sample');
         assert.match(h.node('dialog-body').textContent,/Partial sample/);
         assert(h.node('dialog-body').textContent.includes((65536).toLocaleString() + ' bytes'));
@@ -474,7 +474,7 @@ async function check(name, fn) {
         h.respondWork(() => ({whole:true, sample_bytes:65536, logical_bytes:65536, results:[{codec:'gzip',level:6,planned:true,forecast_encoded_bytes:16384}]}));
         await h.node('sample-codec').onclick();
         const mode = input(h,'Measurement','sample-panel');
-        assert.equal(mode.value,'sample');
+        assert.equal(mode.value,'planned');
         mode.value='whole'; mode.listeners.change[0]();
         await clickIn(h,'sample-panel','Review sample');
         assert.equal(posted(h,'sample').length,0);

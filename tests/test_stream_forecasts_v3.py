@@ -295,6 +295,39 @@ class WholeTrials(Fixture):
         self.assertFalse(auto["whole"])
         self.assertLessEqual(auto["files"], 48)
 
+    def test_empty_headers_do_not_spend_payload_slots_or_escape_the_frame_bound(self):
+        for n in range(512):
+            self.file(str(n), b"ab")
+        for n in range(256):
+            self.file(f"empty-{n}", b"")
+        plan = self.plan(codec="gzip")
+        args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=1024, planned=True)
+        with mock.patch.object(sampling, "regular_source", wraps=sampling.regular_source) as opened:
+            info = self.app.call("preflight_sample", args)
+            self.assertTrue(info["whole"])
+            self.assertEqual(info["read_bytes"], 1024)
+            self.assertEqual(opened.call_count, 0)
+            report = approved_call(self.app, "sample", args)
+            self.assertEqual(opened.call_count, 512)
+        self.assertEqual(report["total_files"], 768)
+        result = report["results"][0]
+        self.assertEqual(result["projection_method"], "complete_tar")
+        self.assertLessEqual(result["framed_input_bytes"], 1024 + 2 * 1024**2)
+        built = self.build(plan)
+        root, _, refs = recovery.inspect(built["path"])
+        _, path, _ = recovery.validate_receipt(
+            root, next(r for r in refs if r["package_id"] == args["package_id"])
+        )
+        self.assertEqual(result["forecast_encoded_bytes"], path.stat().st_size)
+        self.file("empty-one-more", b"")
+        args["plan_id"] = self.plan(codec="gzip")["id"]
+        fallback = self.app.call("preflight_sample", args)
+        self.assertFalse(fallback["whole"])
+        self.assertLessEqual(fallback["files"], 48)
+        self.assert_problem(
+            "SAMPLE_WHOLE", "preflight_sample", dict(args, planned=False, whole=True)
+        )
+
     def test_nearly_complete_tar_keeps_order_without_charging_for_another_read(self):
         self.file("empty", b"")
         for i in range(16):
