@@ -215,8 +215,27 @@ def boundaries():
             yield name, files, codec, level, 1 << 20
 
 
+def positions():
+    # Same opaque block, 25 offsets including both ends. Exercise the gaps
+    # between reading regions as well as their centres.
+    size = 1 << 20
+    for percent in (1, 9):
+        width = size * percent // 100
+        block = hashlib.shake_256(b"Position holdout 1").digest(width)
+        for i in range(25):
+            start = (size - width) * i // 24
+            file = bytes(start) + block + bytes(size - width - start)
+            for codec, level in (("gzip", 6), ("zstd", 3), ("xz", 6)):
+                yield f"offset-{i}", {"source.bin": file}, codec, level, size - width
+
+
 if __name__ == "__main__":
-    suites = {"boundaries": boundaries, "budgets": budgets, "concentrated": concentrated}
+    suites = {
+        "boundaries": boundaries,
+        "budgets": budgets,
+        "concentrated": concentrated,
+        "positions": positions,
+    }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=sorted(suites))
     args = parser.parse_args()
