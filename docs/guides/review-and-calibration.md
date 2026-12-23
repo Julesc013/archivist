@@ -61,8 +61,10 @@ where the remainder does not compress. Neither number is a capacity limit.
 Complete evidence always takes priority.
 
 For a gap of at most 64 bytes and at most 1% of a file, the reader takes
-a single prefix. For other samples covering at least 90% it uses three
-regions at the start, middle and end. A smaller sample of a large file
+a single prefix. Other samples covering at least 90% keep the beginning,
+middle and end. They use three regions below 224 KiB of approved bytes
+per file, or seven regions for larger reads so no individual gap holds
+more than one sixth of the missed bytes, rounded up. Lower coverage
 can use six regions. The review never approves more than the stated read
 budget. Unusual data in the gaps, repeated records and changes in
 compression history can still produce large relative errors.

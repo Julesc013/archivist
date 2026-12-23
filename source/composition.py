@@ -145,6 +145,16 @@ def _regions(size, count):
     gap = size - count
     if count < 3 or (gap <= 64 and 100 * gap <= size):
         return [(0, count)]
+    if count >= 7 * 32768 and stream_coverage(count, size):
+        # Spread the omission across six gaps. Three regions can miss half
+        # a concentrated block. Keep at least a 32 KiB run per sample so
+        # short repeated records still have useful compression history.
+        regions = []
+        for i in range(7):
+            start = count * i // 7
+            length = count * (i + 1) // 7 - start
+            regions.append((start + gap * i // 6, length))
+        return regions
     if count >= 24576 and not stream_coverage(count, size):
         # Long blank headers/trailers and a repeated midpoint can hide the
         # entire payload. Cap the two probes and spread the rest over quarters.

@@ -105,13 +105,30 @@ class Distribution(unittest.TestCase):
     def test_dense_windows_keep_the_tail_even_for_small_members(self):
         self.assertEqual(composition._regions(1000, 990), [(0, 990)])
         self.assertEqual(sum(composition._regions(1000, 989)[-1]), 1000)
-        for size in (32768, 1024**2):
+        for size, probes in ((32768, 3), (1024**2, 7)):
             budget = size * 91 // 100
             regions = composition._regions(size, budget)
-            self.assertEqual(len(regions), 3)
+            self.assertEqual(len(regions), probes)
             self.assertEqual(sum(n for _, n in regions), budget)
             for point in (0, size // 2, size - 1):
                 self.assertTrue(any(start <= point < start + n for start, n in regions))
+
+    def test_dense_reads_bound_every_unobserved_gap_and_keep_minimum_runs(self):
+        minimum = 7 * 32768
+        for count in (minimum, minimum + 1, minimum + 53, 1 << 20, 64 << 20):
+            for omitted in (65, 4096, count // 9):
+                regions = composition._regions(count + omitted, count)
+                self.assertEqual(len(regions), 7)
+                self.assertEqual(sum(n for _, n in regions), count)
+                end = 0
+                for start, amount in regions:
+                    self.assertGreaterEqual(amount, 32768)
+                    self.assertLessEqual(end, start)
+                    self.assertLessEqual(start - end, (omitted + 5) // 6)
+                    end = start + amount
+                self.assertEqual(end, count + omitted)
+        self.assertEqual(len(composition._regions(minimum + 4095, minimum - 1)), 3)
+        self.assertEqual(len(composition._regions(minimum + minimum // 9 + 1, minimum)), 6)
 
     def test_region_boundaries(self):
         for size in range(1, 80):
