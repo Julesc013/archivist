@@ -427,7 +427,7 @@ the revision comparison. Existing staged bytes are unaffected.
 
 Open **Plan → Edit groups** and select a payload. **Split…** defaults to half
 the files, rounded up. Enter the number to keep in the first group across all
-pages. Check the last file kept and the first moved. Both groups keep the
+pages. The order is the recorded member list and may differ from alphabetical order. Check the last file kept and the first moved. Both groups keep the
 encoding and folder placement. A single file cannot be split this way.
 
 To merge, tick groups from the same scan with matching encodings and choose

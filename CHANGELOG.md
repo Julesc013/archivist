@@ -17,6 +17,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 - Add an automatic measurement of the planned setting with an explicit read
   limit. Prefer complete evidence for that recipe, shrink the offline cache
   and compare trial decodes in bounded chunks. Hash project saves as they stream.
+- Reproduce archive order for nearly complete compressed TAR samples. Show
+  exact read counts, clear the prior result on confirmation and keep partial
+  measurements separate from complete evidence.
 - Fix a Linux enumeration gap on long paths when crossing mounts is allowed.
   [Editing, memory and standalone recovery trials](docs/validation/3.0-alpha-group-editing.md).
 
