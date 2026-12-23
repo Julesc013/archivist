@@ -43,6 +43,9 @@ class MembershipReaderTests(Fixture):
                         entry["snapshot_id"] = store.one(
                             "SELECT snapshot_id FROM observation_keys WHERE id=?", (local,)
                         )["snapshot_id"]
+                        for field in ("device", "inode"):
+                            if entry[field] is not None:
+                                entry[field] = str(entry[field])
                         if entry["sha256"] is not None:
                             entry["sha256"] = entry["sha256"].hex()
                         oracle.append(entry)
