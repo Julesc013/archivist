@@ -89,9 +89,12 @@ class WholeTrials(Fixture):
                     self.assert_problem(
                         "APPROVAL", "sample", dict(request, approval=default["approval"])
                     )
-                    self.assert_problem(
+                    too_small = self.assert_problem(
                         "SAMPLE_WHOLE", "preflight_sample", dict(request, max_bytes=1024)
                     )
+                    self.assertEqual(too_small.detail["limit"], 1024)
+                    self.assertIn("294,140 bytes", str(too_small))
+                    self.assertIn("1,024-byte", str(too_small))
                     self.assert_problem("SAMPLE_WHOLE", "preflight_sample", dict(request, whole=1))
                     with mock.patch.object(sampling, "NAME_BYTES", 10):
                         self.assert_problem("SAMPLE_WHOLE", "preflight_sample", request)
@@ -140,9 +143,12 @@ class WholeTrials(Fixture):
         self.assertTrue(report["recommendation"])
         self.file("extra", b"x")
         other = self.plan(codec="gzip")
-        self.assert_problem(
+        over = self.assert_problem(
             "SAMPLE_WHOLE", "preflight_sample", dict(args, plan_id=other["id"], max_bytes=2048)
         )
+        self.assertIn("513 files", str(over))
+        self.assertIn("512", str(over))
+        self.assertNotIn("Increase", str(over))
 
     def test_partial_sample_does_not_claim_complete_replay(self):
         self.file("doc", b"x" * 3000)

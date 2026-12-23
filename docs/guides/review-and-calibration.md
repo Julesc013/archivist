@@ -64,11 +64,16 @@ python archivist.py --workspace ./evidence sample PLAN_ID PACKAGE_ID --whole --m
 ```
 
 The package must contain data and fit the selected read limit (32 MiB
-by default, up to 64 MiB). A larger package is refused. Use the ordinary
-sample to read fewer files. The whole trial reads every nonempty file
+by default, up to 64 MiB). If a higher limit would work, the desktop
+shows the smallest suitable choice in its list. Only you can raise the
+limit. A larger package is refused. Use the ordinary sample to read fewer
+files. The whole trial reads every nonempty file
 once and checks one encoding. Add `--try-codec gzip --try-level 4` to
 compare a second setting on the same input. A single result carries
-no recommendation. The original scan never triggers this work.
+no recommendation. A two-setting comparison shows the archive lengths
+including framing, the percentage of the original size retained and
+the measured encode and decode times. Select **Review** to consider
+changing the plan. The original scan never triggers this work.
 
 The whole trial keeps population totals and measurements without copying
 file lists or prefix hints into the result. Among the eight most recent

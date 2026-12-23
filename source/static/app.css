@@ -1626,6 +1626,8 @@ body { font-variant-numeric:tabular-nums; }
 #task-metrics:empty { display:none; }
 #dialog-body .plan-limits { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; align-items:end; }
 #dialog-body .plan-limits label { margin:0; }
+.whole-result { padding:10px 0; border-block-start:1px solid var(--rule); overflow-wrap:anywhere; }
+.whole-result p { margin:4px 0; font-variant-numeric:tabular-nums; }
 .ram-summary { background:var(--selection); padding:12px 16px; border-radius:var(--radius); overflow-wrap:anywhere; }
 .ram-summary h3 { font-size:1rem; margin:0; }
 .ram-summary p { margin:4px 0 0; font-size:.9rem; }

@@ -18,7 +18,7 @@ from pathlib import Path
 from .artifacts import source_check, tar_info, TAR_FORMATS
 from . import native_command_recipes
 from .content_signatures import inspect_prefix
-from .util import canonical, digest, root_identity, now, regular_source, require, uid
+from .util import Problem, canonical, digest, root_identity, now, regular_source, require, uid
 
 
 def run_codec(arguments, payload, progress):
@@ -53,19 +53,29 @@ def run_codec(arguments, payload, progress):
 
 
 WHOLE_FILES = 512
+MAX_READ_BYTES = 64 * 1024**2
 NAME_BYTES = 256 * 1024
 
 
 def _whole_windows(store, package, maximum, progress):
     """A bounded metadata pass replaces the candidate heaps for an explicit full read."""
-    require(
-        package["file_count"] <= WHOLE_FILES and package["logical_bytes"] <= maximum,
-        "SAMPLE_WHOLE",
-        "Whole-package measurement needs at most 512 files and must fit the selected read limit. Choose a sample or a smaller package.",
-        files=package["file_count"],
-        bytes=package["logical_bytes"],
-        limit=maximum,
-    )
+    files, length = package["file_count"], package["logical_bytes"]
+    if files > WHOLE_FILES or length > maximum:
+        if files > WHOLE_FILES:
+            reason = f"This package has {files:,} files. The limit is {WHOLE_FILES:,}."
+        elif length > MAX_READ_BYTES:
+            reason = f"This package needs {length:,} bytes. The largest read limit is 64 MiB."
+        else:
+            reason = (
+                f"This package needs {length:,} bytes. Increase the {maximum:,}-byte read limit."
+            )
+        raise Problem(
+            "SAMPLE_WHOLE",
+            reason + " You can also choose a sample.",
+            files=files,
+            bytes=length,
+            limit=maximum,
+        )
     prefix = store.one(
         "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
         (package["plan_id"], package["snapshot_id"]),
@@ -105,7 +115,7 @@ def _whole_windows(store, package, maximum, progress):
 
 def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None, *, whole=False):
     require(
-        type(max_bytes) is int and 1024 <= max_bytes <= 64 * 1024**2,
+        type(max_bytes) is int and 1024 <= max_bytes <= MAX_READ_BYTES,
         "SAMPLE_LIMIT",
         "Sample limit must be 1 KiB to 64 MiB",
     )

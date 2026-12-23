@@ -454,6 +454,54 @@ async function check(name, fn) {
         assert.equal(posted(h,'sample')[0].args.whole,true);
         assert.match(h.node('sample-results').textContent,/25.00% including archive framing/);
     });
+    await check('Read limits stay explicit and correction removes only the inline review error', async () => {
+        const h = harness();
+        const record = {...fullPackage, logical_bytes:1465200, file_count:220};
+        Object.assign(h.api.S, {plan:plan.id, package:record.id, packageRecord:record, packagePlan:plan.id});
+        h.node('notice').textContent = 'Unrelated service warning';
+        h.respond(url => {
+            if (readAction(url) !== 'preflight_sample') return baseRead(url);
+            const args = readArgs(url);
+            if (args.max_bytes < record.logical_bytes) throw new Error('SAMPLE_WHOLE: Limit too small');
+            return {operation:'sample', arguments:args, write_targets:[], approval:'full', files:220, read_bytes:record.logical_bytes, source:'/projects', experiments:[{codec:'gzip',level:6}], effect:'Read complete files'};
+        });
+        await h.node('sample-codec').onclick();
+        const mode = input(h, 'Measurement', 'sample-panel'), limit = input(h, 'Maximum original read', 'sample-panel');
+        mode.value = 'whole'; mode.listeners.change[0]();
+        limit.value = '1'; limit.listeners.change[0]();
+        assert.match(h.node('sample-panel').textContent, /Select at least 4 MiB/);
+        assert.equal(limit.value, '1');
+        await clickIn(h, 'sample-panel', 'Review sample');
+        assert.match(h.node('sample-panel').textContent, /Limit too small/);
+        assert.equal(h.node('notice').textContent, 'Unrelated service warning');
+        limit.value = '4'; limit.listeners.change[0]();
+        await clickIn(h, 'sample-panel', 'Review sample');
+        assert.doesNotMatch(h.node('sample-panel').textContent, /Limit too small|Select at least/);
+        assert.equal(h.node('notice').textContent, 'Unrelated service warning');
+        assert.equal(posted(h, 'sample').length, 0);
+    });
+    await check('Complete comparisons show both framed lengths without partial-sample columns', async () => {
+        const h = harness();
+        Object.assign(h.api.S, {plan:plan.id, package:fullPackage.id, packageRecord:fullPackage, packagePlan:plan.id});
+        h.respond(url => readAction(url) === 'preflight_sample' ? {operation:'sample', arguments:readArgs(url), write_targets:[], approval:'full', files:1, read_bytes:2048, source:'/projects', experiments:[fullPackage], effect:'Read complete files'} : baseRead(url));
+        h.respondWork(() => ({whole:true, sample_bytes:2048, logical_bytes:2048, recommendation:{codec:'gzip',level:6,criterion:'Fastest close result'}, results:[
+            {codec:'gzip',level:5,forecast_encoded_bytes:512,planned:true,encode_seconds:0.005,decode_seconds:0.003},
+            {codec:'gzip',level:6,forecast_encoded_bytes:498,trial:true}
+        ]}));
+        await h.node('sample-codec').onclick();
+        input(h,'Measurement','sample-panel').value = 'whole';
+        const compare = input(h,'Try another setting on the same bytes','sample-panel');
+        compare.checked = true; compare.onchange();
+        await clickIn(h,'sample-panel','Review sample'); await submit(h);
+        const view = h.node('sample-results').textContent;
+        assert.match(view, /512 bytes · 25.00%/);
+        assert.match(view, /498 bytes · 24.32%/);
+        assert.match(view, /Encode 5.0 ms · Decode 3.0 ms/);
+        assert.doesNotMatch(view, /If unread bytes/);
+        await clickIn(h,'sample-results','Review TAR + gzip · 6');
+        assert.equal(posted(h,'sample').length,1);
+        assert.equal(posted(h,'revise').length,0);
+    });
     await check('A trial result opens the editor without saving or reading originals twice', async () => {
         const h = harness();
         Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
