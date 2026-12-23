@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path.cwd()))
 from archivist.application import Application  # noqa: E402
+from archivist import issue_schema  # noqa: E402
 from scripts.qualified_operations import approved_call  # noqa: E402
 
 
@@ -60,6 +61,7 @@ def observe(home, depth, width):
             )
         elapsed = time.perf_counter() - start
         db = sqlite3.connect((work / "workspace.sqlite").as_uri() + "?mode=ro", uri=True)
+        db.execute(issue_schema.VIEW)
         issues = dict(db.execute("SELECT code,COUNT(*) FROM issues GROUP BY code"))
         leaf = db.execute("SELECT count(*) FROM nodes WHERE name='leaf' AND eligible=1").fetchone()[
             0

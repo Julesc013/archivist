@@ -21,6 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from archivist.application import Application  # noqa: E402
+from archivist import issue_schema  # noqa: E402
 from scripts.benchmark_v2 import filesystem_facts, rss, workspace_footprint  # noqa: E402
 from scripts.qualified_operations import approved_call  # noqa: E402
 
@@ -181,6 +182,7 @@ def fixture(
             with closing(
                 sqlite3.connect((work / "workspace.sqlite").as_uri() + "?mode=ro", uri=True)
             ) as control:
+                control.execute(issue_schema.VIEW)
                 observed = list(
                     control.execute(
                         "SELECT severity,code,count(*) FROM issues GROUP BY severity,code"
@@ -230,7 +232,7 @@ def fixture(
                 db.execute(
                     "SELECT name,sum(pgsize) FROM dbstat "
                     "WHERE name IN (SELECT name FROM sqlite_master WHERE tbl_name IN "
-                    "('nodes','observation_keys','plan_keys','owner_keys','members','packages','plans','plan_sources','issues')) GROUP BY name"
+                    "('nodes','observation_keys','plan_keys','owner_keys','members','packages','plans','plan_sources','issues','issue_records','issue_groups')) GROUP BY name"
                 )
             ),
         )

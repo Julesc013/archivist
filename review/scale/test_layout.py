@@ -155,6 +155,15 @@ class LayoutTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 db.execute(sql).fetchall()
 
+    def test_sparse_diagnostics_survive_repacking(self):
+        with tempfile.TemporaryDirectory(dir=fixture.ROOT.parent) as tmp, redirect_stdout(
+            io.StringIO()
+        ):
+            base = Path(tmp).resolve()
+            fixture.fixture(base, 64, 8, "sparse", False)
+            for mode in ("sql", "zlib"):
+                layout.trial(base, mode, 4)
+
     def test_missing_cache_is_not_excused_when_promised(self):
         with tempfile.TemporaryDirectory(dir=fixture.ROOT.parent) as tmp, redirect_stdout(
             io.StringIO()

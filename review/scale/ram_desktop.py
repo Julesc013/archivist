@@ -83,7 +83,8 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.get_by_label("After planning", exact=True)).to_have_value("keep")
                 expect(page.get_by_label("New project file", exact=True)).to_be_hidden()
                 page.get_by_label("Prefer grouping at depth", exact=True).fill("16")
-                page.get_by_label("Target flexibility · %", exact=True).fill("10")
+                expect(page.get_by_label("Archive sizes", exact=True)).to_have_value("auto")
+                page.get_by_label("Flexibility · %", exact=True).fill("15")
                 page.screenshot(path=work / "ram-controls.png")
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text("RAM plan results")
@@ -122,7 +123,7 @@ with tempfile.TemporaryDirectory() as td:
                 page.locator("#appearance").click()
                 root.rename(base / "offline")
                 page.get_by_role("button", name="Adjust grouping…").click()
-                assert page.get_by_label("Target flexibility · %", exact=True).input_value() == "10"
+                expect(page.get_by_label("Flexibility · %", exact=True)).to_have_value("15")
                 page.get_by_label("Prefer grouping at depth", exact=True).fill("4")
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-body")).to_contain_text("2 proposal")

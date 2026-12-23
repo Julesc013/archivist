@@ -23,6 +23,7 @@ from fixture import physical_owners, emit, rss
 from archivist.inventory import classify, node_digest, tar_cost
 from archivist.util import canonical
 from archivist.node_schema import VIEW
+from archivist import issue_schema
 
 # Each fixture has a single source and one plan, with root and immediate folders first.
 # Keep directory facts and aggregates, derive the file-only caches at readback.
@@ -143,7 +144,7 @@ def build(db, source, mode, library, limit):
         "INSERT INTO directories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         source.execute("""SELECT id,parent,name,size,mtime_ns,ctime_ns,mode,device,inode,
         attributes,eligible,inferred,total_bytes,total_files,total_cost,text_bytes,digest
-        FROM nodes WHERE kind='directory' ORDER BY id"""),
+        FROM observed_nodes WHERE kind='directory' ORDER BY id"""),
     )
     if mode == "sql":
         db.executemany(
@@ -338,6 +339,8 @@ def trial(base, mode, limit):
     source = sqlite3.connect((base / "control/workspace.sqlite").as_uri() + "?mode=ro", uri=True)
     physical_owners(source)
     source.execute(VIEW)
+    if source.execute("PRAGMA user_version").fetchone()[0] >= 10:
+        source.execute(issue_schema.VIEW)
     library, version = codec(mode)
     with tempfile.TemporaryDirectory(dir=base) as tmp:
         path = Path(tmp) / "test.sqlite"
