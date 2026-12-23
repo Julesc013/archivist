@@ -59,8 +59,12 @@ jobs:
     # Run 47479108186 needed 3517.744 seconds for Intel Mac 3.12's suite alone.
     # Keep setup/reporting headroom, all tests and the 120-second per-case
     # watchdog. Repeated native replica/pool checks remain uncached safety work.
-    # ARM's second interpreter still runs on the same provisioned host.
-    timeout-minutes: ${{ (matrix.os == 'windows-2022' && 60) || (matrix.os == 'macos-15' && 60) || (matrix.os == 'macos-15-intel' && 90) || 30 }}
+    # Run 51240241816 took 88m48s on Intel 3.8 and 55m22s on ARM.
+    # Two isolated workers split whole modules. Discovery and all reports
+    # stay mandatory. Use serial qualification elsewhere and for releases.
+    timeout-minutes: ${{ (matrix.os == 'windows-2022' && 60) || (matrix.os == 'macos-15' && 90) || (matrix.os == 'macos-15-intel' && 110) || 30 }}
+    env:
+      ARCHIVIST_CI_WORKERS: ${{ github.ref == 'refs/heads/dev' && startsWith(matrix.os, 'macos-') && 2 || 1 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -81,7 +85,7 @@ jobs:
         run: |
           python scripts/fetch_qualification_tools.py --tool par2 --output .qualification-tools
           python -c 'import os; from pathlib import Path; p=Path(".qualification-tools").resolve(); open(os.environ["GITHUB_PATH"],"a",encoding="utf-8").write(str(p)+"\n")'
-      - run: python scripts/run_tests.py --quiet --stall-seconds 120 --json-out native-validation.json
+      - run: python scripts/run_tests.py --workers ${{ env.ARCHIVIST_CI_WORKERS }} --quiet --stall-seconds 120 --json-out native-validation.json
       - name: Check Windows 3.12 file identity stability
         if: runner.os == 'Windows' && matrix.python == '3.12'
         shell: bash
@@ -106,7 +110,7 @@ jobs:
       - name: Qualify the additional native ARM interpreter
         if: matrix.extra_python
         run: |
-          python scripts/run_tests.py --quiet --stall-seconds 120 --json-out additional-native-validation/native-validation.json
+          python scripts/run_tests.py --workers ${{ env.ARCHIVIST_CI_WORKERS }} --quiet --stall-seconds 120 --json-out additional-native-validation/native-validation.json
           node tests/gui_state.test.cjs
           node tests/browser_capabilities.test.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -426,7 +430,9 @@ jobs:
           - {os: windows-2022, host: win32}
           - {os: macos-15, host: darwin}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # In 51279290723 the Darwin producer was cancelled without a runner
+    # or a single executed step. Retain every producer and consumer.
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 45 || 15 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
