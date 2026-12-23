@@ -803,6 +803,9 @@ class Application:
         if action == "preflight_destination":
             return destinations.preflight_register(s, **a)
         if action.startswith("preflight_") and action[10:] in write_policy.NEW_APPROVALS:
+            # Review the same host paths the journal will store. Keep the caller's
+            # arguments unchanged and repeat path and identity checks on execution.
+            a = jobs._freeze_paths(action, dict(a))
             if action in ("preflight_export", "preflight_export_inventory") and "project" in a:
                 return write_policy.output_review(
                     s, action[10:], a, p, retained=self.trials.binding(a["project"])

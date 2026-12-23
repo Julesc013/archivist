@@ -6,6 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import errno
 import io
 import json
+import os
 import sqlite3
 import unittest
 from unittest import mock
@@ -112,6 +113,66 @@ class Checkpoints(Fixture):
         with self.assertRaises(Problem) as stopped:
             cli.execute(["ram-recover", "aaa", "--quiet"])
         self.assertEqual(stopped.exception.code, "RAM_SESSION")
+
+    def test_relative_shell_paths_have_the_same_binding_before_and_after_journaling(self):
+        original = os.getcwd()
+        try:
+            os.chdir(self.base)
+            result = self.shell(
+                "ram-plan", "source", "--retain", "--output", "first copy.ap20", "--yes"
+            )
+            self.assertEqual(result["export"]["path"], str(self.base / "first copy.ap20"))
+            self.source.rename(self.base / "offline")
+            saved = self.shell("export", "saved.ap20", "--ram-project", result["project"], "--yes")
+            self.assertEqual(saved["path"], str(self.save))
+            records = self.shell("ram-recoveries")["recoveries"]
+            self.assertEqual(
+                [r["path"] for r in records], [saved["path"], result["export"]["path"]]
+            )
+        finally:
+            os.chdir(original)
+
+    def test_queued_relative_summary_and_import_keep_the_reviewed_paths(self):
+        first = self.shell(
+            "ram-plan", str(self.source), "--retain", "--output", str(self.save), "--yes"
+        )
+        original = os.getcwd()
+        try:
+            os.chdir(self.base)
+            for action, request in (
+                (
+                    "export_inventory",
+                    dict(project=first["project"], output="tree.jsonl.gz", depth=1),
+                ),
+                ("import", dict(input="saved.ap20", output="imported")),
+            ):
+                self.run_job(action, **approved_arguments(self.app, action, request))
+        finally:
+            os.chdir(original)
+        self.assertTrue((self.base / "tree.jsonl.gz").is_file())
+        imported = reviewed_app(self.base / "imported")
+        self.assertEqual(imported.call("plans")[0]["fingerprint"], first["plan"]["fingerprint"])
+        self.assertFalse(imported.call("ram_current", dict(recoveries=True))["recoveries"])
+
+    def test_review_of_a_relative_output_cannot_move_to_another_directory(self):
+        first = self.shell("ram-plan", str(self.source), "--retain")
+        original = os.getcwd()
+        other = self.base / "other"
+        other.mkdir()
+        try:
+            os.chdir(self.base)
+            requested = dict(project=first["project"], output="saved.ap20")
+            approval = self.app.call("preflight_export", requested)
+            self.assertEqual(requested["output"], "saved.ap20")
+            self.assertEqual(approval["arguments"]["output"], str(self.save))
+            os.chdir(other)
+            self.assert_problem(
+                "APPROVAL", "export", dict(requested, approval=approval["approval"])
+            )
+            self.assertFalse(self.save.exists())
+            self.assertFalse((other / "saved.ap20").exists())
+        finally:
+            os.chdir(original)
 
     def test_quit_and_interrupt_preserve_unsaved_work_until_an_explicit_choice(self):
         first = self.shell("ram-plan", str(self.source), "--retain")

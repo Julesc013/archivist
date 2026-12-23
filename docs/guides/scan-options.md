@@ -101,6 +101,10 @@ export /exports/review.ap20 --ram-project ID
 ram-discard ID
 ```
 
+The shell resolves relative source and output paths against its working
+directory for review. A queued job keeps those full paths even when a
+different process runs it. Changing the target requires a fresh review.
+
 At the interactive prompt, quitting or pressing Ctrl+C with unsaved work
 keeps the shell open. Use `ram-current` to find the proposal ID, then save
 or explicitly discard that proposal. Interrupting a command returns to the

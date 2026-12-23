@@ -11,6 +11,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 ### 3.0 development
 
 - Save a checked copy while keeping the plan open in RAM. Reopen that copy and reproduce up to 64 later changes from local jobs without the source drive. Keep a finished scan available when the first export fails.
+- Resolve relative paths before reviewing exports and imports. A queued operation keeps the reviewed target when it starts from another folder.
 - Protect unsaved work when leaving the interactive shell. When the job database fills, keep the RAM proposal open and show which saves have confirmed recovery records.
 - Measure one whole package of up to 512 files within the selected read limit and optionally compare one other setting. Keep the ordinary 48-file comparison as the default. Show a suitable read limit, clear corrected errors and compare framed lengths on a narrow screen.
 - Review interrupted staging with its original package selection when write evidence changes. Identify the changed folder, parent, storage or allocation pool when a reconnect stops.
