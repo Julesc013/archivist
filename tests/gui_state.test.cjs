@@ -1996,6 +1996,21 @@ async function check(name, fn) {
         assert.equal(h.node('preference-state').hidden, true);
         h.api.prefs(); await flushPreferences(h); assert.equal(preferences, 1);
     });
+    await check('A changed build goes through a new review and preserves exact package scope', async () => {
+        const h = harness(), args = {plan_id: 'plan-one', packages: ['P000002'], output: '/stage'};
+        const report = {action:'build', may_retry:false, approval_matches:false, guidance:'Staging evidence changed.', next_action:'review_build',
+            build_arguments:args, review:{plan_id:args.plan_id, output:args.output, approval:'old'}};
+        h.respond(url => url === '/api/job-control' ? report : baseRead(url));
+        h.respondWork(action => action === 'preflight_build' ? Object.assign({}, args, {approval:'updated'}) : {state:'COMPLETE'});
+        await h.api.reviewJobRetry('job-one');
+        assert.equal(h.node('dialog-submit').textContent, 'Review build again…');
+        assert.equal(posted(h,'preflight_build').length, 0);
+        await submit(h);
+        assert.deepEqual(posted(h,'preflight_build')[0].args,args);
+        assert.equal(posted(h,'build').length, 0);
+        assert.equal(h.node('dialog-submit').textContent, 'Confirm build');
+        assert.equal(h.requests.filter(r => r.url === '/api/job-control').length, 1);
+    });
     await check('Failed reconciliation exposes the reason and provides no executable retry', async () => {
         const h = harness(); h.respond(url => url === '/api/job-control' ? { may_retry: false, guidance: 'Destination identity changed; request a new preflight.' } : []);
         await h.api.reviewJobRetry('job-one'); assert(h.node('dialog-body').textContent.includes('Destination identity changed')); assert.equal(h.node('dialog-submit').hidden, true); assert.equal(h.requests.filter(r => r.url === '/api/job-control').length, 1);

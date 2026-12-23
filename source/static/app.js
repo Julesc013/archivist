@@ -1369,11 +1369,18 @@ async function reviewJobRetry(id) {
         el('p', report.guidance || 'Review current evidence before another attempt.')];
     if (report.action === 'copy' && report.review && report.review.target) body.push(el('p', 'Destination · ' + operationVisible(report.review.target), 'path'));
     if (report.may_retry) body.push(el('p', 'Retry uses the original settings. The service checks the source, destination and approvals again.', 'muted'));
+    const fresh = !report.may_retry && report.action === 'build' && report.next_action === 'review_build' &&
+        report.approval_matches === false && report.build_arguments && report.review &&
+        report.build_arguments.plan_id === report.review.plan_id && report.build_arguments.output === report.review.output &&
+        !('approval' in report.build_arguments);
+    if (fresh) body.push(el('p', 'Staging · ' + operationVisible(report.review.output), 'path'));
     body.push(exactRecord(report, 'Reconciliation evidence'));
-    dialog('Review job recovery', body, report.may_retry ? 'Retry this job' : '', report.may_retry ? async () => {
-        if (workspace !== workspaceVersion) throw new Error('Workspace changed; review this job again.');
+    async function proceed() {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed. Review this job again.');
+        if (fresh) return reviewAndRun('build', report.build_arguments, async () => { view('archive'); await archiveView(); });
         await controlJob(id, 'resume'); closeDialog();
-    } : null);
+    }
+    dialog('Review job recovery', body, fresh ? 'Review build again…' : report.may_retry ? 'Retry this job' : '', fresh || report.may_retry ? proceed : null);
 }
 async function jobEventPage(id, after = 0) {
     const ticket = beginRead('job-events'), report = await read('job_events', { job_id: id, after, limit: PAGE_SIZE });
@@ -1905,7 +1912,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const explanationPanel = operationExplanation(explanation, { current: true });
     const target = writeTargetsReview(r);
     if (action === 'export' && (args.project || args.root)) {
-        target.append(el('p', (args.project ? 'The working project stays in RAM. ' : 'The RAM session ends after export. ') +
+        target.append(el('p', (args.project || args.retain ? 'The working project stays in RAM. ' : 'The RAM session ends after export. ') +
             'This compressed copy contains the scan and plans. Original files stay on the source.', 'review-note'));
     }
     if (action === 'build' && args.from_archive) {

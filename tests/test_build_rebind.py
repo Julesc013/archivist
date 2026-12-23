@@ -258,6 +258,43 @@ Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.arg
         self.assertFalse(journal_path.exists())
         self.assertEqual((root / "BUILD.json").read_bytes(), expected)
 
+    def test_changed_pool_explains_refusal_and_preserves_the_pending_transaction(self):
+        _, result, root = self.setup_set()
+        inspect = build_rebind.storage_capabilities.inspect_path
+        for loss, expected in (
+            (None, "allocation pool now unknown"),
+            ("pool-B", "different allocation pool"),
+        ):
+            with self.subTest(replacement=loss):
+                current = "pool-A"
+
+                def observe(*args, **kwargs):
+                    report = inspect(*args, **kwargs)
+                    if Path(args[0]) == root:
+                        report["binding"].pop("allocation_pool", None)
+                        if current:
+                            report["binding"]["allocation_pool"] = current
+                    return report
+
+                with mock.patch.object(
+                    build_rebind.storage_capabilities, "inspect_path", side_effect=observe
+                ):
+                    if loss is None:
+                        path, _ = self.pending(result, root)
+                        before = self.contents(root)
+                        evidence = path.read_bytes()
+                    approval = self.review(result, root)
+                    current = loss
+                    with mock.patch.object(
+                        build_rebind.storage_probe, "probe"
+                    ) as probe, self.assertRaises(Problem) as refused:
+                        self.reconnect(result, root, approval)
+                    self.assertEqual(refused.exception.code, "BUILD_REBIND_CHANGED")
+                    self.assertEqual(refused.exception.detail["changed"], [expected])
+                    probe.assert_not_called()
+                    self.assertEqual(path.read_bytes(), evidence)
+                    self.assertEqual(before, self.contents(root))
+
     def test_retry_repeats_journal_and_already_replaced_marker_flushes(self):
         _, result, root = self.setup_set()
         journal_path, _ = self.pending(result, root)

@@ -1160,9 +1160,22 @@ class Journal:
                 if not report["approval_matches"]:
                     report["may_retry"] = False
                     report["guidance"] = (
-                        "Evidence changed. Review and submit a new job; the "
-                        "original immutable approval is retained for audit."
+                        "Evidence changed. Review and submit a new job. The "
+                        "original approval stays in the job history."
                     )
+                    if (
+                        row["action"] == "build"
+                        and review.get("operation") == "build"
+                        and review.get("plan_id") == args.get("plan_id")
+                        and review.get("output") == args.get("output")
+                        and review.get("approval")
+                    ):
+                        report["next_action"] = "review_build"
+                        report["guidance"] = (
+                            "Staging evidence changed. Review the same plan, package selection "
+                            "and output again. A new job needs your confirmation. It checks "
+                            "completed packages and restarts any unfinished package."
+                        )
             except Exception as exc:
                 report["may_retry"] = False
                 report["error"] = _error(exc)
@@ -1170,6 +1183,10 @@ class Journal:
         with self.connection() as store:
             self.event(store, ident, "RECONCILED", report)
             store.db.commit()
+        if report.get("next_action") == "review_build":
+            # The immutable job already stores the full selection. Return it only
+            # for a fresh review, without duplicating it in each audit event.
+            report["build_arguments"] = args
         return report
 
     def resume(self, app, ident):

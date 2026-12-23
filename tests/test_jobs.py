@@ -873,6 +873,35 @@ with locked(workspace/'.jobs.lock'):
         self.assertEqual(self.app.call("jobs"), [])
         self.assertFalse((self.base / "build").exists())
 
+    def test_changed_build_requires_fresh_review_with_its_original_selection(self):
+        self.file("a/one", b"a" * 48000)
+        self.file("b/two", b"b" * 48000)
+        plan = self.plan(target=60000, maximum=80000)
+        output = self.base / "staging"
+        packages = self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+        ids = [r["id"] for r in packages if r["kind"] == "data"]
+        self.assertEqual(len(ids), 2)
+        args = dict(output=str(output), plan_id=plan["id"], packages=[ids[0]])
+        frozen = approved_arguments(self.app, "build", args)
+        journal = Journal(self.workspace)
+        row = journal.enqueue(self.app, "build", frozen)
+        journal.claim(row["id"], "crashed")
+        # Simulate an output created by this attempt before terminal journalling.
+        self.app.call("build", frozen)
+        journal.recover()
+        report = journal.reconcile(self.app, row["id"])
+        self.assertFalse(report["may_retry"])
+        self.assertEqual(report["next_action"], "review_build")
+        self.assertEqual(report["build_arguments"]["packages"], [ids[0]])
+        self.assertNotIn("approval", report["build_arguments"])
+        self.assert_problem("JOB_REVIEW", "job_resume", dict(job_id=row["id"]))
+        self.assertEqual(journal.show(row["id"])["state"], "INTERRUPTED")
+        self.assertEqual(journal.show(row["id"])["arguments"]["approval"], frozen["approval"])
+        new = self.app.call("preflight_build", report["build_arguments"])
+        self.assertIn(ids[0], new["packages"])
+        self.assertNotIn(ids[1], new["packages"])
+        self.assertNotEqual(new["approval"], frozen["approval"])
+
     def test_changed_approval_during_reconcile_never_mutates_frozen_intent(self):
         journal = Journal(self.workspace)
         row = journal.enqueue(self.app, "build", {"plan_id": "p", "approval": "old"})

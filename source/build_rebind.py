@@ -144,7 +144,7 @@ def _pending(store, row, root, marker_sha, *, relocated=False):
         and re.fullmatch(r"rebind-[0-9a-f]{16}", journal["id"])
         and all(
             isinstance(journal.get(key), dict)
-            for key in ("old_record", "new_record", "old_marker", "new_marker")
+            for key in ("old_record", "new_record", "old_marker", "new_marker", "storage_binding")
         )
         and recovery.sha_text(journal.get("old_marker_sha256"))
         and recovery.sha_text(journal.get("new_marker_sha256")),
@@ -275,6 +275,35 @@ def _inventory(root, expected, progress):
         "BUILD_REBIND_MISSING",
         "A sealed or owned object is missing from the staging set",
         missing=sorted(expected - seen)[:20],
+    )
+
+
+def _check_pending_storage(journal, root, location, binding):
+    """Explain each different identity without treating missing evidence as a match."""
+    changes = []
+    if root != journal["root_identity"]:
+        changes.append("archive folder")
+    if location != journal["staging_location"]:
+        changes.append("staging parent")
+    previous, current = dict(journal["storage_binding"]), dict(binding)
+    missing = object()
+    old, new = previous.pop("allocation_pool", missing), current.pop("allocation_pool", missing)
+    if old != new:
+        if new is missing or not new:
+            changes.append("allocation pool now unknown")
+        elif old is missing or not old:
+            changes.append("allocation pool now identified")
+        else:
+            changes.append("different allocation pool")
+    if previous != current:
+        changes.append("storage identity")
+    require(
+        not changes,
+        "BUILD_REBIND_CHANGED",
+        "The pending reconnect no longer matches this storage ("
+        + ", ".join(changes)
+        + "). Check the attachment and review the reconnect again.",
+        changed=changes,
     )
 
 
@@ -415,16 +444,8 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
             "BUILD_REBIND_CONFLICT",
             "Reconnect verification totals differ from the sealed catalogue",
         )
-        require(
-            _rebase
-            or (
-                root_identity(root) == journal["root_identity"]
-                and location == journal["staging_location"]
-                and storage["binding"] == journal["storage_binding"]
-            ),
-            "BUILD_REBIND_CHANGED",
-            "The pending reconnect's reviewed storage identity changed again",
-        )
+        if not _rebase:
+            _check_pending_storage(journal, root_identity(root), location, storage["binding"])
         require(
             kit["catalogue_sha256"] == journal["catalogue_sha256"]
             and kit["seal_sha256"] == journal["seal_sha256"],

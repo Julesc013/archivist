@@ -106,6 +106,7 @@ with tempfile.TemporaryDirectory() as td:
             tab.screenshot(path=out / "save-choice.png")
             submit()
             expect(tab.locator("#dialog-title")).to_have_text("Review RAM project save")
+            expect(tab.locator("#dialog-body")).to_contain_text("working project stays in RAM")
             assert not saved.exists()
             submit()
             expect(ram).to_have_text("RAM · Copy saved")
