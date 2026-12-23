@@ -462,13 +462,11 @@ def _sample(store, package, basis, dialect):
     # Seek directly into the measurement primary key. Do not parse every path in
     # every sample in the project just to display one page of estimates.
     partial = None
-    for row in store.db.execute(
-        "SELECT report FROM measurements WHERE id GLOB ? ORDER BY id DESC LIMIT 8",
-        (key + "*",),
-    ):
+    for row in composition.matching_samples(store, key, package["codec"], package["level"]):
         report = json.loads(row["report"])
         require(
-            report.get("format") == "ArchivistSample/2"
+            report.get("format") in ("ArchivistSample/2", "ArchivistProjection/1")
+            and report.get("id") == row["id"]
             and report.get("logical_id") == package["logical_id"]
             and report.get("namespace") == namespace
             and report.get("tar_format") == dialect
@@ -542,6 +540,12 @@ def _sample(store, package, basis, dialect):
                 projection = composition.project(
                     report["population"], package["codec"], dialect, result["bands"]
                 )
+                require(
+                    report["format"] == "ArchivistSample/2"
+                    or projection["forecast_encoded_bytes"] == result.get("forecast_encoded_bytes"),
+                    "MEASUREMENT",
+                    "Saved sample projection is inconsistent",
+                )
                 reason = "Reviewed sample of the same frozen membership and recipe. Unread regions and framing can differ."
             estimate = {
                 **projection,
@@ -557,7 +561,10 @@ def _sample(store, package, basis, dialect):
             # measurement of the same membership, writer profile and recipe.
             if complete:
                 return estimate
-            if partial is None:
+            if partial is None or (estimate["sample_logical_bytes"], estimate["sampled_files"]) > (
+                partial["sample_logical_bytes"],
+                partial["sampled_files"],
+            ):
                 partial = estimate
     return partial
 

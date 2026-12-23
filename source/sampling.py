@@ -611,6 +611,59 @@ def _recommend(results):
     }
 
 
+def _projection_record(report):
+    """Keep the evidence needed for offline replay. Job history owns the detailed report."""
+    fields = (
+        "id",
+        "logical_id",
+        "namespace",
+        "tar_format",
+        "logical_bytes",
+        "sample_bytes",
+        "sample_sha256",
+        "sampled_files",
+        "total_files",
+        "population",
+    )
+    record = {name: report[name] for name in fields}
+    bands = (
+        "files",
+        "input_bytes",
+        "encoded_payload_bytes",
+        "mean_path_bytes",
+        "framed_bytes",
+        "half_payload_bytes",
+    )
+    keep = (
+        "codec",
+        "level",
+        "input_bytes",
+        "output_bytes",
+        "roundtrip_sha256",
+        "forecast_encoded_bytes",
+        "projection_method",
+        "framed_input_bytes",
+        "framed_roundtrip_sha256",
+        "planned",
+        "trial",
+    )
+    results = []
+    for trial in report["results"]:
+        row = {name: trial[name] for name in keep if name in trial}
+        if trial.get("projection_method"):
+            row.update(
+                composition.stream_projection(
+                    trial["forecast_encoded_bytes"],
+                    container=trial["codec"] in recovery.CONTAINER_METHODS,
+                )
+            )
+        row["bands"] = {
+            key: {k: band[k] for k in bands if k in band} for key, band in trial["bands"].items()
+        }
+        results.append(row)
+    return dict(record, format="ArchivistProjection/1", results=results)
+
+
 def sample(
     store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=None, *, whole=False
 ):
@@ -726,8 +779,13 @@ def sample(
     progress.check()
     report = {
         "format": "ArchivistSample/2",
-        "id": composition.sample_key(package["logical_id"], namespace, policy.tar_format)
-        + uid(now()),
+        "id": composition.ranked_key(
+            composition.sample_key(package["logical_id"], namespace, policy.tar_format),
+            results,
+            sampled_bytes,
+            len(windows),
+            uid(now()),
+        ),
         "logical_id": package["logical_id"],
         "tar_format": policy.tar_format,
         "namespace": namespace,
@@ -757,7 +815,7 @@ def sample(
     }
     store.db.execute(
         "INSERT INTO measurements VALUES (?,?,?,?,?)",
-        (report["id"], plan_id, package_id, now(), canonical(report).decode()),
+        (report["id"], plan_id, package_id, now(), canonical(_projection_record(report)).decode()),
     )
     store.commit()
     return report

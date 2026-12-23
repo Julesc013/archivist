@@ -259,6 +259,55 @@ class WholeTrials(Fixture):
         self.assertLess(result["sample_bytes"], result["logical_bytes"])
         self.assertFalse(any("projection_method" in row for row in result["results"]))
 
+    def test_best_evidence_survives_later_smaller_and_unrelated_experiments(self):
+        self.file("note.txt", b"document" * 4096)
+        plan = self.plan(codec="gzip", level=7)
+        args = dict(plan_id=plan["id"], package_id="P000001")
+        full = approved_call(
+            self.app, "sample", dict(args, whole=True, trial=dict(codec="gzip", level=8))
+        )
+        larger = approved_call(
+            self.app, "sample", dict(args, max_bytes=4096, trial=dict(codec="gzip", level=9))
+        )
+        for _ in range(9):
+            approved_call(
+                self.app, "sample", dict(args, max_bytes=1024, trial=dict(codec="gzip", level=9))
+            )
+        self.source.rename(self.base / "unplugged")
+        for level, expected in [(7, full), (8, full), (9, larger)]:
+            with self.subTest(level=level):
+                revised = approved_call(
+                    self.app,
+                    "revise",
+                    dict(plan_id=plan["id"], codec_changes={"P000001": dict(level=level)}),
+                )
+                with mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
+                    rows = self.app.call("estimates", {"plan_id": revised["id"]})["rows"]
+                item = next(row for row in rows if row["package_id"] == "P000001")
+                self.assertEqual(item["sample_id"], expected["id"])
+                self.assertEqual(item["sample_logical_bytes"], expected["sample_bytes"])
+        self.assertTrue(larger["positions"] and larger["content_signatures"])
+        with Store(self.workspace) as store:
+            saved = store.one("SELECT report FROM measurements WHERE id=?", (larger["id"],))[
+                "report"
+            ]
+            self.assertNotIn("note.txt", saved)
+            self.assertLess(len(saved), len(canonical(larger)))
+            # A workspace made before evidence ranking has only the older report keys.
+            old = dict(
+                full,
+                id=full["id"].split("-W", 1)[0] + "-2026-01-01T00:00:00.000+00:00-1234",
+            )
+            store.db.execute(
+                "UPDATE measurements SET id=?,report=? WHERE id=?",
+                (old["id"], canonical(old).decode(), full["id"]),
+            )
+            store.commit()
+        rows = self.app.call("estimates", {"plan_id": plan["id"]})["rows"]
+        self.assertEqual(
+            next(row for row in rows if row["package_id"] == "P000001")["sample_id"], old["id"]
+        )
+
     def test_rejects_an_inconsistent_saved_forecast(self):
         self.file("x.csv", b"foo" * 300)
         plan = self.plan(codec="gzip")

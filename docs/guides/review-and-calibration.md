@@ -76,10 +76,19 @@ the measured encode and decode times. Select **Review** to consider
 changing the plan. The original scan never triggers this work.
 
 The whole trial keeps population totals and measurements without copying
-file lists or prefix hints into the result. Among the eight most recent
-matching membership reports, a complete measurement for the same recipe
-takes precedence over partial estimates. A verified output for that
-observation takes precedence over both. Changing a source, implementation
+file lists or prefix hints into the result. For new trials the offline
+lookup looks for the same observations, order, names, format, method and
+level. It prefers a complete measurement, then more sampled bytes, then more
+files and then the latest timestamp. A larger sample can still be biased.
+Experiments with other recipes no longer evict a complete result. Earlier
+unranked records retain an eight-report lookup window. A verified output
+for the observation takes precedence over both kinds of measurement.
+
+The job report still lists the original sampling windows and prefix hints.
+The forecast cache stores the coverage and values needed to reconstruct the
+projection. It omits those paths, hints and detailed timings. This reduces
+duplicate storage. A shared workspace or exported project can still contain
+private paths in the inventory and job history. Changing a source, implementation
 or recording profile can change the actual length. Keep conservative
 placement allowances and measure hardware tape compression separately.
 

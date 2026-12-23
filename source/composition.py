@@ -391,3 +391,23 @@ def sample_key(logical_id, namespace, dialect):
     # The logical digest includes the observation and every recorded path and
     # node fingerprint. Encoding-only revisions intentionally share this key.
     return "sample-" + digest([logical_id, namespace, dialect]) + "-"
+
+
+def ranked_key(prefix, results, size, count, stamp):
+    """Use the existing primary key to rank coverage and filter exact recipes."""
+    # W sorts above P. Eight decimal places cover the 64 MiB limit. Only
+    # internal codec names and integer levels participate in recipe tokens.
+    rank = "W" if results[0].get("projection_method") else "P"
+    recipes = "|".join(f"{row['codec']}.{row['level']}" for row in results)
+    return f"{prefix}{rank}{size:08d}-{count:03d}-{stamp}|{recipes}|"
+
+
+def matching_samples(store, prefix, codec, level):
+    # The GLOB matches index keys before SQLite fetches a report. Only one
+    # new record is decoded even after many experiments on the same package.
+    query = "SELECT id,report FROM measurements WHERE id GLOB ? ORDER BY id DESC LIMIT "
+    row = store.one(query + "1", (f"{prefix}[WP]*|{codec}.{level}|*",))
+    if row:
+        yield row
+    # Older keys start with an ISO date and contain no coverage information.
+    yield from store.db.execute(query + "8", (prefix + "[0-9]*",))
