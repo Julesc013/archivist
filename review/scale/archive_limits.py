@@ -1,0 +1,202 @@
+"""Linux control for real ZIP64 counts, independent 7z streams and long paths.
+
+Use PYTHONPATH=.:tests python review/scale/archive_limits.py count (or depth).
+Use the portable kit and its tests for repeat runs. Scratch lives under TMPDIR.
+Each case creates its own tree and needs an external 7z or 7zz.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+from approval_helpers import approved_call, reviewed_app
+from archivist import __commit__, __version__, recovery
+
+
+LIMIT = 65536
+
+
+def payload(i):
+    return hashlib.shake_256(f"data {i}".encode()).digest(277) if i % 13 == 0 else b""
+
+
+def chain(root, names, create=False):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    try:
+        for n in names:
+            if create:
+                os.mkdir(n, dir_fd=fd)
+            child = os.open(n, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return os.dup(fd)
+    finally:
+        os.close(fd)
+
+
+def files_at(root, names, count, create):
+    fd = chain(root, names, create)
+    try:
+        if not create:
+            assert len(os.listdir(fd)) == count
+        h = hashlib.sha256()
+        for i in range(count):
+            name = f"{i:05d}"
+            data = payload(i)
+            if create:
+                with os.fdopen(
+                    os.open(name, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600, dir_fd=fd), "wb"
+                ) as f:
+                    f.write(data)
+            else:
+                with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as f:
+                    assert f.read() == data
+            h.update(name.encode() + hashlib.sha256(data).digest())
+        return h.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def emit(**values):
+    print(json.dumps(values, sort_keys=True), flush=True)
+
+
+def run(base, mode):
+    source, control = base / "S", base / "control"
+    os.environ["ARCHIVIST_CONFIG_HOME"] = str(base / "config")
+    source.mkdir()
+    exe = shutil.which("7zz") or shutil.which("7z")
+    assert exe
+    count = LIMIT if mode == "count" else 3
+    names = [] if mode == "count" else [f"{i:03d}" + "z" * 195 for i in range(150)]
+    emit(
+        event="environment",
+        mode=mode,
+        commit=__commit__,
+        version=__version__,
+        python=sys.version.split()[0],
+        sqlite=sqlite3.sqlite_version,
+        reader=subprocess.check_output([exe], text=True).strip().splitlines()[0],
+    )
+    check = files_at(source, names, count, True)
+    app = reviewed_app(control)
+    start = time.monotonic()
+    snap = approved_call(
+        app, "scan", dict(root=str(source), cross_mounts=True, hash_files=bool(names))
+    )
+    assert snap["counts"]["eligible_files"] == count and not snap["counts"]["errors"]
+    emit(
+        event="scan",
+        files=count,
+        payload_digest=check,
+        seconds=time.monotonic() - start,
+        relative_bytes=len("/".join(names + ["00000"]).encode()),
+    )
+    stages = []
+
+    def plan(sid, codec):
+        frozen = approved_call(
+            app,
+            "plan",
+            dict(
+                snapshots=[sid],
+                policy=dict(codec=codec, minimum=0, target=100_000_000, maximum=200_000_000),
+            ),
+        )
+        assert frozen["counts"]["exact_once"]
+        groups = app.call("packages", dict(plan_id=frozen["id"], kind="data"))["packages"]
+        return frozen, groups
+
+    for codec in ("zip-deflate", "7z-copy", "7z-lzma2"):
+        start = time.monotonic()
+        frozen, groups = plan(snap["snapshot_id"], codec)
+        (group,) = groups
+        assert group["file_count"] == count
+        stage = base / codec
+        built = approved_call(app, "build", dict(plan_id=frozen["id"], output=str(stage)))
+        assert built["state"] == "COMPLETE"
+        _, index, refs = recovery.inspect(stage)
+        ref = next(row for row in refs if row["package_id"] == group["id"])
+        receipt, artifact, _ = recovery.validate_receipt(stage, ref)
+        assert receipt["verification"] == "DECODE_VERIFIED"
+        if mode == "count" and codec == "zip-deflate":
+            with artifact.open("rb") as z:
+                z.seek(-128, 2)
+                tail = z.read()
+                assert b"PK\x06\x06" in tail and b"PK\x06\x07" in tail
+        result = subprocess.run(
+            [exe, "t", "-bd", str(artifact)], capture_output=True, text=True, timeout=600
+        )
+        assert result.returncode == 0, (result.stderr[-500:], result.stdout[-500:])
+        emit(
+            event="verified",
+            codec=codec,
+            seconds=time.monotonic() - start,
+            external_status=result.returncode,
+            bytes=artifact.stat().st_size,
+            sha256=receipt["artifact_sha256"],
+            members=receipt["member_count"],
+        )
+        stages.append((stage, index["sources"][0]["namespace"]))
+    if mode == "count":
+        (source / "extra").touch()
+        sid = approved_call(app, "scan", dict(root=str(source)))["snapshot_id"]
+        for codec in ("zip-deflate", "7z-copy"):
+            _, groups = plan(sid, codec)
+            sizes = sorted(g["file_count"] for g in groups)
+            assert sizes == [32768, 32769]
+            emit(event="automatic_split", codec=codec, files=sizes)
+    source.rename(base / "offline")
+    control.rename(base / "disconnected")
+    scratch = base / "restore-check"
+    scratch.mkdir()
+    for stage, namespace in stages:
+        target = base / ("restored-" + stage.name)
+        start = time.monotonic()
+        restored = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(stage / "RESTORE.py"),
+                str(stage),
+                "--to",
+                str(target),
+                "--scratch",
+                str(scratch),
+                "--yes",
+            ],
+            cwd=base,
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        assert restored.returncode == 0, restored.stderr[-800:]
+        readback = json.loads(restored.stdout)["destination_readback"]
+        assert readback["state"] == "DESTINATION_READBACK_VERIFIED" and readback["files"] == count
+        assert files_at(target / namespace, names, count, False) == check
+        emit(
+            event="restore",
+            codec=stage.name,
+            seconds=time.monotonic() - start,
+            readback=readback,
+            payload_digest=check,
+        )
+    emit(event="complete", mode=mode, sets=len(stages))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["count", "depth"])
+    assert __debug__ and sys.platform.startswith("linux")
+    with tempfile.TemporaryDirectory() as tmp:
+        run(Path(tmp), parser.parse_args().mode)

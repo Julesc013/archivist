@@ -148,6 +148,19 @@ class CheckedDescent(Fixture):
             hashes, {hashlib.sha256(leaf.encode()).hexdigest() for leaf in ("left", "right")}
         )
 
+    def test_allowing_mount_crossings_keeps_long_inventory_and_survey_coverage(self):
+        self.long_tree()
+        for crossing in (False, True):
+            with self.subTest(cross_mounts=crossing):
+                args = dict(root=str(self.source), cross_mounts=crossing)
+                summary = self.app.call("survey", dict(args, depth=1))
+                self.assertEqual(summary["totals"]["files"], 2)
+                self.assertEqual(summary["totals"]["logical_bytes"], 9)
+                exact = self.scan(hash_files=True, cross_mounts=crossing)
+                self.assertEqual(exact["counts"]["errors"], 0)
+                self.assertEqual(exact["counts"]["eligible_files"], 2)
+                self.assertEqual(exact["counts"]["eligible_bytes"], 9)
+
     def test_complete_pax_build_contains_both_leaves_beyond_path_max(self):
         self.long_tree()
         result = self.scan(hash_files=True)

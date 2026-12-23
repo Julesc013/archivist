@@ -247,8 +247,10 @@ class DirectoryCursor:
     A sibling, branch or unsupported host goes through the full path guard.
     """
 
-    def __init__(self, same_filesystem):
-        self.anchored = same_filesystem and can_anchor()
+    def __init__(self):
+        # Mount policy decides which children enter the frontier. Every
+        # accepted directory still needs the same handle and identity checks.
+        self.anchored = can_anchor()
         self.fd = None
         self.path = None
 

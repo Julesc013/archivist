@@ -676,7 +676,7 @@ def walk_filesystem(
     # relative path on deep POSIX trees. Preserve Windows case handling.
     root_parts = root.parts
     workspace_parts = workspace.parts if workspace is not None else ()
-    with frontier as queue, DirectoryCursor(not cross_mounts) as cursor:
+    with frontier as queue, DirectoryCursor() as cursor:
         queue.bind_root(root)
         queue.append(root)
         while queue:
