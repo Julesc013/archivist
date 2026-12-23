@@ -307,10 +307,10 @@ class Store:
         reconciliation passes. Keep the snapshot predicate even in the range,
         since IDs from another observation may be interleaved.
         """
-        low, high = self.db.execute(
-            "SELECT min(id),max(id) FROM nodes WHERE snapshot_key=(SELECT id FROM observation_keys WHERE snapshot_id=?)",
-            (snapshot_id,),
+        key = self.db.execute(
+            "SELECT id FROM observation_keys WHERE snapshot_id=?", (snapshot_id,)
         ).fetchone()
+        low, high = node_schema.bounds(self.db, key[0] if key else None)
         return self.db.execute(
             "SELECT "
             + node_schema.FIELDS

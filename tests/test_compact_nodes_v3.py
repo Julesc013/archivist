@@ -123,6 +123,30 @@ class CompactNodesTests(Fixture):
             with self.assertRaises(Problem):
                 node_schema.encode_hash(value)
 
+    def test_storage_identity_does_not_round_or_rewrite_observed_values(self):
+        self.file("name")
+        scan = self.scan()
+        with Store(self.workspace) as store:
+            db = store.db
+            node = store.one("SELECT id FROM nodes WHERE kind='file'")["id"]
+            for raw in (0, 123, 2**63 - 1, -(2**63), 2**63, 2**128 - 1, "009", "42a", None):
+                value = node_schema.identity(raw)
+                db.execute("UPDATE nodes SET device=?, inode=? WHERE id=?", (value, value, node))
+                physical = db.execute(
+                    "SELECT device,inode FROM nodes WHERE id=?", (node,)
+                ).fetchone()
+                expected = (
+                    raw if raw is None or type(raw) is int and -(2**63) <= raw < 2**63 else str(raw)
+                )
+                self.assertEqual(tuple(physical), (expected, expected))
+                public = next(
+                    r for r in store.ordered_nodes(scan["snapshot_id"]) if r["id"] == node
+                )
+                self.assertEqual(public["device"], None if raw is None else str(raw))
+                self.assertEqual(public["inode"], public["device"])
+            db.rollback()
+        self.assertEqual(self.build(self.plan(scan["snapshot_id"]))["state"], "COMPLETE")
+
     def test_shared_child_key_and_partial_directory_index(self):
         self.file("folder/text")
         for i in range(300):
@@ -148,6 +172,15 @@ class CompactNodesTests(Fixture):
                     )
                     self.assertIn(index, detail)
                     self.assertNotIn("TEMP B-TREE", detail)
+                detail = " ".join(
+                    r[3]
+                    for r in store.db.execute(
+                        "EXPLAIN QUERY PLAN SELECT id FROM observed_nodes WHERE snapshot_id=? AND kind='directory' AND eligible=1 ORDER BY id",
+                        (sid,),
+                    )
+                )
+                self.assertIn("node_folders", detail)
+                self.assertNotIn("TEMP B-TREE", detail)
                 self.assertEqual(
                     store.one("SELECT count(*) AS n FROM nodes WHERE parent=?", (root,))["n"], 301
                 )

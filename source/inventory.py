@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from .node_schema import HASH_VALUE, encode_hash
-from . import execution_evidence
-from . import recovery
+from . import execution_evidence, node_schema, recovery
 import csv
 from contextlib import ExitStack
 from itertools import chain, groupby, islice
@@ -234,7 +233,9 @@ class InventoryBuilder:
 
     def begin_directory(self, key, anchored):
         if anchored:
-            row = self.s.one("SELECT device,inode FROM nodes WHERE id=?", (self.ensure_dir(key),))
+            row = self.s.one(
+                "SELECT device,inode FROM observed_nodes WHERE id=?", (self.ensure_dir(key),)
+            )
             return row["device"], row["inode"]
 
     def ensure_dir(self, path):
@@ -347,8 +348,8 @@ class InventoryBuilder:
             mtime_ns,
             ctime_ns,
             mode,
-            str(device) if device is not None else None,
-            str(inode) if inode is not None else None,
+            node_schema.identity(device),
+            node_schema.identity(inode),
             attributes,
             int(eligible),
             ext if self.cache_extensions else "",
@@ -435,9 +436,7 @@ class InventoryBuilder:
         concurrent or imported ranges overlap. Roots sort before all children.
         """
         db = self.s.db
-        bounds = db.execute(
-            "SELECT min(id),max(id) FROM nodes WHERE snapshot_key=?", (self.snapshot_key,)
-        ).fetchone()
+        bounds = node_schema.bounds(db, self.snapshot_key)
         rows = chain(
             db.execute(
                 "SELECT id,parent,name FROM nodes WHERE snapshot_key=? AND parent IS NULL",

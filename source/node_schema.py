@@ -21,7 +21,9 @@ CREATE TABLE nodes(
     name TEXT NOT NULL,
     kind TEXT NOT NULL CHECK(kind IN ('file','directory','link','special')),
     size INTEGER NOT NULL DEFAULT 0 CHECK(size>=0),
-    mtime_ns INTEGER, ctime_ns INTEGER, mode INTEGER, device TEXT, inode TEXT,
+    mtime_ns INTEGER, ctime_ns INTEGER, mode INTEGER,
+    device CHECK(typeof(device) IN ('integer','text','null')),
+    inode CHECK(typeof(inode) IN ('integer','text','null')),
     attributes INTEGER NOT NULL DEFAULT 0,
     eligible INTEGER NOT NULL CHECK(eligible IN (0,1)),
     extension TEXT NOT NULL DEFAULT '', class TEXT NOT NULL DEFAULT 'unknown',
@@ -37,7 +39,8 @@ INDEXES = """
 CREATE UNIQUE INDEX node_root ON nodes(snapshot_key) WHERE parent IS NULL;
 CREATE UNIQUE INDEX node_name ON nodes(parent,name);
 CREATE INDEX node_children ON nodes(parent,name) WHERE kind='directory' AND eligible=1;
-CREATE INDEX node_scan ON nodes(snapshot_key,kind,eligible);
+CREATE INDEX node_scan ON nodes(snapshot_key);
+CREATE INDEX node_folders ON nodes(snapshot_key) WHERE kind='directory' AND eligible=1;
 """
 
 # Install this read projection from code, never from a workspace or handoff.
@@ -46,7 +49,7 @@ HASH_VALUE = """CASE WHEN sha256 IS NULL THEN NULL
     WHEN typeof(sha256)='blob' AND length(sha256)=32 THEN lower(hex(sha256))
     ELSE '' END AS sha256"""
 FIELDS = f"""n.id,k.snapshot_id,n.parent,n.name,n.kind,n.size,n.mtime_ns,n.ctime_ns,n.mode,
-    n.device,n.inode,n.attributes,n.eligible,n.extension,n.class,
+    CAST(n.device AS TEXT) AS device,CAST(n.inode AS TEXT) AS inode,n.attributes,n.eligible,n.extension,n.class,
     {HASH_VALUE},
     n.inferred,n.total_bytes,n.total_files,n.total_cost,n.text_bytes,n.digest"""
 VIEW = (
@@ -54,6 +57,27 @@ VIEW = (
     + FIELDS
     + " FROM main.nodes n JOIN main.observation_keys k ON k.id=n.snapshot_key"
 )
+
+
+def identity(value):
+    """Keep machine integers compact without rounding large Windows file IDs.
+
+    No column affinity. Oversized numbers and imported spellings remain text.
+    Older TEXT columns accept the same values without a table rewrite.
+    """
+    if value is None or type(value) is int and -(2**63) <= value < 2**63:
+        return value
+    return str(value)
+
+
+def bounds(db, key):
+    # Separate seeks use SQLite's MIN/MAX optimization on the implicit rowid.
+    # A combined aggregate must step over the entire observation.
+    return db.execute(
+        """SELECT (SELECT min(id) FROM nodes WHERE snapshot_key=?),
+                  (SELECT max(id) FROM nodes WHERE snapshot_key=?)""",
+        (key, key),
+    ).fetchone()
 
 
 def encode_hash(value):
