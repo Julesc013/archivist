@@ -14,6 +14,16 @@ Resume with [the integrated scale programme](ScaleQualification.md) and [open wo
 
 Start here. The [roadmap](../../../ROADMAP.md) sets cumulative scope. Read the [foundation decisions](Foundation.md) before implementing a production view. The [reference workbench](../../../review/workbench/README.md) sets the layout. [Interface](Interface.md) defines behaviour, [Contracts](Contracts.md) defines invariants and [Delivery](Delivery.md) defines release evidence. Keep those responsibilities separate. The comparison application at [f18ba7a](https://github.com/Julesc013/archivist/tree/f18ba7a4c25a022efbaee782ef2437c591461b72) is the comparison point. No implementation or release is claimed by this handoff.
 
+## One workflow on dev
+
+Start new work at **Scan a source**. Persistence is an optional scan
+setting. A summary is a report on a selected scan or a deliberate
+live count. Reuse the archive controls, estimator and approval checks.
+[See the decision and boundaries](WorkingData.md#one-workflow-and-versioned-files)
+and [the regression controls](../../validation/3.0-alpha-scan-workflow.md).
+Keep the direct copy and the checked compressed file paths equivalent at
+the new workspace boundary.
+
 ## What the operator settled
 
 - **One sidebar.** Retain the dark rail, light reference body, spacing, tables, inspectors, contextual tabs, live storage bars and transient progress. Use one route list with stable screen IDs. The same rail can collapse into a drawer and the inspector can stack. Keep title, selection, keyboard order and active job intact when resizing. No second navigation layout, density picker, accent selector or separate mobile client in Beta 1. “Longhorn” meant the development reset. It has no visual or runtime role.

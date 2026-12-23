@@ -33,6 +33,25 @@ or archive payloads. It does not establish that disks remain online or payloads
 remain intact. The JSON digest identifies the review document's contents; it is
 not a signature or an execution approval.
 
+## Check one archive before deciding whether to read files
+
+Select a payload package and choose **Estimate size**. Archivist prices
+that package from the recorded data. The source may be offline. The
+budget remains separate from the projection. To see the same archive
+from a terminal, use the exact package ID in the chosen plan.
+
+```sh
+python archivist.py --workspace ./evidence estimates PLAN_ID --package P000001
+```
+
+A verified build of the same observation and setting is the strongest
+evidence. Otherwise the forecast can use an earlier reviewed measurement,
+similar verified builds, or a file mix and header estimate. The panel
+identifies the basis. For a complete plan in memory, expand **Size, time
+and tape estimates** in its results or run `forecast --ram-project ID`
+in the same shell. For a reviewed source measurement, continue on disk
+and bind the source first.
+
 ## Estimate plain TAR with the source disconnected
 
 Open **Size, time and tape estimates** beside the saved plan totals.
@@ -105,15 +124,18 @@ Other partial samples use the size and type populations. ZIP and non-solid
 
 ### Measure the planned setting on a whole package
 
-For one setting, choose **Measurement → Estimate the planned setting
-automatically** or add `--planned` to `sample`. The preflight chooses a
+In development builds **Review sample** and `sample` use the planned
+recipe by default. The explicit `--planned` spelling remains valid.
+**Measurement options** starts with a 32 MiB limit. The preflight chooses a
 whole measurement when the file count, byte limit, names and recorded times
 allow it. Otherwise it shows a partial sample of up to 48 files. Check
 the actual file and byte counts before confirming. This can open more files
 than a comparison. It skips unrequested settings and prefix hints. You can
 still compare one other setting on the same bytes. The desktop starts with
 the planned setting. Select **Compare common settings on a sample** for
-a wider comparison. The CLI keeps that comparison when no mode is supplied.
+a wider comparison. Add `--compare` in scripts that need the earlier CLI
+behaviour. The low-level service retains its existing arguments for saved
+requests. Review the selected source and budget again for new work.
 
 Choose **Measurement → Measure the whole package at the planned setting**
 in the compression sample controls. Review the original folder, file count,

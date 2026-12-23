@@ -10,6 +10,17 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Start in one scan form. Keep the workspace default, choose temporary
+  memory when useful and request a folder summary from a recorded scan.
+  Use the same archive controls and offline forecast with either store.
+- Continue on disk from a temporary project without a rescan or separate
+  export. The source stays unbound until reviewed. Portable project copies
+  still use `.ap20` and the current workspace schema.
+- Check a selected package offline with **Estimate size** or
+  `estimates PLAN --package ID`. CLI `sample` now defaults to the planned
+  setting like the desktop. It can read more files within the same cap.
+  Use `--compare` for the previous multi-codec comparison.
+
 - Share repeated scan diagnostics in RAM, disk and compressed projects.
   Upgrade to schema 10 with a checked backup and preserve every occurrence.
 - Use smaller file identity fields and indexes in new projects. Clear

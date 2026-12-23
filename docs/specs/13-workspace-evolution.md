@@ -3,6 +3,24 @@
 The development workspace is at schema ten. Published workspace formats
 and archive payload identifiers retain their distinct version contracts.
 
+## Continue a temporary project on disk
+
+On dev, `import` takes exactly one of a project file or the current
+session proposal ID, plus a new output directory. A session review binds
+the project, observation, plan fingerprint, proposal count, source root
+and database length. A changed proposal invalidates it. A direct copy uses
+the SQLite backup API while holding the proposal lock. It needs space
+for an expanded database and local workspace changes. A failed copy
+can leave its private partial directory. It cannot replace an existing
+workspace or silently close the retained session.
+
+Both inputs go through database checks and the same local binding reset
+before publishing. The direct path records `ArchivistWorkspaceCopy/1` in
+`IMPORT.json` with the pre-reset database digest and memory origin. A file
+import retains `AP20Import/1`. Neither receipt changes the SQLite schema
+or the archive reader. A later workspace switch and source binding require
+their own reviews.
+
 ## Schema 10 on dev
 
 The 3.0 development workspace uses `user_version=10` and exports

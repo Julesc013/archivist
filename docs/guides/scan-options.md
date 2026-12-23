@@ -4,8 +4,18 @@
 
 ## Count first or keep an exact scan
 
-Use **Source → Survey** for a quick overview. Choose a live folder or an existing
-scan, even with that source disconnected. Choose a depth with the slider or enter
+Start with **Source → Scan a source**. Choose the folder and keep the
+default **This workspace · saved on disk** to scan once, disconnect and
+plan later. Use **Create plan** to combine recorded scans. For a temporary
+project, change **Keep scan in** to **Memory · temporary** in the same form.
+
+- For an existing scan, choose **Folder summary** there. The recorded
+  inventory supplies the sizes even after you disconnect the source.
+- If you only need totals, enter a path and choose **Folder sizes only**.
+  This leaves a resumable scan draft in the tab. The summary does not
+  create an editable scan. Resume the draft to run a full scan later.
+
+Choose a report depth with the slider or enter
 a number through 524288. **Keep every listing** includes all levels.
 
 | Depth | Report contents |
@@ -61,14 +71,21 @@ copies private.
 
 ## Try a plan in RAM
 
-Choose **Source → Plan in RAM** to assemble one exact observation and one
-automatic or custom plan. This uses the same directory planner and checks
-as a disk project. It never reads file contents. The desktop starts with
-**After planning → Keep in RAM** selected.
+In **Scan a source**, choose **Memory · temporary**. **Scan and plan**
+creates one exact filesystem observation and the first proposal with the
+same size, grouping and compression controls as a saved plan. Use
+**Archive settings** to change them before scanning, or **Adjust grouping**
+later while the source is offline. Open **Size, time and tape estimates**
+to price the current proposal without a source read.
+
+A temporary scan records metadata only. Use a saved scan for indexed
+acquisition, managed snapshots, scan-time hashes, optional index caches or
+multiple sources. Switch back to see your original choices. Under **Memory
+and save options**, the default is **Keep in RAM**.
 
 | Choice | What you can do afterwards |
 | --- | --- |
-| Keep in RAM | Return from any view with the RAM button. **Adjust grouping** adds a proposal offline. **Survey RAM scan** reports to any depth. |
+| Keep in RAM | Return from any view with the RAM button. **Adjust grouping** adds a proposal offline. **Folder summary** reports to any depth. |
 | Save to disk and keep in RAM | Check one new compressed file and keep editing offline. [Recover later changes](#recover-a-ram-project) on the same machine. |
 | Save to disk and close | Choose a new file first. Review the write, then create the compressed project and close the in-memory database. |
 | Preview once and discard | Look at the results once. Only the job record and its preview remain. To replan or make a project file you must scan again. |
@@ -80,23 +97,28 @@ This records a checked save at that time. Replanning changes the button back
 to **Unsaved**. Earlier files stay unchanged. A new save includes the scan
 and every proposal. Closing a report or a tab leaves that project in the service.
 
-Use **Import copy** from the saved result, or **File → Import workspace**,
-to prepare a new disk workspace. Verify the input and choose a new directory.
-If the saved project is still in memory, you can close it when reviewing the
-imported workspace. Opening the directory takes a separate approval. Reconnect
-the source before building. The project file contains metadata and plans.
+Choose **Continue on disk** to copy the scan and every proposal directly
+to a new workspace. The source can stay disconnected. There is no second
+scan or intermediate project file. Review the destination. Once the copy
+succeeds, **Review imported workspace** offers to close the temporary
+project before you approve the switch. Cancelling the switch leaves the
+new workspace on disk.
+
+Choose **Save project** for a portable compressed copy instead.
+**File → Open project copy** expands that file into a new workspace.
+In either case, reconnect and bind the source before staging.
 Keep the original files until you have built and verified an independent copy.
 
 There is one retained project per local service or interactive shell. A
 scan without a first save is lost if the service stops or crashes. The desktop keeps
 job history, including inputs and result previews. For a fully disposable run
 use the standalone CLI command without a workspace. For automatic persistence
-use a disk project. Import an exported project for manual edits or building.
+use a disk project. Continue on disk for manual edits or building.
 
 ```sh
 python archivist.py ram-plan /mnt/source --group-depth auto --codec none --no-cache-mix
 python archivist.py --workspace /control ram-plan /mnt/source --output /exports/day.ap20 --ram-budget 512MiB --group-depth 4 --target 100GB --target-slack 10 --maximum 150GB
-python archivist.py --workspace /control import /exports/day.ap20 /projects/day
+python archivist.py --workspace /control import /exports/day.ap20 --output /projects/day
 ```
 
 The first command opens no disk workspace. The second creates a new compressed
@@ -116,10 +138,16 @@ ram-plan /mnt/source --retain --codec none --group-depth auto
 ram-current
 ram-replan ID --group-depth 4 --target-slack 10
 ram-current
+forecast --ram-project ID
 survey --ram-project ID --depth 16 --output /exports/tree.jsonl.gz
 export /exports/review.ap20 --ram-project ID
 ram-discard ID
 ```
+
+To continue directly in a new workspace, use
+`import --ram-project ID --output /projects/day` in that same shell.
+Check the destination receipt before discarding a project. The new
+workspace opens separately. The control workspace keeps its job log.
 
 The shell resolves relative source and output paths against its working
 directory for review. A queued job keeps those full paths even when a
@@ -224,7 +252,7 @@ checked copies on disk. Neither action is a privacy erasure.
 Recovery needs SQLite deserialization and memory for both the saved image
 and its database during loading. The page allowance excludes the extra
 image and process overhead. On unsupported runtimes, or to work with a
-moved file, choose **File → Import workspace**. A portable copy contains
+moved file, choose **File → Open project copy**. A portable copy contains
 the proposals present when it was saved. Imported history cannot grant
 local recovery or write permissions. A new service never restarts a job
 from the recovery record automatically.
@@ -336,8 +364,8 @@ Continue with [the first archive](quickstart.md). Stage directly from the select
 
 ## Save a project or a report
 
-**File → Export workspace…** saves a compressed project with observations,
-plans and history. **Import workspace…** expands a copy into a new local
+**File → Save workspace copy…** saves a compressed project with observations,
+plans and history. **Open project copy…** expands a copy into a new local
 workspace. Rebind sources and check targets before use. A workspace export
 contains private paths. Keep your original or staged data and recovery kit
 separately. Exporting leaves the active working copy on disk.

@@ -15,10 +15,14 @@ both use the same application operations. No cloud account is required.
 
 - **Inventory:** scan mounted file trees, review exclusions and compare immutable
   observations. [Choose scan options and estimate costs](docs/guides/scan-options.md).
-  Development builds can [recover a saved RAM project](docs/guides/scan-options.md#recover-a-ram-project)
+  On dev, start with **Scan a source**. Scans are saved by default.
+  Keep a temporary plan in memory if needed, then continue on disk
+  without rescanning. [Recover a saved project](docs/guides/scan-options.md#recover-a-ram-project)
   and rebuild later grouping changes offline.
 - **Plan:** group related directories, choose compression and package sizes,
   review revisions, and allocate complete package groups to available media.
+  [Estimate one archive offline](docs/guides/review-and-calibration.md#check-one-archive-before-deciding-whether-to-read-files)
+  before deciding whether to measure the planned setting.
 - **Archive:** stage ordinary TAR or ZIP packages, verify them and copy sealed
   sets to registered destinations. [Development builds](docs/guides/quickstart.md#choose-tar-headers-independently-of-compression)
   support PAX, GNU and USTAR payloads, plain or with Zstandard, gzip, bzip2

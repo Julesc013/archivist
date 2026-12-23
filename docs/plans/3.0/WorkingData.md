@@ -51,6 +51,40 @@ jobs, OS caches and the browser can cost more. The durable workflow works from d
 | [Portable plan](../../guides/portable-handoff.md) | A sealed JSON Lines stream with exact selection, membership, recipes and source evidence. The receiver re-establishes and reconciles sources. A paged HTML or JSON plan review is only a report. |
 | [Progress history](../../specs/21-history-maintenance.md) | Explicit export and verification before selected old progress details are compacted. Core job evidence survives. Freed SQLite pages may be reused without shrinking the file. Diagnostics and private logs have different disclosure rules. |
 
+## One workflow and versioned files
+
+Decision on 24 December 2026. Lead with **Scan a source**. Use the
+current workspace by default so a service stop need not lose the scan.
+Expose memory as a storage preference at that point, never as a required
+launch choice. Both paths retain exact membership and use the same
+planner, grouping controls and forecast. A folder summary has a different
+purpose. Offer it against recorded metadata first. A live totals request
+can discard file detail, so building later needs another pass.
+
+**Continue on disk** snapshots the in-memory catalogue straight to a
+new workspace, then shares validation, unbinding and publication with
+project import. It does not merge into an unrelated open database. This
+keeps old proposals, avoids a second traversal and gives the operator a
+chance to verify the result before closing the old session. No silent spill
+to disk. The disk control log is separate from a temporary inventory.
+
+Keep the user-facing name **project copy** and the suffix `.ap20` in this
+alpha. [Archive Planner provenance](../../architecture/v20-transition.md)
+explains the legacy name. The [format contracts](../../specs/03-bundle-format.md)
+separate the SQLite application ID, workspace schema and independent reader.
+2.0 used schema 1. The current work uses schema 10. The archive envelope
+still has feature-specific versions 1 and 2. A blanket AP3 or AP30 rename
+would obscure which reader is necessary. A future incompatible design
+should identify the affected contract, include migration and independent
+restore fixtures, and justify the storage, speed or recovery benefit
+before replacing it. A product release alone does not change the bytes.
+
+For estimates, show the recorded projection first. Only an explicit
+measurement can open source data. Test the chosen recipe on the full
+package if it fits, otherwise on bounded regions by family and size.
+Keep method comparisons optional. Reuse read bytes, distinguish coverage
+and retain conservative placement and native tape limits in every case.
+
 ## Controls and proposed extensions
 
 The survey slider controls retained detail. A physical traversal cutoff and per-branch exceptions remain proposals.

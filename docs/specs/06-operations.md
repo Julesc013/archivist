@@ -22,7 +22,11 @@ different capacity, packing or recovery semantics.
 | build/copy/restore | Same plus approval | Validated execution or structured failure and retained partial |
 | plan_review | plan_id; optional media, bundle, preservation, limit, offset | Bounded decisions, advisory estimates, media cost and exact displayed selection; payload_verified=false |
 | export_review | Same plus new output, format=json/html | No-replace export; source/workspace/bundle separation; owned partial retained on failure |
-| estimates | plan_id; optional preservation, limit, offset | Matching measurement basis, advisory range and conservative fallback |
+| estimates | plan_id with optional package_id, preservation, limit and offset | Price a page or an exact package within that plan using the same measurement basis and independent conservative fallback. Missing requested IDs fail. |
+| forecast | counts, snapshot_id, plan_id, project or build_id | Use the latest retained proposal for project. Return the same offline plan totals as plan_id. A stale project fails. |
+| survey | exactly one of root, snapshot_id or project plus report options | Live metadata or a recorded inventory with adjustable summary depth. No editable membership is created. |
+| preflight_import / import | input or current project ID, output, approval on execution | Validate and publish a new unbound workspace. A direct project copy leaves the live session open. |
+| preflight_sample / sample | plan_id, package_id, max_bytes, optional trial, planned or whole | Review read coverage before measurement. The CLI and desktop request planned by default. Explicit comparison omits both flags in the service request. |
 | duplicates | plan_id; optional bundle, limit, offset, member_limit | Recorded-hash groups and missing-hash coverage; no membership mutation |
 | calibrate | bundle | Re-verify archive contents and record deduplicated measurements |
 | preflight_replica_verify / replica_verify | replica_id; optional path, kind, note; approval for execution | Bind marker/receipt/catalogue and record a separate verification event |

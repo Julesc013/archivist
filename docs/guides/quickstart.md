@@ -85,7 +85,7 @@ the drawer. **Archive library** brings together recorded staged sets, stored
 copies and the offline catalogue.
 
 1. **Open control workspace.** Choose the local control directory. For the demo use the full path to `demo/control`. Review workspace permission and approve the workspace. Changing the path or protected roots invalidates the review. The workspace stores inventory, plans and operation evidence.
-2. **Source.** Choose **Scan a source**. Enter `demo/source` or browse to it. Leave the extra read for SHA-256 off. Choose **Scan** to review the observation that will be saved, then **Confirm scan**. Inspect counts, exclusions and errors. **Edit failed scan** reopens the failed inputs. A previous result must be selected explicitly after a failure.
+2. **Source.** Choose **Scan a source**. Enter `demo/source` or browse to it. Keep the saved workspace default. Leave the extra read for SHA-256 off. See [scan options](scan-options.md) for temporary work or folder totals. Choose **Scan** to review the observation that will be saved, then **Confirm scan**. Inspect counts, exclusions and errors. **Edit failed scan** reopens the failed inputs. A previous result must be selected explicitly after a failure.
 3. **Plan.** Choose **Create plan**. A single current observation is already selected. New development workspaces use PAX TAR with Zstandard 3 for files. Install `zstd` on the build and recovery hosts or choose **Plain PAX TAR** for uncompressed storage. Review the size goals and **Confirm plan**. Select a bar segment or row to inspect its files. Open **Edit groups** only for manual changes. The minimum guides merging, the target is a preference, and the maximum counts TAR overhead. A tiny source can legitimately stay below the minimum. The directory metadata package is separate. Outer depth defaults to four and affects only the layout outside archives.
 4. **Stage.** Choose **Build this plan** and enter the new output path `demo/staging/archive-set`. Choose **Review build**, check the paths and available capacity, then **Confirm build**. **Back to edit** changes the draft. A partial build retains its completed packages. Use **Continue build** with the remaining attached disks, or **Reconnect staging** after a move.
 5. **Copy.** Open **4 Copy**, select the staged set and choose **Copy…**. If needed register `demo/replica` as a disk destination. Registration and copy require separate approvals. Choose **Review copy**, then **Confirm copy**. Inspect the separate readback result. Keep the stage. For mounted LTFS or experimental sequential transport, use the [workshop guide](workshop-first-archive.md) before any physical rehearsal.
@@ -473,17 +473,20 @@ operation only changes a new plan revision.
 
 ### Compare compression on a small source sample
 
-Select a payload archive, choose **Test compression**, set the read limit,
-and optionally select **Try another setting on the same bytes**. Choose
-**Review sample**. The equivalent CLI preview for XZ level 4 is
+Choose **Estimate size** on a payload archive for an offline projection.
+Use **Review sample** only when you want a measurement. The default checks
+the planned setting, with a 32 MiB read limit. **Measurement options** lets
+you adjust this limit, choose a wider comparison or try one other setting.
+The equivalent CLI preview for XZ level 4 is
 `sample PLAN_ID PACKAGE_ID --max-bytes 4MiB --try-codec xz --try-level 4 --review-only`.
-Results include the uncompressed input and are sorted by size in the desktop.
+Use `--compare` to test common methods on the same sample.
 **Review** beside a result opens the revision editor. Saving is a separate
 decision and uses the existing plan. Review the source,
 planned byte count and methods. Running without `--review-only` requires
 approval and access to the original. Skip sampling to avoid that read.
 
-The service selects up to 48 files across extension families and size bands.
+When the whole group fits the [measurement limits](review-and-calibration.md#measure-the-planned-setting-on-a-whole-package), the default tests it in full.
+For partial samples the service selects up to 48 files across extension families and size bands.
 It reads disjoint windows once and reuses the bytes for each encoder. ZIP
 compression restarts per file. Short, fully sampled files can also be tested
 with their actual PAX headers. Every trial is decoded and compared.
