@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stdout
+import errno
 import io
 import json
 import sqlite3
@@ -11,7 +12,7 @@ from unittest import mock
 
 from approval_helpers import approved_arguments, approved_call, reviewed_app
 from test_core import Fixture
-from archivist import cli, inventory, jobs, planning, ram_recovery, recovery
+from archivist import cli, evidence, inventory, jobs, planning, ram_recovery, recovery
 from archivist.progress import Progress
 from archivist.util import Problem
 
@@ -124,6 +125,34 @@ class Checkpoints(Fixture):
             self.assertNotIn("checkpoint", third)
             self.assertEqual(len(self.shell("ram-recoveries")["recoveries"]), 2)
             self.assertEqual(self.app.call("ram_current")["proposals"], 3)
+
+    def test_first_save_failure_keeps_the_completed_scan_for_an_offline_retry(self):
+        fault = OSError(errno.ENOSPC, "No space left")
+        with mock.patch.object(evidence, "publish_new", side_effect=fault):
+            failure = self.assert_approved_problem("OSError", "export", self.request)
+        self.assertIs(failure.__cause__, fault)
+        self.assertEqual(failure.detail["errno"], errno.ENOSPC)
+        current = self.app.call("ram_current")
+        self.assertFalse(current["saved"])
+        self.assertNotIn("checkpoint", current)
+        self.assertEqual(current["project"], failure.detail["retained_project"])
+        self.assertFalse(self.save.exists())
+        self.source.rename(self.base / "offline")
+        with mock.patch.object(inventory, "scan_filesystem", side_effect=AssertionError):
+            result = self.run_job(
+                "export", project=current["project"], output=str(self.base / "new.ap20")
+            )
+            self.assertTrue(result["readback"])
+            self.assertEqual(result["checkpoint"]["changes"], 0)
+        self.assertTrue(self.app.call("ram_current")["saved"])
+
+    def test_first_save_interrupted_during_scan_installs_nothing(self):
+        p = Progress()
+        p.cancelled.set()
+        with self.assertRaises(Problem) as stopped:
+            approved_call(self.app, "export", self.request, p)
+        self.assertEqual(stopped.exception.code, "CANCELLED")
+        self.assertFalse(self.app.call("ram_current")["retained"])
 
     def test_no_replacement_and_no_accidental_retention(self):
         self.assert_problem("RAM_OPTIONS", "preflight_export", dict(self.request, retain=1))

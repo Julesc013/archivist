@@ -173,13 +173,21 @@ def run(control, args, progress, *, output=None, checked_source=None, retain=Non
                     "SOURCE_CHANGED",
                     "Source changed before export",
                 )
+        if retain is not None:
+            # Transfer the complete private project before trying the separate
+            # disk write. The session lock covers both steps. A failed save
+            # must leave the observation available without advertising a copy.
+            result = retain.install(store, result)
+            lifetime.pop_all()
+            if output is not None:
+                retain.save_locked(control, output, progress, memory_only)
+                result = deepcopy(retain.latest)
+        elif output is not None:
+            with progress.sqlite(store.db):
                 result["export"] = evidence.export_workspace(
                     store, output, progress, control_root=control.root, memory_only=memory_only
                 )
                 result["saved"] = True
-        if retain is not None:
-            result = retain.install(store, result, progress)
-            lifetime.pop_all()
         return result
 
 
@@ -217,13 +225,11 @@ class Session:
         )
         return value
 
-    def install(self, store, result, progress):
+    def install(self, store, result):
         value = self.describe(store, result)
         if value.get("recovered"):
             # Even the unchanged base must reject buttons/approvals in an old tab.
             value["project"] = uid("ram")
-        elif value["saved"]:
-            ram_recovery.record(value, progress)
         self.latest = deepcopy(value)
         self.store = store
         return value
@@ -315,7 +321,7 @@ class Session:
                 result = _result(store, scan, plan, tip["queue"], policy)
                 result.update(saved=not changes, export=receipt, checkpoint=tip, recovered=True)
                 p.check()
-            value = self.install(store, result, p)
+            value = self.install(store, result)
             lifetime.pop_all()
             return value
 
@@ -374,20 +380,36 @@ class Session:
                 database_bytes=info["database_bytes"],
             )
 
+    def save_locked(self, control, output, p, memory_only):
+        try:
+            with p.sqlite(self.store.db):
+                result = evidence.export_workspace(
+                    self.store, output, p, control_root=control.root, memory_only=memory_only
+                )
+        except (Problem, OSError, sqlite3.Error, MemoryError) as exc:
+            # Keep the primary error and cancellation state in the job record.
+            # Even after publication a final flush can fail. Never promise that
+            # the destination is empty or reuse it automatically.
+            detail = dict(exc.detail) if isinstance(exc, Problem) else {}
+            detail["retained_project"] = self.latest["project"]
+            if isinstance(exc, OSError):
+                detail["errno"] = exc.errno
+            raise Problem(
+                getattr(exc, "code", type(exc).__name__),
+                f"{exc} The project remains open in RAM. Check the output before saving another copy.",
+                **detail,
+            ) from exc
+        self.latest.pop("recovered", None)
+        self.latest.update(saved=True, export=result)
+        ram_recovery.record(self.latest, p)
+        return result
+
     def save(self, control, args, p):
         with self._locked():
             self._check(args["project"])
-            with p.sqlite(self.store.db):
-                result = evidence.export_workspace(
-                    self.store,
-                    args["output"],
-                    p,
-                    control_root=control.root,
-                    memory_only=args.get("no_disk_scratch", False),
-                )
-            self.latest.pop("recovered", None)
-            self.latest.update(saved=True, export=result)
-            ram_recovery.record(self.latest, p)
+            result = self.save_locked(
+                control, args["output"], p, args.get("no_disk_scratch", False)
+            )
             response = {**result, "project": args["project"], "proposals": self.latest["proposals"]}
             if "checkpoint" in self.latest:
                 response["checkpoint"] = deepcopy(self.latest["checkpoint"])
