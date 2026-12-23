@@ -442,19 +442,19 @@ def _framed(band, block):
     return out.getvalue()
 
 
-def _complete_frame(store, package, namespace, data, bands, dialect, progress, *, need_tar):
-    """Reassemble complete sampled bytes in the writer's node order. Read no more files."""
+def _ordered_frame(store, package, namespace, data, bands, dialect, progress, *, need_tar):
+    """Reassemble approved bytes in writer order. Omit gaps and use the observed lengths."""
     count = package["file_count"]
-    if len(data) != package["logical_bytes"] or count > WHOLE_FILES:
+    if count > WHOLE_FILES or not composition.stream_coverage(len(data), package["logical_bytes"]):
         return None
     entries = {}
     offset = 0
     for band in bands.values():
-        if band["partial"]:
-            return None
-        for name, node in band["nodes"]:
-            entries[node["id"]] = name, node, offset
-            offset += node["size"]
+        for (name, node), length in zip(band["nodes"], band["lengths"]):
+            if not composition.stream_coverage(length, node["size"]):
+                return None
+            entries[node["id"]] = name, dict(node, size=length), offset
+            offset += length
     require(offset == len(data), "SAMPLE_ROUNDTRIP", "Sample layout differs from the population")
     if len(entries) < count:
         # Empty members are absent from the byte sample but still cost headers.
@@ -509,7 +509,7 @@ def _complete_frame(store, package, namespace, data, bands, dialect, progress, *
     return framed, checked.hexdigest(), members
 
 
-def _stream_experiment(data, frame, bands, codec, level, exe, version, progress):
+def _stream_experiment(data, frame, bands, codec, level, exe, version, progress, logical):
     # One codec pass including headers and padding. Verify the decoded stream.
     raw, payload_digest, members = frame
     container = codec in recovery.CONTAINER_METHODS
@@ -544,7 +544,7 @@ def _stream_experiment(data, frame, bands, codec, level, exe, version, progress)
         "input_bytes": seen,
         "encoded_input_ratio": result["output_bytes"] / seen,
         "bands": coverage,
-        **composition.stream_projection(measured, container=container),
+        **composition.stream_projection(measured, seen, logical, container=container),
     }
 
 
@@ -686,12 +686,15 @@ def _projection_record(report):
     for trial in report["results"]:
         row = {name: trial[name] for name in keep if name in trial}
         if trial.get("projection_method"):
-            row.update(
-                composition.stream_projection(
-                    trial["forecast_encoded_bytes"],
-                    container=trial["codec"] in recovery.CONTAINER_METHODS,
-                )
-            )
+            for key in (
+                "no_further_savings_bytes",
+                "linear_forecast_bytes",
+                "shared_history_adjustment_bytes",
+                "projected_framed_groups_bytes",
+                "projected_data_bytes",
+                "assumed_framing_bytes",
+            ):
+                row[key] = trial[key]
         row["bands"] = {
             key: {k: band[k] for k in bands if k in band} for key, band in trial["bands"].items()
         }
@@ -779,16 +782,21 @@ def sample(
     require(data, "EMPTY_SAMPLE", "No nonempty files in this package")
     sampled_bytes = len(data)
     original = hashlib.sha256(data).hexdigest()
-    frame = _complete_frame(
-        store,
-        package,
-        namespace,
-        data,
-        bands,
-        policy.tar_format,
-        progress,
-        need_tar=any(codec not in recovery.CONTAINER_METHODS for codec, _ in experiments),
-    )
+    complete = sampled_bytes == package["logical_bytes"]
+
+    filters = {c for c, _ in experiments if c != "none" and c not in recovery.CONTAINER_METHODS}
+    frame = None
+    if complete or filters:
+        frame = _ordered_frame(
+            store,
+            package,
+            namespace,
+            data,
+            bands,
+            policy.tar_format,
+            progress,
+            need_tar=bool(filters) or ("none", 0) in experiments,
+        )
     require(
         not whole or frame is not None,
         "SAMPLE_WHOLE",
@@ -796,9 +804,7 @@ def sample(
     )
     if frame is not None:
         require(frame[1] == original, "SAMPLE_ROUNDTRIP", "TAR trial has different input bytes")
-    if frame is not None and all(
-        c != "none" and c not in recovery.CONTAINER_METHODS for c, _ in experiments
-    ):
+    if frame is not None and all(c in filters for c, _ in experiments):
         # Every requested codec consumes the ordered TAR image directly.
         data = None
     results = []
@@ -810,8 +816,10 @@ def sample(
         ).stdout.strip()
     for codec, level in experiments:
         progress.check()
-        if frame is not None:
-            result = _stream_experiment(data, frame, bands, codec, level, exe, version, progress)
+        if frame is not None and (complete or codec in filters):
+            result = _stream_experiment(
+                data, frame, bands, codec, level, exe, version, progress, package["logical_bytes"]
+            )
         else:
             result = _experiment(
                 data, bands, basis, codec, level, exe, version, progress, policy.tar_format
@@ -852,7 +860,9 @@ def sample(
         "results": results,
         "basis": (
             "All file data was covered. TAR trials used one ordered stream including headers and padding. ZIP and 7z restarted per file with the actual member names. Sizes remain advisory. No settings or reservations changed."
-            if frame is not None
+            if frame is not None and complete
+            else "Partial sample. Compressed TAR trials use observed portions of every file in archive order. Unread bytes are estimated at the measured rate. Other methods use type and size bands. Unread content and framing can differ."
+            if any(r.get("projection_method") == "sampled_tar" for r in results)
             else "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A two-half trial may distinguish recurring data from new bytes. Framing is estimated. Unread data may differ. No settings or reservations changed."
         ),
         "memory_peak_measured": False,

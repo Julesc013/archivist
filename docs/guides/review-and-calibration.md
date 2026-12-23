@@ -46,10 +46,29 @@ source data is opened by this choice.
 The ordinary comparison selects up to 48 nonempty files. A complete trial
 requires coverage of every payload byte, no more than 512 members including
 empty files, up to 256 KiB of encoded names and representable TAR headers.
-It needs RAM for the framed stream and codec buffers. Partial reviews still
-extrapolate each population separately. Both kinds of prediction are advisory.
+It needs RAM for the framed stream and codec buffers. These estimates are advisory.
 They describe the payload object. Receipts, directories, parity, file marks,
 filesystem allocation and tape-drive hardware compression are separate.
+
+### When nearly every byte fits
+
+For compressed TAR, a `sampled_tar` estimate requires every member name,
+at least 90% of **each** nonempty file and the same framing limits. It
+compresses the observed portions together in archive order, using the
+sampled length for each header. It applies the measured rate to the
+unread bytes, capped at their original size. It also shows a scenario
+where the remainder does not compress. Neither number is a capacity limit.
+Complete evidence always takes priority.
+
+For a gap of at most 64 bytes and at most 1% of a file, the reader takes
+a single prefix. For other samples covering at least 90% it uses three
+regions at the start, middle and end. A smaller sample of a large file
+can use six regions. The review never approves more than the stated read
+budget. Unusual data in the gaps, repeated records and changes in
+compression history can still produce large relative errors.
+
+Other partial samples use the size and type populations. ZIP and non-solid
+7z estimate independent file streams. All measurements remain optional.
 
 ### Measure the planned setting on a whole package
 

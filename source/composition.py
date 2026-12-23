@@ -139,9 +139,13 @@ def _shares(weights, limits, budget, minimum=1):
 
 
 def _regions(size, count):
-    if size == count or count < 3:
+    # Joining a few bytes removed from the middle can disrupt a repeating
+    # stream. Only drop a suffix when both the absolute and relative gaps
+    # are tiny. A larger omission must still probe the end of the file.
+    gap = size - count
+    if count < 3 or (gap <= 64 and 100 * gap <= size):
         return [(0, count)]
-    if count >= 24576:
+    if count >= 24576 and not stream_coverage(count, size):
         # Long blank headers/trailers and a repeated midpoint can hide the
         # entire payload. Cap the two probes and spread the rest over quarters.
         regions = [(0, 4096)]
@@ -284,15 +288,30 @@ def growth_saving(group, trial, codec):
     return linear - total - ((size - seen) * growth + seen - 1) // seen
 
 
-def stream_projection(length, *, container=False):
-    """A single complete archive trial has no unread population to extrapolate."""
+def stream_coverage(seen, size):
+    """Require at least nine observed bytes for each byte to extrapolate."""
+    return 9 * size <= 10 * seen <= 10 * size
+
+
+def stream_projection(length, seen, logical, *, container=False):
+    """Price only the unread remainder at the observed ordered stream rate."""
+    missing = logical - seen
+    method = "complete_container" if container else "complete_tar"
+    if missing:
+        require(
+            not container and seen > 0 and stream_coverage(seen, logical),
+            "MEASUREMENT",
+            "Insufficient ordered stream coverage",
+        )
+        method = "sampled_tar"
+    extra = min(missing, (missing * length + seen // 2) // seen) if missing else 0
     return {
-        "projection_method": "complete_container" if container else "complete_tar",
-        "forecast_encoded_bytes": length,
-        "no_further_savings_bytes": length,
-        "linear_forecast_bytes": length,
+        "projection_method": method,
+        "forecast_encoded_bytes": length + extra,
+        "no_further_savings_bytes": length + missing,
+        "linear_forecast_bytes": length + extra,
         "shared_history_adjustment_bytes": 0,
-        "projected_framed_groups_bytes": length,
+        "projected_framed_groups_bytes": length + extra,
         "projected_data_bytes": 0,
         "assumed_framing_bytes": 0,
     }
@@ -397,7 +416,11 @@ def ranked_key(prefix, results, size, count, stamp):
     """Use the existing primary key to rank coverage and filter exact recipes."""
     # W sorts above P. Eight decimal places cover the 64 MiB limit. Only
     # internal codec names and integer levels participate in recipe tokens.
-    rank = "W" if results[0].get("projection_method") else "P"
+    rank = (
+        "W"
+        if results[0].get("projection_method") in ("complete_tar", "complete_container")
+        else "P"
+    )
     recipes = "|".join(f"{row['codec']}.{row['level']}" for row in results)
     return f"{prefix}{rank}{size:08d}-{count:03d}-{stamp}|{recipes}|"
 

@@ -295,6 +295,78 @@ class WholeTrials(Fixture):
         self.assertFalse(auto["whole"])
         self.assertLessEqual(auto["files"], 48)
 
+    def test_nearly_complete_tar_keeps_order_without_charging_for_another_read(self):
+        self.file("empty", b"")
+        for i in range(16):
+            self.file(
+                f"line-{i:02}.csv", (f"{i},Melbourne,station,10,30\n".encode() * 2000)[:32768]
+            )
+        plan = self.plan(codec="gzip", level=6)
+        total = 16 * 32768
+        args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=total - 1, planned=True)
+        before = self.app.call("preflight_sample", args)
+        self.assertFalse(before["whole"])
+        self.assertEqual(before["read_bytes"], total - 1)
+        with mock.patch.object(
+            sampling, "regular_source", wraps=sampling.regular_source
+        ) as opens, mock.patch.object(sampling, "_measure", wraps=sampling._measure) as measures:
+            trial = approved_call(self.app, "sample", args)
+        self.assertEqual((opens.call_count, measures.call_count), (16, 1))
+        self.assertEqual(sum(r["bytes"] for r in trial["positions"]), total - 1)
+        self.assertEqual(len(trial["positions"]), 16)
+        self.assertFalse(trial["whole"])
+        (row,) = trial["results"]
+        self.assertEqual(row["projection_method"], "sampled_tar")
+        self.assertEqual(row["roundtrip_sha256"], trial["sample_sha256"])
+        self.assertEqual(row["no_further_savings_bytes"], row["output_bytes"] + 1)
+        self.assertIn("Partial", trial["basis"])
+
+        def estimate():
+            rows = self.app.call("estimates", dict(plan_id=plan["id"]))["rows"]
+            return next(r for r in rows if r["package_id"] == args["package_id"])
+
+        saved = estimate()
+        self.assertEqual(saved["forecast_encoded_bytes"], row["forecast_encoded_bytes"])
+        self.assertFalse(saved["capacity_guarantee"])
+        self.assertLess(saved["sample_fraction"], 1)
+        full = approved_call(self.app, "sample", dict(args, max_bytes=total))
+        partial = approved_call(
+            self.app, "sample", dict(args, trial=dict(codec="zip-deflate", level=5))
+        )
+        self.assertEqual(partial["results"][0]["projection_method"], "sampled_tar")
+        self.assertNotIn("projection_method", partial["results"][1])
+        self.source.rename(self.base / "detached")
+        self.assertEqual(estimate()["sample_id"], full["id"])
+
+    def test_high_byte_coverage_does_not_substitute_for_an_unsampled_member(self):
+        for i in range(49):
+            self.file(f"{i}.txt", b"z" * 8192)
+        plan = self.plan(codec="gzip")
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True, max_bytes=48 * 8192)
+        trial = approved_call(self.app, "sample", args)
+        self.assertEqual(trial["sampled_files"], 48)
+        self.assertGreater(trial["sample_bytes"] / trial["logical_bytes"], 0.97)
+        self.assertNotIn("projection_method", trial["results"][0])
+
+    def test_partial_record_cannot_be_promoted_to_complete(self):
+        self.file("a.bin", b"z" * 100000)
+        self.file("b.txt", b"x" * 5000)
+        plan = self.plan(codec="gzip")
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True)
+        trial = approved_call(self.app, "sample", dict(args, max_bytes=104999))
+        self.assertEqual(trial["results"][0]["projection_method"], "sampled_tar")
+        with Store(self.workspace) as store:
+            report = json.loads(
+                store.one("SELECT report FROM measurements WHERE id=?", (trial["id"],))["report"]
+            )
+            report["results"][0]["projection_method"] = "complete_tar"
+            store.db.execute(
+                "UPDATE measurements SET report=? WHERE id=?",
+                (canonical(report).decode(), trial["id"]),
+            )
+            store.commit()
+        self.assert_problem("MEASUREMENT", "estimates", dict(plan_id=plan["id"]))
+
     def test_partial_sample_does_not_claim_complete_replay(self):
         self.file("doc", b"x" * 3000)
         self.file("other.log", b"log" * 3000)

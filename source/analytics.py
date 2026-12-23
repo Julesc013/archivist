@@ -478,27 +478,21 @@ def _sample(store, package, basis, dialect):
         for result in report["results"]:
             if (result["codec"], result["level"]) != (package["codec"], package["level"]):
                 continue
-            container = package["codec"] in recovery.CONTAINER_METHODS
-            require(
-                result.get("projection_method")
-                in (None, "complete_container" if container else "complete_tar"),
-                "MEASUREMENT",
-                "Inconsistent compression measurement method",
-            )
-            complete = result.get("projection_method") == (
-                "complete_container" if container else "complete_tar"
-            )
+            method = result.get("projection_method")
+            complete = method in ("complete_container", "complete_tar")
+            seen, logical = report["sample_bytes"], package["logical_bytes"]
+            bands = result["bands"]
             require(
                 result["roundtrip_sha256"] == report["sample_sha256"]
                 and recovery.sha_text(report["sample_sha256"])
-                and 0 < result["input_bytes"] == report["sample_bytes"] <= package["logical_bytes"]
+                and 0 < result["input_bytes"] == seen <= logical
                 and all(
-                    key in result["bands"]
-                    and 0 < result["bands"][key]["input_bytes"] <= group["bytes"]
+                    key in bands
+                    and 0 < bands[key]["input_bytes"] <= group["bytes"]
                     and (
-                        result["bands"][key]["input_bytes"] == group["bytes"]
-                        if complete
-                        else result["bands"][key]["encoded_payload_bytes"] > 0
+                        composition.stream_coverage(bands[key]["input_bytes"], group["bytes"])
+                        if method is not None
+                        else bands[key]["encoded_payload_bytes"] > 0
                     )
                     for key, group in report["population"]["groups"].items()
                     if group["bytes"]
@@ -506,36 +500,42 @@ def _sample(store, package, basis, dialect):
                 "MEASUREMENT",
                 "Saved sample has incomplete coverage",
             )
-            if complete:
+            if method is not None:
+                container = package["codec"] in recovery.CONTAINER_METHODS
                 framed = result.get("framed_input_bytes")
                 length = framed if package["codec"] == "none" else result.get("output_bytes")
                 require(
-                    report["sample_bytes"] == package["logical_bytes"]
-                    and report["total_files"] == package["file_count"]
+                    report["total_files"] == package["file_count"]
+                    and sum(b["input_bytes"] for b in bands.values()) == seen
+                    and sum(b["files"] for b in bands.values()) == report["sampled_files"]
+                    and (seen == logical or package["codec"] != "none")
                     and (
                         container
                         or (
                             type(framed) is int
                             and framed % 10240 == 0
-                            and report["sample_bytes"]
-                            < framed
-                            <= report["sample_bytes"] + 2 * 1024**2
+                            and seen < framed <= seen + 2 * 1024**2
                             and recovery.sha_text(result.get("framed_roundtrip_sha256"))
                         )
                     )
                     and type(length) is int
-                    and 0 < length <= 2 * report["sample_bytes"] + 4 * 1024**2
-                    and all(
-                        result.get(k) == v
-                        for k, v in composition.stream_projection(
-                            length, container=container
-                        ).items()
-                    ),
+                    and 0 < length <= 2 * seen + 4 * 1024**2,
                     "MEASUREMENT",
-                    "Saved whole-package trial is inconsistent",
+                    "Saved stream measurement is inconsistent",
                 )
-                projection = composition.stream_projection(length, container=container)
-                reason = "All payload bytes and member names were covered. A different source or encoder can change the output."
+                projection = composition.stream_projection(
+                    length, seen, logical, container=container
+                )
+                require(
+                    all(result.get(k) == v for k, v in projection.items()),
+                    "MEASUREMENT",
+                    "Saved stream projection is inconsistent",
+                )
+                reason = (
+                    "All payload bytes and member names were covered. A different source or encoder can change the output."
+                    if complete
+                    else "Observed portions in archive order. Unread content and framing may differ."
+                )
             else:
                 projection = composition.project(
                     report["population"], package["codec"], dialect, result["bands"]

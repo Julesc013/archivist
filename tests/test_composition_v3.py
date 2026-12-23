@@ -91,12 +91,27 @@ class Distribution(unittest.TestCase):
 
     def test_spread_windows_cover_interiors_with_no_extra_reads(self):
         for count in range(24576, 24590):
-            for size in (count + 1, count + 2, count * 50):
+            for size, probes in ((count + 1, 1), (count + 64, 1), (count + 65, 3), (count * 50, 6)):
                 offsets = composition._regions(size, count)
                 self.assertEqual(sum(n for _, n in offsets), count)
-                self.assertEqual(len(offsets), 6)
+                self.assertEqual(len(offsets), probes)
+                if probes > 1:
+                    self.assertEqual(sum(offsets[-1]), size)
+                    if probes == 3:
+                        self.assertTrue(any(p <= size // 2 < p + n for p, n in offsets))
                 for (start, n), (next_start, _) in zip(offsets, offsets[1:]):
                     self.assertLessEqual(start + n, next_start)
+
+    def test_dense_windows_keep_the_tail_even_for_small_members(self):
+        self.assertEqual(composition._regions(1000, 990), [(0, 990)])
+        self.assertEqual(sum(composition._regions(1000, 989)[-1]), 1000)
+        for size in (32768, 1024**2):
+            budget = size * 91 // 100
+            regions = composition._regions(size, budget)
+            self.assertEqual(len(regions), 3)
+            self.assertEqual(sum(n for _, n in regions), budget)
+            for point in (0, size // 2, size - 1):
+                self.assertTrue(any(start <= point < start + n for start, n in regions))
 
     def test_region_boundaries(self):
         for size in range(1, 80):
