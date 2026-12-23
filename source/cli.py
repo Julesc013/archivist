@@ -14,6 +14,7 @@ from . import (
     compression,
     media_profiles,
     operations,
+    planning,
     preservation,
     recovery,
     source_media,
@@ -87,6 +88,11 @@ def index_options(parser):
 
 
 def plan_options(s):
+    s.add_argument(
+        "--media",
+        choices=list(planning.sizing_presets()),
+        help="Suggest archive sizes using nominal native capacity. Auto uses 10 / 100 / 200 GB and 10%% flexibility. Explicit sizes take precedence.",
+    )
     s.add_argument("--minimum", type=bytes_value)
     s.add_argument("--target", type=bytes_value)
     s.add_argument("--maximum", type=bytes_value)
@@ -113,11 +119,18 @@ def plan_options(s):
         type=lambda value: 0 if value.lower() == "auto" else int(value),
         help="Prefer intact subtrees this many folders below the root (auto or 0 = automatic)",
     )
-    s.add_argument(
+    flex = s.add_mutually_exclusive_group()
+    flex.add_argument(
+        "--flexibility",
+        metavar="auto|PERCENT",
+        type=lambda value: planning.AUTO_FLEXIBILITY if value.lower() == "auto" else int(value),
+        help="Allow 0–100%% below minimum and above target, capped by maximum. Auto uses 10%%.",
+    )
+    flex.add_argument(
         "--target-slack",
         type=int,
         metavar="PERCENT",
-        help="Allow 0–100 percent above target for automatic grouping, capped by maximum. Omit to favour whole folders up to maximum.",
+        help="Change only the upper preference (0–100%% above target).",
     )
     s.add_argument(
         "--no-cache-mix",
@@ -1827,9 +1840,15 @@ def execute(argv, *, session_app=None):
             "keep_whole",
             "merge_below",
         )
-        args["policy"] = {
-            key: value for key, value in ((k, args.pop(k)) for k in names) if value is not None
-        }
+        media, flex = args.pop("media"), args.pop("flexibility")
+        policy = dict(planning.sizing_presets()[media]) if media else {}
+        policy.pop("label", None)
+        policy.update(
+            (key, value) for key, value in ((k, args.pop(k)) for k in names) if value is not None
+        )
+        if flex is not None:
+            policy.update(target_slack=flex, minimum_slack=flex)
+        args["policy"] = policy
     if command in ("survey", "ram-plan"):
         is_trial = command == "ram-plan"
         if "root" in args and global_args.workspace is not None:

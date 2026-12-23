@@ -51,7 +51,7 @@ def options(control, args):
         "RAM_LIMIT",
         "Allow 1 KiB to 1 GiB for queued paths",
     )
-    policy = planning.resolve_policy(args.get("policy"))
+    policy = planning.resolve_policy(args.get("policy"), fresh=True)
     root = no_links(Path(args["root"]))
     require(root.is_dir(), "SOURCE_DIR", "Source must be a directory")
     require(

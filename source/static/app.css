@@ -1624,6 +1624,7 @@ body { font-variant-numeric:tabular-nums; }
 #job-live:empty { display:none; }
 #job-facts > details { margin-bottom:10px; }
 #task-metrics:empty { display:none; }
+#dialog-body .plan-identity { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:10px; align-items:end; }
 #dialog-body .plan-limits { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; align-items:end; }
 #dialog-body .plan-limits label { margin:0; }
 .whole-result { padding:10px 0; border-block-start:1px solid var(--rule); overflow-wrap:anywhere; }

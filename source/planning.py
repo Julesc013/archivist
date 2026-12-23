@@ -8,13 +8,14 @@ import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import composition, compression, group_edits, membership
-from . import capacity, packing, recovery, seven
+from . import capacity, media_profiles, packing, recovery, seven
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
 from .util import canonical, digest, now, require, root_identity, uid
 
 PACKAGE_OVERHEAD = 10240
 MAX_GROUP_DEPTH = MAX_PATH_BYTES // 2
+AUTO_FLEXIBILITY = 10
 
 
 @dataclass(frozen=True)
@@ -32,12 +33,20 @@ class Policy:
     group_depth: int = 0
     tar_format: str = "pax"
     target_slack: int | None = None
+    minimum_slack: int = 0
     cache_mix: bool = True
     locked_packages: tuple[str, ...] = ()
 
     def __post_init__(self):
         if isinstance(self.locked_packages, list):
             object.__setattr__(self, "locked_packages", tuple(self.locked_packages))
+
+    def preferred_minimum(self):
+        """Minimum acceptable payload, rounded up so the allowance is never exceeded."""
+        return (self.minimum * (100 - self.minimum_slack) + 99) // 100
+
+    def merge_threshold(self):
+        return self.merge_below or self.preferred_minimum()
 
     def preferred_limit(self):
         """Byte ceiling for automatic joins. A single file may exceed it."""
@@ -64,6 +73,9 @@ class Policy:
         return {
             "depth": self.group_depth or "auto",
             "target_slack": self.target_slack,
+            "minimum_slack": self.minimum_slack,
+            "minimum_payload_bytes": self.preferred_minimum(),
+            "merge_below_bytes": self.merge_threshold(),
             "preferred_bytes": preferred,
             "whole_subtree_bytes": self.whole_limit(),
             "hard_maximum": self.maximum,
@@ -78,6 +90,8 @@ class Policy:
             del values["locked_packages"]
         if self.target_slack is None:
             del values["target_slack"]
+        if not self.minimum_slack:
+            del values["minimum_slack"]
         if self.cache_mix:
             del values["cache_mix"]
         if not self.group_depth:
@@ -93,6 +107,11 @@ class Policy:
         return "pax"
 
     def validate(self):
+        require(
+            type(self.minimum_slack) is int and 0 <= self.minimum_slack <= 100,
+            "POLICY_RANGE",
+            "Minimum flexibility must be a whole percentage from 0 to 100",
+        )
         require(
             self.target_slack is None
             or type(self.target_slack) is int
@@ -158,6 +177,40 @@ class Policy:
             "Invalid ratio or layout depth",
         )
         return self
+
+
+def sizing_presets():
+    """One table for all front ends. Freeze the resulting numbers in each plan."""
+    presets = {"auto": dict(label="Automatic", target=Policy.target)}
+    for medium in media_profiles.profiles()["profiles"]:
+        # Roughly 120 payloads per nominal cartridge. Bound the restore unit on
+        # large media. No compression, reserve or drive assumptions enter this hint.
+        presets[medium["id"]] = dict(
+            label=medium["label"], target=min(150_000_000_000, medium["capacity"] // 120)
+        )
+    for preset in presets.values():
+        target = preset["target"]
+        preset.update(
+            minimum=target // 10,
+            maximum=min(Policy.maximum, 2 * target),
+            target_slack=AUTO_FLEXIBILITY,
+            minimum_slack=AUTO_FLEXIBILITY,
+        )
+    return presets
+
+
+def new_sizes(values):
+    """Apply automatic flexibility to fresh standard sizes only, never to a saved decision."""
+    if (
+        "target_slack" not in values
+        and "minimum_slack" not in values
+        and all(
+            values.get(k, getattr(Policy, k)) == getattr(Policy, k)
+            for k in ("minimum", "target", "maximum")
+        )
+    ):
+        values.update(target_slack=AUTO_FLEXIBILITY, minimum_slack=AUTO_FLEXIBILITY)
+    return values
 
 
 def package_path(namespace, package, outer_depth):
@@ -826,7 +879,7 @@ def finalize(
             else "METADATA"
             if package["kind"] == "directories"
             else "SMALL"
-            if size < policy.minimum
+            if size < policy.preferred_minimum()
             else "READY"
         )
         blocked += status == "BLOCKED"
@@ -906,7 +959,7 @@ def finalize(
     }
 
 
-def resolve_policy(policy):
+def resolve_policy(policy, *, fresh=False):
     require(
         policy is None
         or isinstance(policy, dict)
@@ -915,6 +968,8 @@ def resolve_policy(policy):
         "Unknown planning option",
     )
     values = dict(policy or {})
+    if fresh:
+        new_sizes(values)
     values["codec"], values["level"] = compression.recipe(
         values.get("codec", Policy.codec), values.get("level")
     )

@@ -940,12 +940,31 @@ async function check(name, fn) {
         const h = harness(); h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: {eligible_bytes: 100} }]; h.api.S.scan='scan-one'; h.respond(baseRead); h.respondWork(() => ({id: plan.id}));
         const defaults = JSON.stringify(h.api.S.status.operational_settings.values); h.api.newPlan();
         assert.equal(input(h, 'TAR file headers').value, 'pax'); input(h, 'TAR file headers').value = 'gnu';
-        input(h,'Target flexibility · %').value='20'; input(h,'Outer directory depth').value='0'; input(h,'Prefer grouping at depth').value='16'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
+        input(h,'Flexibility · %').value='20'; input(h,'Outer directory depth').value='0'; input(h,'Prefer grouping at depth').value='16'; input(h,'Keep whole subtree below · GB').value='2'; input(h,'Merge small packages below · GB').value='0'; input(h,'Automatic text share · %').value='0'; input(h,'Automatic text minimum · GB').value='0';
         await submit(h); assert.equal(posted(h,'plan').length,0); assert.equal(h.node('dialog-title').textContent,'Review plan'); await submit(h); assert.equal(posted(h,'plan')[0].args.approval, 'fixture-plan-approval'); const policy = posted(h,'plan')[0].args.policy;
-        assert.equal(policy.target_slack,20); assert.equal(policy.tar_format, 'gnu'); assert.equal(policy.outer_depth,0); assert.equal(policy.group_depth,16); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
+        assert.equal(policy.target_slack,20); assert.equal(policy.minimum_slack,20); assert.equal(policy.tar_format, 'gnu'); assert.equal(policy.outer_depth,0); assert.equal(policy.group_depth,16); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
+    });
+    await check('Native presets and manual changes show both preferences before review', async () => {
+        const h = harness();
+        h.api.S.scans = [{id:'scan-one', state:'COMPLETE', label:'Source', root:'/source', counts:{eligible_bytes:1}}];
+        h.api.S.status.sizing_presets = {
+            auto: {label:'Automatic', minimum:1e10, target:1e11, maximum:2e11, target_slack:10},
+            lto7: {label:'LTO-7', minimum:5e9, target:5e10, maximum:1e11, target_slack:10}
+        };
+        h.api.newPlan();
+        const choice = input(h,'Archive sizes'), body = h.node('dialog-body');
+        assert.equal(choice.value, 'auto');
+        assert(body.textContent.includes('9 GB of data') && body.textContent.includes('110 GB'));
+        choice.value='lto7'; choice.listeners.change[0]();
+        assert.equal(input(h,'Maximum · GB').value,'100');
+        assert(body.textContent.includes('4.5 GB of data') && body.textContent.includes('55 GB'));
+        const flexibility = input(h,'Flexibility · %');
+        flexibility.value='0'; flexibility.listeners.input[0]();
+        assert.equal(choice.value,'custom');
+        assert(body.textContent.includes('5 GB of data') && body.textContent.includes('50 GB'));
     });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
-        for (const [name,value] of [['Target flexibility · %','101'],['Target flexibility · %','2.5'],['Outer directory depth','33'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {
+        for (const [name,value] of [['Flexibility · %','101'],['Flexibility · %','2.5'],['Outer directory depth','33'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {
             const h=harness(); h.api.S.scans=[{id:'scan-one',state:'COMPLETE',label:'Source',root:'/source',counts:{eligible_bytes:1}}]; h.api.S.scan='scan-one'; h.api.newPlan(); input(h,name).value=value; await submit(h);
             assert(h.node('dialog-error').textContent); assert.equal(posted(h,'plan').length,0);
         }

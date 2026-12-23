@@ -889,6 +889,7 @@ class Application:
                 "preferences": configuration.preferences(s),
                 "operational_settings": configuration.read(s),
                 "compression_profiles": compression.PROFILES,
+                "sizing_presets": planning.sizing_presets(),
                 "preservation": "logical-files-v1",
                 "hardware_qualified": False,
             }

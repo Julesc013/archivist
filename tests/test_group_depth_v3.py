@@ -147,6 +147,42 @@ class GroupingTests(Fixture):
             self.assertEqual(page["total"], count)
             self.assertEqual(plan["policy"]["target_slack"], percent)
 
+    def test_flexible_floor_controls_merge_and_status_without_moving_the_hard_limit(self):
+        for name in ("a", "b"):
+            self.file(name + "/item", b"x" * 90000)
+        sid = self.scan()["snapshot_id"]
+        args = dict(minimum=100000, target=200000, maximum=210000, target_slack=10)
+        old = self.plan(sid, **args)
+        self.assertNotIn("minimum_slack", old["policy"])
+        for floor, merge, count in [(10, 0, 2), (9, 0, 1), (10, 95000, 1), (0, 0, 1)]:
+            plan = self.plan(sid, minimum_slack=floor, merge_below=merge, **args)
+            result = self.app.call("packages", dict(plan_id=plan["id"], kind="data"))
+            self.assertEqual(result["total"], count)
+            self.assertEqual(result["grouping"]["minimum_payload_bytes"], 1000 * (100 - floor))
+            self.assertEqual(result["grouping"]["preferred_bytes"], 210000)
+            self.assertTrue(all(p["status"] == "READY" for p in result["packages"]))
+            self.assertTrue(plan["counts"]["exact_once"])
+            if floor == 0:
+                self.assertEqual(plan["fingerprint"], old["fingerprint"])
+        self.assertEqual(planning.Policy(minimum=101, minimum_slack=10).preferred_minimum(), 91)
+        for bad in (-1, 101, 1.1, False, "10", None):
+            with self.assertRaises(Problem):
+                planning.Policy(minimum_slack=bad).validate()
+
+    def test_factory_sizes_and_frozen_policy_follow_different_entry_paths(self):
+        self.file("folder/data")
+        sid = self.scan()["snapshot_id"]
+        disk = approved_call(self.app, "plan", {"snapshots": [sid]})
+        ram = self.app.call("ram_plan", {"root": str(self.source)})
+        for row in (disk, ram["plan"]):
+            self.assertEqual(row["policy"]["target_slack"], 10)
+            self.assertEqual(row["policy"]["minimum_slack"], 10)
+        self.assertEqual(ram["grouping"]["minimum_payload_bytes"], 9_000_000_000)
+        self.assertEqual(ram["grouping"]["preferred_bytes"], 110_000_000_000)
+        self.assertEqual(planning.resolve_policy(planning.Policy().record()).minimum_slack, 0)
+        self.assertEqual(planning.new_sizes({"minimum": 0}), {"minimum": 0})
+        self.assertIsNone(planning.new_sizes({"target_slack": None})["target_slack"])
+
     def test_skip_mix_cache_preserves_members_and_recalculates_offline(self):
         from archivist import composition
         from archivist.store import Store

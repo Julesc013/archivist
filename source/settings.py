@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Optional, Tuple
 
 from . import compression, preservation
-from .planning import MAX_GROUP_DEPTH, Policy
+from .planning import MAX_GROUP_DEPTH, Policy, new_sizes
 from .util import canonical, digest, now, require, root_identity
 
 DOCUMENT_KEY = "operational_settings_v1"
@@ -515,7 +515,7 @@ def resolve_document(settings, action, arguments):
             set(policy) <= set(Policy.__dataclass_fields__), "POLICY", "Unknown plan policy field"
         )
         policy["codec"], policy["level"] = compression.recipe(policy["codec"], policy["level"])
-        Policy(**policy).validate()
+        Policy(**new_sizes(policy)).validate()
     elif action in (
         "build",
         "preflight_build",

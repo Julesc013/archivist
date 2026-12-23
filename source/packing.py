@@ -188,7 +188,7 @@ def _combine_pools(db, threshold, target, limit, progress, fill):
 
 
 def consolidate(store, plan, snapshot, policy, progress, overhead):
-    threshold = policy.merge_below or policy.minimum
+    threshold = policy.merge_threshold()
     if not threshold:
         return
     with store.temporary_database("archivist-groups-") as db:
@@ -245,7 +245,7 @@ def consolidate(store, plan, snapshot, policy, progress, overhead):
         counts = db.execute("SELECT count(*) FROM bins").fetchone()[0]
         for row in db.execute("SELECT * FROM bins"):
             progress.check()
-            if row["size"] < policy.minimum:
+            if row["size"] < policy.preferred_minimum():
                 if row["size"] >= threshold:
                     reason = "SMALL_POLICY"
                 elif counts == 1:

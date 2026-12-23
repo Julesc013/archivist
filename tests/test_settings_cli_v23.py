@@ -108,6 +108,26 @@ class SettingsCliTests(Fixture):
         self.assertIsNone(second["sha256"])
         self.assertEqual(hashed["source_id"], unhashed["source_id"])
 
+    def test_native_presets_use_the_same_sizes_in_both_clients(self):
+        self.file("one")
+        sid = self.scan()["snapshot_id"]
+        presets = self.app.call("status")["sizing_presets"]
+        for name, target in (("lto7", 50), ("lto8", 100), ("lto9", 150), ("lto10-40", 150)):
+            p = presets[name]
+            self.assertEqual(p["target"], target * 10**9)
+            self.assertEqual(p["minimum"], target * 10**8)
+            self.assertEqual(p["maximum"], min(target * 2, 200) * 10**9)
+        result = self.cli(
+            "plan", sid, "--media", "lto7", "--flexibility", "20", "--maximum", "65GB"
+        )
+        self.assertEqual(result["policy"]["maximum"], 65_000_000_000)
+        self.assertEqual(result["policy"]["target"], presets["lto7"]["target"])
+        self.assertEqual(result["policy"]["minimum_slack"], 20)
+        self.assertEqual(result["policy"]["target_slack"], 20)
+        result = self.cli("plan", sid, "--minimum", "0", "--flexibility", "auto")
+        self.assertEqual(result["policy"]["minimum_slack"], 10)
+        self.assertEqual(result["policy"]["minimum"], 0)
+
     def test_cli_plan_defaults_and_partial_override_use_one_policy(self):
         self.file("payload", b"small")
         self.cli(

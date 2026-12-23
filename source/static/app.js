@@ -2386,11 +2386,19 @@ function newPlan(suggestion = null, temporary = false, held = null) {
     const suggested = Number.isInteger(suggestion) && suggestion > 0;
     const group = field('Prefer grouping at depth', suggested ? suggestion : policyDefaults.group_depth || 0, 'number');
     group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
-    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number', 'Zero uses the minimum goal. To combine 10 GB groups, choose a value above 10. This can join separate folders.');
+    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number', 'Zero uses the flexible minimum. To combine 10 GB groups, choose a value above 10. This can join separate folders.');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
     depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
-    const slack = field('Target flexibility · %', held && held.plan.policy.target_slack !== undefined ? held.plan.policy.target_slack : '', 'number');
-    slack.input.min = '0'; slack.input.max = '100'; slack.input.step = '1'; slack.input.placeholder = 'Auto';
+    const presets = S.status.sizing_presets || {};
+    const standard = !held && presets.auto && ['minimum', 'target', 'maximum'].every(key => policyDefaults[key] === presets.auto[key]);
+    const sizing = select('Archive sizes', [...Object.keys(presets).map(key => [key, presets[key].label]), ['custom', 'Custom']], standard ? 'auto' : 'custom');
+    const priorSlack = held && held.plan.policy.target_slack;
+    const slack = field('Flexibility · %', standard ? presets.auto.target_slack : held && priorSlack !== undefined ? priorSlack : '', 'number');
+    slack.input.min = '0'; slack.input.max = '100'; slack.input.step = '1'; slack.input.placeholder = 'Whole folders';
+    let keepPrior = !!held;
+    function lowerSlack() {
+        return keepPrior && Number(slack.input.value) === priorSlack ? held.plan.policy.minimum_slack || 0 : Number(slack.input.value);
+    }
     const mix = checkbox('Cache the file mix for repeat forecasts', true);
     const match = checkbox('Match outer folders to grouping depth (up to 32)', suggested);
     function matchDepth() {
@@ -2400,17 +2408,39 @@ function newPlan(suggestion = null, temporary = false, held = null) {
     match.input.addEventListener('change', matchDepth); matchDepth();
     const groupBox = depthSlider(group, 'Grouping depth slider', 'Automatic grouping', matchDepth);
     const fit = el('p', undefined, 'muted');
+    fit.setAttribute('role', 'status');
     function describeFit() {
-        const hard = Number(max.input.value), wanted = Number(target.input.value), value = String(slack.input.value).trim();
-        const limit = value === '' ? hard : Math.min(hard, wanted * (1 + Number(value) / 100));
-        const intact = Math.min(limit, Number(whole.input.value) || limit);
-        setText(fit, 'Keep folders together up to ' + size(Math.floor(intact * 1e9)) +
-            '. Larger folders can split. ' + (value === '' ? 'Auto uses the maximum. Set 0% to aim for the target.' : 'Every file must fit within the maximum, including overhead.'));
+        const value = String(slack.input.value).trim(), percent = Number(value);
+        const [goal, wanted, hard] = [min, target, max].map(item => Math.round(Number(item.input.value) * 1e9));
+        if (!Number.isInteger(percent) || percent < 0 || percent > 100 || !(0 <= goal && goal <= wanted && wanted <= hard && hard >= 16384)) {
+            setText(fit, 'Check minimum ≤ target ≤ maximum and flexibility from 0 to 100%.');
+            return;
+        }
+        const threshold = Math.round(Number(merge.input.value) * 1e9) || Math.ceil(goal * (100 - lowerSlack()) / 100);
+        const limit = value === '' ? hard : Math.min(hard, Math.floor(wanted * (100 + percent) / 100));
+        const intact = Math.min(limit, Math.round(Number(whole.input.value) * 1e9) || limit);
+        setText(fit, (threshold ? 'Try to merge below ' + byteLabel(threshold) + ' of data. ' : 'Automatic merging is off. ') +
+            'Keep folders together up to ' + byteLabel(intact) + '. Larger folders can split. Hard maximum ' + byteLabel(hard) + ' including overhead.');
     }
-    for (const item of [slack, max, target, whole]) item.input.addEventListener('input', describeFit);
+    sizing.input.addEventListener('change', () => {
+        const preset = presets[sizing.input.value];
+        if (!preset) return;
+        min.input.value = String(preset.minimum / 1e9);
+        target.input.value = String(preset.target / 1e9);
+        max.input.value = String(preset.maximum / 1e9);
+        slack.input.value = String(preset.target_slack);
+        keepPrior = false;
+        describeFit();
+    });
+    for (const item of [min, slack, max, target, whole, merge]) item.input.addEventListener('input', () => {
+        if (item === slack) keepPrior = false;
+        if (item !== whole && item !== merge) sizing.input.value = 'custom';
+        describeFit();
+    });
     describeFit();
+    const identity = el('div', undefined, 'plan-identity'); identity.append(label.label, sizing.label);
     const row = el('div', undefined, 'plan-limits'); row.append(min.label, target.label, max.label, slack.label);
-    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), headers.label, headerHelp, match.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Zero for merge threshold uses the minimum.', 'muted'));
+    const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), headers.label, headerHelp, match.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Flexibility allows smaller payloads and larger groups around the minimum and target. Leave it blank to favour whole folders up to the hard maximum. A manual merge threshold takes priority.', 'muted'));
     const heuristic = el('p', undefined, 'muted');
     function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
     fraction.input.addEventListener('input', describeHeuristic); textMin.input.addEventListener('input', describeHeuristic); describeHeuristic();
@@ -2428,11 +2458,11 @@ function newPlan(suggestion = null, temporary = false, held = null) {
         selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
     }
     function selectedPolicy() {
-        const extra = {};
-        if (slack.input.validity && slack.input.validity.badInput) throw new Error('Enter a whole target flexibility percentage or leave it blank.');
+        const extra = {minimum_slack: lowerSlack()};
+        if (slack.input.validity && slack.input.validity.badInput) throw new Error('Enter a whole flexibility percentage or leave it blank.');
         if (String(slack.input.value).trim()) {
             extra.target_slack = Number(slack.input.value);
-            if (!Number.isInteger(extra.target_slack) || extra.target_slack < 0 || extra.target_slack > 100) throw new Error('Target flexibility must be a whole percentage from 0 to 100.');
+            if (!Number.isInteger(extra.target_slack) || extra.target_slack < 0 || extra.target_slack > 100) throw new Error('Flexibility must be a whole percentage from 0 to 100.');
         }
         if (held) {
             extra.cache_mix = mix.input.checked;
@@ -2441,7 +2471,7 @@ function newPlan(suggestion = null, temporary = false, held = null) {
         return Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
     }
     advanced.append(heuristic, mix.label, el('small', 'Off saves space. Forecasts can rebuild type totals from the saved names without opening source files.', 'muted'));
-    taskPage(trial ? 'Plan in RAM' : 'Create directory-first plan', [trial ? trial.panel : selection, label.label, row, fit, groupBox, encoding.panel, advanced, el('p', 'Small groups combine when they fit. The maximum includes TAR overhead. Compression savings are never assumed.', 'muted')], trial ? 'Continue' : 'Create plan', async () => {
+    taskPage(trial ? 'Plan in RAM' : 'Create directory-first plan', [trial ? trial.panel : selection, identity, row, fit, groupBox, encoding.panel, advanced, el('p', 'Tape presets use native capacity. Drive compression adds no guaranteed space.', 'muted')], trial ? 'Continue' : 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
         const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
         if (!trial && !snapshots.length) throw new Error('Select at least one completed scan.');
