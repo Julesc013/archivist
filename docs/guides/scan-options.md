@@ -101,6 +101,12 @@ export /exports/review.ap20 --ram-project ID
 ram-discard ID
 ```
 
+At the interactive prompt, quitting or pressing Ctrl+C with unsaved work
+keeps the shell open. Use `ram-current` to find the proposal ID, then save
+or explicitly discard that proposal. Interrupting a command returns to the
+prompt. Check Jobs and any partial output before retrying. If redirected
+input ends, the shell warns and exits. Save before the end of a script.
+
 Replanning, summarising and saving a retained project work offline. Options
 omitted from a replan keep the previous values. Changing codec without a level
 uses that codec's default level. Replanning stores an additional proposal, so
@@ -175,6 +181,13 @@ ram-recover JOB --ram-budget 256MiB
 ram-current
 export /exports/revised.ap20 --ram-project ID
 ```
+
+If you see **Local recovery is unconfirmed**, keep the project open.
+Check Jobs and available space in the control workspace. A job that is
+still finishing may become available when you reopen the project view.
+If the record failed, free space and save to a new file to include all
+proposals. A checked copy that was already written can still be imported.
+Earlier confirmed saves stay available.
 
 Up to 64 completed changes follow each save. Another checked save starts a
 new history. A forced stop before the job records completion can lose that

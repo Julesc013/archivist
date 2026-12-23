@@ -29,8 +29,9 @@ recovery as a decision dialog with job identity, destination, matched bytes
 and details on demand. [Staging and RAM restart checks](../../validation/3.0-alpha-checkpoints.md)
 now cover a fresh build review after target changes, reuse of published
 packages, a file limit during save and reconstruction after service loss.
-Next exercise delayed acknowledgements across multiple windows, a full
-control volume during job completion, native accessibility and interrupted
+A failed SQLite completion now breaks the recovery chain until a new save.
+Next exercise delayed acknowledgements across multiple windows, a physically
+full control volume during job completion, native accessibility and interrupted
 builds across native hosts.
 
 ## Working data review
