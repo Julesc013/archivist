@@ -443,12 +443,18 @@ async function check(name, fn) {
             assert.equal(args.planned, true); assert.equal(args.whole, undefined);
             return {operation:'sample', arguments:args, write_targets:[], approval:'partial', files:48, read_bytes:65536, source:'/projects', whole:false, experiments:[{codec:'gzip',level:6}], effect:'Estimate from selected regions'};
         });
-        h.respondWork(() => ({whole:false, sample_bytes:65536, logical_bytes:99999, results:[{codec:'gzip',level:6,planned:true,forecast_encoded_bytes:16384,no_further_savings_bytes:20000}]}));
+        h.node('sample-results').textContent = 'Earlier estimate';
+        h.respondWork(() => {
+            assert.equal(h.node('sample-results').textContent,'');
+            return {whole:false, sample_bytes:65536, logical_bytes:99999, results:[{codec:'gzip',level:6,planned:true,forecast_encoded_bytes:16384,no_further_savings_bytes:20000}]};
+        });
         await h.node('sample-codec').onclick();
         const mode = input(h,'Measurement','sample-panel');
         mode.value='planned'; mode.listeners.change[0]();
         await clickIn(h,'sample-panel','Review sample');
         assert.match(h.node('dialog-body').textContent,/Partial sample/);
+        assert(h.node('dialog-body').textContent.includes((65536).toLocaleString() + ' bytes'));
+        assert.equal(h.node('sample-results').textContent,'Earlier estimate');
         assert.equal(posted(h,'sample').length,0);
         await submit(h);
         assert.equal(posted(h,'sample')[0].args.planned,true);

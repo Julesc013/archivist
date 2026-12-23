@@ -1982,7 +1982,8 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     }
     if (action === 'sample') {
         const coverage = args.planned ? (r.whole ? 'Whole package · ' : 'Partial sample · ') : '';
-        clear(target).append(el('h3', coverage + 'Read ' + byteLabel(r.read_bytes) + ' from ' + r.files + (r.files === 1 ? ' original file' : ' original files')), el('p', r.source, 'path'),
+        const amount = byteLabel(r.read_bytes) + (r.read_bytes >= 1000 ? ' (' + r.read_bytes.toLocaleString() + ' bytes)' : '');
+        clear(target).append(el('h3', coverage + 'Read ' + amount + ' from ' + r.files + (r.files === 1 ? ' original file' : ' original files')), el('p', r.source, 'path'),
             el('p', r.experiments.map(item => encodingLabel(item.codec, item.level)).join(' • ')),
             el('p', r.effect, 'review-note'));
     }
@@ -1996,6 +1997,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();
         const closedVersion = dialogVersion;
+        if (action === 'sample') clear($('sample-results'));
         try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { if (result.state && !['export', 'export_inventory'].includes(action)) notice(`${action}: ${result.state}`); if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle); if (completed) await completed(result); }); }
         catch (error) {
             if (action === 'batch_copy') { try { view('archive'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }

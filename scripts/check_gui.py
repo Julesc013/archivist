@@ -1508,7 +1508,9 @@ def main():
                     expect(page.get_by_label("Apply to", exact=True)).to_have_value("all")
                     page.get_by_label("Encoding", exact=True).select_option("zstd")
                     page.get_by_role("button", name="Review revision", exact=True).click()
-                    expect(page.locator("#dialog-body")).to_contain_text("All payload packages")
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "All unlocked payload packages"
+                    )
                     expect(page.locator("#dialog-body")).to_contain_text("recipes change")
                     page.locator("#dialog-close").click()
                     expect(page.locator("#plan-select")).to_have_value(revision_id)
