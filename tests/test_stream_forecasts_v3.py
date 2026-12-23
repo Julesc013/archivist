@@ -15,6 +15,39 @@ from archivist.util import canonical
 
 
 class CodecPipes(TestCase):
+    def test_compare_native_stream_through_eof(self):
+        original = bytes(range(256)) * 9000
+        echo = [
+            sys.executable,
+            "-I",
+            "-c",
+            "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())",
+        ]
+        self.assertIsNone(sampling.run_codec(echo, original, mock.Mock(), expected=original))
+        for payload in (original[:-1], original + b"!", b"!" + original[1:]):
+            with self.subTest(size=len(payload)), self.assertRaises(sampling.Problem) as error:
+                sampling.run_codec(echo, payload, mock.Mock(), expected=original)
+            self.assertEqual(error.exception.code, "SAMPLE_ROUNDTRIP")
+
+    def test_decoder_must_match_each_member_without_reading_the_entire_output(self):
+        import io
+
+        data = bytes(range(251)) * 20000
+
+        class Chunked(io.BytesIO):
+            def read(self, size=-1):
+                if not 0 < size <= 1024**2:
+                    raise AssertionError(size)
+                return super().read(min(size, 40000))
+
+        self.assertTrue(sampling._matches(Chunked(data), data, mock.Mock()))
+        for payload in (data + b"x", data[:-1], data[:-1] + b"!"):
+            self.assertFalse(sampling._matches(Chunked(payload), data, mock.Mock()))
+        p = mock.Mock()
+        p.check.side_effect = [None, InterruptedError()]
+        with self.assertRaises(InterruptedError):
+            sampling._matches(Chunked(data), data, p)
+
     def test_slow_reader_receives_each_byte_once_across_progress_checks(self):
         data = bytes(range(256)) * 8192
         child = (
@@ -177,6 +210,21 @@ class WholeTrials(Fixture):
                     archive, next(r for r in refs if r["package_id"] == "P000001")
                 )
                 self.assertEqual(path.stat().st_size, row["forecast_encoded_bytes"])
+
+    def test_container_only_trials_skip_tar_and_verify_empty_members(self):
+        self.file("z", b"")
+        self.file("a.txt", b"abc" * 680)
+        plan = self.plan(codec="zip-deflate")
+        args = dict(
+            plan_id=plan["id"], package_id="P000001", whole=True, trial={"codec": "7z-copy"}
+        )
+        with mock.patch.object(sampling, "tar_info", side_effect=AssertionError):
+            report = approved_call(self.app, "sample", args)
+        self.assertEqual(len(report["results"]), 2)
+        for result in report["results"]:
+            self.assertEqual(result["projection_method"], "complete_container")
+            self.assertEqual(result["roundtrip_sha256"], report["sample_sha256"])
+            self.assertNotIn("framed_input_bytes", result)
 
     def test_whole_read_boundary_and_one_optional_comparison(self):
         for n in range(512):

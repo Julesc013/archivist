@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import compression, composition, membership, recovery, seven
 from . import execution_evidence
+import errno
 import gzip
 import io
 import zipfile
@@ -12,7 +13,7 @@ import json
 import os
 import shutil
 import subprocess
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import time
 import tarfile
 from pathlib import Path
@@ -25,36 +26,88 @@ from .util import Problem, canonical, digest, root_identity, now, regular_source
 CODEC_TIMEOUT = 180
 
 
-def run_codec(arguments, payload, progress):
-    # On a slow reader, a timeout can expire before stdin is drained. Retrying
-    # communicate without input can strand the remaining bytes. Give one call
-    # ownership of all three pipes and poll only its completion.
+def _matches(stream, data, progress=None):
+    """Compare through EOF without retaining a second decoded sample."""
+    view = memoryview(data)
+    offset = 0
+    equal = True
+    while True:
+        if progress is not None:
+            progress.check()
+        chunk = stream.read(recovery.CHUNK)
+        if not chunk:
+            return equal and offset == len(view)
+        # Keep draining on mismatch. A pipe writer still needs to reach EOF.
+        equal = equal and chunk == view[offset : offset + len(chunk)]
+        offset += len(chunk)
+
+
+def _feed(stream, payload):
+    try:
+        with stream:
+            stream.write(payload)
+    except OSError as exc:
+        # Windows may report EINVAL when the child exits before stdin drains.
+        if isinstance(exc, BrokenPipeError) or (os.name == "nt" and exc.errno == errno.EINVAL):
+            return False
+        raise
+    return True
+
+
+def _collect(stream, limit=None):
+    sink = io.BytesIO()
+    while chunk := stream.read(recovery.CHUNK):
+        sink.write(chunk if limit is None else chunk[: max(0, limit - sink.tell())])
+    return sink.getvalue()
+
+
+def run_codec(arguments, payload, progress, *, expected=None):
+    # One owner per pipe for the entire operation. Keep the job thread free
+    # to cancel even when the compressor blocks on input or output.
     with execution_evidence.start(
         arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    ) as proc, ThreadPoolExecutor(max_workers=1, thread_name_prefix="sample") as worker:
+    ) as proc, ThreadPoolExecutor(max_workers=3, thread_name_prefix="sample") as worker:
         try:
             deadline = time.monotonic() + CODEC_TIMEOUT
-            transfer = worker.submit(proc.communicate, payload)
+            sent = worker.submit(_feed, proc.stdin, payload)
+            error = worker.submit(_collect, proc.stderr, 4096)
+            output = (
+                worker.submit(_collect, proc.stdout)
+                if expected is None
+                else worker.submit(_matches, proc.stdout, expected)
+            )
+            pending = {sent, error, output}
             while True:
                 progress.check()
                 remaining = deadline - time.monotonic()
-                require(
-                    remaining > 0,
-                    "SAMPLE_TIMEOUT",
-                    "Codec experiment exceeded its time limit",
-                )
-                if wait([transfer], timeout=min(remaining, 0.25)).done:
-                    break
-            output, error = transfer.result()
+                require(remaining > 0, "SAMPLE_TIMEOUT", "Codec experiment exceeded its time limit")
+                if pending:
+                    done, pending = wait(
+                        pending, timeout=min(remaining, 0.25), return_when=FIRST_EXCEPTION
+                    )
+                    for task in done:
+                        task.result()
+                else:
+                    try:
+                        proc.wait(timeout=min(remaining, 0.25))
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
             require(
-                proc.returncode == 0,
+                proc.returncode == 0 and sent.result(),
                 "SAMPLE_CODEC",
                 "Codec experiment failed",
-                error=error[:4096].decode(errors="replace"),
+                error=error.result().decode(errors="replace"),
             )
-            return output
+            if expected is None:
+                return output.result()
+            require(
+                output.result(),
+                "SAMPLE_ROUNDTRIP",
+                "Compression sample round trip differs",
+                codec="zstd",
+            )
         finally:
-            # Release a blocked transfer before the executor joins the worker.
             if proc.poll() is None:
                 proc.kill()
 
@@ -277,7 +330,8 @@ def _measure(data, codec, level, exe, version, progress, lengths=None, names=Non
             offset = 0
             for index, length in enumerate(lengths or [len(data)]):
                 archive.writestr(
-                    names[index] if names else str(index), data[offset : offset + length]
+                    names[index] if names else str(index),
+                    memoryview(data)[offset : offset + length],
                 )
                 offset += length
             compressed = sum(member.compress_size for member in archive.infolist())
@@ -286,29 +340,40 @@ def _measure(data, codec, level, exe, version, progress, lengths=None, names=Non
     elapsed = time.perf_counter() - start
     progress.check()
     start = time.perf_counter()
-    if codec == "none":
-        decoded = encoded
-    elif codec == "gzip":
-        decoded = gzip.decompress(encoded)
-    elif codec == "zstd":
-        decoded = run_codec(native_command_recipes.zstd_decode(exe), encoded, progress)
-    elif codec in recovery.TAR_FILTERS:
-        decoded = module.decompress(encoded)
-    elif codec in recovery.SEVEN_METHODS:
-        decoded = bytearray()
-        with recovery.SevenArchive(io.BytesIO(encoded), len(encoded), codec) as archive:
-            for entry in archive.infolist():
+    if codec == "zstd":
+        run_codec(native_command_recipes.zstd_decode(exe), encoded, progress, expected=data)
+    elif codec in recovery.CONTAINER_METHODS:
+        archive = (
+            recovery.SevenArchive(io.BytesIO(encoded), len(encoded), codec)
+            if codec in recovery.SEVEN_METHODS
+            else zipfile.ZipFile(io.BytesIO(encoded))
+        )
+        with archive:
+            entries = archive.infolist()
+            sizes = lengths or [len(data)]
+            require(len(entries) == len(sizes), "SAMPLE_ROUNDTRIP", "Unexpected member count")
+            offset = 0
+            view = memoryview(data)
+            for entry, length in zip(entries, sizes):
                 with archive.open(entry) as member:
-                    while chunk := member.read(recovery.CHUNK):
-                        progress.check()
-                        decoded.extend(chunk)
-    else:
-        with zipfile.ZipFile(io.BytesIO(encoded)) as archive:
-            decoded = b"".join(archive.read(member) for member in archive.infolist())
+                    require(
+                        _matches(member, view[offset : offset + length], progress),
+                        "SAMPLE_ROUNDTRIP",
+                        "Member length or content differs",
+                        codec=codec,
+                    )
+                offset += length
+            require(offset == len(data), "SAMPLE_ROUNDTRIP", "Incomplete container sample")
+    elif codec != "none":
+        reader = gzip if codec == "gzip" else module
+        with reader.open(io.BytesIO(encoded), "rb") as stream:
+            require(
+                _matches(stream, data, progress),
+                "SAMPLE_ROUNDTRIP",
+                "Compression sample round trip differs",
+                codec=codec,
+            )
     duration = time.perf_counter() - start
-    require(
-        decoded == data, "SAMPLE_ROUNDTRIP", "Compression sample round trip differs", codec=codec
-    )
     return {
         "codec": codec,
         "level": level,
@@ -320,7 +385,7 @@ def _measure(data, codec, level, exe, version, progress, lengths=None, names=Non
         "encoded_input_ratio": len(encoded) / len(data),
         "encode_seconds": elapsed,
         "decode_seconds": duration,
-        "roundtrip_sha256": hashlib.sha256(decoded).hexdigest(),
+        "roundtrip_sha256": hashlib.sha256(data).hexdigest(),
         "implementation": label,
         **({"threads": 1 if level > 19 else 2} if codec == "zstd" else {}),
     }
@@ -342,7 +407,7 @@ def _framed(band, block):
     return out.getvalue()
 
 
-def _complete_tar(store, package, namespace, data, bands, dialect, progress):
+def _complete_frame(store, package, namespace, data, bands, dialect, progress, *, need_tar):
     """Reassemble complete sampled bytes in the writer's node order. Read no more files."""
     count = package["file_count"]
     if len(data) != package["logical_bytes"] or count > WHOLE_FILES:
@@ -368,6 +433,10 @@ def _complete_tar(store, package, namespace, data, bands, dialect, progress):
         or sum(len(name.encode()) for name, _, _ in entries.values()) > NAME_BYTES
     ):
         return None
+    members = [(name, node["size"]) for name, node, _ in entries.values()]
+    if not need_tar:
+        # Each ZIP/7z member has an independent stream. No TAR image is read.
+        return None, hashlib.sha256(data).hexdigest(), members
     frame = io.BytesIO()
     slices = []
     payload = memoryview(data)
@@ -402,7 +471,7 @@ def _complete_tar(store, package, namespace, data, bands, dialect, progress):
             "TAR data differs from approved bytes",
         )
         checked.update(block)
-    return framed, checked.hexdigest(), [(name, node["size"]) for name, node, _ in entries.values()]
+    return framed, checked.hexdigest(), members
 
 
 def _stream_experiment(data, frame, bands, codec, level, exe, version, progress):
@@ -451,7 +520,7 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
     for name, band in bands.items():
         progress.check()
         end = offset + sum(band["lengths"])
-        block = data[offset:end]
+        block = memoryview(data)[offset:end]
         lengths = band["lengths"]
         if codec == "gzip":
             header = 1536 if dialect == "pax" else 512
@@ -559,7 +628,7 @@ def sample(
     bands = {}
     samples = []
     signatures = []
-    data = bytearray()
+    sample_buffer = io.BytesIO()
     progress.phase("Read sample", sum(n for _, regions in windows for _, n in regions), "bytes")
     for node, regions in windows:
         progress.check()
@@ -579,21 +648,24 @@ def sample(
             for offset, length in regions:
                 progress.check()
                 stream.seek(offset)
-                start = len(data)
-                while len(data) - start < length:
+                remaining = length
+                while remaining:
                     progress.check()
-                    chunk = stream.read(min(1024**2, length - (len(data) - start)))
+                    chunk = stream.read(min(1024**2, remaining))
                     require(chunk, "SAMPLE_CHANGED", "Short read during sampling")
-                    data.extend(chunk)
+                    sample_buffer.write(chunk)
+                    remaining -= len(chunk)
                     progress.advance(len(chunk), relative)
                 if not whole and offset == 0:
-                    signatures.append(
-                        {
-                            "path": relative,
-                            "extension_class": node["class"],
-                            **inspect_prefix(data[start : start + min(4096, length)]),
-                        }
-                    )
+                    start = sample_buffer.tell() - length
+                    with sample_buffer.getbuffer() as view:
+                        signatures.append(
+                            {
+                                "path": relative,
+                                "extension_class": node["class"],
+                                **inspect_prefix(bytes(view[start : start + min(4096, length)])),
+                            }
+                        )
                 if not whole:
                     samples.append(
                         {"path": relative, "offset": offset, "bytes": length, "band": node["band"]}
@@ -605,9 +677,21 @@ def sample(
                 "SAMPLE_CHANGED",
                 "File changed during sampling",
             )
+    data = sample_buffer.getvalue()
+    sample_buffer.close()
     require(data, "EMPTY_SAMPLE", "No nonempty files in this package")
+    sampled_bytes = len(data)
     original = hashlib.sha256(data).hexdigest()
-    frame = _complete_tar(store, package, namespace, data, bands, policy.tar_format, progress)
+    frame = _complete_frame(
+        store,
+        package,
+        namespace,
+        data,
+        bands,
+        policy.tar_format,
+        progress,
+        need_tar=any(codec not in recovery.CONTAINER_METHODS for codec, _ in experiments),
+    )
     require(
         not whole or frame is not None,
         "SAMPLE_WHOLE",
@@ -615,6 +699,11 @@ def sample(
     )
     if frame is not None:
         require(frame[1] == original, "SAMPLE_ROUNDTRIP", "TAR trial has different input bytes")
+    if frame is not None and all(
+        c != "none" and c not in recovery.CONTAINER_METHODS for c, _ in experiments
+    ):
+        # Every requested codec consumes the ordered TAR image directly.
+        data = None
     results = []
     progress.phase("Measure codecs", len(experiments), "experiments")
     version = None
@@ -650,7 +739,7 @@ def sample(
         "plan_id": plan_id,
         "package_id": package_id,
         "created": now(),
-        "sample_bytes": len(data),
+        "sample_bytes": sampled_bytes,
         "sample_sha256": original,
         "positions": samples,
         "population": basis,
