@@ -54,6 +54,10 @@ need totals or turn off optional caches for an exact scan. Repeated warnings
 share text while each occurrence stays independently reviewable. The project
 can reveal names, paths, settings, sample evidence and previous locations.
 It contains no source payloads, built archives or reusable approval.
+RAM projects ask SQLite to clear newly discarded draft records so the
+freed space compresses better on save. Free pages can still count against
+the database limit. This does not sanitise existing projects. Keep saved
+copies private.
 
 ## Try a plan in RAM
 
