@@ -13,11 +13,11 @@ import os
 import shutil
 import sqlite3
 
-from . import node_schema, owner_schema
+from . import issue_schema, node_schema, owner_schema
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -342,6 +342,28 @@ def backup_v1(db, root, version=1):
     return backup
 
 
+def _finish_upgrade(db):
+    issue_schema.compact(db, statements)
+    require(
+        db.execute("PRAGMA foreign_key_check").fetchone() is None,
+        "MIGRATION_REFERENCES",
+        "Upgrade produced inconsistent references",
+    )
+    db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
+    db.commit()
+
+
+def upgrade_private_nine(db):
+    """Only touch the disposable copy of a verified schema-nine RAM save."""
+    from . import evidence
+
+    evidence.check_schema(db)
+    evidence.check_database(db)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        _finish_upgrade(db)
+
+
 def migrate_v1(db, root):
     """Upgrade local execution records, leaving observations and archives intact."""
     backup_v1(db, root)
@@ -382,13 +404,7 @@ def migrate_v1(db, root):
         seed_history(db)
         node_schema.compact(db)
         owner_schema.compact(db)
-        require(
-            db.execute("PRAGMA foreign_key_check").fetchone() is None,
-            "MIGRATION_REFERENCES",
-            "Upgrade produced inconsistent references",
-        )
-        db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
-        db.commit()
+        _finish_upgrade(db)
     except BaseException:
         db.rollback()
         raise
@@ -438,13 +454,7 @@ def migrate_v2(db, root):
         seed_history(db)
         node_schema.compact(db)
         owner_schema.compact(db)
-        require(
-            db.execute("PRAGMA foreign_key_check").fetchone() is None,
-            "MIGRATION_REFERENCES",
-            "Upgrade produced inconsistent references",
-        )
-        db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
-        db.commit()
+        _finish_upgrade(db)
     except BaseException:
         db.rollback()
         raise
@@ -473,15 +483,9 @@ def _extend(db, root, version, script):
         elif version == 7:
             # Existing assignments remain singleton runs. Do not rewrite saved plans.
             owner_schema.upgrade_seven(db)
-        else:
+        elif version == 8:
             owner_schema.upgrade_eight(db)
-        require(
-            db.execute("PRAGMA foreign_key_check").fetchone() is None,
-            "MIGRATION_REFERENCES",
-            "Upgrade produced inconsistent references",
-        )
-        db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
-        db.commit()
+        _finish_upgrade(db)
     except BaseException:
         db.rollback()
         raise
@@ -493,7 +497,7 @@ def upgrade(db, root, version):
     # foreign_key_check inside the transaction before publishing its version.
     db.execute("PRAGMA foreign_keys=OFF")
     try:
-        if version in (5, 6, 7, 8):
+        if version in (5, 6, 7, 8, 9):
             _extend(db, root, version, "")
         else:
             {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](db, root)

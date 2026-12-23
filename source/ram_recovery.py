@@ -111,7 +111,7 @@ def _entry(row):
             and mark["base"] == row["id"]
             and receipt["readback"] is True
             and receipt["contains_payload"] is False
-            and receipt["format"] == "AP20Workspace/" + str(SCHEMA_VERSION)
+            and receipt["format"] in ("AP20Workspace/9", "AP20Workspace/" + str(SCHEMA_VERSION))
             and type(receipt["database_bytes"]) is int
             and 0 < receipt["database_bytes"] <= mark["limit"]
             and type(receipt["bytes"]) is int

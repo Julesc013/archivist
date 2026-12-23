@@ -3,8 +3,20 @@
 from pathlib import Path
 
 
+def legacy_issues(db):
+    from archivist import issue_schema
+
+    sql = (Path(__file__).parent / "fixtures/workspace-v3.sql").read_text()
+    db.executescript(sql[sql.index("CREATE TABLE issues") : sql.index("CREATE TABLE plans")])
+    db.execute("INSERT INTO issues " + issue_schema.ROWS)
+    db.execute("DROP TABLE issue_records")
+    db.execute("DROP TABLE issue_groups")
+    db.commit()
+
+
 def legacy_nodes(db, version):
     assert version in (4, 5, 6)
+    legacy_issues(db)
     sql = (Path(__file__).parent / "fixtures/workspace-v3.sql").read_text()
     ddl = sql[sql.index("CREATE TABLE nodes") : sql.index("CREATE TABLE issues")]
     db.execute("PRAGMA foreign_keys=OFF")

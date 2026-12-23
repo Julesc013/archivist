@@ -5,6 +5,7 @@ from contextlib import closing
 from unittest.mock import patch
 
 from approval_helpers import reviewed_app
+from legacy_inventory import legacy_issues
 from test_core import Fixture
 from archivist import evidence, membership, owner_schema, schema
 from archivist.store import Store
@@ -18,6 +19,7 @@ class OwnershipUpgrade(Fixture):
         plan = self.plan()
         path = self.workspace / "workspace.sqlite"
         with closing(sqlite3.connect(path)) as db:
+            legacy_issues(db)
             db.executescript(f"""
                 ALTER TABLE members RENAME TO current_members;
                 DROP INDEX package_members;

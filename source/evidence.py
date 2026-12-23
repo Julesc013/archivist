@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
-from . import owner_schema, recovery, source_media, write_access
+from . import issue_schema, owner_schema, recovery, source_media, write_access
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder, classify, node_digest
 from .recovery import publish_new
@@ -76,8 +76,7 @@ def check_schema(db):
 def check_database(db):
     require(
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-        and db.execute("PRAGMA user_version").fetchone()[0]
-        in (1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION),
+        and 1 <= db.execute("PRAGMA user_version").fetchone()[0] <= SCHEMA_VERSION,
         "EVIDENCE_VERSION",
         "Unsupported V20 database",
     )
@@ -92,6 +91,8 @@ def check_database(db):
         "Broken evidence references",
     )
     version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version >= 10:
+        issue_schema.check(db)
     compact = version >= 6
     owned = "members"
     if version >= 9:
@@ -343,18 +344,7 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
             require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
             m = json.loads(z.read(info))
             require(
-                m.get("format")
-                in (
-                    "AP20Workspace/1",
-                    "AP20Workspace/2",
-                    "AP20Workspace/3",
-                    "AP20Workspace/4",
-                    "AP20Workspace/5",
-                    "AP20Workspace/6",
-                    "AP20Workspace/7",
-                    "AP20Workspace/8",
-                    "AP20Workspace/9",
-                )
+                m.get("format") in tuple(f"AP20Workspace/{i}" for i in range(1, SCHEMA_VERSION + 1))
                 and m.get("database") == "workspace.sqlite",
                 "BUNDLE_VERSION",
                 "Unsupported evidence bundle",

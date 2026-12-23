@@ -4,6 +4,7 @@ from contextlib import closing
 import sqlite3
 
 from approval_helpers import reviewed_app
+from legacy_inventory import legacy_issues
 from archivist import evidence, owner_schema, schema
 from archivist.store import Store
 from archivist.util import Problem
@@ -17,6 +18,7 @@ class RangeTests(Fixture):
         base = self.plan()
         path = self.workspace / "workspace.sqlite"
         with closing(sqlite3.connect(path)) as db:
+            legacy_issues(db)
             db.executescript("""
                 ALTER TABLE members RENAME TO current_members;
                 DROP INDEX package_members;

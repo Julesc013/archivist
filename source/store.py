@@ -11,13 +11,14 @@ from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
-from . import node_schema, owner_schema, recovery, workspace_access
+from . import issue_schema, node_schema, owner_schema, recovery, workspace_access
 from .schema import (
     EXTRA_SCHEMA,
     MEMBERS_VIEW,
     RANGES_VIEW,
     SCHEMA_VERSION,
     upgrade,
+    upgrade_private_nine,
     statements,
 )
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
@@ -31,9 +32,8 @@ CREATE TABLE snapshots(id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES s
     + node_schema.OBSERVATIONS
     + node_schema.NODES
     + node_schema.INDEXES
+    + issue_schema.SCHEMA
     + """
-CREATE TABLE issues(id INTEGER PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), node_id INTEGER, path TEXT NOT NULL, severity TEXT NOT NULL, code TEXT NOT NULL, detail TEXT NOT NULL);
-CREATE INDEX issue_scan ON issues(snapshot_id);
 CREATE TABLE plans(id TEXT PRIMARY KEY, label TEXT NOT NULL, created TEXT NOT NULL, policy TEXT NOT NULL, fingerprint TEXT NOT NULL, parent_plan TEXT, state TEXT NOT NULL, counts TEXT NOT NULL, provenance TEXT NOT NULL);
 CREATE TABLE plan_sources(plan_id TEXT NOT NULL REFERENCES plans(id), snapshot_id TEXT NOT NULL REFERENCES snapshots(id), namespace TEXT NOT NULL, PRIMARY KEY(plan_id,snapshot_id), UNIQUE(plan_id,namespace));
 CREATE TABLE packages(plan_id TEXT NOT NULL REFERENCES plans(id), id TEXT NOT NULL, logical_id TEXT NOT NULL, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), kind TEXT NOT NULL, anchor TEXT NOT NULL, reason TEXT NOT NULL, codec TEXT NOT NULL, level INTEGER NOT NULL, logical_bytes INTEGER NOT NULL, estimated_bytes INTEGER NOT NULL, file_count INTEGER NOT NULL, dir_count INTEGER NOT NULL, status TEXT NOT NULL, PRIMARY KEY(plan_id,id));
@@ -224,11 +224,13 @@ class Store:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             require(
                 self.db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
-                and version in (1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION),
+                and 1 <= version <= SCHEMA_VERSION,
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
-            if version < SCHEMA_VERSION:
+            if version == 9 and self.memory_limit is not None:
+                upgrade_private_nine(self.db)
+            elif version < SCHEMA_VERSION:
                 require(
                     migrate,
                     "WORKSPACE_MIGRATION",
@@ -237,6 +239,7 @@ class Store:
                 upgrade(self.db, self.root, version)
             owner_schema.register(self.db)
             self.db.execute(node_schema.VIEW)
+            self.db.execute(issue_schema.VIEW)
             self.db.execute("CREATE TEMP VIEW owned_ranges AS " + owner_schema.RANGES)
             self.db.execute(owner_schema.VIEW)
             self.db.execute(RANGES_VIEW)
@@ -278,10 +281,7 @@ class Store:
         self.db.commit()
 
     def issue(self, snapshot, path, code, detail="", severity="warning", node_id=None):
-        self.db.execute(
-            "INSERT INTO issues(snapshot_id,node_id,path,severity,code,detail) VALUES (?,?,?,?,?,?)",
-            (snapshot, node_id, path, severity, code, str(detail)),
-        )
+        issue_schema.append(self.db, snapshot, node_id, path, severity, code, str(detail))
 
     def one(self, sql, args=()):
         r = self.db.execute(sql, args).fetchone()
