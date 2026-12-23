@@ -411,7 +411,7 @@ Use `edit PLAN_ID --changes recipes.json` with one of these objects.
 
 | Intended change | Contents of recipes.json |
 | --- | --- |
-| All data packages, including every page | `{"compression":{"packages":"all","codec":"zstd","level":3}}` |
+| All unlocked data packages, including every page | `{"compression":{"packages":"all","codec":"zstd","level":3}}` |
 | Change method and retain each compatible level | `{"compression":{"packages":["P000001","P000003"],"codec":"gzip","keep_level":true}}` |
 | Level only, retaining mixed methods | `{"compression":{"packages":"all","level":5}}` |
 | Turn off compression across all three containers | `{"compression":{"packages":"all","level":0}}` |
@@ -422,6 +422,33 @@ package gains a compressor uses that compressor's default. A positive level alon
 leaves uncompressed packages alone. An incompatible level rejects the entire
 edit. Directory metadata remains uncompressed. Check parent and child using
 the revision comparison. Existing staged bytes are unaffected.
+
+### Split, merge or lock groups
+
+Open **Plan → Edit groups** and select a payload. **Split…** defaults to half
+the files, rounded up. Enter the number to keep in the first group across all
+pages. Check the last file kept and the first moved. Both groups keep the
+encoding and folder placement. A single file cannot be split this way.
+
+To merge, tick groups from the same scan with matching encodings and choose
+**Merge selected**. Review the file count and logical bytes. The final
+allowance includes headers. A group over the hard maximum blocks the build.
+
+**Lock group** protects membership and encoding in child revisions. A plan-wide
+compression change skips protected groups. An explicit edit, folder move or
+revert affecting a lock stops before the revision is saved. **Unlock group**
+creates a separate revision. The original plan stays available. A lock does
+not protect files on disk or prohibit making a separate plan from a scan.
+
+Use `edit PLAN_ID --changes changes.json` with one of these files. The
+comparison reports lock changes separately from moved or re-encoded files.
+
+| Goal | Contents of changes.json |
+| --- | --- |
+| Keep the first 100 files in the original group | `{"split":{"package_id":"P000001","after":100}}` |
+| Lock two groups | `{"lock":{"packages":["P000001","P000002"],"locked":true}}` |
+| Unlock just the first | `{"lock":{"packages":["P000001"],"locked":false}}` |
+| Merge two unlocked groups using gzip | `{"compression":{"packages":["P000001","P000003"],"codec":"gzip"},"merge":["P000001","P000003"]}` |
 
 ### Move files and folders between planned archives
 

@@ -384,7 +384,7 @@ function reasonText(reason) {
         SMALL_POLICY: 'The custom grouping threshold keeps this small archive separate.',
         SMALL_ENCODING: 'No other group uses this encoding. Review compression if you want to combine them.',
         SMALL_NO_CAPACITY: 'No compatible group has enough space for this whole group. Review the maximum or split it manually.',
-        DIRECT_FILES_TOGETHER: 'Direct files kept together.', LOOSE_FILES_SPLIT_LOCALLY: 'Loose files split within their parent directory to meet the package target.', WHOLE_DIRECTORY: 'A complete directory fits within the package limit.', WHOLE_SIBLINGS_COMBINED: 'Small sibling directories kept whole and grouped together.', DIRECTORY_METADATA: 'Directory structure and metadata recorded separately.', MANUAL_CODEC: 'Encoding changed in a saved revision.', MANUAL_MERGE: 'Packages merged by the operator.', MANUAL_MOVE: 'Membership changed by the operator.' })[reason] || String(reason || '').replace(/_/g, ' ').toLowerCase();
+        DIRECT_FILES_TOGETHER: 'Direct files kept together.', LOOSE_FILES_SPLIT_LOCALLY: 'Loose files split within their parent directory to meet the package target.', WHOLE_DIRECTORY: 'A complete directory fits within the package limit.', WHOLE_SIBLINGS_COMBINED: 'Small sibling directories kept whole and grouped together.', DIRECTORY_METADATA: 'Directory structure and metadata recorded separately.', MANUAL_CODEC: 'Encoding changed in a saved revision.', MANUAL_MERGE: 'Packages merged by the operator.', MANUAL_SPLIT: 'Split in saved file order.', MANUAL_MOVE: 'Membership changed by the operator.' })[reason] || String(reason || '').replace(/_/g, ' ').toLowerCase();
 }
 let scanAttempt = null;
 function eligibleScans() {
@@ -438,9 +438,14 @@ function planActions() {
     $('open-build').disabled = $('build-plan').disabled = !S.plan;
     for (const id of ['review-plan', 'estimate-plan', 'duplicate-plan', 'export-review', 'export-handoff', 'archive-context-handoff']) $(id).disabled = !S.plan;
     const selected = S.packageRecord && S.packagePlan === S.plan && S.packageRecord.id === S.package;
-    $('edit-codec').disabled = !selected || S.packageRecord.kind !== 'data';
-    $('sample-codec').disabled = !selected || S.packageRecord.kind !== 'data';
-    $('move-members').disabled = !selected || !S.members.size;
+    const payload = selected && S.packageRecord.kind === 'data';
+    const locked = payload && S.packageRecord.locked;
+    $('edit-codec').disabled = !payload || !!locked;
+    $('sample-codec').disabled = !payload;
+    $('move-members').disabled = !selected || !S.members.size || !!locked;
+    $('split-package').disabled = !payload || !!locked || S.packageRecord.file_count < 2;
+    $('lock-package').disabled = !payload;
+    $('lock-package').textContent = locked ? 'Unlock group' : 'Lock group';
 }
 function clearPackage() {
     S.package = S.packageRecord = S.packagePlan = null;
@@ -2309,10 +2314,26 @@ function revisionDecision(args, review) {
             if (move.directories) lines.push('All selected descendants across the plan keep their original paths. Directory metadata stays in place.');
         } else lines.push('Move ' + args.move.node_ids.length + ' selections to ' + target);
     }
-    if (args.merge) lines.push('Merge ' + args.merge.join(', '));
+    if (args.lock) {
+        lines.push((args.lock.locked ? 'Lock ' : 'Unlock ') + args.lock.packages.join(', '));
+        lines.push(args.lock.locked ? 'Keep the files and encoding together in later revisions. Whole-plan compression skips locked groups.' : 'These groups can be edited again. Their files and encoding stay the same.');
+        if (review.lock) lines.push(review.lock.total + ' locked in the new revision');
+    }
+    if (args.split) {
+        const split = review.split;
+        lines.push('Split ' + args.split.package_id + ' after file ' + args.split.after);
+        if (split) lines.push(split.files[0] + (split.files[0] === 1 ? ' file ending with ' : ' files ending with ') + split.last_kept + ' · ' + split.files[1] + ' starting with ' + split.first_moved,
+            'Both keep ' + encodingLabel(split.codec, split.level) + ' and their original paths.');
+    }
+    if (args.merge) {
+        const group = review.merge;
+        lines.push('Merge ' + args.merge.join(', '));
+        if (group) lines.push(group.files + ' files · ' + byteLabel(group.logical_bytes) + ' → ' + group.target + ' · ' + encodingLabel(group.codec, group.level),
+            group.over_maximum ? 'The data alone exceed the hard maximum. This group will be blocked.' : 'The saved plan checks the hard maximum with archive overhead.');
+    }
     if (args.compression) {
         const choice = args.compression;
-        const count = choice.packages === 'all' ? 'All payload packages' : choice.packages.length + ' selected packages';
+        const count = choice.packages === 'all' ? 'All unlocked payload packages' : choice.packages.length + ' selected packages';
         lines.push(count + ' · ' + (choice.codec || 'Keep each method') + (choice.keep_level ? ' · retain compatible levels' : ' · level ' + choice.level));
     }
     if (args.codec_changes) {
@@ -2320,7 +2341,8 @@ function revisionDecision(args, review) {
     }
     if (review.encoding) {
         const r = review.encoding;
-        lines.push(r.changed + ' of ' + r.packages + ' recipes change across ' + r.files + ' files');
+        if (r.locked_skipped) lines.push('Skipped ' + r.locked_skipped + (r.locked_skipped === 1 ? ' locked group' : ' locked groups'));
+        lines.push((r.packages === 1 ? (r.changed ? 'Encoding changes' : 'Encoding stays the same') : r.changed + ' of ' + r.packages + ' recipes change') + ' across ' + r.files + (r.files === 1 ? ' file' : ' files'));
         for (const row of r.recipes) lines.push(row.packages + ' × ' + encodingLabel(row.codec, row.level));
     }
     return lines.join(' • ');
@@ -2481,6 +2503,7 @@ async function compareRevision(plan) {
         }
         if (!current()) return;
         const rows = response.rows, next = response.next_cursor;
+        for (const change of response.lock_changes || []) results.append(el('p', (change.locked ? 'Locked ' : 'Unlocked ') + change.examples.join(', ') + (change.total > change.examples.length ? ' · ' + change.total + ' total' : ''), 'review-note'));
         const labels = { MOVED: 'Moved', ADDED: 'Added', REMOVED: 'Removed', ENCODING_CHANGED: 'Encoding' };
         if (rows.length) {
             status.textContent = 'Changes ' + (response.offset + 1) + '–' + (response.offset + rows.length)
@@ -2522,6 +2545,7 @@ async function packages() { if (!S.plan)
     const name = el('td');
     const title = p.anchor || (p.kind === 'directories' ? 'Directory metadata' : p.reason === 'SMALL_GROUPS_COMBINED' ? 'Grouped files and folders' : 'Root files');
     name.append(el('strong', title), el('small', p.id));
+    if (p.locked) name.append(badge('Locked'));
     name.title = reasonText(p.reason);
     if (r.layout && r.layout[p.id]) {
         const preview = el('details');
@@ -2569,17 +2593,18 @@ async function members() {
     const [r, p] = await Promise.all([read('members', { plan_id: planId, package_id: packageId, offset }), packageDetail()]);
     if (S.plan !== planId || S.package !== packageId || S.memberOffset !== offset || !currentRead('members', ticket)) return;
     const directories = p.kind === 'directories';
-    $('package-name').textContent = packageId;
+    $('package-name').textContent = packageId + (p.locked ? ' · Locked' : '');
     $('package-reason').textContent = directories ?
         'Choose Edit groups to move all files under a folder, including files assigned to other archives. Empty folders stay here.' :
         reasonText(p.reason) + ' · Estimated archive budget ' + size(p.estimated_bytes) + '.';
+    if (p.locked) $('package-reason').textContent += ' Choose Edit groups to unlock files and encoding.';
     $('move-members').textContent = directories ? 'Move selected folders…' : 'Move selected files…';
     const rows = clear($('member-rows')), shown = new Set();
     for (const m of r.rows) {
         const tr = el('tr'), cell = el('td'), box = el('input'), path = el('td', m.path || '/', 'path');
         const folder = m.kind === 'directory';
         box.type = 'checkbox';
-        box.disabled = folder ? !m.total_files : m.kind !== 'file';
+        box.disabled = folder ? !m.total_files : m.kind !== 'file' || !!p.locked;
         box.checked = S.members.has(m.id);
         box.setAttribute('aria-label', 'Select ' + (m.path || 'entire source'));
         box.onchange = () => {
@@ -2589,7 +2614,7 @@ async function members() {
         };
         cell.append(box);
         if (folder) path.append(el('small', m.total_files + ' files'));
-        if (!folder && m.parent && m.path.includes('/') && !shown.has(m.parent)) {
+        if (!p.locked && !folder && m.parent && m.path.includes('/') && !shown.has(m.parent)) {
             shown.add(m.parent);
             const parent = m.path.slice(0, m.path.lastIndexOf('/'));
             const move = button('Move folder…', () => moveMembers([m.parent], parent), 'link move-folder');
@@ -2611,6 +2636,7 @@ async function openEncoding(suggestion, trials) {
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
     if (!current() || p.id !== packageId) return;
     if (p.kind !== 'data') throw new Error('Directory metadata stays uncompressed.');
+    if (p.locked) throw new Error('Unlock this group before changing its encoding.');
     if (suggestion) closeContextPanel('sample-panel');
     const recipe = suggestion || p;
     const encoding = encodingControls(recipe.codec, recipe.level, 'one', trials);
@@ -2623,7 +2649,7 @@ async function openEncoding(suggestion, trials) {
 $('bulk-codec').onclick = safe(() => {
     const planId = S.plan, workspace = workspaceVersion, selected = [...S.selected];
     if (!planId) throw new Error('Select a plan.');
-    const scopes = [['all', 'All payload packages · every page']];
+    const scopes = [['all', 'All unlocked packages · every page']];
     if (selected.length) scopes.unshift(['selected', 'Selected packages · ' + selected.length]);
     const scope = select('Apply to', scopes, scopes[0][0]);
     const policy = S.planRecord && S.planRecord.policy;
@@ -2632,15 +2658,49 @@ $('bulk-codec').onclick = safe(() => {
     const current = () => workspace === workspaceVersion && S.plan === planId && (scope.input.value === 'all' || selected.length === S.selected.size && selected.every(id => S.selected.has(id)));
     const args = () => ({ plan_id: planId, compression: Object.assign({ packages: scope.input.value === 'all' ? 'all' : selected }, encoding.read()) });
     taskPage('Change archive compression', [scope.label, encoding.panel,
-        el('p', 'Use Edit groups to tick packages across pages. Directory metadata stays uncompressed. A new plan revision keeps your original paths and leaves staged archives untouched.', 'muted')
+        el('p', 'Choose Edit groups to tick packages across pages. A plan-wide edit skips locked groups and directory metadata.', 'muted')
     ], 'Review revision', async () => {
         if (!current()) throw new Error('The selection changed. Reopen compression.');
         await reviewAndRun('revise', args(), edited, current);
     });
     setDialogOperation('revise', args);
 });
-$('merge-packages').onclick = safe(async () => { if (S.selected.size < 2)
-    throw new Error('Select at least two payload packages from the same scan with the same encoding.'); const args = { plan_id: S.plan, merge: [...S.selected] }; taskPage('Merge complete packages', el('p', `Merge ${[...S.selected].join(', ')} into a new revision. Original paths stay unchanged; an oversized result will be visibly blocked.`), 'Merge', async () => { await reviewAndRun('revise', args, edited, () => S.plan === args.plan_id); }); setDialogOperation('revise', args); });
+$('lock-package').onclick = safe(async () => {
+    const plan = S.plan, record = S.packageRecord, workspace = workspaceVersion;
+    const current = () => workspace === workspaceVersion && plan === S.plan && plan === S.packagePlan && record && record.id === S.package;
+    if (!current() || record.kind !== 'data') throw new Error('Select a payload package.');
+    await reviewAndRun('revise', { plan_id: plan, lock: { packages: [record.id], locked: !record.locked } }, edited, current);
+});
+$('split-package').onclick = safe(() => {
+    const plan = S.plan, record = S.packageRecord, workspace = workspaceVersion;
+    const current = () => workspace === workspaceVersion && plan === S.plan && plan === S.packagePlan && record && record.id === S.package;
+    if (!current() || record.kind !== 'data' || record.locked || record.file_count < 2) throw new Error('Choose an unlocked group with at least two files.');
+    const total = record.file_count;
+    const point = field('Files in first group', String(Math.ceil(total / 2)), 'number', 'Use the order in the saved file list, including all pages.');
+    point.input.step = '1'; point.input.min = '1'; point.input.max = String(total - 1);
+    const summary = el('p', '', 'review-note');
+    summary.setAttribute('role', 'status');
+    function counts() {
+        const n = Number(point.input.value);
+        const valid = Number.isSafeInteger(n) && n >= 1 && n < total;
+        summary.textContent = valid ? n + ' in first group · ' + (total - n) + ' in second · both keep ' + encodingLabel(record.codec, record.level)
+            : 'Choose a whole number from 1 to ' + (total - 1) + '.';
+        return valid ? n : null;
+    }
+    point.input.addEventListener('input', counts); counts();
+    const args = () => {
+        const after = counts();
+        if (!after) throw new Error(summary.textContent);
+        return { plan_id: plan, split: { package_id: record.id, after } };
+    };
+    contextTask('encoding-editor', 'Split ' + record.id, [point.label, summary], 'Review split', 'revise', args, edited, $('split-package'), current);
+});
+$('merge-packages').onclick = safe(async () => {
+    const plan = S.plan, workspace = workspaceVersion, merge = [...S.selected];
+    if (merge.length < 2) throw new Error('Select at least two payload packages from the same scan with the same encoding.');
+    const current = () => workspace === workspaceVersion && S.plan === plan && merge.length === S.selected.size && merge.every(id => S.selected.has(id));
+    await reviewAndRun('revise', { plan_id: plan, merge }, edited, current);
+});
 $('move-members').onclick = safe(() => moveMembers([...S.members]));
 async function moveMembers(nodeIds, parent) {
     if (!nodeIds.length) throw new Error('Select files or folders first.');
@@ -2661,9 +2721,13 @@ async function moveMembers(nodeIds, parent) {
         for (const p of r.packages) remembered.set(p.id, `${p.id} · ${p.anchor || 'Root files'} · ${encodingLabel(p.codec, p.level)}`);
         clear(target.input); target.input.append(new Option('New package · saved plan defaults', ''));
         if (chosen && !r.packages.some(p => p.id === chosen)) target.input.append(new Option(remembered.get(chosen), chosen));
-        for (const p of r.packages) target.input.append(new Option(remembered.get(p.id), p.id));
+        for (const p of r.packages) {
+            const option = new Option(remembered.get(p.id) + (p.locked ? ' · Locked' : ''), p.id);
+            option.disabled = !!p.locked;
+            target.input.append(option);
+        }
         target.input.value = chosen;
-        hint.textContent = `${r.total.toLocaleString()} compatible existing packages match. Search includes packages outside the visible plan page.`;
+        hint.textContent = `${r.total.toLocaleString()} existing packages match. Search includes packages outside the visible plan page.`;
         pager(pages, r.total, offset, PAGE_SIZE, loadTargets);
     }
     search.input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); safe(() => loadTargets())(); } });

@@ -654,6 +654,40 @@ async function check(name, fn) {
         assert.equal(h.node('package-rows').children.length, 0); assert.equal(h.node('member-rows').children.length, 0);
         assert.equal(h.node('package-name').textContent, 'Select a package'); assert.equal(h.node('edit-codec').disabled, true);
     });
+    await check('Split uses the full file count and refuses stale or empty groups before writing', async () => {
+        const h = harness(), record = { ...fullPackage, file_count: 231 };
+        Object.assign(h.api.S, { plan: plan.id, package: record.id, packageRecord: record, packagePlan: plan.id });
+        h.respond(baseRead); await h.node('split-package').onclick();
+        const split = input(h, 'Files in first group', 'encoding-editor');
+        assert.equal(split.max, '230');
+        for (const bad of ['0','231','1.4']) {
+            split.value = bad;
+            await clickIn(h, 'encoding-editor', 'Review split');
+            assert(!h.requests.some(r => readAction(r.url) === 'preflight_revise'));
+        }
+        split.value = '215';
+        await clickIn(h, 'encoding-editor', 'Review split');
+        const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
+        assert.deepEqual(readArgs(review.url).split, { package_id: record.id, after: 215 });
+        h.api.S.package = 'P000002';
+        await submit(h);
+        assert.equal(posted(h, 'revise').length, 0);
+    });
+    await check('Group lock state keeps measurement available and expires on a changed plan', async () => {
+        const h = harness(); h.api.selectPlan(plan.id);
+        h.respond(url => readAction(url) === 'members' ? { rows: [], total: 2 } :
+            {plan, packages:[{ ...fullPackage, file_count:2, locked:true }],total:1});
+        await h.api.packages(); await h.node('package-rows').children[0].onclick();
+        assert.equal(h.node('lock-package').textContent, 'Unlock group');
+        assert.equal(h.node('edit-codec').disabled,true);
+        assert.equal(h.node('split-package').disabled,true);
+        assert.equal(h.node('sample-codec').disabled,false);
+        await h.node('lock-package').onclick();
+        const review = h.requests.find(r => readAction(r.url)==='preflight_revise');
+        assert.deepEqual(readArgs(review.url).lock, { packages: [fullPackage.id], locked:false });
+        h.api.selectPlan(null); await submit(h);
+        assert.equal(posted(h,'revise').length,0);
+    });
     await check('Move chooser searches compatible packages outside the visible page', async () => {
         const h = harness(); Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id, packages: [fullPackage] }); h.api.S.members.add(7);
         h.respond(url => {
