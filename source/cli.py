@@ -787,6 +787,12 @@ def parser():
     s.add_argument("package_id")
     s.add_argument("--max-bytes", type=bytes_value, default=32 * 1024 * 1024)
     s.add_argument(
+        "--whole",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Measure the complete package with the planned recipe and optional comparison. Up to 512 files within the read budget.",
+    )
+    s.add_argument(
         "--try-codec",
         choices=[c for c in compression.PROFILES if c != "auto"],
         help="Compare one additional method without changing the plan or reading the sample again",
@@ -1331,7 +1337,8 @@ def print_result(value, machine=False):
             f"Sampled {sizes(value['sample_bytes'])} of {sizes(value['logical_bytes'])} from {value['sampled_files']} of {value['total_files']} files"
         )
         choice = value["recommendation"]
-        print(f"Suggested {choice['codec']}:{choice['level']}  {choice['criterion']}")
+        if choice:
+            print(f"Suggested {choice['codec']}:{choice['level']}  {choice['criterion']}")
         for row in sorted(value["results"], key=lambda row: row["forecast_encoded_bytes"]):
             print(
                 f"{row['codec']}:{row['level']}  projected={sizes(row['forecast_encoded_bytes'])}  "

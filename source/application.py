@@ -797,7 +797,7 @@ class Application:
         if action in ("preflight_bind", "preflight_import_efu"):
             return self._source_update_review(s, action[10:], a)
         if action == "preflight_sample":
-            return sampling.review(s, a)
+            return sampling.review(s, a, p)
         if action == "preflight_compare_source":
             return source_compare.review(s, p, **a)
         if action == "preflight_destination":
@@ -1661,6 +1661,7 @@ class Application:
                 p,
                 a.get("max_bytes", 32 * 1024 * 1024),
                 a.get("trial"),
+                whole=a.get("whole", False),
             )
         if action == "export_inventory":
             if "project" in a:

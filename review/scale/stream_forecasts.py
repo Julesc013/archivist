@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from unittest import mock
 
 
@@ -50,6 +51,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("corpus", type=Path)
+    parser.add_argument(
+        "--whole", action="store_true", help="Measure the planned setting on every nonempty file"
+    )
     args = parser.parse_args()
     checkout = args.checkout.resolve()
     impl = revision(checkout)
@@ -65,6 +69,7 @@ def main():
                 commit=impl,
                 corpus=corpus,
                 limit=bench.LIMIT,
+                whole=args.whole,
                 python=platform.python_version(),
                 sqlite=sqlite3.sqlite_version,
                 zstd=subprocess.check_output(["zstd", "--version"], text=True).strip(),
@@ -73,12 +78,22 @@ def main():
         flush=True,
     )
     original = sampling._measure
+    trial = sampling.sample
     for name, files in workloads(args.corpus, bench):
         check = hashlib.sha256()
         for key, value in files.items():
             check.update(key.encode() + b"\\0" + hashlib.sha256(value).digest())
         for codec in ("gzip", "xz", "zstd", "bzip2", "zip-deflate", "7z-lzma2"):
             calls = []
+            timing = {}
+
+            def sample(*pos, **kwargs):
+                start = time.perf_counter()
+                report = trial(*pos, **kwargs)
+                timing["sample_seconds"] = time.perf_counter() - start
+                timing["opened"] = report["sampled_files"]
+                timing["report_bytes"] = len(sampling.canonical(report))
+                return report
 
             def counted(data, method, *pos, **kwargs):
                 calls.append(method)
@@ -86,7 +101,7 @@ def main():
 
             with tempfile.TemporaryDirectory() as base, mock.patch.object(
                 sampling, "_measure", counted
-            ):
+            ), mock.patch.object(sampling, "sample", sample):
                 # The production namespace includes a random scan suffix. Hold that suffix
                 # fixed across the pair to isolate encoder and estimator differences.
                 namespace = planning.namespace
@@ -95,11 +110,14 @@ def main():
                     return namespace(source, snapshot[:-8] + "fedc1234")
 
                 with mock.patch.object(planning, "namespace", fixed):
-                    result = bench.measure(Path(base).resolve(), name, files, codec)
+                    result = bench.measure(
+                        Path(base).resolve(), name, files, codec, whole=args.whole
+                    )
                 result.update(
                     input_digest=check.hexdigest(),
                     roundtrips=len(calls),
                     recipe_roundtrips=calls.count(codec),
+                    **timing,
                 )
                 print(json.dumps(result), flush=True)
     if revision(checkout) != impl or revision(args.corpus) != corpus:

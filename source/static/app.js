@@ -2668,6 +2668,15 @@ $('sample-codec').onclick = safe(() => {
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
     const limit = select('Maximum original read', [1, 4, 16, 32, 64].map(n => [String(n), n + ' MiB']), '32');
+    const mode = select('Measurement', [['sample', 'Compare common settings on a sample'], ['whole', 'Measure the whole package at the planned setting']], 'sample');
+    const help = el('p', '', 'review-note');
+    function explainMode() {
+        setText(help, mode.input.value === 'whole'
+            ? 'Read the entire package once. Up to 512 files within your read limit and 256 KiB of names. Encoding and checking need extra RAM. No archive is saved.'
+            : 'Compare common settings on the same bytes from up to 48 files across types and sizes. Review the source and byte count before reading.');
+    }
+    mode.input.addEventListener('change', explainMode);
+    explainMode();
     const compare = checkbox('Try another setting on the same bytes');
     compare.input.setAttribute('aria-label', 'Try another setting on the same bytes');
     const extra = encodingControls('gzip', S.status.compression_profiles.gzip.default, 'one');
@@ -2675,16 +2684,24 @@ $('sample-codec').onclick = safe(() => {
     compare.input.onchange = () => { extra.panel.hidden = !compare.input.checked; };
     const args = () => {
         const request = { plan_id: planId, package_id: packageId, max_bytes: Number(limit.input.value) * 1048576 };
+        if (mode.input.value === 'whole') request.whole = true;
         if (compare.input.checked) request.trial = extra.read();
         return request;
     };
     contextTask('sample-panel', 'Read compression samples', [
-        limit.label, compare.label, extra.panel, el('p', 'Compare the planned setting with common levels using the same bytes from up to 48 files across types and sizes. The review shows the source and byte count before reading.', 'review-note')
+        mode.label, limit.label, compare.label, extra.panel, help
     ], 'Review sample', 'sample', args, r => {
         const out = clear($('sample-results'));
         const ranked = r.results.slice().sort((a, b) => a.forecast_encoded_bytes - b.forecast_encoded_bytes || a.encode_seconds - b.encode_seconds);
         const pick = r.recommendation;
-        out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)));
+        if (r.whole && ranked.length === 1) {
+            const measured = ranked[0], ratio = measured.forecast_encoded_bytes / r.logical_bytes;
+            out.append(el('h3', byteLabel(measured.forecast_encoded_bytes) + ' · ' + encodingLabel(measured.codec, measured.level)),
+                el('p', 'Whole package · ' + byteLabel(r.logical_bytes) + ' of file data · ' + (100 * ratio).toFixed(2) + '% including archive framing.'),
+                el('p', 'Checked in memory. The build still uses its full space allowance. No archive was saved.', 'muted'));
+            return;
+        }
+        out.append(el('h3', (r.whole ? 'Whole package · ' : 'Measured sample · ') + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)));
         if (pick) out.append(el('p', 'Suggested setting · ' + encodingLabel(pick.codec, pick.level) + ' · ' + byteLabel(pick.forecast_encoded_bytes) + ' projected', 'review-note'), el('p', pick.criterion, 'muted'));
         if (pick && pick.within_two_percent && pick.within_two_percent.length > 1) {
             const choices = pick.within_two_percent.map(v => encodingLabel(v.codec, v.level) +
@@ -2705,7 +2722,7 @@ $('sample-codec').onclick = safe(() => {
             el('p', 'Two separately compressed halves took more space than one combined sample. The adjusted projection assumes some data repeats. The straight ratio shows how much that assumption changes the estimate.'),
             reportTable(['Setting', 'Straight ratio', 'Adjusted projection'], adjusted.map(v => [encodingLabel(v.codec, v.level), byteLabel(v.linear_forecast_bytes), byteLabel(v.forecast_encoded_bytes)])));
         out.append(el('p', r.basis, 'muted'));
-        out.append(el('p', 'The unread-bytes scenario keeps the assumed framing and removes predicted savings on the rest of the data. It is not a limit.', 'muted'));
+        if (!r.whole) out.append(el('p', 'The unread-bytes scenario keeps the assumed framing and removes predicted savings on the rest of the data. It is not a limit.', 'muted'));
         const planned = r.results.find(row => row.planned);
         if (planned && planned.bands) {
             out.append(el('h3', 'Sample coverage'), reportTable(['Type / size', 'Files sampled', 'Bytes sampled', 'Total bytes'], Object.keys(r.population.groups).map(key => {

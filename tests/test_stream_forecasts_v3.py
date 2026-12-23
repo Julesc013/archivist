@@ -70,6 +70,80 @@ class WholeTrials(Fixture):
                 )
                 self.assertEqual(artifact.stat().st_size, found["forecast_encoded_bytes"])
 
+    def test_whole_package_costs_one_round_trip_and_one_open_per_nonempty_file(self):
+        for n in range(220):
+            self.file(f"payload-{n}.txt" if n % 2 else f"untyped-{n}", bytes(range(191)) * 7)
+        self.file("empty", b"")
+        sid = self.scan()["snapshot_id"]
+        for codec in ("gzip", "zip-deflate", "7z-lzma2"):
+            with self.subTest(codec=codec):
+                plan = self.plan(sid, codec=codec)
+                args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=1024**2)
+                default = self.app.call("preflight_sample", args)
+                self.assertEqual(default["files"], 48)
+                request = dict(args, whole=True)
+                with mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
+                    before = self.app.call("preflight_sample", request)
+                    self.assertEqual(before["files"], 220)
+                    self.assertEqual(len(before["experiments"]), 1)
+                    self.assert_problem(
+                        "APPROVAL", "sample", dict(request, approval=default["approval"])
+                    )
+                    self.assert_problem(
+                        "SAMPLE_WHOLE", "preflight_sample", dict(request, max_bytes=1024)
+                    )
+                    self.assert_problem("SAMPLE_WHOLE", "preflight_sample", dict(request, whole=1))
+                    with mock.patch.object(sampling, "NAME_BYTES", 10):
+                        self.assert_problem("SAMPLE_WHOLE", "preflight_sample", request)
+                with mock.patch.object(
+                    sampling, "regular_source", wraps=sampling.regular_source
+                ) as opened, mock.patch.object(
+                    sampling, "_measure", wraps=sampling._measure
+                ) as runs, mock.patch.object(
+                    sampling, "inspect_prefix", side_effect=AssertionError
+                ):
+                    trial = approved_call(self.app, "sample", request)
+                self.assertEqual(opened.call_count, 220)
+                self.assertEqual(runs.call_count, 1)
+                self.assertEqual(trial["sample_bytes"], 220 * 191 * 7)
+                self.assertEqual(trial["sample_bytes"], trial["logical_bytes"])
+                self.assertFalse(
+                    trial["positions"] or trial["content_signatures"] or trial["recommendation"]
+                )
+                comparison = approved_call(self.app, "sample", dict(args, max_bytes=65536))
+                self.assertLess(comparison["sample_bytes"], trial["sample_bytes"])
+                before_build = self.app.call("estimates", dict(plan_id=plan["id"]))
+                row = next(r for r in before_build["rows"] if r["package_id"] == "P000001")
+                self.assertFalse(row["capacity_guarantee"])
+                self.assertEqual(row["sample_id"], trial["id"])
+                built = self.build(plan, output=str(self.base / codec))
+                archive, _, refs = recovery.inspect(Path(built["path"]))
+                _, path, _ = recovery.validate_receipt(
+                    archive, next(r for r in refs if r["package_id"] == "P000001")
+                )
+                self.assertEqual(path.stat().st_size, row["forecast_encoded_bytes"])
+
+    def test_whole_read_boundary_and_one_optional_comparison(self):
+        for n in range(512):
+            self.file(str(n), b"hi")
+        plan = self.plan(codec="gzip")
+        args = dict(
+            plan_id=plan["id"],
+            package_id="P000001",
+            max_bytes=1024,
+            whole=True,
+            trial={"codec": "none"},
+        )
+        report = approved_call(self.app, "sample", args)
+        self.assertEqual(report["sampled_files"], 512)
+        self.assertEqual([r["codec"] for r in report["results"]], ["gzip", "none"])
+        self.assertTrue(report["recommendation"])
+        self.file("extra", b"x")
+        other = self.plan(codec="gzip")
+        self.assert_problem(
+            "SAMPLE_WHOLE", "preflight_sample", dict(args, plan_id=other["id"], max_bytes=2048)
+        )
+
     def test_partial_sample_does_not_claim_complete_replay(self):
         self.file("doc", b"x" * 3000)
         self.file("other.log", b"log" * 3000)

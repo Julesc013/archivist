@@ -56,7 +56,7 @@ def reviewed(app, action, **args):
     return app.call(action, dict(args, approval=review["approval"]))
 
 
-def measure(root, workload, files, codec, level=None):
+def measure(root, workload, files, codec, level=None, *, whole=False):
     src = root / "source"
     src.mkdir()
     for name, data in files.items():
@@ -90,7 +90,14 @@ def measure(root, workload, files, codec, level=None):
         return next(v for v in app.call("estimates", args)["rows"] if v["package_id"] == package)
 
     cold = estimate()
-    sample = reviewed(app, "sample", **args, package_id=package, max_bytes=LIMIT)
+    sample = reviewed(
+        app,
+        "sample",
+        **args,
+        package_id=package,
+        max_bytes=LIMIT,
+        **({"whole": True} if whole else {}),
+    )
     trial = estimate()
     if (
         trial["basis"] != "SAMPLED"

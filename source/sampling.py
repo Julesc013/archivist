@@ -52,7 +52,58 @@ def run_codec(arguments, payload, progress):
         proc.communicate()
 
 
-def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None):
+WHOLE_FILES = 512
+NAME_BYTES = 256 * 1024
+
+
+def _whole_windows(store, package, maximum, progress):
+    """A bounded metadata pass replaces the candidate heaps for an explicit full read."""
+    require(
+        package["file_count"] <= WHOLE_FILES and package["logical_bytes"] <= maximum,
+        "SAMPLE_WHOLE",
+        "Whole-package measurement needs at most 512 files and must fit the selected read limit. Choose a sample or a smaller package.",
+        files=package["file_count"],
+        bytes=package["logical_bytes"],
+        limit=maximum,
+    )
+    prefix = store.one(
+        "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
+        (package["plan_id"], package["snapshot_id"]),
+    )["namespace"]
+    prefix_size = len(prefix.encode()) + 1
+    groups, windows = {}, []
+    names = count = total = 0
+    with membership.ordered(store, package["plan_id"], package["id"]) as rows:
+        for row in rows:
+            if progress:
+                progress.check()
+            size = row["size"]
+            count += 1
+            total += size
+            names += prefix_size + len(store.observed_path(row).encode())
+            require(
+                count <= WHOLE_FILES
+                and total <= maximum
+                and names <= NAME_BYTES
+                and row["mtime_ns"] is not None,
+                "SAMPLE_WHOLE",
+                "A full trial needs known modification times and up to 256 KiB of member names. Choose a sample.",
+            )
+            band = composition.include(groups, size, row["class"], row["extension"], row["name"])
+            if size:
+                windows.append((dict(row, band=band), [(0, size)]))
+    require(
+        (count, total) == (package["file_count"], package["logical_bytes"]),
+        "SAMPLE_WHOLE",
+        "Package membership no longer matches the selected plan.",
+    )
+    # The measurement buffer uses contiguous bands. The TAR framer restores
+    # writer order from node IDs and adds headers for the empty files.
+    windows.sort(key=lambda item: item[0]["band"])
+    return composition.describe(groups), windows
+
+
+def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None, *, whole=False):
     require(
         type(max_bytes) is int and 1024 <= max_bytes <= 64 * 1024**2,
         "SAMPLE_LIMIT",
@@ -86,17 +137,19 @@ def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None):
             "Choose a trial method and optionally its level",
         )
         extra = compression.recipe(trial["codec"], trial.get("level"))
-    exe = shutil.which("zstd")
+    require(type(whole) is bool, "SAMPLE_WHOLE", "Choose a sample or a whole package")
+    needs_zstd = package["codec"] == "zstd" or (extra and extra[0] == "zstd")
+    exe = shutil.which("zstd") if needs_zstd or not whole else None
     require(
-        (package["codec"] != "zstd" and (not extra or extra[0] != "zstd")) or exe,
+        not needs_zstd or exe,
         "ZSTD_MISSING",
         "Install zstd to sample the requested methods",
     )
-    experiments = [("gzip", 3), ("gzip", 6)]
-    if exe:
+    experiments = [] if whole else [("gzip", 3), ("gzip", 6)]
+    if exe and not whole:
         experiments.extend(("zstd", level) for level in (1, 3, 6))
     selected = compression.recipe(package["codec"], package["level"])
-    for choice in (selected, extra, ("none", 0)):
+    for choice in (selected, extra, None if whole else ("none", 0)):
         if choice and choice not in experiments:
             experiments.append(choice)
     for codec, _ in experiments:
@@ -105,15 +158,18 @@ def _inputs(store, plan_id, package_id, max_bytes, trial=None, progress=None):
                 recovery.wrapper_module("xz" if codec == "7z-lzma2" else codec)
             except recovery.RecoveryError as exc:
                 require(False, "CODEC_MISSING", str(exc))
-    basis, windows = composition.selection(store, plan_id, package_id, max_bytes, progress)
+    if whole:
+        basis, windows = _whole_windows(store, package, max_bytes, progress)
+    else:
+        basis, windows = composition.selection(store, plan_id, package_id, max_bytes, progress)
     require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
     return package, src, windows, exe, experiments, selected, extra, basis
 
 
-def review(store, args):
+def review(store, args, progress=None):
     """Resolve actual read intervals from the offline catalogue only."""
     require(
-        set(args) <= {"plan_id", "package_id", "max_bytes", "trial"},
+        set(args) <= {"plan_id", "package_id", "max_bytes", "trial", "whole"},
         "ARGUMENTS",
         "Unknown sample field",
     )
@@ -123,6 +179,8 @@ def review(store, args):
         args.get("package_id"),
         args.get("max_bytes", 32 * 1024**2),
         args.get("trial"),
+        progress,
+        whole=args.get("whole", False),
     )
     value = {
         "operation": "sample",
@@ -141,7 +199,9 @@ def review(store, args):
         ),
         "zstd": exe,
         "experiments": [{"codec": codec, "level": level} for codec, level in experiments],
-        "effect": "Read the selected original files once per region and save measurements in the workspace. No plan or archive changes.",
+        "effect": "Read all nonempty original files in this package once. Measure the planned setting and any selected comparison in RAM. Keep the result in this workspace. No archive is written."
+        if args.get("whole")
+        else "Read the selected original files once per region and save measurements in the workspace. No plan or archive changes.",
     }
     return {**value, "approval": digest(value)}
 
@@ -268,7 +328,7 @@ def _framed(band, block):
 def _complete_tar(store, package, namespace, data, bands, dialect, progress):
     """Reassemble complete sampled bytes in the writer's node order. Read no more files."""
     count = package["file_count"]
-    if len(data) != package["logical_bytes"] or count > composition.MAX_FILES:
+    if len(data) != package["logical_bytes"] or count > WHOLE_FILES:
         return None
     entries = {}
     offset = 0
@@ -288,7 +348,7 @@ def _complete_tar(store, package, namespace, data, bands, dialect, progress):
                     entries[node["id"]] = (namespace + "/" + store.observed_path(node), node, None)
     if (
         len(entries) != count
-        or sum(len(name.encode()) for name, _, _ in entries.values()) > 256 * 1024
+        or sum(len(name.encode()) for name, _, _ in entries.values()) > NAME_BYTES
     ):
         return None
     frame = io.BytesIO()
@@ -465,9 +525,11 @@ def _recommend(results):
     }
 
 
-def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=None):
+def sample(
+    store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=None, *, whole=False
+):
     package, src, windows, exe, experiments, selected, extra, basis = _inputs(
-        store, plan_id, package_id, max_bytes, trial, progress
+        store, plan_id, package_id, max_bytes, trial, progress, whole=whole
     )
     from .planning import Policy
 
@@ -507,7 +569,7 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
                     require(chunk, "SAMPLE_CHANGED", "Short read during sampling")
                     data.extend(chunk)
                     progress.advance(len(chunk), relative)
-                if offset == 0:
+                if not whole and offset == 0:
                     signatures.append(
                         {
                             "path": relative,
@@ -515,9 +577,10 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
                             **inspect_prefix(data[start : start + min(4096, length)]),
                         }
                     )
-                samples.append(
-                    {"path": relative, "offset": offset, "bytes": length, "band": node["band"]}
-                )
+                if not whole:
+                    samples.append(
+                        {"path": relative, "offset": offset, "bytes": length, "band": node["band"]}
+                    )
             after = os.fstat(stream.fileno())
             require(
                 (st.st_size, st.st_mtime_ns, st.st_ctime_ns)
@@ -528,6 +591,11 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
     require(data, "EMPTY_SAMPLE", "No nonempty files in this package")
     original = hashlib.sha256(data).hexdigest()
     frame = _complete_tar(store, package, namespace, data, bands, policy.tar_format, progress)
+    require(
+        not whole or frame is not None,
+        "SAMPLE_WHOLE",
+        "Could not reproduce every member. No partial projection was saved.",
+    )
     if frame is not None:
         require(frame[1] == original, "SAMPLE_ROUNDTRIP", "TAR trial has different input bytes")
     results = []
@@ -560,7 +628,8 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         "logical_bytes": package["logical_bytes"],
         "sampled_files": len(windows),
         "total_files": package["file_count"],
-        "recommendation": _recommend(results),
+        "whole": whole,
+        "recommendation": _recommend(results) if len(results) > 1 else None,
         "plan_id": plan_id,
         "package_id": package_id,
         "created": now(),
@@ -569,7 +638,9 @@ def sample(store, plan_id, package_id, progress, max_bytes=32 * 1024**2, trial=N
         "positions": samples,
         "population": basis,
         "content_signatures": signatures,
-        "content_sniffing": "At most 4 KiB from each sampled file's beginning; known signatures are hints, not complete format validation. No archive decoding or settings changes.",
+        "content_sniffing": "Off for whole packages. Membership is already recorded in the plan."
+        if whole
+        else "At most 4 KiB from each sampled file's beginning. Signatures are hints. No archive decoding or settings changes.",
         "results": results,
         "basis": (
             "All file data was covered. TAR trials used one ordered stream including headers and padding. ZIP and 7z restarted per file with the actual member names. Sizes remain advisory. No settings or reservations changed."

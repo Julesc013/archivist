@@ -461,6 +461,7 @@ def _sample(store, package, basis, dialect):
     key = composition.sample_key(package["logical_id"], namespace, dialect)
     # Seek directly into the measurement primary key. Do not parse every path in
     # every sample in the project just to display one page of estimates.
+    partial = None
     for row in store.db.execute(
         "SELECT report FROM measurements WHERE id GLOB ? ORDER BY id DESC LIMIT 8",
         (key + "*",),
@@ -542,7 +543,7 @@ def _sample(store, package, basis, dialect):
                     report["population"], package["codec"], dialect, result["bands"]
                 )
                 reason = "Reviewed sample of the same frozen membership and recipe. Unread regions and framing can differ."
-            return {
+            estimate = {
                 **projection,
                 "basis": "SAMPLED",
                 "reason": reason,
@@ -552,7 +553,13 @@ def _sample(store, package, basis, dialect):
                 "sampled_files": report["sampled_files"],
                 "sample_fraction": report["sample_bytes"] / package["logical_bytes"],
             }
-    return None
+            # A later comparison on a small sample should not replace a complete
+            # measurement of the same membership, writer profile and recipe.
+            if complete:
+                return estimate
+            if partial is None:
+                partial = estimate
+    return partial
 
 
 def _observed_container(store, package):

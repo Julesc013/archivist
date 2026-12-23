@@ -434,6 +434,26 @@ async function check(name, fn) {
         assert.match(h.node('dialog-error').textContent, /expired/);
         h.api.closeDialog(); assert.equal(posted(h, 'sample').length, 0);
     });
+    await check('Whole-package measurement is an explicit choice and shows one framed length', async () => {
+        const h = harness();
+        Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
+        h.respond(url => {
+            if (readAction(url) !== 'preflight_sample') return baseRead(url);
+            const args = readArgs(url);
+            assert.equal(args.whole, true);
+            return { operation:'sample', arguments:args, write_targets:[], approval:'full', files:100, read_bytes:65536, source:'/projects', experiments:[{codec:'gzip',level:6}], effect:'Read complete files' };
+        });
+        h.respondWork(() => ({whole:true, sample_bytes:65536, logical_bytes:65536, results:[{codec:'gzip',level:6,planned:true,forecast_encoded_bytes:16384}]}));
+        await h.node('sample-codec').onclick();
+        const mode = input(h,'Measurement','sample-panel');
+        assert.equal(mode.value,'sample');
+        mode.value='whole'; mode.listeners.change[0]();
+        await clickIn(h,'sample-panel','Review sample');
+        assert.equal(posted(h,'sample').length,0);
+        await submit(h);
+        assert.equal(posted(h,'sample')[0].args.whole,true);
+        assert.match(h.node('sample-results').textContent,/25.00% including archive framing/);
+    });
     await check('A trial result opens the editor without saving or reading originals twice', async () => {
         const h = harness();
         Object.assign(h.api.S, { plan: plan.id, package: fullPackage.id, packageRecord: fullPackage, packagePlan: plan.id });
