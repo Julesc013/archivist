@@ -251,6 +251,72 @@ class RamPlanTests(Fixture):
         self.assertEqual({p["id"] for p in other.call("plans")}, {first["project"], project})
         self.assertEqual(len(other.call("scans")), 1)
 
+    def test_continue_on_disk_offline_no_zip_or_rescan(self):
+        first = self.app.call("ram_plan", dict(self.request(), retain=True))
+        old = first["project"]
+        target = self.base / "Working copy"
+        move = dict(project=old, output=str(target))
+        stale = approved_arguments(self.app, "import", move)
+        self.source.rename(self.base / "unplugged")
+        with mock.patch.object(
+            inventory, "scan_filesystem", side_effect=AssertionError
+        ), mock.patch.object(
+            evidence, "export_workspace", side_effect=AssertionError
+        ), mock.patch.object(zipfile, "ZipFile", side_effect=AssertionError):
+            second = self.app.call("ram_plan", dict(project=old, policy=dict(group_depth=2)))
+            self.assert_problem("RAM_STALE", "import", stale)
+            self.assertFalse(target.exists())
+            move["project"] = second["project"]
+            self.assert_problem(
+                "IMPORT_INPUT",
+                "preflight_import",
+                dict(move, input=str(self.base / "unrelated.ap20")),
+            )
+            with self.app.trials.lock:
+                self.assert_problem("RAM_BUSY", "preflight_import", move)
+            receipt = approved_call(self.app, "import", move)
+        self.assertEqual(receipt["state"], "IMPORTED_UNBOUND")
+        self.assertEqual(receipt["project"], second["project"])
+        self.assertEqual(receipt["proposals"], 2)
+        self.assertEqual(self.app.call("ram_current"), second)
+        self.assertEqual(self.app.call("scans"), [])
+        self.assertFalse(list(self.base.glob("*.ap20")))
+        other = reviewed_app(target)
+        with Store(target) as disk:
+            self.assertTrue(
+                json.loads(disk.need("sources", first["scan"]["source_id"])["identity"])["unbound"]
+            )
+            for proposal in (first, second):
+                plan = proposal["plan"]
+                self.assertEqual(disk.need("plans", plan["id"])["fingerprint"], plan["fingerprint"])
+        self.assertEqual(len(other.call("plans")), 2)
+        self.assertEqual(
+            other.call("survey", dict(snapshot_id=first["scan"]["snapshot_id"], depth=1))["totals"][
+                "files"
+            ],
+            4,
+        )
+        self.assert_problem("WRITE_TARGET_EXISTS", "preflight_import", move)
+
+    def test_continue_on_disk_guards_and_interruption_keep_the_live_plan(self):
+        held = self.app.call("ram_plan", dict(self.request(), retain=True))
+        target = self.base / "copy"
+        move = dict(project=held["project"], output=str(target))
+        for root in self.source, self.workspace:
+            self.assert_problem(
+                "WRITE_TARGET_OVERLAP", "preflight_import", dict(move, output=str(root / "copy"))
+            )
+        self.assert_problem("IMPORT_INPUT", "preflight_import", dict(output=str(target)))
+        args = approved_arguments(self.app, "import", move)
+        self.assert_problem("APPROVAL", "import", dict(args, output=str(self.base / "other")))
+        with mock.patch.object(
+            evidence, "check_database", side_effect=Problem("CANCELLED", "test stop")
+        ):
+            self.assert_problem("CANCELLED", "import", args)
+        self.assertFalse(target.exists())
+        self.assertEqual(self.app.call("ram_current"), held)
+        self.assertEqual(approved_call(self.app, "import", move)["project"], held["project"])
+
     def test_shell_retains_replans_and_saves_only_with_explicit_target(self):
         args = self.request()
 
@@ -268,6 +334,9 @@ class RamPlanTests(Fixture):
         self.assertEqual(second["plan"]["policy"]["target_slack"], 15)
         report = invoke("survey", "--ram-project", second["project"], "--depth", "1")
         self.assertEqual(report["totals"]["files"], 4)
+        output = self.base / "shell-workspace"
+        invoke("import", "--ram-project", second["project"], "--output", str(output), "--yes")
+        self.assertEqual(len(reviewed_app(output).call("plans")), 2)
         dest = self.base / "shell.ap20"
         invoke("export", str(dest), "--ram-project", second["project"], "--yes")
         self.assertTrue(dest.is_file())

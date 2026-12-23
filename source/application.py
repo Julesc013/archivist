@@ -806,7 +806,10 @@ class Application:
             # Review the same host paths the journal will store. Keep the caller's
             # arguments unchanged and repeat path and identity checks on execution.
             a = jobs._freeze_paths(action, dict(a))
-            if action in ("preflight_export", "preflight_export_inventory") and "project" in a:
+            if (
+                action in ("preflight_export", "preflight_export_inventory", "preflight_import")
+                and "project" in a
+            ):
                 return write_policy.output_review(
                     s, action[10:], a, p, retained=self.trials.binding(a["project"])
                 )
@@ -1656,6 +1659,8 @@ class Application:
                 return self.trials.scan_save(s, a, p)
             return evidence.export_workspace(s, a["output"], p)
         if action == "import":
+            if "project" in a:
+                return self.trials.copy_to_workspace(s, a, p)
             return evidence.import_workspace(a["input"], a["output"], p)
         if action == "migrate":
             return evidence.migrate_legacy(s, a["input"], p)

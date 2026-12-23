@@ -281,7 +281,7 @@ _arguments(
     include_paths=False,
     limit=20,
 )
-_arguments("import", "input output", "input output")
+_arguments("import", "input project output", "output")
 _arguments("migrate", "input", "input")
 _arguments("build_resume", "build_id", "build_id")
 _arguments("rebind_build rebase_rebind", "build_id path", "build_id path")
@@ -1271,6 +1271,9 @@ def _effects(action, arguments):
     ):
         result.add("subprocess")  # conditional codec/parity work, not every invocation
     if base == "import":
+        if "project" in arguments:
+            result -= {"host_read_effects", "content_read", "metadata_read", "scratch_write"}
+            result.add("control_read")
         result.add("output_write")
     if base == "build_resume":
         result -= {
@@ -1689,6 +1692,13 @@ def _input_blockers(action, arguments):
         or arguments[key] is None
         or (key not in allow_empty and arguments[key] in ("", []))
     ]
+    if base == "import" and bool(arguments.get("input")) == bool(arguments.get("project")):
+        blockers.append(
+            {
+                "code": "MISSING_INPUT",
+                "message": "Choose either a saved project or the current temporary project.",
+            }
+        )
     # A fresh CLI process has no access to the desktop or shell's private connection.
     if (
         (base == "ram_current" and not arguments.get("recoveries"))

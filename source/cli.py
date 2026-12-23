@@ -913,8 +913,17 @@ def parser():
     )
     s.add_argument("--no-mix", dest="mix", action="store_false", default=argparse.SUPPRESS)
     s.add_argument("--yes", action="store_true")
-    s = sub.add_parser("import", help="Import a .ap20 bundle into a NEW unbound workspace")
-    s.add_argument("input")
+    s = sub.add_parser("import", help="Continue a saved or in-memory project in a new workspace")
+    scope = s.add_mutually_exclusive_group(required=True)
+    scope.add_argument(
+        "input", nargs="?", default=argparse.SUPPRESS, help="Archivist project file (.ap20)"
+    )
+    scope.add_argument(
+        "--ram-project",
+        dest="project",
+        default=argparse.SUPPRESS,
+        help="Copy an open project from this shell without a separate file or rescan",
+    )
     s.add_argument("--output", required=True)
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser(

@@ -86,7 +86,16 @@ def output_review(store, action, arguments, progress, *, retained=None):
         "ACTION",
         "Unknown output review",
     )
-    if action == "export":
+    if action == "import":
+        key = "project" if retained is not None else "input"
+        require(
+            set(arguments) == {key, "output"}
+            and isinstance(arguments[key], str)
+            and arguments[key],
+            "IMPORT_INPUT",
+            "Choose a project file or the current in-memory plan and a new workspace",
+        )
+    if action == "export" or (action == "import" and retained is not None):
         source_media.require_transfer_supported(store.root)
     require(
         isinstance(arguments.get("output"), str) and arguments["output"],
@@ -141,7 +150,12 @@ def output_review(store, action, arguments, progress, *, retained=None):
             "Review the current proposal",
         )
         value["memory_project"] = retained
-        if action == "export":
+        if action == "import":
+            value["effect"] = (
+                "Copy this in-memory scan and all proposals into a new workspace. "
+                "The original project stays open. Reconnect the source before building."
+            )
+        elif action == "export":
             require(
                 set(arguments) - {"no_disk_scratch"} == {"project", "output"},
                 "RAM_OPTIONS",

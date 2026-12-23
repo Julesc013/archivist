@@ -418,6 +418,21 @@ class Session:
                 response["checkpoint"] = deepcopy(self.latest["checkpoint"])
             return response
 
+    def copy_to_workspace(self, control, args, p):
+        """Keep the live proposal until the operator decides to close it."""
+        with self._locked():
+            self._check(args["project"])
+            root = self.store.need("sources", self.latest["scan"]["source_id"])["root"]
+            with p.sqlite(self.store.db):
+                receipt = evidence.import_workspace(
+                    None,
+                    args["output"],
+                    p,
+                    retained=self.store,
+                    protected_roots=(control.root, root),
+                )
+            return dict(receipt, project=args["project"], proposals=self.latest["proposals"])
+
     def summary(self, args, p):
         with self._locked():
             self._check(args["project"])

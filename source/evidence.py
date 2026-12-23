@@ -164,6 +164,26 @@ def _try_image(db):
         return None
 
 
+def _snapshot(db, dbpath, progress):
+    """Take one SQLite backup for a portable export or a new local workspace."""
+    progress.check()
+    target = sqlite3.connect(dbpath)
+    try:
+        configure_sqlite(target)
+        db.backup(
+            target,
+            pages=256,
+            progress=lambda status, left, total: progress.update(total - left, "SQLite snapshot"),
+        )
+        target.execute("PRAGMA journal_mode=DELETE")
+        target.close()
+    finally:
+        try:
+            target.close()
+        except sqlite3.Error:
+            pass
+
+
 @contextmanager
 def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
@@ -199,23 +219,7 @@ def _export_image(store, progress, memory_only=False):
         prefix=".ap20-export-", dir=recovery.scratch_directory()
     ) as td:
         dbpath = Path(td) / "workspace.sqlite"
-        target = sqlite3.connect(dbpath)
-        try:
-            configure_sqlite(target)
-            store.db.backup(
-                target,
-                pages=256,
-                progress=lambda status, left, total: progress.update(
-                    total - left, "SQLite snapshot"
-                ),
-            )
-            target.execute("PRAGMA journal_mode=DELETE")
-            target.close()
-        finally:
-            try:
-                target.close()
-            except sqlite3.Error:
-                pass
+        _snapshot(store.db, dbpath, progress)
         with dbpath.open("rb") as source:
             before = os.fstat(source.fileno())
             yield before.st_size, iter(lambda: source.read(1024**2), b""), "scratch"
@@ -315,12 +319,96 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     }
 
 
-def import_workspace(source, destination, progress, *, protected_roots=()):
-    source = no_links(Path(source))
+def _unpack_project(source, temp, progress):
+    with zipfile.ZipFile(source) as z:
+        require(
+            sorted(z.namelist()) == ["FORMAT.json", "workspace.sqlite"],
+            "BUNDLE_MEMBERS",
+            "Evidence bundle must contain exactly FORMAT.json and workspace.sqlite",
+        )
+        info = z.getinfo("FORMAT.json")
+        require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
+        m = json.loads(z.read(info))
+        require(
+            m.get("format") in tuple(f"AP20Workspace/{i}" for i in range(1, SCHEMA_VERSION + 1))
+            and m.get("database") == "workspace.sqlite",
+            "BUNDLE_VERSION",
+            "Unsupported evidence bundle",
+        )
+        require(
+            type(m.get("bytes")) is int and 0 < m["bytes"] <= MAX_DATABASE,
+            "BUNDLE_SIZE",
+            "Database exceeds the 16 GiB import safety limit",
+        )
+        require(
+            z.getinfo("workspace.sqlite").file_size == m["bytes"],
+            "BUNDLE_SIZE",
+            "Database length differs from descriptor",
+        )
+        require(
+            shutil.disk_usage(temp).free >= m["bytes"] + 32 * 1024 * 1024,
+            "IMPORT_SPACE",
+            "Insufficient space for the expanded workspace",
+        )
+        progress.phase("Import evidence", m["bytes"], "bytes")
+        h = hashlib.sha256()
+        n = 0
+        with z.open("workspace.sqlite") as inp, (temp / "workspace.sqlite").open("xb") as out:
+            while block := inp.read(1024 * 1024):
+                progress.check()
+                n += len(block)
+                require(
+                    n <= m["bytes"],
+                    "BUNDLE_SIZE",
+                    "Expanded database exceeds its declared size",
+                )
+                h.update(block)
+                out.write(block)
+                progress.advance(len(block))
+            out.flush()
+            os.fsync(out.fileno())
+        require(
+            n == m["bytes"] and h.hexdigest() == m.get("sha256"),
+            "BUNDLE_HASH",
+            "Evidence digest mismatch",
+        )
+    return m
+
+
+def _copy_project(store, temp, progress):
+    require(
+        store.root is None and not store.db.in_transaction,
+        "RAM_OPTIONS",
+        "Choose a completed in-memory project",
+    )
+    length = (
+        store.db.execute("PRAGMA page_size").fetchone()[0]
+        * store.db.execute("PRAGMA page_count").fetchone()[0]
+    )
+    require(
+        0 < length <= MAX_DATABASE and shutil.disk_usage(temp).free >= length + 32 * 1024**2,
+        "IMPORT_SPACE",
+        "Insufficient space for the new workspace",
+    )
+    target = temp / "workspace.sqlite"
+    progress.phase("Copy project", store.db.execute("PRAGMA page_count").fetchone()[0], "pages")
+    _snapshot(store.db, target, progress)
+    require(target.stat().st_size == length, "IMPORT_SIZE", "Incomplete workspace copy")
+    progress.phase("Check workspace copy", length, "bytes")
+    return {
+        "format": "AP20Workspace/" + str(SCHEMA_VERSION),
+        "workspace_schema": SCHEMA_VERSION,
+        "sha256": hash_file(target, progress),
+    }
+
+
+def import_workspace(source, destination, progress, *, protected_roots=(), retained=None):
+    require((retained is None) != (source is None), "IMPORT_INPUT", "Select exactly one project")
+    source = no_links(Path(source)) if retained is None else None
     destination = no_links(Path(destination), missing_ok=True)
     require(not destination.exists(), "IMPORT_EXISTS", "Import requires a NEW workspace directory")
     require(
-        not within(source, destination),
+        source is None or not within(source, destination),
         "IMPORT_OVERLAP",
         "Input is inside the proposed destination",
     )
@@ -334,58 +422,15 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
     temp = destination.with_name("." + destination.name + ".partial-" + uid("import"))
     temp.mkdir()
     try:
-        with zipfile.ZipFile(source) as z:
-            require(
-                sorted(z.namelist()) == ["FORMAT.json", "workspace.sqlite"],
-                "BUNDLE_MEMBERS",
-                "Evidence bundle must contain exactly FORMAT.json and workspace.sqlite",
-            )
-            info = z.getinfo("FORMAT.json")
-            require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
-            m = json.loads(z.read(info))
-            require(
-                m.get("format") in tuple(f"AP20Workspace/{i}" for i in range(1, SCHEMA_VERSION + 1))
-                and m.get("database") == "workspace.sqlite",
-                "BUNDLE_VERSION",
-                "Unsupported evidence bundle",
-            )
-            require(
-                type(m.get("bytes")) is int and 0 < m["bytes"] <= MAX_DATABASE,
-                "BUNDLE_SIZE",
-                "Database exceeds the 16 GiB import safety limit",
-            )
-            require(
-                z.getinfo("workspace.sqlite").file_size == m["bytes"],
-                "BUNDLE_SIZE",
-                "Database length differs from descriptor",
-            )
-            require(
-                shutil.disk_usage(destination.parent).free >= m["bytes"] + 32 * 1024 * 1024,
-                "IMPORT_SPACE",
-                "Insufficient space for the expanded workspace",
-            )
-            progress.phase("Import evidence", m["bytes"], "bytes")
-            h = hashlib.sha256()
-            n = 0
-            with z.open("workspace.sqlite") as inp, (temp / "workspace.sqlite").open("xb") as out:
-                while block := inp.read(1024 * 1024):
-                    progress.check()
-                    n += len(block)
-                    require(
-                        n <= m["bytes"],
-                        "BUNDLE_SIZE",
-                        "Expanded database exceeds its declared size",
-                    )
-                    h.update(block)
-                    out.write(block)
-                    progress.advance(len(block))
-                out.flush()
-                os.fsync(out.fileno())
-            require(
-                n == m["bytes"] and h.hexdigest() == m.get("sha256"),
-                "BUNDLE_HASH",
-                "Evidence digest mismatch",
-            )
+        m = (
+            _unpack_project(source, temp, progress)
+            if retained is None
+            else _copy_project(retained, temp, progress)
+        )
+        origin = (
+            {"source_sha256": hash_file(source)} if source is not None else {"source": "memory"}
+        )
+        progress.check()
         db = readonly(temp / "workspace.sqlite")
         try:
             check_database(db)
@@ -454,21 +499,22 @@ def import_workspace(source, destination, progress, *, protected_roots=()):
         atomic_json(
             temp / "IMPORT.json",
             {
-                "format": "AP20Import/1",
-                "source_sha256": hash_file(source),
+                "format": "AP20Import/1" if source is not None else "ArchivistWorkspaceCopy/1",
+                **origin,
                 "original_database_sha256": m["sha256"],
                 "created": now(),
                 "sources_require_binding": True,
                 "destinations_disabled": True,
             },
         )
+        progress.check()
         require(not destination.exists(), "IMPORT_EXISTS", "Import destination appeared")
         publish_new(temp, destination)
         fsync_dir(destination.parent)
         return {
             "workspace": str(destination),
             "state": "IMPORTED_UNBOUND",
-            "source_sha256": hash_file(source),
+            **origin,
             "contains_payload": False,
         }
     except BaseException:
