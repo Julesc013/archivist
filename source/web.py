@@ -344,7 +344,7 @@ def make_server(
                     # the job coordinator can serialize it with switch and quit.
                     if action == "ram_plan" and isinstance(args, dict):
                         require(
-                            "retain" not in args and "project" not in args,
+                            not {"retain", "project", "recover_job"}.intersection(args),
                             "RAM_OPTIONS",
                             "Submit retained RAM work as a job",
                         )

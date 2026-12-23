@@ -1,0 +1,286 @@
+"""Reopen an explicitly saved private project using local, completed job receipts.
+
+Only the compressed base contains a database. Later receipts contribute resolved
+planning settings, never commands, approvals, editable paths or SQLite statements.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import zipfile
+import zlib
+
+from . import evidence
+from .schema import SCHEMA_VERSION
+from .store import Store
+from .util import Problem, digest, no_links, require
+
+MAX_CHANGES = 64
+PAGE = 32
+# Bound both the number of history rows visited per page and the size of each
+# job result brought into Python. No file probes during discovery.
+_LOCAL = """SELECT rowid AS cursor,id,completed,action,result FROM jobs
+    WHERE state='COMPLETE' AND local_authority=1 AND action IN ('export','ram_plan')
+    AND length(CAST(result AS BLOB)) BETWEEN 1 AND 2097152"""
+_INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
+
+
+def record(value, progress, previous=None):
+    """Include a link in the existing job result. Never create a recovery file."""
+    value.pop("checkpoint", None)
+    value.pop("recovery_limit", None)
+    if not progress.job_id:
+        return
+    prior = previous.get("checkpoint") if previous else None
+    if previous and (not prior or prior["changes"] >= MAX_CHANGES):
+        if prior or previous.get("recovery_limit"):
+            value["recovery_limit"] = MAX_CHANGES
+        return
+    plan, scan = value["plan"], value["scan"]
+    mark = {
+        "job": progress.job_id,
+        "base": prior["base"] if prior else progress.job_id,
+        "changes": prior["changes"] + 1 if prior else 0,
+        "proposals": value["proposals"],
+        "snapshot": scan["snapshot_id"],
+        "inventory": scan["fingerprint"],
+        "plan": plan["id"],
+        "fingerprint": plan["fingerprint"],
+        "label": plan["label"],
+        "limit": value["limit_per_database"],
+        "queue": value["queue_bytes"],
+    }
+    if prior:
+        mark.update(previous=prior["job"], parent=digest(prior), policy=digest(plan["policy"]))
+    value["checkpoint"] = mark
+
+
+def _check(ok):
+    require(ok, "RAM_HISTORY", _INVALID)
+
+
+def _entry(row):
+    try:
+        _check(row is not None)
+        result = json.loads(row["result"])
+        mark = result["checkpoint"]
+        n = mark["changes"]
+        _check(
+            mark["job"] == row["id"]
+            and type(n) is int
+            and 0 <= n <= MAX_CHANGES
+            and type(mark["proposals"]) is int
+            and mark["proposals"] > n
+            and type(mark["limit"]) is int
+            and 1024**2 <= mark["limit"] <= 8 * 1024**3
+            and type(mark["queue"]) is int
+            and 1024 <= mark["queue"] <= 1024**3
+            and all(
+                isinstance(mark[k], str) and mark[k]
+                for k in ("base", "plan", "snapshot", "inventory", "fingerprint", "label")
+            )
+        )
+        if n:
+            plan = result["plan"]
+            _check(
+                row["action"] == "ram_plan"
+                and result["saved"] is False
+                and isinstance(mark["previous"], str)
+                and isinstance(mark["parent"], str)
+                and result["scan"]["snapshot_id"] == mark["snapshot"]
+                and result["scan"]["fingerprint"] == mark["inventory"]
+                and result["proposals"] == mark["proposals"]
+                and all(plan[k] == mark[k] for k in ("label", "fingerprint"))
+                and plan["id"] == mark["plan"]
+                and isinstance(plan["policy"], dict)
+                and digest(plan["policy"]) == mark["policy"]
+            )
+            return mark, plan["policy"]
+        receipt = result.get("export", result)
+        _check(
+            row["action"] == "export"
+            and mark["base"] == row["id"]
+            and receipt["readback"] is True
+            and receipt["contains_payload"] is False
+            and receipt["format"] == "AP20Workspace/" + str(SCHEMA_VERSION)
+            and type(receipt["database_bytes"]) is int
+            and 0 < receipt["database_bytes"] <= mark["limit"]
+            and type(receipt["bytes"]) is int
+            and receipt["bytes"] > 0
+            and all(
+                isinstance(receipt[k], str) and len(receipt[k]) == 64
+                for k in ("sha256", "database_sha256")
+            )
+            and Path(receipt["path"]).is_absolute()
+            and "\0" not in receipt["path"]
+        )
+        return mark, {k: v for k, v in receipt.items() if k != "checkpoint"}
+    except (TypeError, KeyError, ValueError, RecursionError) as exc:
+        raise Problem("RAM_HISTORY", _INVALID) from exc
+
+
+def discover(control, args):
+    before = args.get("before", 2**63 - 1)
+    if isinstance(before, str) and len(before) <= 19 and before.isascii() and before.isdecimal():
+        before = int(before)
+    require(
+        set(args) <= {"recoveries", "before"}
+        and args.get("recoveries") is True
+        and type(before) is int
+        and 0 < before < 2**63,
+        "RAM_OPTIONS",
+        "Choose a valid page of saved projects",
+    )
+    items = []
+    bases = {}
+    cursor = None
+    for i, row in enumerate(
+        control.db.execute(
+            _LOCAL + " AND rowid < ? ORDER BY rowid DESC LIMIT ?", (before, PAGE + 1)
+        )
+    ):
+        if i == PAGE:
+            break
+        cursor = str(row["cursor"])
+        try:
+            mark, data = _entry(row)
+            if mark["changes"]:
+                key = mark["base"]
+                if key not in bases:
+                    base, receipt = _entry(control.one(_LOCAL + " AND id=?", (key,)))
+                    _check(not base["changes"])
+                    bases[key] = (base, receipt)
+                base, data = bases[key]
+                _check(base["snapshot"] == mark["snapshot"])
+        except Problem:
+            continue
+        items.append(
+            dict(
+                job=mark["job"],
+                completed=row["completed"],
+                label=mark["label"],
+                changes=mark["changes"],
+                proposals=mark["proposals"],
+                base=mark["base"],
+                limit=mark["limit"],
+                path=data["path"],
+                database_bytes=data["database_bytes"],
+            )
+        )
+    else:
+        cursor = None
+    return dict(
+        recoveries=items,
+        before=cursor,
+        available=callable(getattr(sqlite3.Connection, "deserialize", None)),
+    )
+
+
+def history(control, job):
+    """Follow a single branch backwards and retain only settings and identities."""
+    _check(isinstance(job, str) and 1 <= len(job) <= 128)
+    changes = []
+    while True:
+        mark, data = _entry(control.one(_LOCAL + " AND id=?", (job,)))
+        if changes:
+            child = changes[-1][0]
+            _check(
+                digest(mark) == child["parent"]
+                and mark["changes"] + 1 == child["changes"]
+                and mark["proposals"] + 1 == child["proposals"]
+                and all(mark[k] == child[k] for k in ("base", "snapshot", "inventory"))
+            )
+        if not mark["changes"]:
+            return mark, data, list(reversed(changes))
+        _check(len(changes) < MAX_CHANGES)
+        changes.append((mark, data))
+        job = mark["previous"]
+
+
+def _verify(ok):
+    require(ok, "RAM_SAVE_CHANGED", "The compressed project differs from the checked local save.")
+
+
+def _read(stream, length, expected, progress, image=None):
+    h = hashlib.sha256()
+    for start in range(0, length, 1024**2):
+        progress.check()
+        size = min(length - start, 1024**2)
+        block = stream.read(size)
+        _verify(len(block) == size)
+        h.update(block)
+        if image is not None:
+            image[start : start + size] = block
+        progress.advance(size)
+    _verify(not stream.read(1) and h.hexdigest() == expected)
+
+
+def open_saved(receipt, limit, progress):
+    """Check both byte streams against local evidence before SQLite sees the image."""
+    length = receipt["database_bytes"]
+    require(
+        1024**2 <= limit <= 8 * 1024**3 and length <= limit,
+        "RAM_LIMIT",
+        "Allow at least the saved database size and at most 8 GiB per database.",
+        database_bytes=length,
+    )
+    require(
+        callable(getattr(sqlite3.Connection, "deserialize", None)),
+        "RAM_READER",
+        "This runtime cannot load a RAM image. Import the saved file into a new disk workspace.",
+    )
+    progress.check()
+    try:
+        path = no_links(Path(receipt["path"]))
+        info = path.lstat()
+        _verify(stat.S_ISREG(info.st_mode) and info.st_size == receipt["bytes"])
+        with path.open("rb") as stream:
+            _verify(os.path.samestat(info, os.fstat(stream.fileno())))
+            progress.phase("Verify saved project", info.st_size, "bytes")
+            _read(stream, info.st_size, receipt["sha256"], progress)
+            progress.phase("Load database into RAM", length, "bytes")
+            with zipfile.ZipFile(stream) as archive:
+                _verify(
+                    sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"]
+                    and archive.getinfo("workspace.sqlite").file_size == length
+                )
+                image = bytearray(length)
+                with archive.open("workspace.sqlite") as saved:
+                    _read(saved, length, receipt["database_sha256"], progress, image)
+            current = os.fstat(stream.fileno())
+            _verify(
+                info.st_size == current.st_size
+                and info.st_mtime_ns == current.st_mtime_ns
+                and os.path.samestat(info, no_links(path).lstat())
+            )
+        progress.check()
+        return Store.in_memory(limit, serialised=True, image=image)
+    except (MemoryError, OverflowError) as exc:
+        raise Problem(
+            "RAM_LIMIT",
+            "Insufficient room for the image and its SQLite copy. Free memory or import the saved project on disk.",
+        ) from exc
+    except (OSError, zipfile.BadZipFile, EOFError, zlib.error) as exc:
+        raise Problem(
+            "RAM_SAVE_READ",
+            "Could not read the checked project. Reconnect its storage or choose another save.",
+        ) from exc
+
+
+def validate(store, mark, progress):
+    progress.phase("Check saved project", None, "pages")
+    evidence.check_schema(store.db)
+    evidence.check_database(store.db)
+    _check(
+        store.one("SELECT COUNT(*) n FROM snapshots")["n"] == 1
+        and store.one("SELECT COUNT(*) n FROM plans")["n"] == mark["proposals"]
+        and store.one(
+            "SELECT 1 FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
+            (mark["plan"], mark["snapshot"]),
+        )
+    )

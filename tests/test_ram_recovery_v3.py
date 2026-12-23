@@ -1,0 +1,219 @@
+"""Crash recovery uses only local receipts and a separately checked compressed base."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import unittest
+from unittest import mock
+
+from approval_helpers import approved_arguments, approved_call, reviewed_app
+from test_core import Fixture
+from archivist import inventory, jobs, planning, ram_recovery, recovery
+from archivist.progress import Progress
+from archivist.util import Problem
+
+
+class Checkpoints(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.file("group/a.txt", b"example" * 2048)
+        self.file("group/nested/b.data", b"x" * 65536)
+        self.save = self.base / "saved.ap20"
+        self.journal = jobs.Journal(self.workspace)
+        self.request = dict(root=str(self.source), retain=True, output=str(self.save))
+
+    def tearDown(self):
+        self.app.trials.close()
+        super().tearDown()
+
+    def run_job(self, action, **args):
+        if action == "export":
+            args = approved_arguments(self.app, action, args)
+        row = self.journal.enqueue(self.app, action, args)
+        p = Progress()
+        p.job_id = row["id"]
+        attempt = self.journal.claim(p.job_id, "test")
+        result = self.app.call(action, args, p)
+        self.journal.finish(p.job_id, attempt, "COMPLETE", p.state(), result)
+        return result
+
+    def reopen(self):
+        self.app.trials.close()
+        self.app = reviewed_app(self.workspace)
+
+    def recover(self, value, **args):
+        return self.app.call(
+            "ram_plan", dict(retain=True, recover_job=value["checkpoint"]["job"], **args)
+        )
+
+    def test_only_explicit_local_saves_appear_and_discovery_never_opens_the_file(self):
+        preview = self.run_job("ram_plan", root=str(self.source), retain=True)
+        self.assertNotIn("checkpoint", preview)
+        self.assertEqual(self.app.call("ram_current", dict(recoveries=True))["recoveries"], [])
+        first = self.run_job("export", project=preview["project"], output=str(self.save))
+        second = self.run_job("ram_plan", project=preview["project"], policy=dict(group_depth=15))
+        self.save.rename(self.base / "absent")
+        self.reopen()
+        with mock.patch.object(
+            ram_recovery, "no_links", side_effect=AssertionError
+        ), mock.patch.object(ram_recovery, "PAGE", 1):
+            results = self.app.call("ram_current", dict(recoveries=True))
+            self.assertEqual(results["recoveries"][0]["job"], second["checkpoint"]["job"])
+            older = self.app.call("ram_current", dict(recoveries=True, before=results["before"]))
+            self.assertEqual(older["recoveries"][0]["path"], str(self.save))
+            self.assertEqual(older["recoveries"][0]["job"], first["checkpoint"]["job"])
+        self.assert_problem("RAM_OPTIONS", "ram_current", dict(recoveries=True, before=False))
+        self.assert_problem(
+            "RAM_OPTIONS", "ram_plan", dict(recover_job="x", retain=True, root=str(self.source))
+        )
+        self.assert_problem("RAM_OPTIONS", "ram_plan", dict(recover_job="x"))
+        self.assert_problem("RAM_HISTORY", "ram_plan", dict(recover_job="unknown", retain=True))
+        archive = self.base / "history.ap20"
+        clone = self.base / "copy"
+        approved_call(self.app, "export", dict(output=str(archive)))
+        approved_call(self.app, "import", dict(input=str(archive), output=str(clone)))
+        copied = reviewed_app(clone)
+        self.assertEqual(copied.call("ram_current", dict(recoveries=True))["recoveries"], [])
+        with self.assertRaises(Problem) as refused:
+            copied.call("ram_plan", dict(retain=True, recover_job=first["checkpoint"]["job"]))
+        self.assertEqual(refused.exception.code, "RAM_HISTORY")
+
+    def test_no_replacement_and_no_accidental_retention(self):
+        self.assert_problem("RAM_OPTIONS", "preflight_export", dict(self.request, retain=1))
+        approved = approved_arguments(self.app, "export", self.request)
+        self.assert_problem(
+            "APPROVAL", "export", {k: v for k, v in approved.items() if k != "retain"}
+        )
+        self.app.call("ram_plan", dict(root=str(self.source), retain=True))
+        self.assert_problem("RAM_ACTIVE", "export", approved)
+        self.assertFalse(self.save.exists())
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs SQLite deserialize")
+    def test_reopen_with_source_offline_and_replay_branched_changes(self):
+        first = self.run_job("export", **self.request)
+        second = self.run_job("ram_plan", project=first["project"], policy=dict(group_depth=2))
+        third = self.run_job(
+            "ram_plan",
+            project=second["project"],
+            policy=dict(codec="gzip", level=1),
+            label="Use gzip",
+        )
+        self.source.rename(self.base / "offline")
+        self.reopen()
+        with mock.patch.object(
+            inventory, "scan_filesystem", side_effect=AssertionError
+        ), mock.patch.object(recovery, "temporary_database", side_effect=AssertionError):
+            saved = self.recover(first)
+            self.assertTrue(saved["saved"])
+            self.assertNotEqual(saved["project"], first["project"])
+            self.assert_problem("RAM_STALE", "ram_discard", dict(project=first["project"]))
+            self.assert_problem(
+                "RAM_ACTIVE", "ram_plan", dict(retain=True, recover_job=first["checkpoint"]["job"])
+            )
+            self.reopen()
+            restored = self.recover(third)
+            self.assertFalse(restored["saved"])
+            self.assertEqual(restored["scan"], first["scan"])
+            self.assertEqual(restored["proposals"], 3)
+            self.assertEqual(restored["packages"], third["packages"])
+            self.assertEqual(restored["plan"]["label"], "Use gzip")
+            self.assertEqual(restored["plan"]["fingerprint"], third["plan"]["fingerprint"])
+            self.assertNotEqual(restored["plan"]["id"], third["plan"]["id"])
+            self.assertEqual(self.app.call("scans"), [])
+            self.assertEqual(self.app.call("plans"), [])
+            self.reopen()
+            earlier = self.recover(second)
+            fork = self.run_job("ram_plan", project=earlier["project"], policy=dict(group_depth=23))
+            self.reopen()
+            other = self.recover(fork, ram_budget=8 * 1024**2)
+            self.assertEqual(other["proposals"], 3)
+            self.assertEqual(other["plan"]["policy"]["group_depth"], 23)
+            self.assertEqual(other["limit_per_database"], 8 * 1024**2)
+            output = self.base / "fork.ap20"
+            anchor = self.run_job("export", project=other["project"], output=str(output))
+            self.assertEqual(anchor["checkpoint"]["changes"], 0)
+            self.reopen()
+            self.save.unlink()
+            result = self.recover(anchor)
+            self.assertEqual(result["plan"]["fingerprint"], fork["plan"]["fingerprint"])
+            self.assertEqual(result["proposals"], 3)
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs SQLite deserialize")
+    def test_missing_changed_partial_and_cancelled_work_leave_an_empty_session(self):
+        first = self.run_job("export", **self.request)
+        second = self.run_job("ram_plan", project=first["project"], policy=dict(group_depth=8))
+        self.reopen()
+        params = dict(retain=True, recover_job=second["checkpoint"]["job"])
+        data = self.save.read_bytes()
+        self.save.unlink()
+        self.assert_problem("MISSING_PATH", "ram_plan", params)
+        self.save.write_bytes(data[:-1])
+        self.assert_problem("RAM_SAVE_CHANGED", "ram_plan", params)
+        self.save.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        self.assert_problem("RAM_SAVE_CHANGED", "ram_plan", params)
+        self.save.write_bytes(data)
+        self.assert_problem("RAM_LIMIT", "ram_plan", dict(params, ram_budget=1024))
+        with mock.patch.object(ram_recovery, "bytearray", side_effect=MemoryError(), create=True):
+            self.assert_problem("RAM_LIMIT", "ram_plan", params)
+        p = Progress()
+        original = planning.create_plan
+
+        def late_stop(*args, **kwargs):
+            plan = original(*args, **kwargs)
+            p.cancelled.set()
+            return plan
+
+        with mock.patch.object(planning, "create_plan", side_effect=late_stop), self.assertRaises(
+            Problem
+        ) as stopped:
+            self.app.call("ram_plan", params, p)
+        self.assertEqual(stopped.exception.code, "CANCELLED")
+        self.assertFalse(self.app.call("ram_current")["retained"])
+        with self.journal.connection() as store:
+            store.db.execute(
+                "UPDATE jobs SET state='INTERRUPTED' WHERE id=?", (first["checkpoint"]["job"],)
+            )
+            store.commit()
+        self.assert_problem("RAM_HISTORY", "ram_plan", params)
+        self.assertFalse(self.app.call("ram_current")["retained"])
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs SQLite deserialize")
+    def test_history_cannot_run_commands_or_silently_accept_different_decisions(self):
+        first = self.run_job("export", **self.request)
+        second = self.run_job("ram_plan", project=first["project"], policy=dict(group_depth=12))
+        self.reopen()
+        params = dict(retain=True, recover_job=second["checkpoint"]["job"])
+
+        def change(value):
+            with self.journal.connection() as store:
+                store.db.execute(
+                    "UPDATE jobs SET result=?,arguments=? WHERE id=?",
+                    (
+                        json.dumps(value),
+                        '{"root":"do-not-read","approval":"fake"}',
+                        params["recover_job"],
+                    ),
+                )
+                store.commit()
+
+        change(second)
+        self.assertEqual(self.recover(second)["proposals"], 2)
+        self.reopen()
+        change(
+            dict(
+                second, checkpoint=dict(second["checkpoint"], previous=second["checkpoint"]["job"])
+            )
+        )
+        self.assert_problem("RAM_HISTORY", "ram_plan", params)
+        change(dict(second, plan=dict(second["plan"], policy={})))
+        self.assert_problem("RAM_HISTORY", "ram_plan", params)
+        change(
+            dict(
+                second,
+                plan=dict(second["plan"], fingerprint="bad"),
+                checkpoint=dict(second["checkpoint"], fingerprint="bad"),
+            )
+        )
+        self.assert_problem("RAM_REPLAY", "ram_plan", params)
+        self.assertFalse(self.app.call("ram_current")["retained"])

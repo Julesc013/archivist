@@ -110,7 +110,7 @@ class Store:
     memory_limit = None
 
     @classmethod
-    def in_memory(cls, limit, *, serialised=False):
+    def in_memory(cls, limit, *, serialised=False, image=None):
         """Private project for one exact planning run. Never acquire a disk role."""
         require_runtime()
         require(
@@ -122,7 +122,22 @@ class Store:
         store.root = None
         store.memory_limit = limit
         store.db = sqlite3.connect(":memory:", check_same_thread=not serialised)
-        store._configure(True, False, 0)
+        if image is not None:
+            try:
+                require(
+                    len(image) <= limit, "RAM_LIMIT", "The saved database exceeds the RAM allowance"
+                )
+                load = getattr(store.db, "deserialize", None)
+                require(
+                    callable(load),
+                    "RAM_READER",
+                    "This SQLite runtime cannot reopen a project in memory. Import the saved file into a new disk workspace.",
+                )
+                load(image)
+            except BaseException:
+                store.close()
+                raise
+        store._configure(image is None, False, 0)
         return store
 
     def _bound_memory(self, db):

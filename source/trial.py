@@ -5,13 +5,14 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from pathlib import Path
+import json
 import threading
 import sqlite3
 
-from . import evidence, inventory, planning, survey
+from . import evidence, inventory, planning, ram_recovery, survey
 from .store import Store
 from .survey import DEFAULT_QUEUE, HEAD_BYTES
-from .util import Problem, canonical, disjoint, no_links, require, root_identity
+from .util import Problem, canonical, disjoint, no_links, require, root_identity, uid
 
 DEFAULT_LIMIT = 256 * 1024**2
 
@@ -85,8 +86,8 @@ def preview(store, plan, policy):
     }
 
 
-def _plan(store, args, scan, queue, policy, progress):
-    plan = planning.create_plan(
+def _proposal(store, args, scan, policy, progress):
+    return planning.create_plan(
         store,
         [scan["snapshot_id"]],
         progress,
@@ -94,7 +95,14 @@ def _plan(store, args, scan, queue, policy, progress):
         policy=policy.record(),
         commit=False,
     )
-    result = {
+
+
+def _plan(store, args, scan, queue, policy, progress):
+    return _result(store, scan, _proposal(store, args, scan, policy, progress), queue, policy)
+
+
+def _result(store, scan, plan, queue, policy):
+    return {
         "format": "ArchivistTrial/1",
         "scope": "One exact in-memory scan and plan. Only a saved project can be reopened.",
         "scan": scan,
@@ -108,7 +116,6 @@ def _plan(store, args, scan, queue, policy, progress):
         "payload_bytes_read": 0,
         **preview(store, plan, policy),
     }
-    return result
 
 
 @contextmanager
@@ -171,7 +178,7 @@ def run(control, args, progress, *, output=None, checked_source=None, retain=Non
                 )
                 result["saved"] = True
         if retain is not None:
-            result = retain.install(store, result)
+            result = retain.install(store, result, progress)
             lifetime.pop_all()
         return result
 
@@ -210,8 +217,13 @@ class Session:
         )
         return value
 
-    def install(self, store, result):
+    def install(self, store, result, progress):
         value = self.describe(store, result)
+        if value.get("recovered"):
+            # Even the unchanged base must reject buttons/approvals in an old tab.
+            value["project"] = uid("ram")
+        elif value["saved"]:
+            ram_recovery.record(value, progress)
         self.latest = deepcopy(value)
         self.store = store
         return value
@@ -235,8 +247,76 @@ class Session:
         with self._locked():
             return deepcopy(self.latest) if self.latest is not None else {"retained": False}
 
+    def _empty(self):
+        require(
+            self.store is None,
+            "RAM_ACTIVE",
+            "Close the current RAM project before starting another one",
+        )
+
+    def scan_save(self, control, args, p):
+        options = {
+            k: v for k, v in args.items() if k not in ("output", "_checked_source", "retain")
+        }
+        save = dict(output=args["output"], checked_source=args["_checked_source"])
+        if "retain" not in args:
+            return run(control, options, p, **save)
+        with self._locked():
+            self._empty()
+            return run(control, options, p, retain=self, **save)
+
+    def _recover(self, control, args, p):
+        require(
+            set(args) <= {"recover_job", "retain", "ram_budget"}
+            and type(args.get("ram_budget", DEFAULT_LIMIT)) is int,
+            "RAM_OPTIONS",
+            "Select one recorded job and an optional RAM allowance",
+        )
+        base, receipt, changes = ram_recovery.history(control, args["recover_job"])
+        tip = changes[-1][0] if changes else base
+        limit = args.get("ram_budget", tip["limit"])
+        with _capacity(limit), ExitStack() as lifetime:
+            store = lifetime.enter_context(ram_recovery.open_saved(receipt, limit, p))
+            with p.sqlite(store.db):
+                ram_recovery.validate(store, base, p)
+                scan = inventory.scan_receipt(store.need("snapshots", base["snapshot"]))
+                row, policy, counts = planning.validate_plan(store, base["plan"], p)
+                require(
+                    scan["fingerprint"] == base["inventory"]
+                    and row["fingerprint"] == base["fingerprint"]
+                    and row["label"] == base["label"]
+                    and json.loads(row["counts"]) == counts,
+                    "RAM_HISTORY",
+                    "Saved inventory or plan differs from the recovery record",
+                )
+                plan = dict(
+                    row,
+                    policy=policy.record(),
+                    counts=counts,
+                    provenance=json.loads(row["provenance"]),
+                )
+                # Build in an unpublished connection. A failed or cancelled step
+                # drops the entire candidate, including earlier replayed proposals.
+                for mark, settings in changes:
+                    p.check()
+                    policy = planning.resolve_policy(settings)
+                    with store.db:
+                        plan = _proposal(store, mark, scan, policy, p)
+                        require(
+                            plan["fingerprint"] == mark["fingerprint"],
+                            "RAM_REPLAY",
+                            "The planner could not reproduce a recorded proposal. Open an earlier save.",
+                            job=mark["job"],
+                        )
+                result = _result(store, scan, plan, tip["queue"], policy)
+                result.update(saved=not changes, export=receipt, checkpoint=tip, recovered=True)
+                p.check()
+            value = self.install(store, result, p)
+            lifetime.pop_all()
+            return value
+
     def plan(self, control, args, p):
-        if "project" not in args and "retain" not in args:
+        if not {"project", "retain", "recover_job"}.intersection(args):
             return run(control, args, p)
         with self._locked():
             if "project" in args:
@@ -266,16 +346,15 @@ class Session:
                             p,
                         )
                         retained = self.describe(self.store, result)
+                        ram_recovery.record(retained, p, self.latest)
                         response = deepcopy(retained)
                         p.check()
                     self.latest = retained
                     return response
-            require(args["retain"] is True, "RAM_OPTIONS", "Request retention explicitly")
-            require(
-                self.store is None,
-                "RAM_ACTIVE",
-                "Close the current RAM project before starting another one",
-            )
+            require(args.get("retain") is True, "RAM_OPTIONS", "Request retention explicitly")
+            self._empty()
+            if "recover_job" in args:
+                return self._recover(control, args, p)
             return run(control, {k: v for k, v in args.items() if k != "retain"}, p, retain=self)
 
     def binding(self, project):
@@ -302,8 +381,13 @@ class Session:
                     control_root=control.root,
                     memory_only=args.get("no_disk_scratch", False),
                 )
+            self.latest.pop("recovered", None)
             self.latest.update(saved=True, export=result)
-            return {**result, "project": args["project"], "proposals": self.latest["proposals"]}
+            ram_recovery.record(self.latest, p)
+            response = {**result, "project": args["project"], "proposals": self.latest["proposals"]}
+            if "checkpoint" in self.latest:
+                response["checkpoint"] = deepcopy(self.latest["checkpoint"])
+            return response
 
     def summary(self, args, p):
         with self._locked():

@@ -175,8 +175,18 @@ def output_review(store, action, arguments, progress, *, retained=None):
         from . import trial
         from .util import root_identity
 
+        require(
+            "retain" not in arguments or arguments["retain"] is True,
+            "RAM_OPTIONS",
+            "Request retention explicitly",
+        )
         root, limit, queue, policy = trial.options(
-            store, {k: v for k, v in arguments.items() if k not in ("output", "no_disk_scratch")}
+            store,
+            {
+                k: v
+                for k, v in arguments.items()
+                if k not in ("output", "no_disk_scratch", "retain")
+            },
         )
         value.update(
             source_identity=root_identity(root),
@@ -187,6 +197,8 @@ def output_review(store, action, arguments, progress, *, retained=None):
             if memory_only
             else "Scan live metadata and save just this RAM scan and plan in a new compressed project. A temporary database may be needed on approved scratch storage. The control project keeps job history.",
         )
+        if arguments.get("retain"):
+            value["effect"] += " Keep the project open in RAM after saving."
     elif action == "export":
         require(set(arguments) == {"output"}, "RAM_OPTIONS", "Supply a root for a RAM project")
     if action == "export_inventory":

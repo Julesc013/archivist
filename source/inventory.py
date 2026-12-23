@@ -11,6 +11,7 @@ from itertools import chain, groupby, islice
 from operator import itemgetter
 import datetime as dt
 import hashlib
+import json
 import ntpath
 import os
 import re
@@ -583,16 +584,20 @@ class InventoryBuilder:
             (state, now(), fingerprint, canonical(counts).decode(), self.id),
         )
         self.s.commit()
-        return {
-            "snapshot_id": self.id,
-            "source_id": self.sid,
-            "state": state,
-            "backend": self.s.need("snapshots", self.id)["backend"],
-            "fingerprint": fingerprint,
-            "counts": counts,
-            "consistency": "Live observations; not a filesystem snapshot",
-            "preservation": "logical-files-v1; ACL/ADS/EFS/link topology and sparse allocation not preserved",
-        }
+        return scan_receipt(self.s.need("snapshots", self.id))
+
+
+def scan_receipt(row):
+    return {
+        "snapshot_id": row["id"],
+        "source_id": row["source_id"],
+        "state": row["state"],
+        "backend": row["backend"],
+        "fingerprint": row["fingerprint"],
+        "counts": json.loads(row["counts"]),
+        "consistency": "Live observations; not a filesystem snapshot",
+        "preservation": "logical-files-v1; ACL/ADS/EFS/link topology and sparse allocation not preserved",
+    }
 
 
 def entry_stat(entry):

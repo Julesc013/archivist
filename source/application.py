@@ -756,6 +756,10 @@ class Application:
         if action == "ram_plan":
             return self.trials.plan(s, a, p)
         if action == "ram_current":
+            if "recoveries" in a:
+                from . import ram_recovery
+
+                return ram_recovery.discover(s, a)
             require(not a, "RAM_OPTIONS", "No arguments are needed")
             return self.trials.current()
         if action == "survey":
@@ -1643,13 +1647,7 @@ class Application:
             if "project" in a:
                 return self.trials.save(s, a, p)
             if "root" in a:
-                return trial.run(
-                    s,
-                    {k: v for k, v in a.items() if k not in ("output", "_checked_source")},
-                    p,
-                    output=a["output"],
-                    checked_source=a["_checked_source"],
-                )
+                return self.trials.scan_save(s, a, p)
             return evidence.export_workspace(s, a["output"], p)
         if action == "import":
             return evidence.import_workspace(a["input"], a["output"], p)

@@ -56,17 +56,21 @@ def readonly(path):
     try:
         db.row_factory = sqlite3.Row
         configure_sqlite(db, read_only=True)
-        require(
-            not db.execute(
-                "SELECT name FROM sqlite_master WHERE type IN ('view','trigger') OR UPPER(sql) LIKE 'CREATE VIRTUAL%'"
-            ).fetchone(),
-            "SQL_SCHEMA",
-            "Executable/virtual schema objects are not accepted",
-        )
+        check_schema(db)
     except BaseException:
         db.close()
         raise
     return db
+
+
+def check_schema(db):
+    require(
+        not db.execute(
+            "SELECT name FROM sqlite_master WHERE type IN ('view','trigger') OR UPPER(sql) LIKE 'CREATE VIRTUAL%'"
+        ).fetchone(),
+        "SQL_SCHEMA",
+        "Executable/virtual schema objects are not accepted",
+    )
 
 
 def check_database(db):
@@ -287,6 +291,7 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
         "readback": True,
         "database_image": image_storage,
         "database_bytes": length,
+        "database_sha256": digest,
         "format": "AP20Workspace/" + str(SCHEMA_VERSION),
         "contains_payload": False,
     }
