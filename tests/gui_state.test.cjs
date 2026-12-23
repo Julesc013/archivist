@@ -282,6 +282,26 @@ async function check(name, fn) {
         assert.equal(body.arguments.root, '/offline/source'); assert.equal(body.arguments.label, 'Originals'); assert.equal(body.arguments.hash_files, false); assert.equal(body.arguments.cross_mounts, false); assert.equal(body.arguments.timeout, 1800); assert.equal(body.arguments.backend, 'filesystem');
         assert.equal(posted(h, 'scan').length, 0); assert.equal(h.requests.filter(item => item.url.includes('storage_inspect')).length, 0);
     });
+    await check('Changing storage preserves the path and disk choices while switching the exact reviewed action', async () => {
+        const h = harness(); h.api.newScan();
+        const root = input(h, 'Source directory'), storage = input(h, 'Keep scan in');
+        const hash = descendants(h.node('dialog-body'), 'INPUT').find(node => node.title && node.title.includes('recorded content hash'));
+        root.value = '/originals'; hash.checked = true;
+        for (const value of ['memory', 'disk', 'memory', 'disk']) {
+            storage.value = value; storage.listeners.change[0]();
+            const action = value === 'disk' ? 'scan' : 'ram_plan';
+            h.respond(() => explanation(action));
+            await h.node('dialog-operation-details').onclick();
+            const body = JSON.parse(h.requests[h.requests.length - 1].options.body);
+            assert.equal(body.action, action);
+            assert.equal(body.arguments.root, root.value);
+            assert.equal(body.arguments.hash_files, value === 'disk' ? true : undefined);
+            assert.equal(body.arguments.retain, value === 'memory' ? true : undefined);
+            h.node('dialog-cancel').onclick();
+        }
+        assert(hash.checked);
+        assert.equal(posted(h, 'scan').length + posted(h, 'ram_plan').length, 0);
+    });
     await check('Task inspector keeps input nodes visible, blocks submit, stales edited commands, and returns to same draft', async () => {
         const h = harness(); h.respond(() => explanation('scan')); h.api.newScan();
         const root = input(h, 'Source directory'); root.value = '/chosen';
@@ -771,8 +791,8 @@ async function check(name, fn) {
         await h.api.polling();
         assert.equal(h.requests[0].options.headers['X-AP20-Desktop'], '1');
         assert.equal(h.node('ram-project').textContent, 'RAM · Unsaved');
-        assert.equal(h.node('trial-source').textContent, 'Open RAM plan…');
-        assert(h.node('ram-hint').textContent.includes('2 proposals'));
+        assert(!h.node('plan-open-ram').hidden);
+        assert(h.node('plan-next').textContent.includes('continue on disk'));
         await h.api.fileAction('quit');
         assert.equal(h.node('dialog-submit').textContent, 'Open RAM project');
         h.api.closeDialog();
@@ -786,7 +806,7 @@ async function check(name, fn) {
         ram = { state: 'empty' };
         await h.api.polling();
         assert(h.node('ram-project').hidden);
-        assert.equal(h.node('trial-source').textContent, 'Plan in RAM…');
+        assert(h.node('plan-open-ram').hidden);
         assert.equal(h.requests.length, 4);
         assert(h.requests.every(r => !r.options.method));
     });
@@ -799,10 +819,10 @@ async function check(name, fn) {
         });
         await h.api.polling();
         connected = false; await h.api.polling();
-        for (const key of ['ram-project', 'trial-source', 'plan-open-ram']) assert(h.node(key).disabled);
-        assert(h.node('ram-hint').textContent.includes('Reconnect'));
+        for (const key of ['ram-project', 'plan-open-ram']) assert(h.node(key).disabled);
+        assert(h.node('plan-next').textContent.includes('Reconnect'));
         connected = true; await h.api.polling();
-        for (const key of ['ram-project', 'trial-source', 'plan-open-ram']) assert(!h.node(key).disabled);
+        for (const key of ['ram-project', 'plan-open-ram']) assert(!h.node(key).disabled);
         assert.equal(h.node('ram-project').textContent, 'RAM · Unsaved');
         assert.equal(h.requests.length, 3);
     });
@@ -831,10 +851,14 @@ async function check(name, fn) {
     await check('RAM export requires an explicit target and returning to keep ignores a stale output field', async () => {
         const h = harness();
         h.respond(url => readAction(url) === 'ram_current' ? {retained: false} : baseRead(url));
-        await h.node('trial-source').onclick();
+        await h.node('new-scan').onclick();
+        const storage = input(h, 'Keep scan in');
+        assert.equal(storage.value, 'disk');
+        storage.value = 'memory'; storage.listeners.change[0]();
+        assert.equal(h.node('dialog-submit').textContent, 'Scan and plan');
         const choice = input(h, 'After planning'), output = input(h, 'New project file');
         assert.equal(choice.value, 'keep'); assert(output.disabled);
-        input(h, 'Folder to plan').value = '/originals';
+        input(h, 'Source directory').value = '/originals';
         choice.value = 'save'; choice.listeners.change[0]();
         assert(!output.disabled);
         await submit(h);
@@ -879,7 +903,7 @@ async function check(name, fn) {
         await h.api.fileAction('recover-ram');
         assert(h.node('dialog-submit').hidden);
         await clickIn(h, 'dialog-body', 'Import saved copy…');
-        assert.equal(input(h, 'Input .ap20 evidence file').value, '/copy.ap20');
+        assert.equal(input(h, 'Project file').value, '/copy.ap20');
         assert.equal(posted(h, 'import').length, 0);
         assert.equal(posted(h, 'ram_plan').length, 0);
     });
@@ -888,15 +912,19 @@ async function check(name, fn) {
         let release;
         h.respond(url => readAction(url) === 'ram_current' ? {retained: false} : baseRead(url));
         h.respondWork(() => new Promise(resolve => { release = resolve; }));
-        await h.node('trial-source').onclick();
-        input(h, 'Folder to plan').value = '/originals';
+        await h.node('new-scan').onclick();
+        const storage = input(h, 'Keep scan in');
+        assert.equal(storage.value, 'disk');
+        storage.value = 'memory'; storage.listeners.change[0]();
+        assert.equal(h.node('dialog-submit').textContent, 'Scan and plan');
+        input(h, 'Source directory').value = '/originals';
         const pending = submit(h);
         await new Promise(resolve => setImmediate(resolve));
         await h.api.fileAction('import');
         input(h, 'New workspace directory').value = '/next';
         release({ retained: true, project: 'plan-1' });
         await pending;
-        assert.equal(h.node('dialog-title').textContent, 'Import portable evidence');
+        assert.equal(h.node('dialog-title').textContent, 'Open project copy');
         assert.equal(input(h, 'New workspace directory').value, '/next');
         assert(h.node('task-drafts').hidden);
         assert.equal(posted(h, 'ram_plan').length, 1);
@@ -2366,9 +2394,9 @@ async function check(name, fn) {
     });
     await check('Workspace import result remains in its request with no implicit workspace activation', async () => {
         const h=harness(); h.respond(baseRead); h.respondWork((action,args)=>action==='preflight_import'?{approval:'import-current',write_targets:[]}:{workspace:args.output,state:'IMPORTED'});
-        await h.api.fileAction('import'); input(h,'Input .ap20 evidence file').value='/safe/old.ap20'; input(h,'New workspace directory').value='/safe/imported';
+        await h.api.fileAction('import'); input(h,'Project file').value='/safe/old.ap20'; input(h,'New workspace directory').value='/safe/imported';
         await submit(h); assert.equal(posted(h,'import').length,0); await submit(h);
-        assert.equal(posted(h,'import').length,1); assert.equal(h.node('dialog-title').textContent,'Import portable evidence');
+        assert.equal(posted(h,'import').length,1); assert.equal(h.node('dialog-title').textContent,'Open project copy');
         assert.equal(input(h,'New workspace directory').value,'/safe/imported'); assert(h.node('workspace-import-receipt').textContent.includes('/safe/imported'));
         assert.equal(h.requests.filter(r=>r.url==='/api/workspace').length,0);
     });

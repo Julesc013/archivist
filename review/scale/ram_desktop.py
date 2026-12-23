@@ -60,8 +60,20 @@ with tempfile.TemporaryDirectory() as td:
                     expect(page.locator("#connection-state")).to_be_visible()
                     if width == 390:
                         page.screenshot(path=work / "home-narrow.png")
-                page.locator("#survey-source").click()
-                page.get_by_label("Folder to survey", exact=True).fill(str(root))
+
+                def temporary():
+                    page.locator("#new-scan").click()
+                    page.get_by_label("Source directory", exact=True).fill(str(root))
+                    page.get_by_label("Keep scan in", exact=True).select_option("memory")
+                    expect(page.locator("#dialog-submit")).to_have_text("Scan and plan")
+
+                page.locator("#new-scan").click()
+                page.get_by_label("Source directory", exact=True).fill(str(root))
+                page.screenshot(path=work / "scan.png")
+                page.get_by_role("button", name="Folder sizes only…").click()
+                expect(page.get_by_label("Folder to summarise", exact=True)).to_have_value(
+                    str(root)
+                )
                 page.get_by_label("Count bytes by file family and size", exact=True).uncheck()
                 report = base / "tree.jsonl.gz"
                 page.get_by_label("New summary file (optional)", exact=True).fill(str(report))
@@ -70,7 +82,7 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#dialog-body")).to_contain_text(report.name)
                 assert not report.exists()
                 page.locator("#dialog-submit").click()
-                expect(page.locator("#dialog-title")).to_have_text("Survey results")
+                expect(page.locator("#dialog-title")).to_have_text("Folder summary")
                 expect(page.locator("#dialog-body")).to_contain_text("4 files")
                 with gzip.open(report, "rt") as stream:
                     rows = [json.loads(line) for line in stream]
@@ -78,8 +90,10 @@ with tempfile.TemporaryDirectory() as td:
                 page.screenshot(path=work / "depth-report.png")
                 print("survey PASS")
                 page.locator("#dialog-close").click()
-                page.locator("#trial-source").click()
-                page.get_by_label("Folder to plan", exact=True).fill(str(root))
+                page.get_by_role("button", name="Resume Scan source").click()
+                expect(page.get_by_label("Source directory", exact=True)).to_have_value(str(root))
+                page.get_by_label("Keep scan in", exact=True).select_option("memory")
+                page.get_by_text("Archive settings", exact=True).click()
                 expect(page.get_by_label("After planning", exact=True)).to_have_value("keep")
                 expect(page.get_by_label("New project file", exact=True)).to_be_hidden()
                 page.get_by_label("Prefer grouping at depth", exact=True).fill("16")
@@ -97,7 +111,7 @@ with tempfile.TemporaryDirectory() as td:
                 expect(status).to_be_disabled()
                 expect(page.locator("#ram-actions")).to_be_hidden()
                 expect(page.locator("#ram-changed")).to_contain_text("Reconnect")
-                expect(page.locator("#trial-source")).to_be_disabled()
+                expect(page.locator("#plan-open-ram")).to_be_disabled()
                 page.context.set_offline(False)
                 expect(page.locator("#ram-actions")).to_be_visible()
                 expect(status).to_be_enabled()
@@ -127,9 +141,14 @@ with tempfile.TemporaryDirectory() as td:
                 page.get_by_label("Prefer grouping at depth", exact=True).fill("4")
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-body")).to_contain_text("2 proposal")
-                page.get_by_role("button", name="Survey RAM scan…").click()
+                page.get_by_text("Size, time and tape estimates", exact=True).click()
+                expect(page.locator("#ram-summary .forecast-panel")).to_contain_text(
+                    "Estimates from Linux"
+                )
+                page.screenshot(path=work / "forecast.png")
+                page.get_by_role("button", name="Folder summary…").click()
                 page.locator("#dialog-submit").click()
-                expect(page.locator("#dialog-title")).to_have_text("Survey results")
+                expect(page.locator("#dialog-title")).to_have_text("Folder summary")
                 expect(page.locator("#dialog-body")).to_contain_text("4 files")
                 page.locator("#dialog-close").click()
                 status.click()
@@ -150,10 +169,8 @@ with tempfile.TemporaryDirectory() as td:
                 assert (base / "saved.ap20").is_file()
                 expect(status).to_have_text("RAM · Copy saved")
                 page.screenshot(path=work / "ram-saved.png")
-                page.get_by_role("button", name="Import copy…").click()
-                expect(page.get_by_label("Input .ap20 evidence file", exact=True)).to_have_value(
-                    str(base / "saved.ap20")
-                )
+                page.get_by_role("button", name="Continue on disk…").click()
+                expect(page.get_by_label("Project file", exact=True)).to_have_count(0)
                 page.keyboard.press("Escape")
                 # A second tab changes the project. Neither the previous save
                 # nor its discard button can describe this new proposal.
@@ -185,8 +202,8 @@ with tempfile.TemporaryDirectory() as td:
                 (base / "offline").rename(root)
                 page.locator("[data-view=sources]").click()
                 for mode in ("preview", "save"):
-                    page.locator("#trial-source").click()
-                    page.get_by_label("Folder to plan", exact=True).fill(str(root))
+                    temporary()
+                    page.get_by_text("Memory and save options", exact=True).click()
                     page.get_by_label("After planning", exact=True).select_option(mode)
                     if mode == "save":
                         direct = base / "direct.ap20"
@@ -205,22 +222,16 @@ with tempfile.TemporaryDirectory() as td:
                     if mode == "save":
                         assert direct.exists()
                     page.keyboard.press("Escape")
-                page.locator("#trial-source").click()
-                page.get_by_label("Folder to plan", exact=True).fill(str(root))
+                temporary()
                 page.locator("#dialog-submit").click()
-                page.get_by_role("button", name="Save project…").click()
-                page.get_by_label("New RAM project file", exact=True).fill(
-                    str(base / "switch.ap20")
-                )
-                page.locator("#dialog-submit").click()
-                expect(page.locator("#dialog-title")).to_have_text("Review RAM project save")
-                page.locator("#dialog-submit").click()
-                page.get_by_role("button", name="Import copy…").click()
+                page.get_by_role("button", name="Continue on disk…").click()
+                root.rename(base / "offline")
                 destination = base / "Opened project"
                 page.get_by_label("New workspace directory", exact=True).fill(str(destination))
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text("Review workspace import")
                 assert not destination.exists()
+                page.screenshot(path=work / "continued-review.png")
                 page.locator("#dialog-submit").click()
                 page.locator("#dialog-body").get_by_role(
                     "button", name="Review imported workspace"
@@ -234,7 +245,15 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#workspace-name")).to_have_text(str(destination))
                 expect(status).to_be_hidden()
                 assert len(server.tasks.app.call("plans")) == 1
-                print("saved RAM project import and reviewed switch PASS")
+                assert not (base / "switch.ap20").exists()
+                page.locator("[data-view=sources]").click()
+                page.locator("#scan-list button").first.click()
+                page.locator("#survey-source").click()
+                expect(page.get_by_label("Folder to summarise", exact=True)).to_have_count(0)
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#dialog-body")).to_contain_text("4 files")
+                page.keyboard.press("Escape")
+                print("direct offline workspace copy, switch and recorded summary PASS")
                 page.locator("#file-menu summary").click()
                 page.locator("[data-file=quit]").click()
                 page.locator("#dialog-submit").click()

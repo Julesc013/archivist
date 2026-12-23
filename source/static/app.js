@@ -403,11 +403,9 @@ function workflowGuidance() {
     const start = !scans && !S.scan && !scanAttempt;
     $('source-empty').hidden = !start;
     $('use-plan').hidden = start;
-    // Keep one keyboard target and handler per action across both layouts.
-    for (const [id, slot] of [['new-scan', 'start-disk'], ['trial-source', 'start-ram'], ['survey-source', 'start-summary']]) {
-        const target = $(start ? slot : 'source-actions');
-        if ($(id).parentElement !== target) target.insertBefore($(id), start ? null : $('use-plan'));
-    }
+    const target = $(start ? 'scan-start' : 'source-actions');
+    if ($('new-scan').parentElement !== target) target.insertBefore($('new-scan'), start ? null : $('use-plan'));
+    $('survey-source').disabled = !S.scan || !!scanAttempt;
     $('new-plan').disabled = !eligible; $('use-plan').disabled = !ready;
     $('use-plan').classList.toggle('primary', ready);
     $('new-scan').classList.toggle('primary', !ready && !failed);
@@ -421,7 +419,7 @@ function workflowGuidance() {
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
         : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
         ? 'Review files and exclusions, add another source or create a plan.'
-        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Choose how to work with a mounted drive or folder. Your original files stay in place.';
+        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Scan once, then review files and plan archives offline. Your originals stay in place.';
     $('plan-go-sources').hidden = eligible;
     ramPlanGuidance();
     $('archive-go-plan').hidden = !!S.plan;
@@ -2112,7 +2110,7 @@ function issueList(errors, issues) {
     for (const issue of issues) errors.append(el('p', `${issue.code} · ${issue.path} · ${issue.detail}`, issue.severity === 'error' ? 'error' : ''));
 }
 $('new-scan').onclick = safe(() => newScan());
-$('survey-source').onclick = safe(() => newSurvey());
+$('survey-source').onclick = safe(() => { if (S.scan && !scanAttempt) newSurvey({snapshot_id: S.scan}); });
 let ramStatus = {state: 'empty'};
 function ramPlanGuidance() {
     const available = !!ramStatus.project && !S.plan;
@@ -2120,7 +2118,7 @@ function ramPlanGuidance() {
     $('plan-open-ram').disabled = ramStatus.state === 'unavailable';
     $('plan-next').textContent = S.plan ? 'Select an archive to inspect its files before staging.'
         : available && ramStatus.state === 'unavailable' ? 'Reconnect to check the RAM project. Unsaved changes may be unavailable.'
-        : available ? 'Open your RAM plan to adjust grouping. To stage it, save a copy and import it into a new workspace.'
+        : available ? 'Open your temporary plan to adjust grouping or continue on disk for staging.'
         : eligibleScans().length ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
 }
 function renderRam(status) {
@@ -2138,13 +2136,10 @@ function renderRam(status) {
     }
     const project = $('ram-project'), busy = status.state === 'busy', saved = status.state === 'saved';
     if (disconnected) {
-        project.disabled = $('trial-source').disabled = true;
+        project.disabled = true;
         setText(project, 'RAM · Unknown');
         project.setAttribute('aria-label', 'RAM project status unavailable');
         project.title = 'Connection lost. Changes since the last save may be at risk.';
-        setText($('trial-source'), 'RAM unavailable');
-        setText($('ram-heading'), 'RAM status unknown');
-        setText($('ram-hint'), 'Reconnect to check the project. Restarting the service loses unsaved changes.');
         return;
     }
     const present = saved || status.state === 'unsaved';
@@ -2155,28 +2150,20 @@ function renderRam(status) {
     setText(project, 'RAM · ' + kind);
     project.setAttribute('aria-label', 'Open RAM project · ' + kind);
     project.title = busy ? 'RAM operation in progress' : saved ? 'Saved to disk. The working project is still in RAM.' : 'Open this project to save it before quitting.';
-    $('trial-source').disabled = busy;
-    setText($('trial-source'), busy ? 'RAM busy' : present ? 'Open RAM plan…' : 'Plan in RAM…');
-    setText($('ram-heading'), present ? 'Your RAM project' : 'Try a plan in memory');
-    setText($('ram-hint'), present
-        ? status.proposals + (status.proposals === 1 ? ' proposal' : ' proposals') + (saved ? ' · A copy was saved to disk. Keep working in RAM or close this project.' : ' · Save this project before quitting the service.')
-        : 'Keep one scan and its plans in RAM. Save a compressed project when you want to keep it.');
 }
-async function openRam(create = false) {
+async function openRam() {
     const ticket = beginRead('ram-open'), page = dialogVersion, screen = S.view;
     const current = await read('ram_current');
     if (!currentRead('ram-open', ticket) || page !== dialogVersion || screen !== S.view || serviceStopped) return;
-    if (!current.retained && !create) {
+    if (!current.retained) {
         renderRam({state: 'empty'});
         notice('The RAM project was closed. Open Source to start a new plan.');
         return;
     }
     if (dialogOpen() && surfaceKind === 'task') suspendTask();
     if (dialogOpen()) return;
-    if (current.retained) showTrial(current);
-    else newPlan(null, true);
+    showTrial(current);
 }
-$('trial-source').onclick = safe(() => openRam(ramStatus.state === 'empty'));
 $('plan-open-ram').onclick = $('ram-project').onclick = safe(() => openRam());
 $('rescan-source').onclick = safe(() => {
     if (!S.scanRecord || S.scanRecord.id !== S.scan || !S.scanRecord.source_id || !S.scanRecord.root) throw new Error('Select a recorded source observation before rescanning.');
@@ -2368,14 +2355,7 @@ function depthSlider(control, title, zero, changed) {
     return box;
 }
 
-function newPlan(suggestion = null, temporary = false, held = null) {
-    const workspace = workspaceVersion, eligible = temporary ? [] : eligibleScans();
-    if (!temporary && !eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
-    const chosen = el('div', undefined, 'object-checks'), checks = [];
-    for (const scan of eligible) {
-        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
-        checks.push([scan, control]); chosen.append(control.label);
-    }
+function planControls(suggestion = null, held = null, inMemory = false) {
     const policyDefaults = {};
     for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
     if (held) Object.assign(policyDefaults, {group_depth: 0}, held.plan.policy);
@@ -2451,13 +2431,7 @@ function newPlan(suggestion = null, temporary = false, held = null) {
         if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
         return value;
     }
-    const selection = el('details');
-    const trial = temporary ? trialControls(held) : null;
-    if (trial) mix.input.checked = held ? held.plan.policy.cache_mix !== false : false;
-    else {
-        selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
-        selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
-    }
+    if (inMemory) mix.input.checked = held ? held.plan.policy.cache_mix !== false : false;
     function selectedPolicy() {
         const extra = {minimum_slack: lowerSlack()};
         if (slack.input.validity && slack.input.validity.badInput) throw new Error('Enter a whole flexibility percentage or leave it blank.');
@@ -2472,25 +2446,47 @@ function newPlan(suggestion = null, temporary = false, held = null) {
         return Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
     }
     advanced.append(heuristic, mix.label, el('small', 'Off saves space. Forecasts can rebuild type totals from the saved names without opening source files.', 'muted'));
-    taskPage(trial ? 'Plan in RAM' : 'Create directory-first plan', [trial ? trial.panel : selection, identity, row, fit, groupBox, encoding.panel, advanced, el('p', 'Tape presets use native capacity. Drive compression adds no guaranteed space.', 'muted')], trial ? 'Continue' : 'Create plan', async () => {
-        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this plan in the current workspace.');
-        const snapshots = checks.filter(item => item[1].input.checked).map(item => item[0].id);
-        if (!trial && !snapshots.length) throw new Error('Select at least one completed scan.');
+    function read() {
         const policy = selectedPolicy();
         if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > 524288) throw new Error('Grouping depth must be a whole number from 0 to 524288.');
         if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
         if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
-        if (trial) return trial.start(label.input.value, policy);
-        const args = { snapshots, label: label.input.value, policy };
-        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '. ' + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
-    });
-    if (trial) return trial.inspect(() => [label.input.value, selectedPolicy()]);
-    setDialogOperation('plan', () => ({ snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id), label: label.input.value, policy: selectedPolicy() }));
+        return {label: label.input.value, policy};
+    }
+    const fields = [identity, row, fit, groupBox, encoding.panel, advanced, el('p', 'Tape presets use native capacity. Drive compression adds no guaranteed space.', 'muted')];
+    return {fields, read};
 }
 
-$('new-plan').onclick = newPlan;
-$('use-plan').onclick = newPlan;
+function newPlan(suggestion = null, held = null) {
+    const workspace = workspaceVersion, eligible = held ? [] : eligibleScans();
+    if (!held && !eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
+    const chosen = el('div', undefined, 'object-checks'), checks = [];
+    for (const scan of eligible) {
+        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
+        checks.push([scan, control]); chosen.append(control.label);
+    }
+    const settings = planControls(suggestion, held, !!held);
+    const selection = el('details');
+    selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
+    if (!held) selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
+    const recorded = held ? el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' files offline. Changes stay in memory until you save.', 'muted') : selection;
+    function inputs() {
+        const source = held ? {project: held.project} : {snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id)};
+        return Object.assign(source, settings.read());
+    }
+    taskPage(held ? 'Adjust grouping' : 'Create directory-first plan', [recorded, ...settings.fields], held ? 'Update plan' : 'Create plan', async () => {
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen this plan in the current workspace.');
+        const args = inputs(), {policy, snapshots} = args;
+        if (held) return startTrial(args);
+        if (!snapshots.length) throw new Error('Select at least one completed scan.');
+        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '. ' + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
+    });
+    setDialogOperation(held ? 'ram_plan' : 'plan', inputs);
+}
+
+$('new-plan').onclick = () => newPlan();
+$('use-plan').onclick = () => newPlan();
 function renderPlanSelector() {
     const sel = clear($('plan-select')); sel.append(new Option('Select a saved plan', ''));
     const visible = S.planRecord && S.planRecord.id === S.plan && !S.plans.some(p => p.id === S.plan) ? [S.planRecord, ...S.plans] : S.plans;
@@ -4501,7 +4497,7 @@ function handoffTask() {
     path.input.addEventListener('input', () => clear(panel));
     taskPage('Inspect and reconcile portable plan', [el('p', 'This is a control file, not a backup. Inspect it before selecting current local sources. No foreign path is executed.', 'muted'), path.label, bind, panel], '', null);
 }
-async function fileAction(action, savedProject = '') { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'recover-ram') return recoverRam(); if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
+async function fileAction(action, savedProject = '', held = null) { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'recover-ram') return recoverRam(); if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
     taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch\npython RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch --to /safe/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
     return;
 } if (action === 'doctor') {
@@ -4555,11 +4551,15 @@ async function fileAction(action, savedProject = '') { $('file-menu').open = fal
     setDialogOperation('migrate', () => ({ input: input.input.value }));
     return;
 } if (action === 'import') {
-    const workspace = workspaceVersion, input = field('Input .ap20 evidence file', savedProject), output = field('New workspace directory'), receipt = el('section');
-    taskPage('Import portable evidence', [input.label, output.label, el('p', 'Contains scans and decisions, not original files or archive payloads. Source bindings and destination registrations require explicit review.', 'muted'), receipt], 'Import', async () => {
-        const args = { input: input.input.value, output: output.input.value }, saved = captureForm();
-        await reviewAndRun('import', args, r => {
+    const workspace = workspaceVersion, output = field('New workspace directory'), receipt = el('section');
+    const input = held ? null : field('Project file', savedProject, 'text', 'Choose a compressed Archivist project (.ap20).');
+    const args = () => Object.assign({output: output.input.value.trim()}, held ? {project: held.project} : {input: input.input.value});
+    const source = held ? el('p', 'Copy this scan and all ' + held.proposals + ' proposal(s) to a new workspace. Your project stays in memory until you close it.') : input.label;
+    taskPage(held ? 'Continue on disk' : 'Open project copy', [source, output.label, el('p', 'Only records and decisions are copied. Review the new workspace and reconnect the source to build archives.', 'muted'), receipt], 'Review workspace copy', async () => {
+        const saved = captureForm();
+        await reviewAndRun('import', args(), r => {
             const review = () => {
+                if (held && r.project === held.project && ramStatus.project === held.project) return discardTrial(held, r.workspace);
                 if (ramStatus.state === 'saved') return discardTrial({ project: ramStatus.project, proposals: ramStatus.proposals, saved: true }, r.workspace);
                 if (ramStatus.state !== 'empty') throw new Error('Finish and save or discard your RAM project before switching workspaces.');
                 return reviewWorkspace(r.workspace);
@@ -4573,13 +4573,13 @@ async function fileAction(action, savedProject = '') { $('file-menu').open = fal
             }
         });
     });
-    setDialogOperation('import', () => ({ input: input.input.value, output: output.input.value }));
+    setDialogOperation('import', args);
     return;
 } if (action === 'export' || action === 'scan-export') {
     if (action === 'scan-export' && !S.scan)
         throw new Error('Select a recorded scan.');
     const output = field('New output filename', `${base}/exports/${action === 'export' ? 'workspace-' + Date.now() + '.ap20' : S.scan + '.jsonl.gz'}`);
-    taskPage(action === 'export' ? 'Export workspace evidence' : 'Export full scan listing', [output.label, el('p', 'The complete working evidence remains in SQLite. This is a deliberate additional export, not a payload backup.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
+    taskPage(action === 'export' ? 'Save workspace copy' : 'Export full scan listing', [output.label, el('p', action === 'export' ? 'Save a compressed project (.ap20) with scans, plans and job records. Original files and archives stay where they are.' : 'Save a report of this scan. The workspace keeps the editable records.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
     setDialogOperation(action === 'export' ? 'export' : 'export_inventory', () => action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value });
 } }
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));

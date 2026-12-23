@@ -3192,7 +3192,7 @@ def main():
 
                     page.set_viewport_size({"width": 1440, "height": 1000})
                     page.get_by_text("File", exact=True).first.click()
-                    page.get_by_role("button", name="Export workspace…", exact=True).click()
+                    page.get_by_role("button", name="Save workspace copy…", exact=True).click()
                     page.get_by_label("New output filename", exact=True).fill(
                         str(base / "portable.ap20")
                     )
@@ -3209,17 +3209,15 @@ def main():
                     before_import = page.locator("#workspace-name").inner_text()
                     imported = base / "imported-control"
                     page.get_by_text("File", exact=True).first.click()
-                    page.get_by_role("button", name="Import workspace…", exact=True).click()
-                    page.get_by_label("Input .ap20 evidence file", exact=True).fill(
-                        str(base / "portable.ap20")
-                    )
+                    page.get_by_role("button", name="Open project copy…", exact=True).click()
+                    page.get_by_label("Project file", exact=True).fill(str(base / "portable.ap20"))
                     page.get_by_label("New workspace directory", exact=True).fill(str(imported))
-                    page.get_by_role("button", name="Import", exact=True).click()
+                    page.get_by_role("button", name="Review workspace copy", exact=True).click()
                     page.get_by_role("button", name="Confirm workspace import", exact=True).click()
                     expect(page.locator("#dialog-body")).to_contain_text(
                         "Workspace imported", timeout=30000
                     )
-                    expect(page.locator("#dialog-title")).to_have_text("Import portable evidence")
+                    expect(page.locator("#dialog-title")).to_have_text("Open project copy")
                     expect(page.get_by_label("New workspace directory", exact=True)).to_have_value(
                         str(imported)
                     )

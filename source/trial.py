@@ -433,6 +433,17 @@ class Session:
                 )
             return dict(receipt, project=args["project"], proposals=self.latest["proposals"])
 
+    def forecast(self, args, p):
+        """Use the same offline forecast as a durable plan, on request only."""
+        from . import forecast
+
+        with self._locked():
+            self._check(args["project"])
+            inputs = {k: v for k, v in args.items() if k != "project" and v is not None}
+            require("plan_id" not in inputs, "FORECAST_INPUT", "Choose one plan")
+            with p.sqlite(self.store.db):
+                return forecast.evaluate(self.store, dict(inputs, plan_id=args["project"]), p)
+
     def summary(self, args, p):
         with self._locked():
             self._check(args["project"])

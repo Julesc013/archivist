@@ -179,7 +179,7 @@ function scanForecast(source, choices, changes) {
 function newScan(snapshot = null, source = null) {
     if (!snapshot || typeof snapshot.id !== 'string') snapshot = null;
     const workspace = workspaceVersion;
-    const root = directoryField('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Choose a mounted folder. Scan records go to the workspace on disk.'), label = field('Label (optional)', source ? source.label || '' : ''),
+    const root = directoryField('Source directory', snapshot ? snapshot.path : source ? source.root : '', 'text', 'Choose a mounted folder outside this workspace.'), label = field('Label (optional)', source ? source.label || '' : ''),
         backend = select('Acquisition', [['filesystem', 'Filesystem · enumerate directly'], ['everything', 'Everything · required, no fallback'], ['auto', 'Auto · explicitly permit fallback']], snapshot ? 'filesystem' : defaultOption('defaults.scan.backend')),
         frozen = field('Managed filesystem snapshot ID (optional)', snapshot ? snapshot.id : ''),
         es = field('es.exe path (Windows Everything only)', defaultOption('tools.everything.executable')),
@@ -219,25 +219,25 @@ function newScan(snapshot = null, source = null) {
     function explainMode() {
         mode.textContent = hash.input.checked ? 'SHA-256 reads each included file now. Staging checks the bytes against this scan. Archive verification can run with the source offline.'
             : backend.input.value === 'filesystem' || policy.input.value === 'reconcile'
-                ? 'Fast scan saves metadata only. Staging hashes each file while copying. You can verify the archive offline, but cannot prove what the file contained at scan time.'
+                ? 'Metadata only. Staging hashes files as it copies them. Enable SHA-256 now if you need to check against today’s contents.'
                 : 'Index coverage can be stale. Hashing and mount traversal require a direct or reconciled scan.';
     }
     hash.input.addEventListener('change', explainMode);
     backend.input.addEventListener('change', explainMode); policy.input.addEventListener('change', explainMode); frozen.input.addEventListener('input', explainMode); explainMode();
     const advancedScan = el('details'); advancedScan.append(el('summary', 'Advanced source and acquisition options'), backend.label, indexedOptions, frozen.label, mounts.label, inspectStorage(root.input, 'source'));
     advancedScan.open = !!snapshot || mounts.input.checked || backend.input.value !== 'filesystem';
-    const context = source ? el('p', 'Source ' + source.source_id + '. This creates another observation; the selected scan and its plans remain unchanged. Bind a moved source before rescanning.', 'review-note') : el('p', 'Scan each source disk separately, then select its recorded observation in one shared plan. A live scan is an observation. Everything requires explicit opt-in and cannot prove complete current index coverage.', 'muted');
     const choices = () => ({
         hash_files: hash.input.checked,
         cache_fingerprints: fingerprints.input.checked,
         cache_extensions: extensions.input.checked
     });
     const extras = el('fieldset', undefined, 'scan-options');
-    extras.append(el('legend', 'Optional index data'), hash.label, fingerprints.label, extensions.label);
+    extras.append(el('legend', 'Optional index caches'), fingerprints.label, extensions.label);
     hash.input.title = 'Check later source reads against a recorded content hash. Adds a full read now.';
     fingerprints.input.title = 'About 34 extra bytes per file in the mixed Linux trial. Otherwise calculated offline from saved metadata.';
     extensions.input.title = 'Saves a second copy of each suffix. Automatic grouping works either way.';
-    extras.append(el('p', 'Only SHA-256 reads file contents. All options can stay off for staging, copying and recovery.', 'field-help'));
+    extras.append(el('p', 'These speed up repeat lookups and use extra space. Both can be rebuilt from the recorded metadata.', 'field-help'));
+    advancedScan.append(extras);
     const forecast = scanForecast(source, choices, [hash.input, fingerprints.input, extensions.input, backend.input, policy.input]);
     // A live index has different setup and export costs. Do not present the
     // direct-walk estimate as the cost of an Everything query.
@@ -261,12 +261,50 @@ function newScan(snapshot = null, source = null) {
         else args.root = source ? source.root : root.input.value;
         return args;
     }
+    const storage = select('Keep scan in', [['disk', 'This workspace · saved on disk'], ['memory', 'Memory · temporary']], 'disk');
     const location = el('div', undefined, 'scan-location');
+    const temporary = () => storage.input.value === 'memory';
+    const memory = el('section');
+    let trial;
+    const fixed = source || snapshot;
+    const sizes = button('Folder sizes only…', () => {
+        // A summary has no buildable membership. Keep the scan draft intact.
+        suspendTask();
+        newSurvey({root: root.input.value, cross_mounts: mounts.input.checked});
+    });
+    function updateStorage() {
+        const useMemory = temporary();
+        storage.input.disabled = !!frozen.input.value.trim() || backend.input.value !== 'filesystem';
+        for (const item of [label.label, mode, hash.label, advancedScan]) item.hidden = useMemory;
+        sizes.hidden = useMemory || storage.input.disabled;
+        memory.hidden = !useMemory;
+        if (useMemory) {
+            forecast.hidden = true;
+            forecast.open = false;
+            if (!trial) trial = trialControls(memory, root, mounts);
+            trial.update();
+        } else {
+            if (trial && mounts.label.parentElement !== advancedScan) advancedScan.insertBefore(mounts.label, extras);
+            showEstimate();
+            setText($('dialog-submit'), 'Scan');
+            setDialogOperation('scan', scanArguments);
+        }
+    }
     location.append(root.label, label.label);
-    const fields = [location, mode, extras, forecast, advancedScan];
-    if (source) fields.unshift(context);
+    const fields = [location, mode, hash.label, forecast, advancedScan];
+    if (!fixed) {
+        const storageRow = el('div', undefined, 'scan-storage');
+        storageRow.append(storage.label, sizes);
+        fields.splice(1, 0, storageRow);
+        fields.push(memory);
+    }
+    if (source) fields.unshift(el('p', 'Source ' + source.source_id + '. This creates another observation. The selected scan and its plans remain unchanged. Bind a moved source before rescanning.', 'review-note'));
     taskPage(source ? 'Rescan source' : 'Scan source', fields, 'Scan', async () => {
-        if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen this scan in the current workspace.');
+        if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen this scan in the current workspace.');
+        if (temporary()) {
+            if (ramStatus.state !== 'empty') throw new Error('Check the current project in the top bar before starting another temporary scan.');
+            return startTrial(trial.args());
+        }
         const args = scanArguments();
         if (!args.filesystem_snapshot_id && !args.root.trim()) throw new Error('Enter a source directory or a managed snapshot ID.');
         if (!Number.isInteger(args.timeout) || args.timeout < 1 || args.timeout > 86400) throw new Error('Export timeout must be a whole number from 1 to 86400 seconds.');
@@ -277,24 +315,29 @@ function newScan(snapshot = null, source = null) {
                 'Scan complete · actual backend: ' + result.backend + ' · ' + result.counts.excluded + ' excluded', !!result.counts.errors);
         });
     });
-    setDialogOperation('scan', scanArguments);
+    if (fixed) setDialogOperation('scan', scanArguments);
+    else {
+        storage.input.addEventListener('change', updateStorage);
+        backend.input.addEventListener('change', updateStorage);
+        frozen.input.addEventListener('input', updateStorage);
+        updateStorage();
+    }
 }
 
-function newSurvey(held = null) {
+function newSurvey(source, held = null) {
     const workspace = workspaceVersion;
-    const sources = held ? [['ram', 'Current RAM scan · offline']] : [['live', 'Live folder · read metadata only']].concat(eligibleScans().map(s => [s.id, s.label + ' · ' + s.id]));
-    const choice = select('Survey input', sources, held ? 'ram' : 'live');
-    const root = directoryField('Folder to survey', '', 'text', 'Use a mounted folder outside this workspace.');
+    const live = 'root' in source;
+    const root = directoryField('Folder to summarise', source.root || '', 'text', 'Use a mounted folder outside this workspace.');
     const depth = field('Keep listings through depth', 1, 'number');
     depth.input.min = '0'; depth.input.max = '524288'; depth.input.step = '1';
     const box = depthSlider(depth, 'Survey depth slider', 'Totals only');
     const all = checkbox('Keep every listing');
     const mix = checkbox('Count bytes by file family and size', true);
-    const mounts = checkbox('Include nested mounts');
+    const mounts = checkbox('Include nested mounts', !!source.cross_mounts);
     const output = field('New summary file (optional)', '', 'text', 'Enter a new .jsonl.gz path for a checked compressed report. Leave blank for a preview.');
     const note = el('p', undefined, 'muted');
     function argumentsForSurvey() {
-        const args = held ? {project: held.project} : choice.input.value === 'live' ? {root: root.input.value.trim(), cross_mounts: mounts.input.checked} : {snapshot_id: choice.input.value};
+        const args = live ? {root: root.input.value.trim(), cross_mounts: mounts.input.checked} : Object.assign({}, source);
         args.depth = all.input.checked ? 'all' : Number(depth.input.value);
         if (args.depth !== 'all' && (!depth.input.value || !Number.isInteger(args.depth) || args.depth < 0 || args.depth > 524288)) throw new Error('Enter a whole depth from 0 to 524288 or keep every listing.');
         args.mix = mix.input.checked;
@@ -302,7 +345,6 @@ function newSurvey(held = null) {
         return args;
     }
     function refresh() {
-        const live = choice.input.value === 'live';
         root.label.hidden = mounts.label.hidden = !live;
         box.hidden = all.input.checked;
         setText(note, (live ? 'Visit every reachable folder. ' : 'Use recorded entries offline. ') +
@@ -319,14 +361,17 @@ function newSurvey(held = null) {
             r.path, r.record, r.files, r.record === 'directory' ? null : byteLabel(r.record === 'file' ? r.size : r.logical_bytes)])));
         if (result.truncated) nodes.push(el('p', 'Preview limited. Choose an output file for every record.'));
         if (held && Number.isInteger(args.depth) && args.depth > 0)
-            nodes.push(button('Replan from RAM at this depth…', () => newPlan(args.depth, true, held)));
+            nodes.push(button('Replan from RAM at this depth…', () => newPlan(args.depth, held)));
         if (args.snapshot_id && args.snapshot_id === S.scan && Number.isInteger(args.depth) && args.depth > 0)
             nodes.push(button('Plan from the exact scan at this depth…', () => newPlan(args.depth)));
         nodes.push(exactRecord(result, 'Inspect totals and file mix'));
-        taskPage('Survey results', nodes);
+        taskPage('Folder summary', nodes);
         $('dialog').classList.add('report-page');
     }
-    taskPage('Survey a source', [choice.label, root.label, note, all.label, box, mix.label, mounts.label, output.label], 'Continue', async () => {
+    const fields = [note, all.label, box, mix.label, output.label];
+    if (live) fields.unshift(root.label, mounts.label);
+    else fields.unshift(el('p', held ? 'Current scan in memory' : 'Recorded scan · ' + source.snapshot_id));
+    taskPage('Folder summary', fields, 'Continue', async () => {
         if (workspace !== workspaceVersion) throw new Error('Reopen the survey in the current workspace.');
         const args = argumentsForSurvey();
         if (args.root === '') throw new Error('Choose a folder to survey.');
@@ -334,30 +379,28 @@ function newSurvey(held = null) {
         if (args.output) await reviewAndRun('export_inventory', args, done);
         else await work('survey', args, done);
     });
-    for (const input of [choice.input, all.input, output.input]) input.addEventListener('input', refresh);
+    for (const input of [all.input, output.input]) input.addEventListener('input', refresh);
     refresh();
 }
 
-function trialControls(held) {
-    const panel = el('section');
-    const root = directoryField('Folder to plan', '', 'text', 'A live mounted folder outside this project. Reads metadata only.');
+function trialControls(panel, root, mounts) {
+    const plan = planControls(null, null, true);
+    const grouping = el('details');
+    grouping.append(el('summary', 'Archive settings'), ...plan.fields);
     const allowance = field('RAM per database · MiB', 256, 'number', '1–8192 MiB per database. Sorting, the queue and other process memory are additional.');
     const output = field('New project file', '', 'text', 'Enter a new .ap20 file outside the source and workspace.');
-    const mounts = checkbox('Include nested mounts');
     allowance.input.min = '1'; allowance.input.max = '8192'; allowance.input.step = '1';
     const finish = select('After planning', [['keep', 'Keep in RAM'], ['checkpoint', 'Save to disk and keep in RAM'], ['save', 'Save to disk and close'], ['preview', 'Preview once and discard']], 'keep');
     const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
-    const saving = () => !held && ['save', 'checkpoint'].includes(finish.input.value);
+    const saving = () => ['save', 'checkpoint'].includes(finish.input.value);
     const note = el('p', '', 'field-help'), options = el('details');
     note.setAttribute('role', 'status');
-    options.append(el('summary', 'Memory limit and nested mounts'), allowance.label, mounts.label, memoryOnly.label);
-    if (held) panel.append(el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' files offline. The new proposal stays in RAM until you save another copy.', 'muted'));
-    else panel.append(root.label, finish.label, output.label, note, options);
-    function args(label, policy) {
-        if (held) return {project: held.project, label, policy};
+    options.append(el('summary', 'Memory and save options'), allowance.label, finish.label, output.label, memoryOnly.label);
+    panel.append(el('p', 'One folder tree, metadata only. The first plan is automatic. Labels, scan hashes and optional index caches require a saved scan.', 'scan-mode'), note, grouping, options);
+    function args() {
         const n = Number(allowance.input.value);
         if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
-        const value = { root: root.input.value.trim(), ram_budget: n * 1048576, cross_mounts: mounts.input.checked, label, policy };
+        const value = Object.assign({root: root.input.value.trim(), ram_budget: n * 1048576, cross_mounts: mounts.input.checked}, plan.read());
         if (!value.root) throw new Error('Choose a folder to plan.');
         if (['keep', 'checkpoint'].includes(finish.input.value)) value.retain = true;
         if (saving()) {
@@ -367,26 +410,26 @@ function trialControls(held) {
         }
         return value;
     }
-    function inspect(get) {
-        function update() {
-            const save = saving(), preview = finish.input.value === 'preview';
-            output.label.hidden = output.input.disabled = !save;
-            memoryOnly.label.hidden = memoryOnly.input.disabled = !save;
-            setText(note, (finish.input.value === 'checkpoint' ? 'Check a compressed copy after review. Recover later grouping changes from File while you keep the copy and local job history.'
-                : save ? 'Save a compressed scan and plan after review. This can use temporary disk space.'
-                : preview ? 'Only the preview remains. You cannot replan or save the project afterwards.'
-                : 'Replan offline and save later. Quitting the service ends the RAM session.') + ' Job history stays on disk.');
-            setText($('dialog-submit'), held ? 'Replan in RAM' : save ? 'Review save' : preview ? 'Preview once' : 'Plan in RAM');
-            setDialogOperation(save ? 'export' : 'ram_plan', () => args(...get()));
-        }
-        finish.input.addEventListener('change', update); update();
+    function update() {
+        const save = saving(), preview = finish.input.value === 'preview';
+        if (mounts.label.parentElement !== options) options.append(mounts.label);
+        output.label.hidden = output.input.disabled = !save;
+        memoryOnly.label.hidden = memoryOnly.input.disabled = !save;
+        setText(note, (finish.input.value === 'checkpoint' ? 'Check a compressed copy and keep working in memory.'
+            : save ? 'Save a compressed scan and plan after review. This can use temporary disk space.'
+            : preview ? 'Only the preview remains. You cannot replan or save it afterwards.'
+            : 'Continue on disk or save before quitting the service.') + ' Job history stays on disk.');
+        setText($('dialog-submit'), save ? 'Review save' : preview ? 'Preview once' : 'Scan and plan');
+        setDialogOperation(save ? 'export' : 'ram_plan', args);
     }
-    function start(label, policy) {
-        const input = args(label, policy), origin = activeFormContext;
-        if (input.output) return reviewAndRun('export', input, result => finishTrial(result));
-        return work('ram_plan', input, result => finishTrial(result, origin));
-    }
-    return {panel, inspect, start};
+    finish.input.addEventListener('change', update);
+    return {args, update};
+}
+
+function startTrial(input) {
+    const origin = activeFormContext;
+    if (input.output) return reviewAndRun('export', input, result => finishTrial(result));
+    return work('ram_plan', input, result => finishTrial(result, origin));
 }
 
 function finishTrial(result, origin = null) {
@@ -418,7 +461,7 @@ function showTrial(result) {
     else if (result.checkpoint) summary.append(el('p', 'File → Recover RAM project uses the checked copy and local job history. Only saved proposals travel with the file.', 'muted'));
     if (copy) {
         summary.append(el('p', 'Checked ' + copy.path + ' · ' + byteLabel(copy.bytes), 'path'),
-            el('p', 'To build archives, import this copy into a new workspace and reconnect the source.'));
+            el('p', 'To build archives, open the copy in a new workspace and reconnect the source.'));
     } else if (!result.retained) summary.append(el('p', 'The scan and plan were discarded after this preview.'));
     const nodes = [el('p', result.state + ' · ' + counts.files.toLocaleString() + ' files · ' + counts.packages + ' packages · ' + byteLabel(result.planning_bytes) + ' budgeted'),
         el('p', 'Catalogue ' + byteLabel(result.database_bytes) + ' · ' + counts.source_errors + ' errors · ' + counts.excluded_observations + ' exclusions · ' + counts.blocked_packages + ' blocked packages'),
@@ -426,11 +469,12 @@ function showTrial(result) {
         reportTable(['Folder', 'Kind', 'Files', 'Budget', 'Above maximum'], result.packages.map(r => [
             r.anchor || 'Root', r.kind, r.file_count, byteLabel(r.estimated_bytes), r.size_advice && r.size_advice.over_limit_bytes ? byteLabel(r.size_advice.over_limit_bytes) : '—']))];
     const actions = el('div', undefined, 'ram-actions');
-    if (copy) actions.append(button('Import copy…', () => fileAction('import', copy.path), 'primary'));
+    if (copy && !result.retained) actions.append(button('Open project copy…', () => fileAction('import', copy.path), 'primary'));
     if (result.retained) {
-        if (!copy) actions.append(button('Save project…', () => saveTrial(result), 'primary'));
-        actions.append(button('Adjust grouping…', () => newPlan(null, true, result)), button('Survey RAM scan…', () => newSurvey(result)));
-        if (copy) actions.append(button('Save another copy…', () => saveTrial(result)));
+        actions.append(button('Continue on disk…', () => fileAction('import', '', result), 'primary'),
+            button('Adjust grouping…', () => newPlan(null, result)),
+            button('Folder summary…', () => newSurvey({project: result.project}, result)),
+            button(copy ? 'Save another copy…' : 'Save project…', () => saveTrial(result)));
         actions.append(button(copy ? 'Close RAM project…' : 'Discard RAM project…', () => discardTrial(result), 'secondary'));
     }
     if (result.retained) {
@@ -441,6 +485,7 @@ function showTrial(result) {
         changed.dataset.state = copy ? 'saved' : 'unsaved';
         summary.id = 'ram-summary';
         actions.id = 'ram-actions';
+        summary.append(resourcePanel('Size, time and tape estimates', () => ({project: result.project})));
         nodes.splice(3, 0, changed);
     }
     if (result.retained || copy) nodes.splice(3, 0, actions);
@@ -462,15 +507,16 @@ function saveTrial(result) {
 function discardTrial(result, reviewPath = '') {
     const args = {project: result.project};
     const saved = result.saved;
-    dialog(saved ? 'Close RAM project?' : 'Discard RAM project?', el('p',
+    const copied = reviewPath && !saved;
+    dialog(saved || copied ? 'Close RAM project?' : 'Discard RAM project?', el('p',
         'Close the scan and all ' + result.proposals + ' proposal(s) in memory. ' +
-        (saved ? 'Your saved copy stays on disk.' : 'Unsaved changes will be lost. Earlier saves and job records remain.') +
+        (copied ? 'The new workspace keeps this scan and its plans.' : saved ? 'Your saved copy stays on disk.' : 'Unsaved changes will be lost. Earlier saves and job records remain.') +
         (reviewPath ? ' Then review opening ' + reviewPath + '.' : '')),
         reviewPath ? 'Close project and review' : saved ? 'Close project' : 'Discard project', () => work('ram_discard', args, () => {
             if (dialogVersion !== page) return;
-            closeDialog(); notice(saved ? 'RAM project closed. Your saved copy stays on disk.' : 'RAM project discarded.');
+            closeDialog(); notice(copied ? 'Workspace copy kept. RAM project closed.' : saved ? 'RAM project closed. Your saved copy stays on disk.' : 'RAM project discarded.');
             if (reviewPath) return reviewWorkspace(reviewPath);
-            if (S.view === 'sources') $('trial-source').focus(); else $('main').focus();
+            if (S.view === 'sources') $('new-scan').focus(); else $('main').focus();
         }));
     const page = dialogVersion;
     $('dialog-cancel').focus();
@@ -495,7 +541,7 @@ async function recoverRam(cursors = []) {
     if (history.before) navigation.append(button('Older entries', () => recoverRam(cursors.concat(history.before))));
     if (!rows.length) {
         taskPage(title, [el('p', history.before || cursors.length ? 'No recovery records on this page.' :
-            'No local saves found. Choose “Save to disk and keep in RAM” when planning, or save an open RAM project. For a portable copy, use File → Import workspace.'), navigation]);
+            'No local saves found. Choose “Save to disk and keep in RAM” when planning, or save an open RAM project. For a portable copy, use File → Open project copy.'), navigation]);
         return;
     }
     const choice = select('Saved project or later change', rows.map(row => [row.job,

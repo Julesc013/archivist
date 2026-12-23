@@ -378,6 +378,12 @@ def parser():
         "--snapshot", dest="snapshot_id", help="Model a rescan using recorded counts"
     )
     scope.add_argument("--plan", dest="plan_id", help="Stage, copy and recover this plan")
+    scope.add_argument(
+        "--ram-project",
+        dest="project",
+        default=argparse.SUPPRESS,
+        help="Forecast the current temporary plan offline in this shell",
+    )
     scope.add_argument("--build", dest="build_id", help="Copy and recover this complete build")
     s.add_argument("--directories", type=int, help="Directory count including root")
     s.add_argument(

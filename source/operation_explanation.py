@@ -81,7 +81,7 @@ def _arguments(names, allowed="", required="", **defaults):
 
 _arguments("status sources preferences settings settings_schema doctor media_profiles source_media")
 _arguments("operations", "name")
-_arguments("forecast", " ".join(forecast.KEYS))
+_arguments("forecast", "project " + " ".join(forecast.KEYS))
 _arguments("operation_explain", "action arguments previous_digest draft", "action")
 _arguments(
     "scans plans destinations volumes catalogues batches staging_pools builds replicas filesystem_snapshots history jobs",

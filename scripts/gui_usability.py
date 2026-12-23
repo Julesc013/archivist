@@ -227,9 +227,11 @@ def first_use(page, base, app):
     expect(page.locator("#view-sources")).to_be_visible()
     expect(page.locator("#use-plan")).to_be_disabled()
     expect(page.locator("#use-plan")).to_be_hidden()
-    for action in ("Scan a source…", "Plan in RAM…", "Survey…"):
-        expect(control(action)).to_be_enabled()
+    expect(page.locator("#source-empty button")).to_have_count(1)
+    expect(control("Scan a source…")).to_be_enabled()
+    expect(page.locator("#survey-source")).to_be_hidden()
     control("Scan a source…").click()
+    expect(page.get_by_label("Keep scan in", exact=True)).to_have_value("disk")
     # A missing path produces an in-dialog, legible error instead of silence.
     control("Scan").click()
     expect(page.locator("#dialog-error")).to_contain_text("Enter a source directory")

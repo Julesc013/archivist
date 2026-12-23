@@ -266,6 +266,11 @@ class RamPlanTests(Fixture):
             second = self.app.call("ram_plan", dict(project=old, policy=dict(group_depth=2)))
             self.assert_problem("RAM_STALE", "import", stale)
             self.assertFalse(target.exists())
+            self.assert_problem("RAM_STALE", "forecast", dict(project=old))
+            self.assert_problem(
+                "FORECAST_INPUT", "forecast", dict(project=second["project"], plan_id=old)
+            )
+            forecast = self.app.call("forecast", dict(project=second["project"]))
             move["project"] = second["project"]
             self.assert_problem(
                 "IMPORT_INPUT",
@@ -290,6 +295,8 @@ class RamPlanTests(Fixture):
                 plan = proposal["plan"]
                 self.assertEqual(disk.need("plans", plan["id"])["fingerprint"], plan["fingerprint"])
         self.assertEqual(len(other.call("plans")), 2)
+        self.assertEqual(forecast, other.call("forecast", dict(plan_id=second["project"])))
+        self.assertIn("archive_projection_bytes", forecast["compression"])
         self.assertEqual(
             other.call("survey", dict(snapshot_id=first["scan"]["snapshot_id"], depth=1))["totals"][
                 "files"
@@ -332,6 +339,8 @@ class RamPlanTests(Fixture):
         self.assertEqual(current["project"], held["project"])
         second = invoke("ram-replan", held["project"], "--target-slack", "15")
         self.assertEqual(second["plan"]["policy"]["target_slack"], 15)
+        projection = invoke("forecast", "--ram-project", second["project"])
+        self.assertEqual(projection["scope"], "plan")
         report = invoke("survey", "--ram-project", second["project"], "--depth", "1")
         self.assertEqual(report["totals"]["files"], 4)
         output = self.base / "shell-workspace"
