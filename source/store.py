@@ -201,6 +201,10 @@ class Store:
             configure_sqlite(self.db)
             if self.memory_limit is not None:
                 self._bound_memory(self.db)
+                # A private project is saved as a complete SQLite image, including
+                # free space left by compacted draft ranges. Zero deleted records
+                # as pages are reused. Do not add writes to disk workspaces.
+                self.db.execute("PRAGMA secure_delete=ON")
             self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
             self.db.execute("PRAGMA temp_store=MEMORY")
             self.db.execute("PRAGMA cache_size=-8192")

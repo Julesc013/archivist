@@ -35,6 +35,22 @@ class RamPlanTests(Fixture):
             ),
         )
 
+    def test_discarded_draft_bytes_do_not_inflate_private_images(self):
+        with Store.in_memory(8 * 1024**2) as store:
+            db = store.db
+            self.assertEqual(db.execute("PRAGMA secure_delete").fetchone()[0], 1)
+            if not callable(getattr(db, "serialize", None)):
+                return
+            # A large sentinel spans overflow pages like discarded draft data.
+            marker = b"unused-draft-data-" * 8192
+            db.execute("CREATE TABLE draft_test(payload BLOB)")
+            db.execute("INSERT INTO draft_test VALUES (?)", (marker,))
+            db.commit()
+            self.assertIn(marker[:100], db.serialize())
+            db.execute("DELETE FROM draft_test")
+            db.commit()
+            self.assertNotIn(marker[:100], db.serialize())
+
     def test_offline_preview_matches_durable_scan_and_package_boundaries(self):
         args = self.request()
         with mock.patch.object(inventory, "FOLD_BATCH", 1), mock.patch.object(
