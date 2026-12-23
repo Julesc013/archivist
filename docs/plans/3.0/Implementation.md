@@ -1,6 +1,12 @@
 # Archivist 3.0 Beta 1 implementation handoff
 
-**23 December 2026 · Implementation in progress on dev**
+**24 December 2026 · Implementation in progress on dev**
+
+Use [schema 10](../../specs/13-workspace-evolution.md) for fresh projects.
+Check [archive size suggestions](../../guides/scan-options.md#size-a-plan-for-a-cartridge),
+the [read limits](../../guides/review-and-calibration.md) and earlier
+plan replay before making further changes. The [development queue](../../../TODO.md)
+distinguishes implemented software from remaining qualification.
 
 Start with [schema 9 and the conversion baseline](../../validation/3.0-beta.1-conversion.md). Partial sets from several locations and compatible frozen plans now support [streaming splits, moves and merges](../../guides/quickstart.md#re-encode-a-verified-set-on-dev). See the [desktop and recovery rehearsal](../../validation/3.0-beta.1-location-merge.md). Review the [group editing and measurement trials](../../validation/3.0-alpha-group-editing.md) before extending this to different metadata profiles or generations. Handle merges needing more than four live decoders with explicit scratch and read budgets. Preserve the rejection of missing inputs and the independent readback of every new package.
 

@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Whole projects and archive estimates](3.0-alpha-workspace.md) compares ordinary and warning-heavy projects, save costs and matched archive builds.
+
 - [Group editing, cross-plan conversion and measurement costs](3.0-alpha-group-editing.md) covers protected edits, lower peak memory and six independent restores at the count and path limits.
 
 - [RAM recovery, interrupted builds and whole-package measurements](3.0-alpha-checkpoints.md) covers one saved project, offline changes, a failed first save, twelve independent restores and 66 matched forecast pairs.

@@ -44,11 +44,30 @@ raw sample bytes. The projected archive includes framing. No additional
 source data is opened by this choice.
 
 The ordinary comparison selects up to 48 nonempty files. A complete trial
-requires coverage of every payload byte, no more than 512 members including
-empty files, up to 256 KiB of encoded names and representable TAR headers.
+requires coverage of every payload byte, at most 512 nonempty files,
+768 total entries, 256 KiB of encoded names and representable headers.
+Empty files contribute headers even though they consume no payload reads.
 It needs RAM for the framed stream and codec buffers. These estimates are advisory.
 They describe the payload object. Receipts, directories, parity, file marks,
 filesystem allocation and tape-drive hardware compression are separate.
+
+### Estimate tape usage without granting extra capacity
+
+Open **Plan → Size, time and tape estimates → Tape** or run
+`python archivist.py --workspace ./evidence forecast --plan PLAN_ID`.
+Archive projection covers the software output. Staging and media checks
+keep their independent allowances. Drive compression could change the
+physical size after the archive reaches the drive.
+
+For illustration only, apply 1.5×, 2× or 2.5× to text-class payload bytes in
+plain TAR, ZIP Store or 7z Copy. The remaining bytes, including unknown
+formats and already compressed data, stay at 1×. A 100 GB projection with
+40 GB of eligible text therefore shows 80 GB in the 2× case. No source reads
+or drive commands are involved. File extensions can be misleading. A real
+drive can compress the remaining data too, or achieve much smaller savings.
+Treat the [LTO programme's compressed figures](https://www.lto.org/lto-10/)
+as conditional on the data. Check actual drive counters and media overhead
+before planning additional cartridges.
 
 ### When nearly every byte fits
 
@@ -80,8 +99,9 @@ whole measurement when the file count, byte limit, names and recorded times
 allow it. Otherwise it shows a partial sample of up to 48 files. Check
 the actual file and byte counts before confirming. This can open more files
 than a comparison. It skips unrequested settings and prefix hints. You can
-still compare one other setting on the same bytes. The default remains
-the ordinary comparison.
+still compare one other setting on the same bytes. The desktop starts with
+the planned setting. Select **Compare common settings on a sample** for
+a wider comparison. The CLI keeps that comparison when no mode is supplied.
 
 Choose **Measurement → Measure the whole package at the planned setting**
 in the compression sample controls. Review the original folder, file count,

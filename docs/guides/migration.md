@@ -3,7 +3,7 @@
 ## Trying 3.0 development builds
 
 Use fresh control storage for testing. The development workspace is at
-**schema 9**. Published older versions cannot open it. If a recognised
+**schema 10**. Published older versions cannot open it. If a recognised
 older default is offered for review, choose a separate folder to preserve
 the original. Automatic desktop startup never upgrades it. An explicitly
 approved upgrade retains a checked database backup under `migrations/`.
@@ -16,6 +16,12 @@ Schema 8 ranges remain unchanged under schema 9. New drafts may use
 checksummed bitmaps when many small runs share a page. A new
 plan can coalesce consecutive assignments without rescanning the original.
 An upgrade alone will not deliver the measured savings for existing plans.
+Schema 10 stores repeated diagnostic text once for matching entries in a
+folder. It compares every diagnostic in ID order before accepting the change.
+Allow room for both representations during conversion. Upgrades of schema 9
+keep the original node table and archived data. To reopen an older RAM save
+that no longer fits, import its checked file into a new disk workspace.
+
 The writer verifies references before commit. Keep the backup on an interrupted attempt. A small new project can
 use less space than an upgraded database with reusable free pages.
 A plan revision can depend on other records in the same project. Use a full

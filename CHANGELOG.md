@@ -10,6 +10,15 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Share repeated scan diagnostics in RAM, disk and compressed projects.
+  Upgrade to schema 10 with a checked backup and preserve every occurrence.
+- Use smaller file identity fields and indexes in new projects.
+- Preview both archive size preferences, offer native tape size presets and
+  keep the absolute maximum separate from flexibility.
+- Start desktop measurements with the planned recipe. Budget empty archive
+  entries separately from source reads. Show drive compression examples
+  without changing native capacity or staging allowances.
+
 - Split a saved group at a file boundary, merge compatible groups and lock
   groups against bulk changes. Desktop and CLI reviews use the same revisions.
 - Combine sealed partial builds from compatible plan revisions. Check ordered
@@ -26,7 +35,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 - Save a checked copy while keeping the plan open in RAM. Reopen that copy and reproduce up to 64 later changes from local jobs without the source drive. Keep a finished scan available when the first export fails.
 - Resolve relative paths before reviewing exports and imports. A queued operation keeps the reviewed target when it starts from another folder.
 - Protect unsaved work when leaving the interactive shell. When the job database fills, keep the RAM proposal open and show which saves have confirmed recovery records.
-- Measure one whole package of up to 512 files within the selected read limit and optionally compare one other setting. Keep the ordinary 48-file comparison as the default. Show a suitable read limit, clear corrected errors and compare framed lengths on a narrow screen.
+- Measure up to 768 entries including up to 512 nonempty files within the selected read limit and optionally compare one other setting. Keep the ordinary 48-file comparison as the CLI default. Show a suitable read limit, clear corrected errors and compare framed lengths on a narrow screen.
 - Keep large Zstandard trials moving while checking for cancellation. A slow codec can now finish reading its input across several progress checks.
 - Review interrupted staging with its original package selection when write evidence changes. Identify the changed folder, parent, storage or allocation pool when a reconnect stops.
 - Resume a checked ordinary disk copy after a pause, cancellation or service loss. Show the job, destination and reusable byte count in the recovery dialog. Keep abandoned writes outside the final replica and count only verified bytes towards fit.

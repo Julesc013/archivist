@@ -1,16 +1,16 @@
 # 13 — Workspace evolution and durable local evidence
 
-The development workspace is at schema nine. Published workspace formats
+The development workspace is at schema ten. Published workspace formats
 and archive payload identifiers retain their distinct version contracts.
 
-## Schema 9 on dev
+## Schema 10 on dev
 
-The 3.0 development workspace uses `user_version=9` and exports
-`AP20Workspace/9`. Earlier programs cannot open it. The workspace migration does not rewrite archive payloads.
+The 3.0 development workspace uses `user_version=10` and exports
+`AP20Workspace/10`. Earlier programs cannot open it. The workspace migration does not rewrite archive payloads.
 See [the separate archive contracts](03-bundle-format.md) for new builds. An explicitly approved upgrade
 retains a verified backup of the prior schema under `migrations/`. Versions
 1–5 convert both the inventory and ownership. Version 6 already has the
-new inventory and converts ownership only. Version 7 retains its integer keys
+compact inventory and converts ownership. Version 7 retains its integer keys
 and upgrades each member as a singleton while rebuilding the reverse index.
 Version 8 adds a nullable mask in the migration transaction. Existing ranges
 retain their ownership and get a null mask. A conversion needs room for
@@ -18,6 +18,23 @@ the old database, backup, replacement trees and transaction journal. Free
 pages in a migrated database may be reused later. The measured sizes of
 fresh workspaces do not predict immediate shrinkage after an upgrade.
 Opening the automatic desktop default never performs migration.
+
+Schemas 1–9 also convert diagnostics inside that transaction. `issue_groups`
+interns the observation, severity, code, exact detail and directory prefix.
+`issue_records` retains one ordered ID, group and optional node per occurrence.
+An absent literal is valid only with a matching node in that observation.
+Unmatched names, import errors and paths without a node stay literal. The
+application supplies the temporary `issues` view. Upgrade compares the old
+and projected rows field by field and refuses any difference before dropping
+the old table. A checked schema 9 RAM checkpoint upgrades its private copy
+only. Recovering it can require more space than the original image.
+
+Fresh databases index the observation key for all nodes and add a smaller
+eligible-directory index. Signed 64-bit device and inode numbers can be
+integers. Larger values and imported strings remain text. All public reads
+still see text or null. Existing compact node tables keep their earlier
+indexes and text storage through this upgrade. No rebuild of a full node
+table is needed solely to adopt diagnostic sharing.
 
 `observation_keys` interns public snapshot IDs. Each `nodes` row uses one
 integer key, its parent ID and one name component. There is one root per

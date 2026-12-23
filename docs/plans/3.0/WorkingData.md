@@ -28,7 +28,7 @@ not supply the recursive sum of eligible descendants.
 | Data | Where and why |
 | --- | --- |
 | Source and observation | [Store](../../../source/store.py) keeps the root and identity, observation ID, provider, options and provenance, times, coverage state, fingerprint and counts. Issues have paths, severity, codes and details. |
-| Entry | [Schema 9 node fields](../../../source/node_schema.py) include the observation key, parent ID, name component, kind, logical size, available mtime and ctime, mode, device, inode, attributes, eligibility, inferred flag and extension class. Parent links reconstruct paths. Some providers lack identity fields. A recorded link or special file need not be archived. |
+| Entry | [Schema 10 node fields](../../../source/node_schema.py) include the observation key, parent ID, name component, kind, logical size, available mtime and ctime, mode, device, inode, attributes, eligibility, inferred flag and extension class. Parent links reconstruct paths. Some providers lack identity fields. A recorded link or special file need not be archived. |
 | Optional work | [Defaults](../../../source/settings.py) enable the lowercase suffix cache. The broad class survives with this cache off. Leaf metadata digests and early SHA-256 of contents default off. The former can be recomputed from saved fields. The latter requires reading eligible payloads and provides a scan-time baseline. A metadata-only observation cannot detect every same-metadata edit. Staging hashes the data it reads in either case. |
 | Directory and plan | [Inventory](../../../source/inventory.py) folds eligible byte and file totals, cost, text bytes and ordered digests. Plans reference observations and store policy, namespaces, package recipes, anchors, counts, constraints and lineage. [Ownership](../../../source/owner_schema.py) uses ranges, individual entries or masks for fragmented assignments. Revisions can share membership. There is no second copy of every payload in a plan. |
 | Estimates and actions | The workspace also records selected sample positions and signatures, measured ratios and verification outcomes, operation records, jobs, locations and settings. Sampled payload buffers are transient. The current evidence export contains private paths. A catalogue can grow with history even if file count is unchanged. |
@@ -215,8 +215,8 @@ sources or unknown files as workspace cleanup.
    read can use start, middle and end or the two edges and four interior
    windows. Each selected region is read once and reused across settings.
    OS read-ahead and seeks can cost more. An explicit whole-package trial
-   can exceed the ordinary 48-file selection. Require 1–512 members with
-   nonzero total payload, names within 256 KiB and data within the read
+   can exceed the ordinary 48-file selection. Require 1–512 nonempty members,
+   at most 768 in total, names within 256 KiB and data within the read
    budget. Try only the planned setting and at most one requested alternative.
    Omit per-file windows and hints from the stored result. Compare the
    [measured trade-off](../../validation/3.0-alpha-checkpoints.md#matched-forecasts)

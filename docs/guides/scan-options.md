@@ -39,6 +39,22 @@ Summary exports require review and a new file outside the source and control
 workspace. An interrupted output may leave a partial file. A summary has no
 executable membership. To edit a plan later, retain an exact scan.
 
+## What takes space
+
+| Item | Location | What survives |
+| --- | --- | --- |
+| Survey | Working memory and any report you request | Totals and the selected detail. No editable membership. |
+| Disk workspace | Expanded SQLite database and its journal | Scans, plan revisions, settings, measurements, job history and any recorded build or location evidence. |
+| RAM project | A separate in-memory SQLite database | One exact scan and its proposals until discarded or the service ends. Desktop job records live separately in the control workspace. |
+| Editable `.ap20` copy | ZIP with `FORMAT.json` and a checked snapshot named `workspace.sqlite` | All records in the selected database. A RAM save includes its proposals, independent of the disk workspace history. |
+
+Inventory reports do not live inside either database. Lowering report depth
+saves report bytes only. To reduce scan storage, use a survey when you only
+need totals or turn off optional caches for an exact scan. Repeated warnings
+share text while each occurrence stays independently reviewable. The project
+can reveal names, paths, settings, sample evidence and previous locations.
+It contains no source payloads, built archives or reusable approval.
+
 ## Try a plan in RAM
 
 Choose **Source → Plan in RAM** to assemble one exact observation and one
@@ -355,6 +371,39 @@ automatic descent. Under advanced options, match the outer folders to the
 preferred depth or keep the two independent. Matching depth zero sets a flat
 outer layout. Outer layout permits up to 32 levels. Restored paths stay intact.
 
+### Size a plan for a cartridge
+
+**Archive sizes → Automatic** starts at 10 GB minimum, 100 GB target,
+200 GB hard maximum and 10% flexibility. One percentage lowers the minimum
+acceptable file data to 9 GB and raises the preferred grouping limit to
+110 GB including overhead. The hard maximum stays at 200 GB. The sizes
+are decimal. These defaults aim to keep individual restores manageable.
+
+| Preset | Minimum | Target | Hard maximum |
+| --- | ---: | ---: | ---: |
+| LTO-7 | 5 GB | 50 GB | 100 GB |
+| LTO-7 Type M | 7.5 GB | 75 GB | 150 GB |
+| LTO-8 | 10 GB | 100 GB | 200 GB |
+| LTO-9 or either LTO-10 profile | 15 GB | 150 GB | 200 GB |
+
+A preset takes about one 120th of nominal native capacity as the target,
+capped at 150 GB. Its minimum is one tenth of the target. The maximum is
+twice the target up to 200 GB. You can edit each number. The choice sets
+archive sizes only. It neither selects a drive nor reserves a cartridge.
+Use custom sizes for other media. [Drive scenarios](review-and-calibration.md#estimate-tape-usage-without-granting-extra-capacity)
+never increase the accepted capacity.
+
+```sh
+python archivist.py plan SCAN_ID --media lto9
+python archivist.py plan SCAN_ID --media lto8 --flexibility 15 --maximum 125GB
+```
+
+`--flexibility auto` uses 10%. Numeric values from 0 through 100 apply to
+both preferences. `--target-slack` remains available for the upper side only.
+Explicit size flags override a preset. Existing saved decisions keep their
+original limits. Custom CLI sizes without a tolerance or preset retain
+whole-folder grouping up to the maximum.
+
 For an existing scan, this example prefers four levels, permits an intact
 branch up to 110 GB and leaves a hard maximum of 150 GB.
 
@@ -369,7 +418,7 @@ a 10 GB minimum, a 100 GB goal and 10% flexibility, two 8 GB groups can
 accept more small groups until the next one would exceed 110 GB. The
 planner also checks whether it can keep enough for a final group.
 **Merge small packages below** controls which groups can be combined.
-Zero uses the minimum goal. A group exactly at that threshold is large
+Zero uses the flexible minimum. A group exactly at that threshold is large
 enough to stay separate. To combine groups of 10 GB each, try 11 GB here
 or `--merge-below 11GB`. A higher value can combine separate projects.
 Review the grouping before accepting it. [Measured examples](../validation/3.0-alpha-fit.md)
