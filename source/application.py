@@ -761,7 +761,7 @@ class Application:
 
                 return ram_recovery.discover(s, a)
             require(not a, "RAM_OPTIONS", "No arguments are needed")
-            return self.trials.current()
+            return self.trials.current(s)
         if action == "survey":
             require("output" not in a, "SUMMARY_OPTIONS", "Use a reviewed export for file output")
             if "project" in a:

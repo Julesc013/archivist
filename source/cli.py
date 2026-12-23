@@ -1137,7 +1137,11 @@ def print_result(value, machine=False):
                 value["proposals"],
                 "proposals · save before closing",
             )
-            if value.get("checkpoint"):
+            if value.get("recovery_gap"):
+                print(
+                    "Local recovery is unconfirmed. Save another copy to restart recovery history."
+                )
+            elif value.get("checkpoint"):
                 print("Local recovery · ram-recover", value["checkpoint"]["job"])
             elif value.get("recovery_limit"):
                 print("Recovery limit reached. Save a new copy to include this change.")
@@ -2324,6 +2328,23 @@ def _run_jobs(app, options, watch=False):
         coordinator.close()
 
 
+def _shell_can_close(app):
+    state = app.trials.status()
+    if state["state"] == "busy":
+        print("Wait for the current RAM operation to finish before quitting.", file=sys.stderr)
+        return False
+    if state["state"] == "unsaved":
+        ident = state["project"]
+        print(
+            "This RAM project has unsaved changes. Use ram-current to inspect it.\n"
+            f"  Save with export FILE.ap20 --ram-project {ident}\n"
+            f"  Discard with ram-discard {ident}",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
 def shell(app, quiet=False):
     print(f"Archivist {__version__}  |  {app.workspace}")
     print("scan -> plan -> build -> copy -> verify / restore")
@@ -2333,11 +2354,22 @@ def shell(app, quiet=False):
     while True:
         try:
             line = input("archivist> ").strip()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             print()
+            if sys.stdin.isatty():
+                if _shell_can_close(app):
+                    return
+                continue
+            if app.trials.status()["state"] == "unsaved":
+                print("Input closed. Unsaved RAM changes may be lost.", file=sys.stderr)
             return
+        except KeyboardInterrupt:
+            print()
+            line = "quit"
         if line in ("quit", "exit", "q"):
-            return
+            if _shell_can_close(app):
+                return
+            continue
         if not line:
             continue
         if line == "help":
@@ -2355,6 +2387,10 @@ def shell(app, quiet=False):
             execute(
                 ["--workspace", str(app.workspace)] + (["--quiet"] if quiet else []) + parts,
                 session_app=app,
+            )
+        except KeyboardInterrupt:
+            print(
+                "Interrupted. Check Jobs and any partial output before retrying.", file=sys.stderr
             )
         except SystemExit:
             pass

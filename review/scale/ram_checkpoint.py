@@ -101,6 +101,71 @@ def limited_save(base):
     app.trials.close()
 
 
+def limited_journal(base):
+    """Allow the edit, then cap the control database on the completion connection."""
+    control, source, output = base / "Control", base / "Files", base / "Original.ap20"
+    for i in range(120):
+        folder = source / (f"item-{i:03d}" + "-archive" * 13)
+        folder.mkdir(parents=True)
+        with (folder / "file.txt").open("xb") as f:
+            f.truncate(200 * 1024**3)
+    app = reviewed_app(control)
+    journal = Journal(control)
+    finish, connection = journal.finish, journal.connection
+    report = dict(commit=__commit__, sqlite=sqlite3.sqlite_version, method="max_page_count")
+
+    def run(action, **args):
+        if action == "export":
+            args = approved_arguments(app, action, args)
+        return journal.run_session(app, action, args, Progress())
+
+    @contextmanager
+    def limited():
+        with connection() as store:
+            pages = store.db.execute("PRAGMA page_count").fetchone()[0]
+            report["max_pages"] = store.db.execute(f"PRAGMA max_page_count={pages}").fetchone()[0]
+            report["page_size"] = store.db.execute("PRAGMA page_size").fetchone()[0]
+            yield store
+
+    def cap(*args, **kwargs):
+        with patch.object(journal, "connection", limited):
+            finish(*args, **kwargs)
+
+    first = run(
+        "export",
+        root=str(source),
+        retain=True,
+        output=str(output),
+        policy=dict(group_depth=1, codec="none"),
+    )
+    source.rename(base / "Offline")
+    with patch.object(journal, "finish", cap):
+        try:
+            run("ram_plan", project=first["project"], policy=dict(group_depth=2))
+        except sqlite3.OperationalError as exc:
+            report["error"] = exc.sqlite_errorname
+            assert exc.sqlite_errorcode == sqlite3.SQLITE_FULL
+        else:
+            raise AssertionError("Expected the completion record to exceed the page ceiling")
+    current = app.call("ram_current")
+    assert current["proposals"] == 2 and "checkpoint" not in current and current["recovery_gap"]
+    journal.recover()
+    third = run("ram_plan", project=current["project"], policy=dict(group_depth=3))
+    assert third["recovery_gap"] and "checkpoint" not in third
+    entries = app.call("ram_current", dict(recoveries=True))["recoveries"]
+    assert [item["job"] for item in entries] == [first["checkpoint"]["job"]]
+    saved = run("export", project=third["project"], output=str(base / "New.ap20"))
+    for key, expected in (("original", first), ("fresh", third)):
+        app.trials.close()
+        job = (first if key == "original" else saved)["checkpoint"]["job"]
+        restored = app.call("ram_plan", dict(retain=True, recover_job=job))
+        assert restored["plan"]["fingerprint"] == expected["plan"]["fingerprint"]
+        report[key] = restored["proposals"]
+    app.trials.close()
+    assert report["original"] == 1 and report["fresh"] == 3
+    print(json.dumps(dict(report, status="PASS"), indent=2))
+
+
 def exercise(base, files):
     root, control, output = base / "Source", base / "Control", base / "Scan.ap20"
     suffixes = ["txt", "jpg", "zip", "json", "raw"]
@@ -209,10 +274,20 @@ if __name__ == "__main__":
     assert sys.platform.startswith("linux") and __debug__
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--files", type=int, default=100000)
-    parser.add_argument("--worker", choices=("save", "recover", "limit"))
-    parser.add_argument(
+    parser.add_argument("--worker", choices=("save", "recover", "limit", "journal"))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--journal-limit",
+        dest="mode",
+        action="store_const",
+        const="journal",
+        help="Limit SQLite growth while recording an offline change",
+    )
+    modes.add_argument(
         "--file-limit",
-        action="store_true",
+        dest="mode",
+        action="store_const",
+        const="limit",
         help="Exercise a real 4 KiB file ceiling and offline retry instead",
     )
     args = parser.parse_args()
@@ -220,6 +295,8 @@ if __name__ == "__main__":
         folder = Path(os.environ["RAM_FIXTURE"])
         if args.worker == "limit":
             limited_save(folder)
+        elif args.worker == "journal":
+            limited_journal(folder)
         elif args.worker == "save":
             exercise(folder, args.files)
         else:
@@ -230,7 +307,7 @@ if __name__ == "__main__":
             env = dict(
                 os.environ, RAM_FIXTURE=str(folder), ARCHIVIST_CONFIG_HOME=str(folder / "config")
             )
-            for op, rc in [("limit", 0)] if args.file_limit else [("save", 23), ("recover", 0)]:
+            for op, rc in [(args.mode, 0)] if args.mode else [("save", 23), ("recover", 0)]:
                 run = subprocess.run(
                     [sys.executable, __file__, "--files", str(args.files), "--worker", op], env=env
                 )

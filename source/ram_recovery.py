@@ -34,6 +34,10 @@ def record(value, progress, previous=None):
     """Include a link in the existing job result. Never create a recovery file."""
     value.pop("checkpoint", None)
     value.pop("recovery_limit", None)
+    value.pop("recovery_gap", None)
+    if previous and previous.get("recovery_gap"):
+        value["recovery_gap"] = True
+        return
     if not progress.job_id:
         return
     prior = previous.get("checkpoint") if previous else None
@@ -122,6 +126,24 @@ def _entry(row):
         return mark, {k: v for k, v in receipt.items() if k != "checkpoint"}
     except (TypeError, KeyError, ValueError, RecursionError) as exc:
         raise Problem("RAM_HISTORY", _INVALID) from exc
+
+
+def confirmed(control, value):
+    """The job commits after the RAM change. Never extend a missing receipt."""
+    mark = value.get("checkpoint")
+    if not mark:
+        return value
+    try:
+        recorded, _ = _entry(control.one(_LOCAL + " AND id=?", (mark["job"],)))
+        _check(mark == recorded)
+    except Problem:
+        # A reader can race the final commit. Keep the private marker intact
+        # so that a subsequent read can observe successful completion.
+        view = dict(value, recovery_gap=True)
+        view.pop("checkpoint")
+        view.pop("recovered", None)
+        return view
+    return value
 
 
 def discover(control, args):

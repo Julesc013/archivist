@@ -249,9 +249,11 @@ class Session:
         finally:
             self.lock.release()
 
-    def current(self):
+    def current(self, control):
         with self._locked():
-            return deepcopy(self.latest) if self.latest is not None else {"retained": False}
+            if self.latest is None:
+                return {"retained": False}
+            return deepcopy(ram_recovery.confirmed(control, self.latest))
 
     def has_checkpoint(self):
         with self._locked():
@@ -356,7 +358,8 @@ class Session:
                             p,
                         )
                         retained = self.describe(self.store, result)
-                        ram_recovery.record(retained, p, self.latest)
+                        prior_receipt = ram_recovery.confirmed(control, self.latest)
+                        ram_recovery.record(retained, p, prior_receipt)
                         response = deepcopy(retained)
                         p.check()
                     self.latest = retained

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import errno
 import io
 import json
@@ -112,6 +112,81 @@ class Checkpoints(Fixture):
         with self.assertRaises(Problem) as stopped:
             cli.execute(["ram-recover", "aaa", "--quiet"])
         self.assertEqual(stopped.exception.code, "RAM_SESSION")
+
+    def test_quit_and_interrupt_preserve_unsaved_work_until_an_explicit_choice(self):
+        first = self.shell("ram-plan", str(self.source), "--retain")
+        key = first["project"]
+        inputs = ["quit", KeyboardInterrupt(), EOFError(), "ram-current", "ram-discard " + key, "q"]
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("builtins.input", side_effect=inputs), mock.patch(
+            "sys.stdin.isatty", return_value=True
+        ), redirect_stdout(out), redirect_stderr(err):
+            cli.shell(self.app, quiet=True)
+        self.assertEqual(err.getvalue().count("ram-discard " + key), 3)
+        self.assertIn("--ram-project " + key, err.getvalue())
+        self.assertIn(key, out.getvalue())
+        self.assertFalse(self.app.call("ram_current")["retained"])
+        self.assertFalse(self.save.exists())
+
+    def test_command_interrupt_returns_to_shell_and_closed_pipe_warns_once(self):
+        first = self.shell("ram-plan", str(self.source), "--retain")
+        err = io.StringIO()
+        with mock.patch("builtins.input", side_effect=["ram-current", EOFError()]), mock.patch(
+            "sys.stdin.isatty", return_value=False
+        ), mock.patch.object(cli, "execute", side_effect=KeyboardInterrupt), redirect_stdout(
+            io.StringIO()
+        ), redirect_stderr(err):
+            cli.shell(self.app)
+        self.assertIn("Interrupted", err.getvalue())
+        self.assertEqual(err.getvalue().count("Input closed"), 1)
+        self.assertEqual(self.app.call("ram_current")["project"], first["project"])
+
+    def test_read_during_final_commit_cannot_promise_or_lose_the_save(self):
+        args = approved_arguments(self.app, "export", self.request)
+        original = self.journal.finish
+
+        def before_commit(*pos, **kwargs):
+            pending = self.app.call("ram_current")
+            self.assertTrue(pending["saved"] and pending["recovery_gap"])
+            self.assertNotIn("checkpoint", pending)
+            self.assertEqual(self.shell("ram-recoveries")["recoveries"], [])
+            return original(*pos, **kwargs)
+
+        with mock.patch.object(self.journal, "finish", before_commit):
+            saved = self.journal.run_session(self.app, "export", args, Progress())
+        live = self.app.call("ram_current")
+        self.assertNotIn("recovery_gap", live)
+        self.assertEqual(live["checkpoint"], saved["checkpoint"])
+
+    def test_failed_journal_finish_breaks_recovery_until_next_verified_save(self):
+        first = self.shell(
+            "ram-plan", str(self.source), "--retain", "--output", str(self.save), "--yes"
+        )
+        self.source.rename(self.base / "offline")
+        with mock.patch.object(
+            jobs.Journal, "finish", side_effect=sqlite3.OperationalError("database or disk is full")
+        ), self.assertRaisesRegex(sqlite3.OperationalError, "is full"):
+            self.shell("ram-replan", first["project"], "--group-depth", "2")
+        current = self.shell("ram-current")
+        self.assertEqual(current["proposals"], 2)
+        self.assertTrue(current["recovery_gap"])
+        self.assertNotIn("checkpoint", current)
+        self.journal.recover()
+        third = self.shell("ram-replan", current["project"], "--group-depth", "3")
+        self.assertTrue(third["recovery_gap"])
+        self.assertNotIn("checkpoint", third)
+        entries = self.shell("ram-recoveries")
+        self.assertEqual(
+            [row["job"] for row in entries["recoveries"]], [first["checkpoint"]["job"]]
+        )
+        fresh = self.shell(
+            "export", str(self.base / "new.ap20"), "--ram-project", third["project"], "--yes"
+        )
+        self.assertNotIn("recovery_gap", self.shell("ram-current"))
+        self.assertEqual(fresh["checkpoint"]["changes"], 0)
+        if entries["available"]:
+            self.reopen()
+            self.assertEqual(self.recover(fresh)["proposals"], 3)
 
     def test_shell_single_operation_saves_once_and_stops_at_change_bound(self):
         first = self.shell(

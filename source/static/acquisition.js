@@ -400,7 +400,8 @@ function showTrial(result) {
         const n = result.checkpoint.changes;
         summary.append(el('p', 'Recovered in RAM · ' + (n ? n + (n === 1 ? ' change replayed' : ' changes replayed') : 'Checked saved proposal') + '. No source files were opened.'));
     }
-    if (result.recovery_limit) summary.append(el('p', 'Recovery covers the first ' + result.recovery_limit + ' changes since the last save. Save another copy to include this proposal.', 'review-note'));
+    if (result.recovery_gap) summary.append(el('p', 'Local recovery is unconfirmed. Save another copy to restart recovery history.', 'review-note'));
+    else if (result.recovery_limit) summary.append(el('p', 'Recovery covers the first ' + result.recovery_limit + ' changes since the last save. Save another copy to include this proposal.', 'review-note'));
     else if (result.checkpoint) summary.append(el('p', 'File → Recover RAM project uses the checked copy and local job history. Only saved proposals travel with the file.', 'muted'));
     if (copy) {
         summary.append(el('p', 'Checked ' + copy.path + ' · ' + byteLabel(copy.bytes), 'path'),
@@ -441,7 +442,7 @@ function saveTrial(result) {
     const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
     const args = () => Object.assign({project: result.project, output: output.input.value.trim()}, memoryOnly.input.checked ? {no_disk_scratch: true} : {});
     taskPage('Save RAM project', [output.label, memoryOnly.label, el('p', 'Save the scan and all ' + result.proposals + ' proposal(s). The compressed project contains paths and metadata. Automatic mode can use a temporary database. RAM-only export needs SQLite serialization and extra memory for copies of the catalogue.')], 'Review save', () =>
-        reviewAndRun('export', args(), receipt => finishTrial(Object.assign({}, result, {saved: true, export: receipt, checkpoint: receipt.checkpoint, recovered: false, recovery_limit: null}))));
+        reviewAndRun('export', args(), receipt => finishTrial(Object.assign({}, result, {saved: true, export: receipt, checkpoint: receipt.checkpoint, recovered: false, recovery_limit: null, recovery_gap: false}))));
     setDialogOperation('export', args);
 }
 
