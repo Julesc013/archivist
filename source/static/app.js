@@ -2588,7 +2588,7 @@ async function packages() { if (!S.plan)
         const gauge = el('progress');
         gauge.className = 'budget-meter'; gauge.max = r.plan.policy.maximum;
         gauge.value = Math.min(gauge.max, p.estimated_bytes);
-        gauge.title = byteLabel(p.estimated_bytes) + ' of ' + byteLabel(gauge.max) + ' estimated archive budget';
+        gauge.title = byteLabel(p.estimated_bytes) + ' of ' + byteLabel(gauge.max) + ' grouping limit';
         gauge.setAttribute('aria-label', title + ' · ' + gauge.title);
         name.append(gauge);
         const advice = p.size_advice;
@@ -2611,7 +2611,7 @@ async function packages() { if (!S.plan)
     } };
     rows.append(tr);
 }
-    storageMap('plan-space', 'Estimated archive bytes on this page', r.packages.map((p, i) => ({
+    storageMap('plan-space', 'Grouping size on this page', r.packages.map((p, i) => ({
         key: p.id, row: rows.children[i], bytes: p.estimated_bytes,
         label: p.id + ' · ' + (p.anchor || (p.kind === 'directories' ? 'Directory records' : 'Root and grouped files'))
     })), pageScope(offset, r.packages.length, r.total), item => {
@@ -2628,7 +2628,7 @@ async function members() {
     $('package-name').textContent = packageId + (p.locked ? ' · Locked' : '');
     $('package-reason').textContent = directories ?
         'Choose Edit groups to move all files under a folder, including files assigned to other archives. Empty folders stay here.' :
-        reasonText(p.reason) + ' · Estimated archive budget ' + size(p.estimated_bytes) + '.';
+        reasonText(p.reason) + ' · Grouping size ' + size(p.estimated_bytes) + '.';
     if (p.locked) $('package-reason').textContent += ' Choose Edit groups to unlock files and encoding.';
     $('move-members').textContent = directories ? 'Move selected folders…' : 'Move selected files…';
     const rows = clear($('member-rows')), shown = new Set();
@@ -2826,9 +2826,10 @@ $('sample-codec').onclick = safe(async () => {
     };
     settings.append(summary, mode.label, limit.label, compare.label, extra.panel, help);
     const panel = contextTask('sample-panel', 'Archive size', [
-        estimate, el('p', 'Optional measurement uses the planned setting. Review the exact source read before starting.', 'field-help'), settings
+        estimate, el('p', 'Review the file count and bytes before measuring. Your plan stays unchanged.', 'field-help'), settings
     ], 'Review sample', 'sample', args, r => {
         estimate.hidden = true;
+        settings.open = false;
         const previous = $('plan-summary').querySelector('details');
         if (previous) previous.open = false;
         const out = clear($('sample-results'));
@@ -2906,8 +2907,10 @@ $('sample-codec').onclick = safe(async () => {
         const basis = row.exact_observation ? 'Verified build' : row.basis === 'SAMPLED' ?
             (['complete_tar', 'complete_container'].includes(row.projection_method) ? 'Whole package measured' : 'Sampled ' + byteLabel(row.sample_logical_bytes)) :
             row.basis === 'CALIBRATED' ? 'Similar builds' : row.codec === 'none' ? 'Recorded sizes and headers' : 'Estimated from file mix';
+        const margin = row.codec_allowance_bytes ? ' including ' + byteLabel(row.codec_allowance_bytes) + ' for possible expansion' : '';
         clear(estimate).append(el('strong', byteLabel(row.forecast_encoded_bytes) + ' projected · ' + encodingLabel(row.codec, row.level)),
-            el('p', basis + ' · No source read · Budget ' + byteLabel(row.estimated_artifact_bytes), 'field-help'));
+            el('p', basis + ' · No source read', 'field-help'),
+            el('p', 'Archive budget ' + byteLabel(row.estimated_artifact_bytes) + margin + '.', 'field-help'));
         if (row.codec === 'none') estimate.append(el('p', 'Plain TAR stores the original bytes. Measure only if you want to check framing or compare compression.', 'field-help'));
     } catch (error) {
         if (visible()) setText(estimate, 'Offline estimate unavailable. ' + error.message);

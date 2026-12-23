@@ -37,8 +37,16 @@ not a signature or an execution approval.
 
 Select a payload package and choose **Estimate size**. Archivist prices
 that package from the recorded data. The source may be offline. The
-budget remains separate from the projection. To see the same archive
-from a terminal, use the exact package ID in the chosen plan.
+three figures answer different questions.
+
+| Display | Use |
+| --- | --- |
+| Grouping size | How much of the plan's group limit this package uses, including base framing allowances. |
+| Projected size | How large the encoded archive may be with the selected setting. |
+| Archive budget | What to allow for the archive without counting compression savings. TAR wrappers include extra room for possible expansion. Staging has separate costs. |
+
+Use the exact package ID in the chosen plan to check the same archive
+from a terminal.
 
 ```sh
 python archivist.py --workspace ./evidence estimates PLAN_ID --package P000001

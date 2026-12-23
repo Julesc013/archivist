@@ -274,6 +274,7 @@ function newScan(snapshot = null, source = null) {
     });
     function updateStorage() {
         const useMemory = temporary();
+        location.classList.toggle('temporary', useMemory);
         storage.input.disabled = !!frozen.input.value.trim() || backend.input.value !== 'filesystem';
         for (const item of [label.label, mode, hash.label, advancedScan]) item.hidden = useMemory;
         sizes.hidden = useMemory || storage.input.disabled;
@@ -463,10 +464,10 @@ function showTrial(result) {
         summary.append(el('p', 'Checked ' + copy.path + ' · ' + byteLabel(copy.bytes), 'path'),
             el('p', 'To build archives, open the copy in a new workspace and reconnect the source.'));
     } else if (!result.retained) summary.append(el('p', 'The scan and plan were discarded after this preview.'));
-    const nodes = [el('p', result.state + ' · ' + counts.files.toLocaleString() + ' files · ' + counts.packages + ' packages · ' + byteLabel(result.planning_bytes) + ' budgeted'),
+    const nodes = [el('p', result.state + ' · ' + counts.files.toLocaleString() + ' files · ' + counts.packages + ' packages · ' + byteLabel(result.planning_bytes) + ' grouping size'),
         el('p', 'Catalogue ' + byteLabel(result.database_bytes) + ' · ' + counts.source_errors + ' errors · ' + counts.excluded_observations + ' exclusions · ' + counts.blocked_packages + ' blocked packages'),
         summary,
-        reportTable(['Folder', 'Kind', 'Files', 'Budget', 'Above maximum'], result.packages.map(r => [
+        reportTable(['Folder', 'Kind', 'Files', 'Grouping size', 'Above maximum'], result.packages.map(r => [
             r.anchor || 'Root', r.kind, r.file_count, byteLabel(r.estimated_bytes), r.size_advice && r.size_advice.over_limit_bytes ? byteLabel(r.size_advice.over_limit_bytes) : '—']))];
     const actions = el('div', undefined, 'ram-actions');
     if (copy && !result.retained) actions.append(button('Open project copy…', () => fileAction('import', copy.path), 'primary'));

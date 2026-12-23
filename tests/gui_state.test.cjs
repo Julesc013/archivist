@@ -457,7 +457,7 @@ async function check(name, fn) {
     await check('A single offline price precedes any optional read and cannot spill into another selection', async () => {
         const h = harness();
         Object.assign(h.api.S, {plan:plan.id, package:fullPackage.id, packageRecord:fullPackage, packagePlan:plan.id});
-        const answer = {plan_id:plan.id, rows:[{package_id:fullPackage.id, codec:'gzip', level:5, forecast_encoded_bytes:900, estimated_artifact_bytes:1800, basis:'HEURISTIC'}]};
+        const answer = {plan_id:plan.id, rows:[{package_id:fullPackage.id, codec:'gzip', level:5, forecast_encoded_bytes:900, estimated_artifact_bytes:1800, codec_allowance_bytes:120, basis:'HEURISTIC'}]};
         h.respond(url => {
             assert.equal(readAction(url), 'estimates');
             assert.deepEqual(readArgs(url), {plan_id:plan.id, package_id:fullPackage.id});
@@ -467,6 +467,7 @@ async function check(name, fn) {
         assert.equal(h.requests.length, 1);
         assert.match(h.node('sample-panel').textContent, /No source read/);
         assert.match(h.node('sample-panel').textContent, /Automatic · up to 32 MiB/);
+        assert.match(h.node('sample-panel').textContent, /Archive budget .* including .* possible expansion/);
         assert.equal(posted(h,'sample').length,0);
         h.respond(() => { h.api.S.package = 'P000002'; return answer; });
         await h.node('sample-codec').onclick();
