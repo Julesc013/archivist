@@ -66,6 +66,18 @@ function resourceSummary(report) {
         panel.append(el('p', 'Projected archives · ' + byteLabel(c.archive_projection_bytes) + ' · Archive budget · ' + byteLabel(c.archive_budget_bytes)),
             el('p', 'Staging allowance · ' + byteLabel(c.staging_allowance_bytes) + ' before optional metadata, parity and reserves. Review the build to check space.', 'review-note'),
             el('p', e.verified + ' verified · ' + e.sampled + ' sampled · ' + e.history + ' from history · ' + e.assumed + ' assumed · ' + e.metadata + ' metadata', 'field-help'));
+        const drive = c.drive_scenarios;
+        if (drive) {
+            const text = drive.stored_payload_bytes.text;
+            const detail = el('details');
+            detail.append(el('summary', 'Tape · native capacity, no drive savings assumed'));
+            if (text) detail.append(
+                el('p', 'If the drive compresses only the ' + byteLabel(text) + ' of text identified by filename in uncompressed packages, projected archive bytes change as follows.', 'field-help'),
+                reportTable(['Drive ratio on text', 'Archive data'], [['Off', byteLabel(drive.native_archive_bytes)],
+                    ...drive.text_only.map(item => [item.ratio + '×', byteLabel(item.archive_bytes)])]));
+            detail.append(el('p', 'Software-compressed archives, compressed file types, unknown formats and framing get no further savings. These examples exclude tape overhead. No drive was measured.', 'field-help'));
+            panel.append(detail);
+        }
     }
     const phases = el('div', undefined, 'forecast-phases');
     for (const row of report.steps) {

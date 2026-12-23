@@ -463,6 +463,34 @@ class CachedAdvice(Fixture):
             store.commit()
         self.assertEqual(basis(parent), expected)
 
+    def test_tape_illustrations_are_offline_and_never_stack_compression(self):
+        self.file("plain.csv", b"a" * 10001)
+        self.file("data.zip", b"x" * 3000)
+        self.file("mystery.what", b"?" * 1100)
+        sid = self.scan()["snapshot_id"]
+        self.source.rename(self.base / "offline")
+        for codec in ("none", "zip-store", "7z-copy", "gzip", "zip-deflate", "7z-lzma2"):
+            plan = self.plan(sid, codec=codec)
+            result = self.app.call("forecast", {"plan_id": plan["id"]})
+            c = result["compression"]
+            scenario = c["drive_scenarios"]
+            self.assertFalse(scenario["measured"])
+            self.assertFalse(scenario["affects_capacity"])
+            base = c["archive_projection_bytes"]
+            self.assertEqual(base, scenario["native_archive_bytes"])
+            self.assertEqual(base, result["inputs"]["archive_bytes"])
+            self.assertFalse(result["grants_approval"])
+            if codec in ("none", "zip-store", "7z-copy"):
+                self.assertEqual(
+                    scenario["stored_payload_bytes"],
+                    dict(text=10001, compressed=3000, unknown=1100),
+                )
+                self.assertEqual(scenario["software_compressed_input_bytes"], 0)
+                self.assertEqual(scenario["text_only"][1], dict(ratio=2, archive_bytes=base - 5000))
+            else:
+                self.assertEqual(scenario["software_compressed_input_bytes"], 14101)
+                self.assertEqual(scenario["text_only"], [])
+
     def test_full_plan_uses_every_page_and_separates_projection_from_staging(self):
         for i in range(103):
             self.file(f"p-{i}/data.log", b"row\n" * 700)

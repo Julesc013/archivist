@@ -1286,6 +1286,18 @@ def print_result(value, machine=False):
                 f"Staging allowance {sizes(c['staging_allowance_bytes'])} before optional metadata, parity and reserves"
             )
             print("  ".join(f"{n} {key}" for key, n in c["evidence"].items()))
+            tape = c["drive_scenarios"]
+            print("Tape uses native capacity. No drive savings assumed.")
+            if tape["text_only"]:
+                print(
+                    "If drive compression applies only to stored text",
+                    sizes(tape["stored_payload_bytes"]["text"]),
+                )
+                for case in tape["text_only"]:
+                    print(
+                        f"  {case['ratio']:g}×  {sizes(case['archive_bytes'])} projected archive data"
+                    )
+                print("Illustrations only. Drive behaviour and tape overhead are unmeasured.")
         if "settled_control_bytes" in value:
             print(
                 f"Estimated scan cost per file {value['file_row_budget_bytes']:,} B plus folders and fixed costs"

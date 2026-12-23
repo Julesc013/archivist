@@ -683,6 +683,8 @@ def plan_projection(store, plan_id, progress=None):
     history, _, truncated = _history(store, p)
     projected = budget = reserved = logical = sampled = files = 0
     counts = {"assumed": 0, "sampled": 0, "verified": 0, "history": 0, "metadata": 0}
+    stored = {"text": 0, "compressed": 0, "unknown": 0}
+    encoded = 0
     for package in store.db.execute(
         "SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,)
     ):
@@ -697,13 +699,39 @@ def plan_projection(store, plan_id, progress=None):
         elif row["basis"] == "SAMPLED":
             key = "sampled"
             sampled += row["sample_logical_bytes"]
+        # Use the same population already priced above. No probes of media,
+        # new file opens, extra history rows or additional membership walks.
+        if package["kind"] == "data":
+            if package["codec"] in ("none", "zip-store", "7z-copy"):
+                for family, amount in row["data_basis"]["class_bytes"].items():
+                    stored[family] += amount
+            else:
+                encoded += package["logical_bytes"]
         counts[key] += 1
         logical += package["logical_bytes"]
         files += package["file_count"]
         projected += row["forecast_encoded_bytes"]
         budget += row["estimated_artifact_bytes"]
         reserved += capacity.estimated_footprint(package)["package_bytes"]
+    # An illustration restricted to stored text. Treat every other byte,
+    # including framing, as unchanged. Never feed this into an allowance.
+    text = min(stored["text"], projected)
     return dict(
+        drive_scenarios=dict(
+            stored_payload_bytes=stored,
+            software_compressed_input_bytes=encoded,
+            native_archive_bytes=projected,
+            text_only=[
+                dict(
+                    ratio=rate / 10, archive_bytes=projected - text + (10 * text + rate - 1) // rate
+                )
+                for rate in (15, 20, 25)
+            ]
+            if text
+            else [],
+            measured=False,
+            affects_capacity=False,
+        ),
         archive_projection_bytes=projected,
         archive_budget_bytes=budget,
         staging_allowance_bytes=reserved + capacity.STAGING_SET_ALLOWANCE_BYTES,
