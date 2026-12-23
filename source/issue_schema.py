@@ -43,20 +43,23 @@ def append(db, snapshot, node, path, severity, code, detail, row_id=None):
     """Only elide a leaf that the same observation can reproduce exactly."""
     folder, slash, leaf = path.rpartition("/") if node is not None else ("", "", "")
     key = snapshot, severity, code, detail, folder + slash
-    db.execute(
-        """INSERT INTO issue_groups(snapshot_key,severity,code,detail,prefix)
-           VALUES((SELECT id FROM observation_keys WHERE snapshot_id=?),?,?,?,?)
-           ON CONFLICT(snapshot_key,severity,code,detail,prefix) DO NOTHING""",
-        key,
-    )
-    db.execute(
-        """INSERT INTO issue_records(id,group_id,node_id,literal)
-           SELECT ?,g.id,?,CASE WHEN n.name=? THEN NULL ELSE ? END
-           FROM issue_groups g LEFT JOIN nodes n ON n.id=? AND n.snapshot_key=g.snapshot_key
-           WHERE g.snapshot_key=(SELECT id FROM observation_keys WHERE snapshot_id=?)
-             AND g.severity=? AND g.code=? AND g.detail=? AND g.prefix=?""",
-        (row_id, node, leaf, path, node, *key),
-    )
+    # The common case reuses a group in a single statement. Resolve it
+    # inside SQLite so no Python ID cache can survive a transaction rollback.
+    insert = """INSERT INTO issue_records(id,group_id,node_id,literal)
+                SELECT ?,g.id,?,CASE WHEN n.name=? THEN NULL ELSE ? END
+                FROM issue_groups g LEFT JOIN nodes n ON n.id=? AND n.snapshot_key=g.snapshot_key
+                WHERE g.snapshot_key=(SELECT id FROM observation_keys WHERE snapshot_id=?)
+                  AND g.severity=? AND g.code=? AND g.detail=? AND g.prefix=?"""
+    args = (row_id, node, leaf, path, node, *key)
+    if not db.execute(insert, args).rowcount:
+        db.execute(
+            """INSERT INTO issue_groups(snapshot_key,severity,code,detail,prefix)
+               VALUES((SELECT id FROM observation_keys WHERE snapshot_id=?),?,?,?,?)""",
+            key,
+        )
+        require(
+            db.execute(insert, args).rowcount == 1, "ISSUE_REFERENCE", "Cannot record diagnostic"
+        )
 
 
 def check(db):
