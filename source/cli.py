@@ -795,7 +795,7 @@ def parser():
     s.add_argument("root")
     s = sub.add_parser(
         "sample",
-        help="Test the planned compression and common settings on the same bounded original bytes",
+        help="Measure the planned setting within a read limit. Use --compare for common settings",
     )
     s.add_argument(
         "--review-only",
@@ -807,10 +807,15 @@ def parser():
     s.add_argument("--max-bytes", type=bytes_value, default=32 * 1024 * 1024)
     modes = s.add_mutually_exclusive_group()
     modes.add_argument(
+        "--compare",
+        action="store_true",
+        help="Compare common settings and the planned recipe on the same partial sample",
+    )
+    modes.add_argument(
         "--planned",
         action="store_true",
         default=argparse.SUPPRESS,
-        help="Test the planned setting and any requested trial. Measure the whole package when it fits, otherwise sample up to 48 files.",
+        help="Default. Test the planned setting and any requested trial. Measure the whole package when it fits, otherwise sample up to 48 files.",
     )
     modes.add_argument(
         "--whole",
@@ -848,6 +853,12 @@ def parser():
         "estimates", help="Show measured-history forecasts and conservative planning bounds"
     )
     s.add_argument("plan_id")
+    s.add_argument(
+        "--package",
+        dest="package_id",
+        default=argparse.SUPPRESS,
+        help="Estimate only this package from the catalogue, without reading its source",
+    )
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
     s.add_argument(
@@ -1385,7 +1396,8 @@ def print_result(value, machine=False):
         return
     if isinstance(value, dict) and value.get("format") == "ArchivistSample/2":
         print(
-            f"Sampled {sizes(value['sample_bytes'])} of {sizes(value['logical_bytes'])} from {value['sampled_files']} of {value['total_files']} files"
+            ("Whole package · " if value.get("whole") else "Partial sample · ")
+            + f"{sizes(value['sample_bytes'])} of {sizes(value['logical_bytes'])} from {value['sampled_files']} of {value['total_files']} files"
         )
         choice = value["recommendation"]
         if choice:
@@ -2210,6 +2222,9 @@ def execute(argv, *, session_app=None):
             "release": "staging_release",
         }[operation]
     if command == "sample":
+        # Preserve the existing service request for explicit comparisons.
+        if not args.pop("compare") and not args.get("whole"):
+            args["planned"] = True
         trial, level = args.pop("try_codec"), args.pop("try_level")
         require(trial or level is None, "SAMPLE_TRIAL", "--try-level requires --try-codec")
         if trial:

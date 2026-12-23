@@ -1466,6 +1466,9 @@ def main():
                         page.locator("#sample-codec").click()
                         measurement = page.get_by_label("Measurement", exact=True)
                         expect(measurement).to_have_value("planned")
+                        expect(measurement).to_be_hidden()
+                        expect(page.locator("#sample-panel")).to_contain_text("No source read")
+                        page.locator("#sample-panel summary").first.click()
                         measurement.select_option("sample")
                         page.get_by_label("Maximum original read", exact=True).select_option("1")
                         page.get_by_label(

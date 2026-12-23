@@ -158,7 +158,7 @@ _arguments(
 )
 _arguments(
     "estimates",
-    "plan_id preservation limit offset",
+    "plan_id package_id preservation limit offset",
     "plan_id",
     preservation="logical-files-v1",
     limit=100,

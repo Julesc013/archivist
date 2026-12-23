@@ -2775,15 +2775,21 @@ async function moveMembers(nodeIds, parent) {
     setDialogOperation('revise', args);
     await loadTargets();
 }
-$('sample-codec').onclick = safe(() => {
+$('sample-codec').onclick = safe(async () => {
     if (!S.package) throw new Error('Select a payload package.');
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
     const limits = [1, 4, 16, 32, 64];
     const limit = select('Maximum original read', limits.map(n => [String(n), n + ' MiB']), '32');
+    const estimate = el('section', undefined, 'package-estimate');
+    estimate.setAttribute('role', 'status');
+    const settings = el('details'), summary = el('summary');
     const mode = select('Measurement', [['planned', 'Estimate the planned setting automatically'], ['sample', 'Compare common settings on a sample'], ['whole', 'Measure the whole package at the planned setting']], 'planned');
-    const help = el('p', '', 'review-note');
+    const help = el('p', '', 'field-help');
+    const compare = checkbox('Try another setting on the same bytes');
     function explainMode() {
+        const strategy = mode.input.value === 'planned' ? 'Automatic' : mode.input.value === 'whole' ? 'Whole package' : 'Common settings';
+        setText(summary, 'Measurement options · ' + strategy + ' · up to ' + limit.input.value + ' MiB' + (compare.input.checked ? ' · Extra setting' : ''));
         if (mode.input.value === 'planned') {
             setText(help, 'Test the planned setting once. Read all data within the limit for up to 512 nonempty files, 768 total and 256 KiB of names. Otherwise sample up to 48 files by type and size. Review the read before starting.');
             return;
@@ -2807,11 +2813,10 @@ $('sample-codec').onclick = safe(() => {
     mode.input.addEventListener('change', explainMode);
     limit.input.addEventListener('change', explainMode);
     explainMode();
-    const compare = checkbox('Try another setting on the same bytes');
     compare.input.setAttribute('aria-label', 'Try another setting on the same bytes');
     const extra = encodingControls('gzip', S.status.compression_profiles.gzip.default, 'one');
     extra.panel.hidden = true;
-    compare.input.onchange = () => { extra.panel.hidden = !compare.input.checked; };
+    compare.input.onchange = () => { extra.panel.hidden = !compare.input.checked; explainMode(); };
     const args = () => {
         const request = { plan_id: planId, package_id: packageId, max_bytes: Number(limit.input.value) * 1048576 };
         if (mode.input.value === 'whole') request.whole = true;
@@ -2819,9 +2824,11 @@ $('sample-codec').onclick = safe(() => {
         if (compare.input.checked) request.trial = extra.read();
         return request;
     };
-    contextTask('sample-panel', 'Read compression samples', [
-        mode.label, limit.label, compare.label, extra.panel, help
+    settings.append(summary, mode.label, limit.label, compare.label, extra.panel, help);
+    const panel = contextTask('sample-panel', 'Archive size', [
+        estimate, el('p', 'Optional measurement uses the planned setting. Review the exact source read before starting.', 'field-help'), settings
     ], 'Review sample', 'sample', args, r => {
+        estimate.hidden = true;
         const previous = $('plan-summary').querySelector('details');
         if (previous) previous.open = false;
         const out = clear($('sample-results'));
@@ -2887,6 +2894,24 @@ $('sample-codec').onclick = safe(() => {
             out.append(el('p', 'A recognized prefix does not validate an entire file or establish its future compression ratio. The plan has not changed.', 'muted'));
         }
     }, $('sample-codec'), current);
+    // Only price the selection. A slow catalogue lookup cannot overwrite a
+    // fresh measurement, a different package, or a reopened inspector.
+    estimate.append(el('p', 'Checking recorded data…'));
+    const visible = () => current() && panel.current() && !estimate.hidden;
+    try {
+        const report = await read('estimates', {plan_id: planId, package_id: packageId});
+        if (!visible()) return;
+        const row = report.rows[0];
+        if (report.plan_id !== planId || !row || row.package_id !== packageId) throw new Error('Reopen the selected package.');
+        const basis = row.exact_observation ? 'Verified build' : row.basis === 'SAMPLED' ?
+            (['complete_tar', 'complete_container'].includes(row.projection_method) ? 'Whole package measured' : 'Sampled ' + byteLabel(row.sample_logical_bytes)) :
+            row.basis === 'CALIBRATED' ? 'Similar builds' : row.codec === 'none' ? 'Recorded sizes and headers' : 'Estimated from file mix';
+        clear(estimate).append(el('strong', byteLabel(row.forecast_encoded_bytes) + ' projected · ' + encodingLabel(row.codec, row.level)),
+            el('p', basis + ' · No source read · Budget ' + byteLabel(row.estimated_artifact_bytes), 'field-help'));
+        if (row.codec === 'none') estimate.append(el('p', 'Plain TAR stores the original bytes. Measure only if you want to check framing or compare compression.', 'field-help'));
+    } catch (error) {
+        if (visible()) setText(estimate, 'Offline estimate unavailable. ' + error.message);
+    }
 });
 function mediaChanged() { beginRead('allocation'); clear($('allocation-results')); }
 function addMixedMedium() {

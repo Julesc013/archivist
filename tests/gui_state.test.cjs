@@ -265,13 +265,13 @@ async function check(name, fn) {
     });
     await check('Sampling and batch abandonment can be described without running either operation', async () => {
         const h = harness(); h.api.S.plan = 'plan-one'; h.api.S.package = 'P001001';
-        h.respond((url, options) => explanation(JSON.parse(options.body).action));
+        h.respond((url, options) => readAction(url) === 'estimates' ? {rows:[]} : explanation(JSON.parse(options.body).action));
         await h.node('sample-codec').onclick(); await clickIn(h, 'sample-panel', 'Operation details');
-        assert.deepEqual(JSON.parse(h.requests[0].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001', max_bytes: 32 * 1024 * 1024, planned: true });
+        assert.deepEqual(JSON.parse(h.requests[1].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001', max_bytes: 32 * 1024 * 1024, planned: true });
         assert.equal(posted(h, 'sample').length, 0); h.api.closeDialog();
         h.api.cancelBatchDialog({ id: 'batch-one', label: 'Pending intent' }); await h.node('dialog-operation-details').onclick();
-        assert.deepEqual(JSON.parse(h.requests[1].options.body).arguments, { batch_id: 'batch-one' });
-        assert.equal(posted(h, 'batch_cancel').length, 0); assert.equal(h.requests.length, 2);
+        assert.deepEqual(JSON.parse(h.requests[2].options.body).arguments, { batch_id: 'batch-one' });
+        assert.equal(posted(h, 'batch_cancel').length, 0); assert.equal(h.requests.length, 3);
     });
     await check('Scan details capture the complete form with explicit false and do not scan or inspect storage', async () => {
         const h = harness(); h.respond(() => explanation('scan')); h.api.newScan();
@@ -453,6 +453,25 @@ async function check(name, fn) {
         await submit(h);
         assert.match(h.node('dialog-error').textContent, /expired/);
         h.api.closeDialog(); assert.equal(posted(h, 'sample').length, 0);
+    });
+    await check('A single offline price precedes any optional read and cannot spill into another selection', async () => {
+        const h = harness();
+        Object.assign(h.api.S, {plan:plan.id, package:fullPackage.id, packageRecord:fullPackage, packagePlan:plan.id});
+        const answer = {plan_id:plan.id, rows:[{package_id:fullPackage.id, codec:'gzip', level:5, forecast_encoded_bytes:900, estimated_artifact_bytes:1800, basis:'HEURISTIC'}]};
+        h.respond(url => {
+            assert.equal(readAction(url), 'estimates');
+            assert.deepEqual(readArgs(url), {plan_id:plan.id, package_id:fullPackage.id});
+            return answer;
+        });
+        await h.node('sample-codec').onclick();
+        assert.equal(h.requests.length, 1);
+        assert.match(h.node('sample-panel').textContent, /No source read/);
+        assert.match(h.node('sample-panel').textContent, /Automatic · up to 32 MiB/);
+        assert.equal(posted(h,'sample').length,0);
+        h.respond(() => { h.api.S.package = 'P000002'; return answer; });
+        await h.node('sample-codec').onclick();
+        assert.doesNotMatch(h.node('sample-panel').textContent, /No source read/);
+        assert.equal(posted(h,'sample').length,0);
     });
     await check('Automatic measurement binds the resolved coverage and only the planned setting', async () => {
         const h = harness();

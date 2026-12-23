@@ -56,7 +56,7 @@ def reviewed(app, action, **args):
     return app.call(action, dict(args, approval=review["approval"]))
 
 
-def measure(root, workload, files, codec, level=None, *, whole=False):
+def measure(root, workload, files, codec, level=None, *, whole=False, planned=False, limit=LIMIT):
     src = root / "source"
     src.mkdir()
     for name, data in files.items():
@@ -87,7 +87,10 @@ def measure(root, workload, files, codec, level=None, *, whole=False):
     package = packages[0]["id"]
 
     def estimate():
-        return next(v for v in app.call("estimates", args)["rows"] if v["package_id"] == package)
+        result = app.call("estimates", dict(args, package_id=package))
+        if result["total"] != 1 or result["rows"][0]["package_id"] != package:
+            raise RuntimeError("Package scope mismatch")
+        return result["rows"][0]
 
     cold = estimate()
     sample = reviewed(
@@ -95,14 +98,16 @@ def measure(root, workload, files, codec, level=None, *, whole=False):
         "sample",
         **args,
         package_id=package,
-        max_bytes=LIMIT,
+        max_bytes=limit,
+        **({"planned": True} if planned else {}),
         **({"whole": True} if whole else {}),
     )
     trial = estimate()
     if (
         trial["basis"] != "SAMPLED"
         or cold["basis"] != "HEURISTIC"
-        or sample["sample_bytes"] > LIMIT
+        or sample["sample_bytes"] > limit
+        or (planned and len(sample["results"]) != 1)
     ):
         raise RuntimeError("Evidence leaked or budget exceeded")
     build = reviewed(app, "build", **args, output=str(root / "stage"))
@@ -128,6 +133,8 @@ def measure(root, workload, files, codec, level=None, *, whole=False):
         files=len(files),
         logical=sum(map(len, files.values())),
         read=sample["sample_bytes"],
+        whole=sample["whole"],
+        recipes=len(sample["results"]),
         cold=cold["forecast_encoded_bytes"],
         sampled=trial["forecast_encoded_bytes"],
         budget=trial["estimated_artifact_bytes"],
@@ -250,6 +257,8 @@ def main():
     series.add_argument("--validation", action="store_true")
     series.add_argument("--skew", action="store_true")
     series.add_argument("--growth", action="store_true")
+    parser.add_argument("--planned", action="store_true", help="Use the desktop and CLI default")
+    parser.add_argument("--max-bytes", type=int, default=LIMIT, help="Source read limit in bytes")
     options = parser.parse_args()
     if not shutil.which("zstd"):
         raise SystemExit("Install zstd to measure all recipes")
@@ -282,7 +291,15 @@ def main():
                     if options.growth
                     else None
                 )
-                row = measure(Path(folder).resolve(), workload, files, codec, level)
+                row = measure(
+                    Path(folder).resolve(),
+                    workload,
+                    files,
+                    codec,
+                    level,
+                    planned=options.planned,
+                    limit=options.max_bytes,
+                )
                 print(workload, codec, row["sampled"], row["actual"], file=sys.stderr, flush=True)
                 rows.append(row)
     print(
@@ -292,7 +309,8 @@ def main():
                 platform=sys.platform,
                 sqlite=sqlite3.sqlite_version,
                 zstd=subprocess.check_output(["zstd", "--version"], text=True).strip(),
-                sample_limit=LIMIT,
+                sample_limit=options.max_bytes,
+                planned=options.planned,
                 rows=rows,
             ),
             indent=2,

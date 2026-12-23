@@ -189,7 +189,27 @@ class SettingsCliTests(Fixture):
         )
         review = self.cli(*args, "--review-only")
         self.assertEqual(review["read_bytes"], 1024)
-        self.assertIn({"codec": "gzip", "level": 8}, review["experiments"])
+        self.assertEqual(
+            review["experiments"], [{"codec": "gzip", "level": 8}, {"codec": "xz", "level": 1}]
+        )
+        self.assertFalse(review["whole"])
+        recipe = ("sample", plan["id"], "P000001", "--review-only")
+        auto = self.cli(*recipe)
+        self.assertTrue(auto["whole"])
+        self.assertEqual(auto["experiments"], [{"codec": "gzip", "level": 8}])
+        self.assertEqual(self.cli(*recipe, "--planned")["approval"], auto["approval"])
+        comparison = self.cli(*recipe, "--compare")
+        self.assertFalse(comparison["whole"])
+        self.assertGreater(len(comparison["experiments"]), 1)
+        selected = self.cli("estimates", plan["id"], "--package", "P000001")
+        self.assertEqual(selected["total"], 1)
+        self.assertEqual([r["package_id"] for r in selected["rows"]], ["P000001"])
+        self.cli("estimates", plan["id"], "--package", "P999999", code=2)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(
+            SystemExit
+        ) as incompatible:
+            cli.parser().parse_args([*recipe, "--compare", "--whole"])
+        self.assertEqual(incompatible.exception.code, 2)
         (self.base / "unplugged").rename(self.source)
         result = self.cli(*args)
         self.assertEqual(result["sample_bytes"], 1024)

@@ -788,6 +788,7 @@ def estimates(
     *,
     limit: int = 100,
     offset: int = 0,
+    package_id: str | None = None,
     preservation: str = "logical-files-v1",
     progress: Progress | None = None,
 ) -> dict[str, Any]:
@@ -796,9 +797,12 @@ def estimates(
 
     policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
     history, samples, truncated = _history(store, p)
-    total = store.db.execute(
-        "SELECT COUNT(*) FROM packages WHERE plan_id=?", (plan_id,)
-    ).fetchone()[0]
+    where, keys = "plan_id=?", (plan_id,)
+    if package_id is not None:
+        require(isinstance(package_id, str) and package_id, "ARGUMENTS", "Choose one package")
+        where, keys = "plan_id=? AND id=?", (plan_id, package_id)
+    total = store.db.execute("SELECT COUNT(*) FROM packages WHERE " + where, keys).fetchone()[0]
+    require(package_id is None or total, "NOT_FOUND", "Package not found in this plan")
     require(
         preservation in (recovery.BASE_PROFILE, recovery.XATTR_PROFILE) + recovery.NATIVE_PROFILES,
         "PRESERVATION",
@@ -807,8 +811,8 @@ def estimates(
     profile = preservation
     rows = []
     for package in store.db.execute(
-        "SELECT * FROM packages WHERE plan_id=? ORDER BY id LIMIT ? OFFSET ?",
-        (plan_id, page.limit, page.offset),
+        "SELECT * FROM packages WHERE " + where + " ORDER BY id LIMIT ? OFFSET ?",
+        (*keys, page.limit, page.offset),
     ):
         rows.append(_estimate(store, package, profile, policy, history, p))
     return {
