@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor, wait
 import time
 import tarfile
 from pathlib import Path
@@ -21,35 +22,41 @@ from .content_signatures import inspect_prefix
 from .util import Problem, canonical, digest, root_identity, now, regular_source, require, uid
 
 
+CODEC_TIMEOUT = 180
+
+
 def run_codec(arguments, payload, progress):
-    proc = execution_evidence.start(
+    # On a slow reader, a timeout can expire before stdin is drained. Retrying
+    # communicate without input can strand the remaining bytes. Give one call
+    # ownership of all three pipes and poll only its completion.
+    with execution_evidence.start(
         arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
-    started = time.monotonic()
-    try:
-        initial = payload
-        while True:
-            progress.check()
-            require(
-                time.monotonic() - started < 180,
-                "SAMPLE_TIMEOUT",
-                "Codec experiment exceeded its time limit",
-            )
-            try:
-                output, error = proc.communicate(input=initial, timeout=0.25)
+    ) as proc, ThreadPoolExecutor(max_workers=1, thread_name_prefix="sample") as worker:
+        try:
+            deadline = time.monotonic() + CODEC_TIMEOUT
+            transfer = worker.submit(proc.communicate, payload)
+            while True:
+                progress.check()
+                remaining = deadline - time.monotonic()
                 require(
-                    proc.returncode == 0,
-                    "SAMPLE_CODEC",
-                    "Codec experiment failed",
-                    error=error[:4096].decode(errors="replace"),
+                    remaining > 0,
+                    "SAMPLE_TIMEOUT",
+                    "Codec experiment exceeded its time limit",
                 )
-                return output
-            except subprocess.TimeoutExpired:
-                initial = None
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.communicate()
+                if wait([transfer], timeout=min(remaining, 0.25)).done:
+                    break
+            output, error = transfer.result()
+            require(
+                proc.returncode == 0,
+                "SAMPLE_CODEC",
+                "Codec experiment failed",
+                error=error[:4096].decode(errors="replace"),
+            )
+            return output
+        finally:
+            # Release a blocked transfer before the executor joins the worker.
+            if proc.poll() is None:
+                proc.kill()
 
 
 WHOLE_FILES = 512

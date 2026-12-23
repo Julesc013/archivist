@@ -3,13 +3,65 @@
 from pathlib import Path
 import json
 import shutil
-from unittest import mock
+import sys
+import time
+from unittest import TestCase, mock
 
 from approval_helpers import approved_call
 from test_core import Fixture
 from archivist import sampling, recovery
 from archivist.store import Store
 from archivist.util import canonical
+
+
+class CodecPipes(TestCase):
+    def test_slow_reader_receives_each_byte_once_across_progress_checks(self):
+        data = bytes(range(256)) * 8192
+        child = (
+            "import sys,time; time.sleep(.55); "
+            "sys.stderr.buffer.write(b'x' * 131072); "
+            "sys.stdout.buffer.write(sys.stdin.buffer.read())"
+        )
+        progress = mock.Mock()
+        started = time.monotonic()
+
+        def guard():
+            if time.monotonic() - started > 10:
+                self.fail("The child never received the complete payload")
+
+        progress.check.side_effect = guard
+        result = sampling.run_codec([sys.executable, "-I", "-c", child], data, progress)
+        self.assertEqual(result, data)
+        self.assertGreaterEqual(progress.check.call_count, 2)
+
+    def test_cancel_and_deadline_reap_a_blocked_codec_and_keep_the_reason(self):
+        command = [sys.executable, "-I", "-c", "import time; time.sleep(30)"]
+        for cancel in (True, False):
+            with self.subTest(cancel=cancel), sampling.execution_evidence.scope(
+                None, "sample"
+            ) as trace:
+                progress = mock.Mock()
+                if cancel:
+                    progress.check.side_effect = [None, InterruptedError("cancelled")]
+                with mock.patch.object(sampling, "CODEC_TIMEOUT", 10 if cancel else 0.35):
+                    with self.assertRaises(
+                        InterruptedError if cancel else sampling.Problem
+                    ) as caught:
+                        sampling.run_codec(command, bytes(2 * 1024**2), progress)
+                    if not cancel:
+                        self.assertEqual(caught.exception.code, "SAMPLE_TIMEOUT")
+                child = trace.children[0][1]
+                self.assertIsNotNone(child.poll())
+                self.assertTrue(
+                    all(pipe.closed for pipe in (child.stdin, child.stdout, child.stderr))
+                )
+
+    def test_codec_error_keeps_a_bounded_diagnostic(self):
+        cmd = [sys.executable, "-I", "-c", "import sys; sys.stderr.write('x' * 70000); sys.exit(1)"]
+        with self.assertRaises(sampling.Problem) as caught:
+            sampling.run_codec(cmd, b"", mock.Mock())
+        self.assertEqual(caught.exception.code, "SAMPLE_CODEC")
+        self.assertEqual(caught.exception.detail["error"], "x" * 4096)
 
 
 class WholeTrials(Fixture):
