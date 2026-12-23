@@ -4,10 +4,11 @@
 // estimate must never change membership, submit a job or confer approval.
 function resourceSummary(report) {
     const panel = el('div', undefined, 'forecast-result');
-    const range = (pair, format) => pair ? pair.map(format).join(' – ') : 'Unknown';
+    const range = (pair, format) => pair ? Array.from(new Set(pair.map(format))).join(' – ') : 'Unknown';
     const time = seconds => seconds < 1 ? '<1s' : duration(seconds);
-    panel.append(el('p', report.inputs.files.toLocaleString() + ' files · ' +
-        report.inputs.directories.toLocaleString() + ' folders · ' +
+    const count = (value, unit) => value.toLocaleString() + ' ' + unit + (value === 1 ? '' : 's');
+    panel.append(el('p', count(report.inputs.files, 'file') + ' · ' +
+        count(report.inputs.directories, 'folder') + ' · ' +
         (report.inputs.logical_bytes === undefined ? 'Data size unknown' : byteLabel(report.inputs.logical_bytes) + ' logical'), 'muted'));
     if (report.settled_control_bytes !== undefined) {
         const totals = el('div', undefined, 'forecast-totals');

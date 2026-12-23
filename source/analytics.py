@@ -586,6 +586,41 @@ def _observed_container(store, package):
     return None
 
 
+def _plain_tar(store, package, dialect, basis, progress):
+    """Use recorded padding and the path component of the planner's allowance."""
+    from .inventory import tar_cost
+    from .planning import PACKAGE_OVERHEAD
+
+    members = package["file_count"] + package["dir_count"]
+    padded = package["logical_bytes"] + sum(group["padding"] for group in basis["groups"].values())
+    headers = members * (1536 if dialect == "pax" else 512)
+    # tar_cost reserves extra path blocks beyond the normal header. Subtract
+    # the fixed reserve, keeping the variable part as a long-name estimate.
+    # PAX keys, numeric records and names near a block edge can still differ.
+    if dialect == "pax":
+        normal = PACKAGE_OVERHEAD + padded + members * tar_cost(0, 80)
+        headers += max(0, package["estimated_bytes"] - normal)
+    elif dialect == "gnu":
+        # GNU adds an auxiliary header for names exceeding the fixed field.
+        # Only GNU needs actual path lengths even for ordinary short trees.
+        prefix = len(_namespace(store, package).encode()) + 1
+        with membership.ordered(store, package["plan_id"], package["id"]) as rows:
+            for row in rows:
+                progress.check()
+                width = prefix + len(store.observed_path(row).encode())
+                if width > 100:
+                    headers += 512 + (width // 512 + 1) * 512
+    size = padded + headers + 1024
+    size += -size % 10240
+    return dict(
+        forecast_encoded_bytes=size,
+        projected_framed_groups_bytes=0,
+        projected_data_bytes=package["logical_bytes"],
+        assumed_framing_bytes=size - package["logical_bytes"],
+        reason="Recorded lengths, TAR headers, padding and end records. Long names can change framing.",
+    )
+
+
 def _estimate(store, package, profile, policy, history, p):
     p.check()
     basis = composition.lookup(store, package, p)
@@ -644,6 +679,8 @@ def _estimate(store, package, profile, policy, history, p):
         )
     elif trial:
         value.update(trial)
+    elif profile == recovery.BASE_PROFILE and package["codec"] == "none":
+        value.update(_plain_tar(store, package, policy.headers(package), basis, p))
     elif measured and package["codec"] != "none":
         ratio = sum(item.encoded_bytes for item in measured) / sum(
             item.tar_bytes for item in measured

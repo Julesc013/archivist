@@ -432,6 +432,47 @@ class PlanAdvice(Fixture):
 
 
 class CachedAdvice(Fixture):
+    def test_offline_tar_projection_includes_directory_objects_without_spending_the_reserve(self):
+        from contextlib import nullcontext
+        from unittest import mock
+        from archivist import recovery
+
+        for i in range(70):
+            self.file(f"folder-{i}/{'a' * 82}.txt", bytes(i * 17))
+        sid = self.scan()["snapshot_id"]
+        for dialect in ("pax", "gnu", "ustar"):
+            with self.subTest(dialect=dialect):
+                plan = self.plan(sid, minimum=1_000_000, tar_format=dialect)
+                args = dict(plan_id=plan["id"])
+                offline = self.source.rename(self.base / "offline")
+                guard = (
+                    mock.patch(
+                        "archivist.membership.ordered",
+                        side_effect=AssertionError("unexpected inventory replay"),
+                    )
+                    if dialect != "gnu"
+                    else nullcontext()
+                )
+                with guard:
+                    rows = self.app.call("estimates", args)["rows"]
+                    forecast = self.app.call("forecast", args)["compression"]
+                offline.rename(self.source)
+                self.assertEqual(len(rows), 2)
+                built = self.build(plan, output=str(self.base / dialect))
+                root, _, refs = recovery.inspect(built["path"])
+                actual = {
+                    ref["package_id"]: recovery.validate_receipt(root, ref)[1].stat().st_size
+                    for ref in refs
+                }
+                self.assertEqual(sum(actual.values()), forecast["archive_projection_bytes"])
+                self.assertLess(
+                    forecast["archive_projection_bytes"], forecast["archive_budget_bytes"]
+                )
+                for row in rows:
+                    self.assertEqual(row["forecast_encoded_bytes"], actual[row["package_id"]])
+                    self.assertFalse(row["capacity_guarantee"])
+                    self.assertEqual(row["basis"], "HEURISTIC")
+
     def test_large_population_shared_by_recipe_revisions_with_fallback_for_older_plans(self):
         from unittest import mock
         from archivist.store import Store
