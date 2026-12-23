@@ -10,6 +10,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Save a checked copy while keeping the plan open in RAM. Reopen that copy and reproduce up to 64 later changes from local jobs without the source drive. Keep a finished scan available when the first export fails.
+- Measure one whole package of up to 512 files within the selected read limit and optionally compare one other setting. Keep the ordinary 48-file comparison as the default.
+- Review interrupted staging with its original package selection when write evidence changes. Identify the changed folder, parent, storage or allocation pool when a reconnect stops.
 - Resume a checked ordinary disk copy after a pause, cancellation or service loss. Show the job, destination and reusable byte count in the recovery dialog. Keep abandoned writes outside the final replica and count only verified bytes towards fit.
 
 - Show the disk workspace, RAM save state and service connection across desktop views. Choose between a durable scan, in-memory planning and a folder survey. Open a saved copy through a reviewed import.

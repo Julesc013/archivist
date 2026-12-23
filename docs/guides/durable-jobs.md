@@ -100,6 +100,17 @@ the current review again. If approval-bound identity or policy changed, submit a
 new job after reviewing the changed evidence. A capacity wait instead asks you
 to free space or choose a newly reviewed destination.
 
+For an interrupted ordinary build, choose **Jobs → Review recovery**.
+Creating a staging directory can change a reviewed write target. If the
+old approval no longer matches and the current build can be reviewed,
+**Review build again** requests a fresh check for the same plan, output,
+selection, parity and preservation choices. Check the new evidence and
+choose **Confirm build** only when ready. This creates a separate job.
+The original attempt stays in history. Cancel the superseded interrupted
+intent explicitly once you no longer need it. Until then it can block
+staging cleanup. If a source or staging disk has moved, resolve the
+reported identity change before attempting further writes.
+
 The browser drains its pending preference autosave before a reviewed retry starts
 another worker attempt. It keeps the accepted job identity until current status
 arrives, while pause and cancel remain available independently. If the retry
@@ -112,9 +123,9 @@ Ordinary Refresh or an automatic polling reconnection does not clear this hold.
 A failed workspace reconnect leaves it in place. Resolve running work through the existing
 pause/cancel/recovery controls before a workspace change that the server refuses.
 
-If an interrupted intent must be replaced, explicitly Cancel it before submitting
-the new reviewed job. This retains its attempts, arguments and error; it does
-not erase partial output or reverse a device operation. A stale cancellation
+Explicitly cancel a superseded interrupted intent when you abandon it.
+Cancellation retains attempts, arguments, errors and partial output.
+It cannot reverse a device operation. A stale cancellation
 from before the crash is not silently treated as this new abandonment. Retention
 reconciliation exempts only its own exact job ID; another queued or interrupted
 consumer still pins the staged set. Native tape never gains automatic retry

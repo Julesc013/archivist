@@ -146,6 +146,17 @@ recover a lost inventory. Crash recovery needs enough durable data to reconstruc
 that inventory or an explicit rescan. Report unfinished jobs and reconcile
 ambiguous writes before retrying.
 
+[Local recovery](../../guides/scan-options.md#recover-a-ram-project) uses
+one checked compressed image and the original control workspace. A completed
+save records both byte digests. Each subsequent completed local proposal links
+to the previous one and records its resolved policy and expected result. A
+fresh owner checks the base before deserialization, rebuilds the selected
+branch and checks each result before exposing it. Cap replay at 64 changes.
+A new save starts a new branch. No source reads, approvals or interrupted
+execution transfer through this path. Keep disk import available when SQLite
+cannot load the image. [Restart costs](../../validation/3.0-alpha-checkpoints.md)
+include the control history as well as the image.
+
 Prefer **Save project** for selected exact scans and dependent plans together.
 Offer **Save scan**, **Export portable plan**, **Export summary** and **Export
 logs** separately. A stand-alone plan either includes its observation closure
@@ -183,7 +194,8 @@ sources or unknown files as workspace cleanup.
    reuse the saved mix. Names are hints.
 2. [The estimator](../../../source/analytics.py) prefers a verified size for the
    same observation, paths and recipe. Then it tries a matching experiment
-   among the eight recent matching sample records, then comparable verified
+   among the eight recent matching sample records, favouring complete coverage
+   for the selected recipe. Next come comparable verified
    TAR history, then the offline assumptions. TAR history requires compatible
    method, level, headers, preservation profile, dominant class, size within
    a factor of 16 and at least half the byte shares in common. ZIP and 7z
@@ -202,7 +214,13 @@ sources or unknown files as workspace cleanup.
    deterministically using node IDs. At most 48 files are selected. A partial
    read can use start, middle and end or the two edges and four interior
    windows. Each selected region is read once and reused across settings.
-   OS read-ahead and seeks can cost more.
+   OS read-ahead and seeks can cost more. An explicit whole-package trial
+   can exceed the ordinary 48-file selection. Require 1–512 members with
+   nonzero total payload, names within 256 KiB and data within the read
+   budget. Try only the planned setting and at most one requested alternative.
+   Omit per-file windows and hints from the stored result. Compare the
+   [measured trade-off](../../validation/3.0-alpha-checkpoints.md#matched-forecasts)
+   before changing defaults.
 5. For complete coverage within the replay limits, assemble one TAR stream
    in build order or reproduce independently coded ZIP and 7z members.
    For partial coverage project each band's sampled ratio onto its full bytes. Cases include

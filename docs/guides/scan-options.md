@@ -49,6 +49,7 @@ as a disk project. It never reads file contents. The desktop starts with
 | Choice | What you can do afterwards |
 | --- | --- |
 | Keep in RAM | Return from any view with the RAM button. **Adjust grouping** adds a proposal offline. **Survey RAM scan** reports to any depth. |
+| Save to disk and keep in RAM | Check one new compressed file and keep editing offline. [Recover later changes](#recover-a-ram-project) on the same machine. |
 | Save to disk and close | Choose a new file first. Review the write, then create the compressed project and close the in-memory database. |
 | Preview once and discard | Look at the results once. Only the job record and its preview remain. To replan or make a project file you must scan again. |
 
@@ -66,8 +67,8 @@ imported workspace. Opening the directory takes a separate approval. Reconnect
 the source before building. The project file contains metadata and plans.
 Keep the original files until you have built and verified an independent copy.
 
-There is one retained project per local service or interactive shell. An
-unsaved project is lost if the service stops or crashes. The desktop keeps
+There is one retained project per local service or interactive shell. A
+scan without a first save is lost if the service stops or crashes. The desktop keeps
 job history, including inputs and result previews. For a fully disposable run
 use the standalone CLI command without a workspace. For automatic persistence
 use a disk project. Import an exported project for manual edits or building.
@@ -133,6 +134,61 @@ to the current project using the RAM button in the same service.
 The desktop refuses **Quit service** with unsaved work. A forced stop or
 a crash can still lose it. **Discard RAM project** closes the current
 in-memory project without removing saved copies or history.
+
+### Recover a RAM project
+
+Choose **Save to disk and keep in RAM** or use **Save project** on an
+open proposal. After a successful first save, keep the checked `.ap20`
+file in its original location and keep the same control workspace.
+If the save fails after planning finishes, the retained project stays in
+RAM. Review the error and any partial output. Use **Save project** with a
+new path before closing. A cancelled or failed scan cannot be reopened.
+
+1. Reopen the service on the original control workspace. Close any other
+   RAM project after saving the changes you need.
+2. Choose **File → Recover RAM project**. Select the saved copy or a
+   later grouping change. Listing reads local history only. The listed
+   path can be offline, missing or changed.
+3. Select **Recover in RAM**. The service checks the compressed file and
+   its database against the save receipt, then rebuilds every later
+   proposal in order. It checks membership and plan fingerprints before
+   showing the result. You can leave the source drive disconnected.
+4. Replayed changes show **Unsaved** until you save another copy. Import
+   that new file into a fresh disk workspace and reconnect original files
+   to build. The earlier copy stays as it was.
+
+In `python archivist.py --workspace /control shell`, replace `ID` with
+the latest RAM project ID and `JOB` with a listed recovery job ID.
+Save and replan in the owning session. Foreground recovery records use
+the workspace job lock and leave unrelated queued work alone.
+
+```text
+ram-plan /mnt/source --retain --output /exports/day.ap20 --codec none
+ram-replan ID --group-depth 4 --target-slack 10
+```
+
+After restarting the shell with the same workspace, run
+
+```text
+ram-recoveries
+ram-recover JOB --ram-budget 256MiB
+ram-current
+export /exports/revised.ap20 --ram-project ID
+```
+
+Up to 64 completed changes follow each save. Another checked save starts a
+new history. A forced stop before the job records completion can lose that
+change. You can reopen an earlier entry if later history is incomplete.
+Closing a project or choosing **Discard** leaves existing history and
+checked copies on disk. Neither action is a privacy erasure.
+
+Recovery needs SQLite deserialization and memory for both the saved image
+and its database during loading. The page allowance excludes the extra
+image and process overhead. On unsupported runtimes, or to work with a
+moved file, choose **File → Import workspace**. A portable copy contains
+the proposals present when it was saved. Imported history cannot grant
+local recovery or write permissions. A new service never restarts a job
+from the recovery record automatically.
 
 ## Exact scan options
 

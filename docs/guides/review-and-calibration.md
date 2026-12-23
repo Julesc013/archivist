@@ -43,14 +43,40 @@ and uses the actual ZIP or 7z names. The uncompressed reference still shows
 raw sample bytes. The projected archive includes framing. No additional
 source data is opened by this choice.
 
-The optimisation requires coverage of every payload byte, at most 48 members,
-at most 256 KiB of encoded member names and representable TAR headers.
+The ordinary comparison selects up to 48 nonempty files. A complete trial
+requires coverage of every payload byte, no more than 512 members including
+empty files, up to 256 KiB of encoded names and representable TAR headers.
 It needs RAM for the framed stream and codec buffers. Partial reviews still
 extrapolate each population separately. Both kinds of prediction are advisory.
 They describe the payload object. Receipts, directories, parity, file marks,
 filesystem allocation and tape-drive hardware compression are separate.
-An optional experiment can read the whole package when it fits the approved
-budget. The first scan does not perform that experiment.
+
+### Measure the planned setting on a whole package
+
+Choose **Measurement → Measure the whole package at the planned setting**
+in the compression sample controls. Review the original folder, file count,
+total bytes and selected methods. For a terminal, review the proposed read
+without opening originals first.
+
+```sh
+python archivist.py --workspace ./evidence sample PLAN_ID PACKAGE_ID --whole --max-bytes 32MiB --review-only
+python archivist.py --workspace ./evidence sample PLAN_ID PACKAGE_ID --whole --max-bytes 32MiB
+```
+
+The package must contain data and fit the selected read limit (32 MiB
+by default, up to 64 MiB). A larger package is refused. Use the ordinary
+sample to read fewer files. The whole trial reads every nonempty file
+once and checks one encoding. Add `--try-codec gzip --try-level 4` to
+compare a second setting on the same input. A single result carries
+no recommendation. The original scan never triggers this work.
+
+The whole trial keeps population totals and measurements without copying
+file lists or prefix hints into the result. Among the eight most recent
+matching membership reports, a complete measurement for the same recipe
+takes precedence over partial estimates. A verified output for that
+observation takes precedence over both. Changing a source, implementation
+or recording profile can change the actual length. Keep conservative
+placement allowances and measure hardware tape compression separately.
 
 ## Compression history
 

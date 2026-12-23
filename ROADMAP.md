@@ -1,6 +1,6 @@
 # Archivist release roadmap
 
-**22 December 2026 · Next target 3.0.0-beta.1 · No release published by this plan**
+**23 December 2026 · Next target 3.0.0-beta.1 · No release published by this plan**
 
 Use [TODO](TODO.md) for the next tasks and [the 3.0 plan](docs/plans/3.0/README.md) for implementation. The stable download remains [2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). Keep [2.5.0-rc.1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) and its independent reader available. No new 2.x train is scheduled.
 
@@ -32,6 +32,10 @@ Development builds identify as [3.0.0 alpha with a Git revision](docs/guides/ins
 Use the [working data review](docs/plans/3.0/WorkingData.md) to compare
 temporary planning, compressed saves and forecast accuracy. Keep the
 existing exact workspace as the control throughout these experiments.
+[Restart and measurement results](docs/validation/3.0-alpha-checkpoints.md)
+cover local save history, interrupted package publication and the optional
+whole-package check. Extend them to storage exhaustion, independent native
+recovery and larger, unseen workloads before promotion.
 
 Use the [scale qualification programme](docs/plans/3.0/ScaleQualification.md) alongside the gates above. Beta 1 covers checked counters and browser transport, bounded comparisons, per-pool admission and recoverable exhaustion, equivalent compact-catalogue trials, deep acquisition through recovery and a software reproduction attempt for the terabyte failure. Keep actual measured and extended stress workloads separate.
 
