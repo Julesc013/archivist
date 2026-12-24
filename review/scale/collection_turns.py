@@ -4,7 +4,10 @@ step uses a new process and only this fixture's volumes and session.
 The initial workspace, sources and staging cease to exist before restore.
 """
 
+import argparse
+from contextlib import ExitStack
 import hashlib
+from itertools import permutations
 import json
 import os
 import subprocess
@@ -91,12 +94,15 @@ def child():
     )
 
 
-def exercise(root):
+def exercise(root, bases, turn):
     output = root / "Restored"
     expected, media, ids, audits, history = {}, {}, {}, {}, []
     codecs = ["zip-deflate", "7z-lzma2", "zstd"]
-    with TemporaryDirectory(dir=root) as staging:
-        origin = Path(staging)
+    order = list(permutations(range(3)))[turn]
+    stage_record = None
+    with ExitStack() as writer:
+        origin = Path(writer.enter_context(TemporaryDirectory(dir=root)))
+        stages = [Path(writer.enter_context(TemporaryDirectory(dir=b))) / "Stage" for b in bases]
         os.environ["ARCHIVIST_CONFIG_HOME"] = str(origin / "write-settings")
         app = reviewed_app(origin / "Workspace")
         snaps = []
@@ -130,41 +136,63 @@ def exercise(root):
         }
         revised = approved_call(app, "revise", dict(plan_id=plan["id"], codec_changes=changes))
         groups = app.call("packages", dict(plan_id=revised["id"]))["packages"]
+        if stages:
+            from staging_turns import stage
+
+            bundles, placements, stage_record = stage(app, origin, stages, revised["id"], groups)
+            app = reviewed_app(origin / "Workspace")
         for n, snap in enumerate(snaps):
             ids[n] = sorted(p["id"] for p in groups if p["snapshot_id"] == snap)
             assert any(
                 p["codec"] == codecs[n] for p in groups if p["id"] in ids[n] and p["kind"] == "data"
             )
-            built = approved_call(
-                app,
-                "build",
-                dict(plan_id=revised["id"], packages=ids[n], output=str(origin / f"Stage-{n}")),
-            )
-            assert built["state"] == "PARTIAL_PLAN"
-            volume = root / f"Bay-{n}"
+            if stages:
+                bundle = next(
+                    b for p, b in zip(placements, bundles) if sorted(p["packages"]) == ids[n]
+                )
+                start = next(i for i, b in enumerate(bases) if b in bundle.parents)
+                volume = bases[(start + 1 + turn % 2) % 3] / f"Bay-{n}"
+                assert volume.parent.stat().st_dev != bundle.stat().st_dev
+                stage_record["transfers"].append(
+                    dict(
+                        codec=codecs[n],
+                        source=bundle.stat().st_dev,
+                        target=volume.parent.stat().st_dev,
+                    )
+                )
+            else:
+                built = approved_call(
+                    app,
+                    "build",
+                    dict(plan_id=revised["id"], packages=ids[n], output=str(origin / f"Stage-{n}")),
+                )
+                assert built["state"] == "PARTIAL_PLAN"
+                bundle = Path(built["path"])
+                volume = root / f"Bay-{n}"
             disk = approved_call(app, "destination", dict(path=str(volume), label=f"Location {n}"))
-            replica = approved_call(app, "copy", dict(bundle=built["path"], destination=disk["id"]))
+            replica = approved_call(app, "copy", dict(bundle=str(bundle), destination=disk["id"]))
             assert replica["state"] == "COPY_READBACK"
             kit = Path(replica["path"])
-            media[n] = kit.relative_to(volume)
+            media[n] = (volume.parent, kit.relative_to(volume))
             audits[n] = {str(p.relative_to(kit)): check(p) for p in kit.rglob("*") if p.is_file()}
-            volume.rename(root / f"Offline-{n}")
-    assert not origin.exists()
+            volume.rename(volume.parent / f"Offline-{n}")
+    assert not origin.exists() and not any(p.exists() for p in stages)
     session = None
     previous = {}
     missing = {package for volume in ids.values() for package in volume}
-    # The same path receives a different medium on every turn. Interruption
+    # Each turn presents exactly one medium to the reader. Interruption
     # points 61 and 62 fall inside a member and after package verification.
     # Points 63 and 64 bracket publication of the complete output.
     for n, steps in [
-        (2, ["wait"]),
-        (0, ["member", "verified", "wait"]),
-        (1, ["member", "verified", "before", "after", "finish"]),
+        (order[0], ["wait"]),
+        (order[1], ["member", "verified", "wait"]),
+        (order[2], ["member", "verified", "before", "after", "finish"]),
     ]:
-        bay = root / "Mounted"
-        (root / f"Offline-{n}").rename(bay)
+        parent, relative = media[n]
+        bay = parent / "Mounted"
+        (parent / f"Offline-{n}").rename(bay)
         missing.difference_update(ids[n])
-        kit = bay / media[n]
+        kit = bay / relative
         for step in steps:
             args = dict(bundles=[str(kit)], output=str(output))
             if session:
@@ -229,7 +257,7 @@ def exercise(root):
         assert {str(p.relative_to(kit)): check(p) for p in kit.rglob("*") if p.is_file()} == audits[
             n
         ]
-        bay.rename(root / f"Detached-{n}")
+        bay.rename(parent / f"Detached-{n}")
     assert event["work_partials"] == 2 and event["work_partial_bytes"] > 0
     assert not list(output.rglob("*.partial"))
     assert len(list(p for p in output.rglob("*") if p.is_file())) == len(expected) == 9
@@ -244,6 +272,8 @@ def exercise(root):
         media_unchanged=True,
         sha256=expected,
         volumes=3,
+        order=order,
+        staging=stage_record,
         empty_directories=3,
         work_partials=event["work_partials"],
         work_partial_bytes=event["work_partial_bytes"],
@@ -253,10 +283,33 @@ def exercise(root):
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Assertions must be enabled")
-    if len(sys.argv) > 1:
-        if len(sys.argv) != 4 or sys.argv[1] != "--test-step":
-            raise SystemExit("Run without arguments")
+    if len(sys.argv) == 4 and sys.argv[1] == "--test-step":
         child()
     else:
-        with TemporaryDirectory() as temp:
-            print(json.dumps(exercise(Path(temp).resolve()), indent=2))
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument(
+            "--three-filesystems",
+            action="store_true",
+            help="Stage across separate devices at cwd, /tmp and /dev/shm, then rotate copies",
+        )
+        parser.add_argument(
+            "--order",
+            type=int,
+            choices=range(6),
+            default=4,
+            help="Choose one of the six permutations for recovery",
+        )
+        args = parser.parse_args()
+        with ExitStack() as stack:
+            bases = []
+            if args.three_filesystems:
+                bases = [
+                    Path(stack.enter_context(TemporaryDirectory(dir=mount))).resolve()
+                    for mount in (Path.cwd(), Path("/tmp"), Path("/dev/shm"))
+                ]
+                if len({b.stat().st_dev for b in bases}) != 3:
+                    raise SystemExit("Require distinct filesystems at cwd, /tmp and /dev/shm")
+            root = Path(
+                stack.enter_context(TemporaryDirectory(dir=bases[0] if bases else None))
+            ).resolve()
+            print(json.dumps(exercise(root, bases, args.order), indent=2))

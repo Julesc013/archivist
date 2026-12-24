@@ -172,6 +172,28 @@ retained partial counts and sizes, empty directories, file hashes and unchanged
 input kits. It simulates detachment by renaming directories on one device.
 It cannot test a physical tape switch, power failure or delayed device error.
 
+For the multi-location trial run from an empty disposable directory on a
+third filesystem distinct from both `/tmp` and `/dev/shm`. Set `driver` to
+the absolute path of this checkout's `review/scale/collection_turns.py`.
+The driver refuses a shared device. It creates its own temporary directories
+and never formats or mounts a device.
+
+```sh
+for order in 0 1 2 3 4 5
+do
+    PYTHONPATH="$kit:$kit/tests" python "$driver" --three-filesystems --order "$order" > "turn-$order.json" || exit 1
+done
+```
+
+The writer exits as its second placement begins. With that location
+absent, replaced by a plain folder and then by a different registered
+medium, the driver checks refusal of the original approval. It finishes
+the third set separately, returns the pinned location, checks that only
+its packages need building, and verifies the original reservation IDs,
+inodes and digests. Each copied set goes to a different filesystem from
+its stage. The six runs vary arrival order and alternate the direction
+of the copies. Each repeats all six restore interruptions above.
+
 ## Isolate the grouping cost
 
 Run `python review/scale/grouping.py "$scratch/mixed"` with the short, million, dirs or wide
