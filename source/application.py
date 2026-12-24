@@ -603,6 +603,8 @@ class Application:
                                 if action in operations.SOURCE_WRITES:
                                     execution = dict(raw["arguments"])
                                     execution["_checked_source"] = raw["source_identity"]
+                                if action == "import" and "input" in execution:
+                                    execution["_checked_source"] = raw["source_identity"]
                                 if action == "compare_source":
                                     execution = {"review": raw}
                                 if action in ("export_inventory", "export") and "root" in execution:
@@ -1634,7 +1636,9 @@ class Application:
         if action == "import":
             if "project" in a:
                 return self.trials.copy_to_workspace(s, a, p)
-            return evidence.import_workspace(a["input"], a["output"], p)
+            return evidence.import_workspace(
+                a["input"], a["output"], p, expected=a["_checked_source"]
+            )
         if action == "migrate":
             return evidence.migrate_legacy(s, a["input"], p)
         if action == "sample":

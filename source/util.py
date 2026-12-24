@@ -226,6 +226,18 @@ def collision_key(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
 
 
+def regular_identity(st, code, message):
+    """Portable review fields using path stat on both sides of approval."""
+    require(stat.S_ISREG(st.st_mode) and not is_link(st), code, message)
+    return {
+        "device": str(st.st_dev),
+        "inode": str(st.st_ino),
+        "bytes": st.st_size,
+        "mtime_ns": str(st.st_mtime_ns),
+        "ctime_ns": str(st.st_ctime_ns),
+    }
+
+
 def is_link(st) -> bool:
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
 

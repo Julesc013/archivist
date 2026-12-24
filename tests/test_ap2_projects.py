@@ -1,6 +1,8 @@
 """AP2 transition controls on both sides of the editable-project boundary."""
 
 import hashlib
+import io
+import os
 import json
 import sqlite3
 import unittest
@@ -8,7 +10,7 @@ import zipfile
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import approved_call, reviewed_app
+from approval_helpers import approved_call, external_change, reviewed_app
 from archivist import evidence, ram_recovery
 from archivist.progress import Progress
 from archivist.util import Problem, hash_file
@@ -33,6 +35,68 @@ class ProjectFormats(Fixture):
             archive.writestr("workspace.sqlite", self.database)
             archive.writestr("FORMAT.json", json.dumps(header))
         return path
+
+    def test_import_is_bound_to_the_reviewed_copy_before_and_during_extraction(self):
+        for point in ("before", "dispatch", "read"):
+            with self.subTest(point=point):
+                path = self.rewrite(self.metadata, point + ".ap2")
+                dest = self.base / (point + "-workspace")
+                args = dict(input=str(path), output=str(dest))
+                with mock.patch.object(evidence.zipfile, "ZipFile", side_effect=AssertionError):
+                    review = self.app.call("preflight_import", args)
+                self.assertEqual(review["source_identity"]["bytes"], path.stat().st_size)
+                args["approval"] = review["approval"]
+
+                def change_time():
+                    st = path.stat()
+                    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000_000))
+
+                if point == "before":
+                    replacement = self.rewrite(self.metadata, "replacement.ap2")
+                    replacement.replace(path)
+                    self.assert_problem("APPROVAL", "import", args)
+                else:
+                    method = "import_workspace" if point == "dispatch" else "_unpack_project"
+                    original = getattr(evidence, method)
+
+                    def drift(*a, **kwargs):
+                        external_change(change_time)
+                        return original(*a, **kwargs)
+
+                    with mock.patch.object(evidence, method, side_effect=drift):
+                        self.assert_problem("IMPORT_CHANGED", "import", args)
+                self.assertFalse(dest.exists())
+                self.assertFalse(list(self.base.glob("." + dest.name + ".partial-*")))
+
+    def test_receipt_hashes_overlaps_and_gaps_once_even_with_a_legacy_prefix(self):
+        class Counted(io.BytesIO):
+            read_bytes = 0
+
+            def read(self, size=-1):
+                block = super().read(size)
+                self.read_bytes += len(block)
+                return block
+
+        for prefix in (b"", b"old-prefix"):
+            stream = Counted()
+            stream.write(prefix)
+            payload = bytes(range(256)) * 8192
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_STORED) as z:
+                z.writestr("workspace.sqlite", payload)
+                z.writestr("FORMAT.json", b"{}")
+            raw = stream.getvalue()
+            reader = evidence._ProjectReader(stream, "IMPORT_CHANGED")
+            with zipfile.ZipFile(reader) as z:
+                self.assertEqual(z.read("FORMAT.json"), b"{}")
+                self.assertEqual(z.read("workspace.sqlite"), payload)
+            if not prefix:
+                self.assertGreaterEqual(reader.covered, len(payload))
+            reader.seek(5)
+            reader.read(2048)
+            actual = reader.finish(len(raw), Progress(), "Check project file")
+            self.assertEqual(actual, hashlib.sha256(raw).hexdigest())
+            if not prefix:
+                self.assertLess(stream.read_bytes, len(raw) + 128 * 1024)
 
     def test_review_save_import_and_resave_on_schema_ten(self):
         self.assertEqual(self.metadata["format"], "AP2Workspace/10")

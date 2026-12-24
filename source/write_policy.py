@@ -7,7 +7,7 @@ from pathlib import Path
 from . import handoff, intent_files, sealed_copy, source_media, write_access
 from .operations import PLAN_CHANGES, SETTINGS_WRITES, SOURCE_WRITES
 from .recovery import path_is_within
-from .util import digest, disjoint, no_links, require
+from .util import digest, disjoint, no_links, regular_identity, require
 
 NEW_APPROVALS = frozenset(
     (
@@ -192,6 +192,14 @@ def output_review(store, action, arguments, progress, *, retained=None):
                 "Export a compressed non-executable summary from the RAM scan without reading the original files."
             )
         return {**value, "approval": digest(value)}
+    if action == "import":
+        source = no_links(Path(arguments["input"]))
+        value["source_identity"] = regular_identity(
+            source.lstat(), "IMPORT_INPUT", "Select an ordinary project file"
+        )
+        value["effect"] = (
+            "Check this project and open a new workspace copy. Reconnect sources before building."
+        )
     if action == "export" and "root" in arguments:
         from . import trial
         from .util import root_identity

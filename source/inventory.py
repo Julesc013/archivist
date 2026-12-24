@@ -25,6 +25,7 @@ from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES, DirectoryCursor, DirectoryFrontier
 from .util import (
     DigestReader,
+    regular_identity,
     Problem,
     canonical,
     collision_key,
@@ -908,16 +909,7 @@ def walk_filesystem(
 
 
 def listing_identity(st):
-    require(
-        stat.S_ISREG(st.st_mode) and not is_link(st), "EFU_INPUT", "Select an ordinary listing file"
-    )
-    return {
-        "device": str(st.st_dev),
-        "inode": str(st.st_ino),
-        "bytes": st.st_size,
-        "mtime_ns": str(st.st_mtime_ns),
-        "ctime_ns": str(st.st_ctime_ns),
-    }
+    return regular_identity(st, "EFU_INPUT", "Select an ordinary listing file")
 
 
 def _parse_listing(stream, b, root, progress):

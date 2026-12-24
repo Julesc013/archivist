@@ -25,6 +25,7 @@ from .schema import SCHEMA_VERSION
 from .util import (
     APP_ID,
     DigestReader,
+    regular_identity,
     Problem,
     canonical,
     disjoint,
@@ -341,6 +342,48 @@ def _export_draft(temp):
             stream.close()
 
 
+class _ProjectReader:
+    """Track the longest continuous prefix seen while ZIP seeks between members.
+
+    Standard saves have the database at offset zero. For a legacy layout with
+    gaps or a prefix, finish() simply reads the rest of the compressed file.
+    Never hash overlapping bytes twice or skip an unobserved region.
+    """
+
+    def __init__(self, stream, code):
+        self.stream = stream
+        self.code = code
+        self.seek = stream.seek
+        self.tell = stream.tell
+        self.seekable = stream.seekable
+        self.covered = 0
+        self.checksum = hashlib.sha256()
+
+    def read(self, size=-1):
+        start = self.tell()
+        block = self.stream.read(size)
+        if start <= self.covered < start + len(block):
+            self.checksum.update(memoryview(block)[self.covered - start :])
+            self.covered = start + len(block)
+        return block
+
+    def finish(self, length, progress, phase):
+        progress.phase(phase, length, "bytes")
+        progress.update(self.covered)
+        self.seek(self.covered)
+        while self.covered < length:
+            block = self.read(min(1024**2, length - self.covered))
+            require(block, self.code, "Project ended while checking its receipt")
+            progress.update(self.covered)
+        require(
+            self.covered == length and not self.stream.read(1),
+            self.code,
+            "Project length changed while checking its receipt",
+        )
+        progress.check()
+        return self.checksum.hexdigest()
+
+
 def _check_export(stream, metadata, progress):
     stream.flush()
     os.fsync(stream.fileno())
@@ -348,7 +391,8 @@ def _check_export(stream, metadata, progress):
     length, digest = metadata["bytes"], metadata["sha256"]
     progress.phase("Check compressed project", length, "bytes")
     actual = hashlib.sha256()
-    with zipfile.ZipFile(stream) as archive:
+    reader = _ProjectReader(stream, "EXPORT_CHANGED")
+    with zipfile.ZipFile(reader) as archive:
         require(
             sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"]
             and archive.read("FORMAT.json") == canonical(metadata) + b"\n"
@@ -364,18 +408,9 @@ def _check_export(stream, metadata, progress):
     require(
         actual.hexdigest() == digest, "EXPORT_READBACK", "Saved project differs from the database"
     )
-    # Compute the transfer receipt while the same file is open and a stop
-    # can still prevent publication, including on a slow destination.
-    progress.phase("Hash compressed project", written.st_size, "bytes")
-    stream.seek(0)
-    project = hashlib.sha256()
-    while block := stream.read(1024**2):
-        progress.check()
-        project.update(block)
-        progress.advance(len(block))
-    progress.check()
+    checksum = reader.finish(written.st_size, progress, "Hash compressed project")
     _check_stream(stream, written)
-    return written, project.hexdigest()
+    return written, checksum
 
 
 def _check_stream(stream, written):
@@ -602,7 +637,9 @@ def _import_draft(destination):
             handles.close()
 
 
-def import_workspace(source, destination, progress, *, protected_roots=(), retained=None):
+def import_workspace(
+    source, destination, progress, *, protected_roots=(), retained=None, expected=None
+):
     require((retained is None) != (source is None), "IMPORT_INPUT", "Select exactly one project")
     source = no_links(Path(source)) if retained is None else None
     destination = no_links(Path(destination), missing_ok=True)
@@ -621,15 +658,26 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
     destination.parent.mkdir(parents=True, exist_ok=True)
     with _import_draft(destination) as (temp, create, validate):
         database = create("workspace.sqlite")
-        m = (
-            _unpack_project(source, temp, database, progress)
-            if retained is None
-            else _copy_project(retained, temp, progress)
-        )
-        origin = {"source": "memory"}
-        if source is not None:
-            progress.phase("Check project file", source.stat().st_size, "bytes")
-            origin = {"source_sha256": hash_file(source, progress), "project_format": m["format"]}
+        if source is None:
+            m = _copy_project(retained, temp, progress)
+            origin = {"source": "memory"}
+        else:
+            from .intent_files import checked_input
+
+            with checked_input(source, (1 << 63) - 1, code="IMPORT_CHANGED") as (stream, before):
+                require(
+                    expected is None
+                    or regular_identity(before, "IMPORT_INPUT", "Select an ordinary project file")
+                    == expected,
+                    "IMPORT_CHANGED",
+                    "The project changed after review",
+                )
+                reader = _ProjectReader(stream, "IMPORT_CHANGED")
+                m = _unpack_project(reader, temp, database, progress)
+                origin = {
+                    "source_sha256": reader.finish(before.st_size, progress, "Check project file"),
+                    "project_format": m["format"],
+                }
         progress.check()
         validate()
         db = readonly(temp / "workspace.sqlite")
