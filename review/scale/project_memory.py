@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix="archivist-mem-") as tmp:
         assert second["proposals"] == 2
         src.rename(base / "offline")
         project = second["project"]
-        seed = base / "first.ap20"
+        seed = base / "first.ap2"
         save = approved_call(
             app, "export", dict(project=project, output=str(seed), no_disk_scratch=True)
         )
@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory(prefix="archivist-mem-") as tmp:
         for n, (strict, extra) in enumerate(
             [(v, m) for v in (True, False) for m in (image // 2, image + image // 2, 3 * image)]
         ):
-            target = base / ("next%d.ap20" % n)
+            target = base / ("next%d.ap2" % n)
             args = dict(project=project, output=str(target), no_disk_scratch=strict)
             request = approved_arguments(app, "export", args)
             phase = Trace()

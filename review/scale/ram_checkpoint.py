@@ -38,7 +38,7 @@ def measured(fn):
 
 def limited_save(base):
     """Constrain compressed output in this disposable process, leaving control history writable."""
-    control, source, output = base / "Control", base / "Files", base / "Limited.ap20"
+    control, source, output = base / "Control", base / "Files", base / "Limited.ap2"
     source.mkdir()
     for i in range(1000):
         (source / str(i)).touch()
@@ -71,11 +71,11 @@ def limited_save(base):
             raise AssertionError("a compressed write must have exceeded the file ceiling")
     assert not output.exists() and not app.call("ram_current")["saved"]
     assert not app.call("ram_current", {"recoveries": True})["recoveries"]
-    (partial,) = base.glob(".Limited.ap20.partial-*")
+    (partial,) = base.glob(".Limited.ap2.partial-*")
     saved_partial = hash_file(partial)
     source.rename(base / "Unavailable")
     retry = approved_arguments(
-        app, "export", dict(project=project, output=str(base / "Retry.ap20"))
+        app, "export", dict(project=project, output=str(base / "Retry.ap2"))
     )
     with patch.object(inventory, "scan_filesystem", side_effect=AssertionError):
         saved = journal.run_session(app, "export", retry, Progress())
@@ -103,7 +103,7 @@ def limited_save(base):
 
 def limited_journal(base):
     """Allow the edit, then cap the control database on the completion connection."""
-    control, source, output = base / "Control", base / "Files", base / "Original.ap20"
+    control, source, output = base / "Control", base / "Files", base / "Original.ap2"
     for i in range(120):
         folder = source / (f"item-{i:03d}" + "-archive" * 13)
         folder.mkdir(parents=True)
@@ -154,7 +154,7 @@ def limited_journal(base):
     assert third["recovery_gap"] and "checkpoint" not in third
     entries = app.call("ram_current", dict(recoveries=True))["recoveries"]
     assert [item["job"] for item in entries] == [first["checkpoint"]["job"]]
-    saved = run("export", project=third["project"], output=str(base / "New.ap20"))
+    saved = run("export", project=third["project"], output=str(base / "New.ap2"))
     for key, expected in (("original", first), ("fresh", third)):
         app.trials.close()
         job = (first if key == "original" else saved)["checkpoint"]["job"]
@@ -167,7 +167,7 @@ def limited_journal(base):
 
 
 def exercise(base, files):
-    root, control, output = base / "Source", base / "Control", base / "Scan.ap20"
+    root, control, output = base / "Source", base / "Control", base / "Scan.ap2"
     suffixes = ["txt", "jpg", "zip", "json", "raw"]
     for i in range(files):
         folder = (

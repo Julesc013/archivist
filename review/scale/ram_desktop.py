@@ -214,19 +214,19 @@ with tempfile.TemporaryDirectory() as td:
                 status.click()
                 expect(page.locator("#dialog-body")).to_contain_text("2 proposal")
                 page.get_by_role("button", name="Save project…").click()
-                page.get_by_label("New RAM project file", exact=True).fill(str(base / "saved.ap20"))
+                page.get_by_label("New RAM project file", exact=True).fill(str(base / "saved.ap2"))
                 if callable(getattr(sqlite3.Connection, "serialize", None)):
                     page.get_by_label(
                         "Use extra RAM to avoid an uncompressed scratch database", exact=True
                     ).check()
                 page.locator("#dialog-submit").click()
-                expect(page.locator("#dialog-body")).to_contain_text("saved.ap20")
-                assert not (base / "saved.ap20").exists()
+                expect(page.locator("#dialog-body")).to_contain_text("saved.ap2")
+                assert not (base / "saved.ap2").exists()
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text(
                     "RAM plan results", timeout=18000
                 )
-                assert (base / "saved.ap20").is_file()
+                assert (base / "saved.ap2").is_file()
                 expect(status).to_have_text("RAM · Copy saved")
                 page.screenshot(path=work / "ram-saved.png")
                 page.get_by_role("button", name="Continue on disk…").click()
@@ -259,7 +259,7 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#dialog")).not_to_be_visible()
                 expect(status).to_be_hidden()
                 assert not app.call("ram_current")["retained"]
-                assert (base / "saved.ap20").is_file()
+                assert (base / "saved.ap2").is_file()
                 print("offline replan, survey, save, stale tab and discard PASS")
                 (base / "offline").rename(root)
                 page.locator("[data-view=sources]").click()
@@ -268,7 +268,7 @@ with tempfile.TemporaryDirectory() as td:
                     page.get_by_text("Memory and save options", exact=True).click()
                     page.get_by_label("After planning", exact=True).select_option(mode)
                     if mode == "save":
-                        direct = base / "direct.ap20"
+                        direct = base / "direct.ap2"
                         page.locator("#dialog-submit").click()
                         expect(page.locator("#dialog-error")).to_contain_text("Choose a new file")
                         page.get_by_label("New project file", exact=True).fill(str(direct))
@@ -307,7 +307,7 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#workspace-name")).to_have_text(str(destination))
                 expect(status).to_be_hidden()
                 assert len(server.tasks.app.call("plans")) == 1
-                assert not (base / "switch.ap20").exists()
+                assert not (base / "switch.ap2").exists()
                 page.locator("[data-view=sources]").click()
                 page.locator("#scan-list button").first.click()
                 page.locator("#survey-source").click()

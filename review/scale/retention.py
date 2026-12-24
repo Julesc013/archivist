@@ -198,7 +198,7 @@ def run(checkout, base, per_folder):
         plan = timed("plan", snapshots=[scan["snapshot_id"]], policy={"minimum": 0})
         require(plan["state"] == "READY" and plan["counts"]["exact_once"])
         row["after_plan"] = workspace_footprint(control)
-        output = base / ("work-%s.ap20" % hashed)
+        output = base / ("work-%s.ap2" % hashed)
         timed("export", output=str(output))
         row["compressed_workspace_bytes"] = output.stat().st_size
         with zipfile.ZipFile(output) as archive:

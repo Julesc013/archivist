@@ -72,7 +72,7 @@ def child(root, boundary, mode):
             approved_call(
                 app,
                 "import",
-                dict(input=str(root / "seed.ap20"), output=str(work / "imported")),
+                dict(input=str(root / "seed.ap2"), output=str(work / "imported")),
                 Breakpoint(),
             )
         else:
@@ -90,7 +90,7 @@ def child(root, boundary, mode):
                 "export",
                 dict(
                     project=second["project"],
-                    output=str(work / "saved.ap20"),
+                    output=str(work / "saved.ap2"),
                     no_disk_scratch=(mode == "memory"),
                 ),
                 Breakpoint(),
@@ -136,12 +136,12 @@ with tempfile.TemporaryDirectory(prefix="archivist-owned-") as d:
         saved = approved_call(
             app,
             "export",
-            dict(project=proposal["project"], output=str(root / "seed.ap20"), no_disk_scratch=True),
+            dict(project=proposal["project"], output=str(root / "seed.ap2"), no_disk_scratch=True),
         )
         assert saved["readback"] and saved["proposals"] == 2
         app.call("ram_discard", dict(project=proposal["project"]))
-        seed = sha(root / "seed.ap20")
-        out["seed_bytes"] = (root / "seed.ap20").stat().st_size
+        seed = sha(root / "seed.ap2")
+        out["seed_bytes"] = (root / "seed.ap2").stat().st_size
     for boundary, mode in [
         ("backup", "scratch"),
         ("compression", "memory"),
@@ -167,9 +167,9 @@ with tempfile.TemporaryDirectory(prefix="archivist-owned-") as d:
             timeout=120,
         )
         assert child_result.returncode == 87, (boundary, child_result.returncode)
-        final = w / ("imported" if mode == "import" else "saved.ap20")
+        final = w / ("imported" if mode == "import" else "saved.ap2")
         assert final.exists() == boundary.endswith("-after")
-        assert sha(root / "seed.ap20") == seed
+        assert sha(root / "seed.ap2") == seed
         item = {
             "boundary": boundary,
             "mode": mode,
@@ -207,13 +207,13 @@ with tempfile.TemporaryDirectory(prefix="archivist-owned-") as d:
         out["observations"].append(item)
         print(item, file=sys.stderr, flush=True)
     assert listing(src) == truth
-    assert sha(root / "seed.ap20") == seed
+    assert sha(root / "seed.ap2") == seed
     # Import the verified earlier save after all interruptions, rebind and build.
     with recovery.scratch_scope(root / "bootstrap"):
         imported = approved_call(
             app,
             "import",
-            dict(input=str(root / "seed.ap20"), output=str(root / "restored-control")),
+            dict(input=str(root / "seed.ap2"), output=str(root / "restored-control")),
         )
         assert imported["state"] == "IMPORTED_UNBOUND"
     other = reviewed_app(root / "restored-control")
@@ -230,7 +230,7 @@ with tempfile.TemporaryDirectory(prefix="archivist-owned-") as d:
     replica = root / "replica"
     shutil.copytree(archive, replica)
     assert listing(replica) == listing(archive)
-    for p in [src, root / "restored-control", root / "bootstrap", archive, root / "seed.ap20"]:
+    for p in [src, root / "restored-control", root / "bootstrap", archive, root / "seed.ap2"]:
         p.rename(root / ("offline-" + p.name))
     (root / "scratch").mkdir()
     res = subprocess.run(

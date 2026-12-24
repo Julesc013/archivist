@@ -75,7 +75,7 @@ def crash(root, after):
     app = reviewed_app(control)
     journal = Journal(control)
     args = approved_arguments(
-        app, "export", dict(root=str(source), retain=True, output=str(root / "base.ap20"))
+        app, "export", dict(root=str(source), retain=True, output=str(root / "base.ap2"))
     )
     first = journal.run_session(app, "export", args, Progress())
     source.rename(root / "unplugged")

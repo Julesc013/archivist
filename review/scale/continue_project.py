@@ -68,7 +68,7 @@ def main():
             ["direct", "portable", "portable", "direct", "direct", "portable"], 1
         ):
             output = base / f"workspace-{r}"
-            portable = base / f"snapshot-{r}.ap20"
+            portable = base / f"snapshot-{r}.ap2"
 
             def run():
                 if k == "portable":

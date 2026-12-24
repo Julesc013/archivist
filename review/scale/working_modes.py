@@ -51,7 +51,7 @@ def worker(mode, base):
 
     source = str(base / "tree")
     path = base / (mode + "-control")
-    output = base / (mode + ".ap20")
+    output = base / (mode + ".ap2")
     policy = dict(group_depth=4, codec="none", target_slack=10, cache_mix=False)
     args = dict(root=source, policy=policy)
     record = {"mode": mode}
@@ -78,7 +78,7 @@ def worker(mode, base):
             record["saves"] = []
             (base / "tree").rename(base / "offline")
             for memory_only in (False, True):
-                path_out = base / ("project-" + str(memory_only) + ".ap20")
+                path_out = base / ("project-" + str(memory_only) + ".ap2")
                 w = written()
                 stamp = time.perf_counter()
                 receipt = approved_call(

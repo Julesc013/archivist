@@ -23,7 +23,7 @@ class Checkpoints(Fixture):
         super().setUp()
         self.file("group/a.txt", b"example" * 2048)
         self.file("group/nested/b.data", b"x" * 65536)
-        self.save = self.base / "saved.ap20"
+        self.save = self.base / "saved.ap2"
         self.journal = jobs.Journal(self.workspace)
         self.request = dict(root=str(self.source), retain=True, output=str(self.save))
 
@@ -109,7 +109,7 @@ class Checkpoints(Fixture):
                 self.app.call("estimates", ref)["rows"][0]["sample_id"], [report["id"], again["id"]]
             )
             out = self.run_job(
-                "export", project=restored["project"], output=str(self.base / "copy.ap20")
+                "export", project=restored["project"], output=str(self.base / "copy.ap2")
             )
             self.reopen()
             fresh = self.recover(out)
@@ -268,7 +268,7 @@ class Checkpoints(Fixture):
         )
         self.assert_problem("RAM_OPTIONS", "ram_plan", dict(recover_job="x"))
         self.assert_problem("RAM_HISTORY", "ram_plan", dict(recover_job="unknown", retain=True))
-        archive = self.base / "history.ap20"
+        archive = self.base / "history.ap2"
         clone = self.base / "copy"
         approved_call(self.app, "export", dict(output=str(archive)))
         approved_call(self.app, "import", dict(input=str(archive), output=str(clone)))
@@ -363,7 +363,7 @@ class Checkpoints(Fixture):
         self.assertEqual(live["recovery_limit"], 64)
         self.assertNotIn("checkpoint", live)
         self.source.rename(self.base / "offline")
-        fresh = self.run_job("export", project=live["project"], output=str(self.base / "all.ap20"))
+        fresh = self.run_job("export", project=live["project"], output=str(self.base / "all.ap2"))
         self.assertEqual(fresh["checkpoint"]["changes"], 0)
         if not self.restart_for_replay(fresh):
             return
@@ -429,11 +429,11 @@ class Checkpoints(Fixture):
         try:
             os.chdir(self.base)
             result = self.shell(
-                "ram-plan", "source", "--retain", "--output", "first copy.ap20", "--yes"
+                "ram-plan", "source", "--retain", "--output", "first copy.ap2", "--yes"
             )
-            self.assertEqual(result["export"]["path"], str(self.base / "first copy.ap20"))
+            self.assertEqual(result["export"]["path"], str(self.base / "first copy.ap2"))
             self.source.rename(self.base / "offline")
-            saved = self.shell("export", "saved.ap20", "--ram-project", result["project"], "--yes")
+            saved = self.shell("export", "saved.ap2", "--ram-project", result["project"], "--yes")
             self.assertEqual(saved["path"], str(self.save))
             records = self.shell("ram-recoveries")["recoveries"]
             self.assertEqual(
@@ -454,7 +454,7 @@ class Checkpoints(Fixture):
                     "export_inventory",
                     dict(project=first["project"], output="tree.jsonl.gz", depth=1),
                 ),
-                ("import", dict(input="saved.ap20", output="imported")),
+                ("import", dict(input="saved.ap2", output="imported")),
             ):
                 self.run_job(action, **approved_arguments(self.app, action, request))
         finally:
@@ -471,16 +471,16 @@ class Checkpoints(Fixture):
         other.mkdir()
         try:
             os.chdir(self.base)
-            requested = dict(project=first["project"], output="saved.ap20")
+            requested = dict(project=first["project"], output="saved.ap2")
             approval = self.app.call("preflight_export", requested)
-            self.assertEqual(requested["output"], "saved.ap20")
+            self.assertEqual(requested["output"], "saved.ap2")
             self.assertEqual(approval["arguments"]["output"], str(self.save))
             os.chdir(other)
             self.assert_problem(
                 "APPROVAL", "export", dict(requested, approval=approval["approval"])
             )
             self.assertFalse(self.save.exists())
-            self.assertFalse((other / "saved.ap20").exists())
+            self.assertFalse((other / "saved.ap2").exists())
         finally:
             os.chdir(original)
 
@@ -551,7 +551,7 @@ class Checkpoints(Fixture):
             [row["job"] for row in entries["recoveries"]], [first["checkpoint"]["job"]]
         )
         fresh = self.shell(
-            "export", str(self.base / "new.ap20"), "--ram-project", third["project"], "--yes"
+            "export", str(self.base / "new.ap2"), "--ram-project", third["project"], "--yes"
         )
         self.assertNotIn("recovery_gap", self.shell("ram-current"))
         self.assertEqual(fresh["checkpoint"]["changes"], 0)
@@ -586,7 +586,7 @@ class Checkpoints(Fixture):
         self.source.rename(self.base / "offline")
         with mock.patch.object(inventory, "scan_filesystem", side_effect=AssertionError):
             result = self.run_job(
-                "export", project=current["project"], output=str(self.base / "new.ap20")
+                "export", project=current["project"], output=str(self.base / "new.ap2")
             )
             self.assertTrue(result["readback"])
             self.assertEqual(result["checkpoint"]["changes"], 0)
@@ -658,7 +658,7 @@ class Checkpoints(Fixture):
             self.assertEqual(other["proposals"], 3)
             self.assertEqual(other["plan"]["policy"]["group_depth"], 23)
             self.assertEqual(other["limit_per_database"], 8 * 1024**2)
-            output = self.base / "fork.ap20"
+            output = self.base / "fork.ap2"
             anchor = self.run_job("export", project=other["project"], output=str(output))
             self.assertEqual(anchor["checkpoint"]["changes"], 0)
             self.reopen()

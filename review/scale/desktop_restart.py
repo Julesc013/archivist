@@ -60,8 +60,8 @@ with tempfile.TemporaryDirectory() as td:
     os.environ["ARCHIVIST_CONFIG_HOME"] = str(base / "config")
     source = base / "Sessions"
     workspace = base / "Control"
-    saved = base / "Recordings.ap20"
-    revised = base / "Recovered.ap20"
+    saved = base / "Recordings.ap2"
+    revised = base / "Recovered.ap2"
     expected = {}
     for folder in range(32):
         for n in range(64):

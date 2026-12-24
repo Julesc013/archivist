@@ -107,12 +107,13 @@ class RamPlanTests(Fixture):
     def test_save_only_this_plan_then_import_rebind_build_and_restore_without_project(self):
         args = self.request()
         self.plan()
-        dest = self.base / "trial.ap20"
+        dest = self.base / "trial.ap2"
         saved = approved_call(self.app, "export", dict(args, output=str(dest)))
         self.assertTrue(saved["saved"])
         self.assertTrue(saved["export"]["readback"])
         with zipfile.ZipFile(dest) as z:
             self.assertEqual(set(z.namelist()), {"FORMAT.json", "workspace.sqlite"})
+            self.assertEqual(json.loads(z.read("FORMAT.json"))["format"], "AP2Workspace/10")
             self.assertEqual(z.getinfo("workspace.sqlite").file_size, saved["database_bytes"])
         other_root = self.base / "new-control"
         approved_call(self.app, "import", dict(input=str(dest), output=str(other_root)))
@@ -172,11 +173,11 @@ class RamPlanTests(Fixture):
 
     def test_approval_binds_source_and_bad_readback_does_not_publish(self):
         args = self.request()
-        output = self.base / "output.ap20"
+        output = self.base / "output.ap2"
         self.assert_problem(
             "WRITE_TARGET_OVERLAP",
             "preflight_export",
-            dict(args, output=str(self.source / "bad.ap20")),
+            dict(args, output=str(self.source / "bad.ap2")),
         )
         args["output"] = str(output)
         frozen = approved_arguments(self.app, "export", args)
@@ -197,7 +198,7 @@ class RamPlanTests(Fixture):
         first = self.app.call("ram_plan", dict(args, retain=True))
         self.assertEqual(first["proposals"], 1)
         self.assert_problem("RAM_ACTIVE", "ram_plan", dict(args, retain=True))
-        export = dict(output=str(self.base / "saved.ap20"), project=first["project"])
+        export = dict(output=str(self.base / "saved.ap2"), project=first["project"])
         self.assert_problem(
             "WRITE_TARGET_OVERLAP",
             "preflight_export",
@@ -275,7 +276,7 @@ class RamPlanTests(Fixture):
             self.assert_problem(
                 "IMPORT_INPUT",
                 "preflight_import",
-                dict(move, input=str(self.base / "unrelated.ap20")),
+                dict(move, input=str(self.base / "unrelated.ap2")),
             )
             with self.app.trials.lock:
                 self.assert_problem("RAM_BUSY", "preflight_import", move)
@@ -285,7 +286,7 @@ class RamPlanTests(Fixture):
         self.assertEqual(receipt["proposals"], 2)
         self.assertEqual(self.app.call("ram_current"), second)
         self.assertEqual(self.app.call("scans"), [])
-        self.assertFalse(list(self.base.glob("*.ap20")))
+        self.assertFalse(list(self.base.glob("*.ap2")))
         other = reviewed_app(target)
         with Store(target) as disk:
             self.assertTrue(
@@ -347,7 +348,7 @@ class RamPlanTests(Fixture):
         output = self.base / "shell-workspace"
         invoke("import", "--ram-project", second["project"], "--output", str(output), "--yes")
         self.assertEqual(len(reviewed_app(output).call("plans")), 2)
-        dest = self.base / "shell.ap20"
+        dest = self.base / "shell.ap2"
         invoke("export", str(dest), "--ram-project", second["project"], "--yes")
         self.assertTrue(dest.is_file())
         invoke("ram-discard", second["project"])
@@ -387,7 +388,7 @@ class RamPlanTests(Fixture):
 
     def test_scratch_image_is_read_once_and_released_before_output_verification(self):
         project = self.app.call("ram_plan", dict(self.request(), retain=True))["project"]
-        path = self.base / "checked.ap20"
+        path = self.base / "checked.ap2"
         opened = []
         original = Path.open
         verify = zipfile.ZipFile.read
@@ -421,7 +422,7 @@ class RamPlanTests(Fixture):
 
     def test_a_changed_scratch_image_cannot_be_published(self):
         project = self.app.call("ram_plan", dict(self.request(), retain=True))["project"]
-        dest = self.base / "changed.ap20"
+        dest = self.base / "changed.ap2"
         original = Path.open
 
         def record(p, mode="r", *args, **kwargs):
@@ -464,12 +465,12 @@ class RamPlanTests(Fixture):
             )
 
         with mock.patch.object(evidence, "AUTO_RAM_IMAGE_BYTES", 0):
-            self.assertEqual(save("auto.ap20")["database_image"], "scratch")
+            self.assertEqual(save("auto.ap2")["database_image"], "scratch")
             with mock.patch.object(
                 evidence.tempfile, "TemporaryDirectory", side_effect=AssertionError
             ):
                 if callable(getattr(sqlite3.Connection, "serialize", None)):
-                    result = save("memory.ap20", no_disk_scratch=True)
+                    result = save("memory.ap2", no_disk_scratch=True)
                     self.assertEqual(result["database_image"], "memory")
                     self.assertTrue(result["readback"])
                     self.assertEqual(
@@ -477,7 +478,7 @@ class RamPlanTests(Fixture):
                     )
                 else:
                     with self.assertRaises(Problem) as caught:
-                        save("memory.ap20", no_disk_scratch=True)
+                        save("memory.ap2", no_disk_scratch=True)
                     self.assertEqual(caught.exception.code, "RAM_IMAGE")
                 self.assert_problem(
                     "RAM_IMAGE",
@@ -496,7 +497,7 @@ class RamPlanTests(Fixture):
                 "CANCELLED", "ram_plan", dict(project=project, policy=dict(group_depth=7))
             )
         self.assertEqual(self.app.call("ram_current")["project"], project)
-        path = self.base / "after-stop.ap20"
+        path = self.base / "after-stop.ap2"
         approved_call(self.app, "export", dict(project=project, output=str(path)))
         other = self.base / "imported-after-stop"
         approved_call(self.app, "import", dict(input=str(path), output=str(other)))
