@@ -103,9 +103,14 @@ def measure(root, workload, files, codec, level=None, *, whole=False, planned=Fa
         **({"whole": True} if whole else {}),
     )
     trial = estimate()
+    stored = codec in ("zip-store", "7z-copy")
+    recorded = stored and not any(
+        item["planned"] and item.get("projection_method") == "complete_container"
+        for item in sample["results"]
+    )
     if (
-        trial["basis"] != "SAMPLED"
-        or cold["basis"] != "HEURISTIC"
+        trial["basis"] != ("RECORDED" if recorded else "SAMPLED")
+        or cold["basis"] != ("RECORDED" if stored else "HEURISTIC")
         or sample["sample_bytes"] > limit
         or (planned and len(sample["results"]) != 1)
     ):
@@ -118,6 +123,13 @@ def measure(root, workload, files, codec, level=None, *, whole=False, planned=Fa
     if (
         build["state"] != "COMPLETE"
         or receipt["artifact_bytes"] != actual
+        or (
+            stored
+            and (
+                cold["forecast_encoded_bytes"] != actual
+                or trial["forecast_encoded_bytes"] != actual
+            )
+        )
         or estimate()["forecast_encoded_bytes"] != actual
     ):
         raise RuntimeError("Mismatch between measured bytes, receipt and advice")

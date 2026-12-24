@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
+import zipfile
 
-from . import membership
+from . import membership, seven
 from .inventory import classify
 from .util import canonical, now, require
 
@@ -68,6 +69,58 @@ def lookup(store, package, progress):
             )
             return describe(groups)
     return population(store, package["plan_id"], package["id"], progress)[0]
+
+
+STORED = frozenset(("zip-store", "7z-copy"))
+
+
+def stored_layout(store, package, namespace, codec, progress):
+    """Price the actual seekable container and count its population in one walk."""
+    require(codec in STORED, "CODEC", "Choose ZIP Store or 7z Copy")
+    groups = {}
+    files = logical = 0
+    local = directory = 0
+    streams = widths = names = 0
+    with membership.ordered(store, package["plan_id"], package["id"]) as rows:
+        for row in rows:
+            if files % 256 == 0:
+                progress.check()
+            size = row["size"]
+            name = namespace + "/" + store.observed_path(row)
+            include(groups, size, row["class"], row["extension"], row["name"])
+            files += 1
+            logical += size
+            if codec == "zip-store":
+                # The seekable writer rewrites each header, so there is no
+                # data descriptor. Python reserves local ZIP64 space early.
+                width = len(name.encode("utf-8"))
+                limit = zipfile.ZIP64_LIMIT
+                wide = size >= limit or size * 1.05 > limit
+                fields = (16 if size > limit else 0) + (8 if local > limit else 0)
+                directory += 46 + width + (4 + fields if fields else 0)
+                local += 30 + width + (20 if wide else 0) + size
+            else:
+                names += len(name.encode("utf-16-le")) + 2
+                if size:
+                    widths += len(seven.uint(size))
+                    streams += 1
+    require(
+        files == package["file_count"] and logical == package["logical_bytes"],
+        "MEASUREMENT",
+        "Recorded membership differs from the package totals",
+    )
+    if codec == "zip-store":
+        large = files > zipfile.ZIP_FILECOUNT_LIMIT or max(local, directory) > zipfile.ZIP64_LIMIT
+        framing = local - logical + directory + 22 + (76 if large else 0)
+    else:
+        framing = seven.copy_framing(files, streams, names, widths)
+    return describe(groups), {
+        "forecast_encoded_bytes": logical + framing,
+        "projected_data_bytes": logical,
+        "assumed_framing_bytes": framing,
+        "projected_framed_groups_bytes": 0,
+        "recorded_layout": True,
+    }
 
 
 def population(store, plan_id, package_id, progress=None, *, select=False):

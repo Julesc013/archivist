@@ -694,6 +694,7 @@ def _projection_record(report):
         "output_bytes",
         "roundtrip_sha256",
         "forecast_encoded_bytes",
+        "recorded_layout",
         "projection_method",
         "framed_input_bytes",
         "framed_roundtrip_sha256",
@@ -841,6 +842,13 @@ def sample(
         else:
             result = _experiment(
                 data, bands, basis, codec, level, exe, version, progress, policy.tar_format
+            )
+        if codec in composition.STORED and result.get("projection_method") != "complete_container":
+            _, layout = composition.stored_layout(store, package, namespace, codec, progress)
+            result.update(
+                layout,
+                linear_forecast_bytes=layout["forecast_encoded_bytes"],
+                no_further_savings_bytes=layout["forecast_encoded_bytes"],
             )
         result["planned"] = (codec, level) == methods.selected
         result["trial"] = (codec, level) == methods.extra

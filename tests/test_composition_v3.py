@@ -289,6 +289,86 @@ class PlanAdvice(Fixture):
         result = self.app.call("estimates", {"plan_id": plan["id"], **kwargs})
         return next(row for row in result["rows"] if row["package_id"] == "P000001")
 
+    def test_stored_layout_matches_unicode_names_sizes_and_empty_stream_maps_offline(self):
+        from archivist import recovery
+
+        for i, size in enumerate([0] * 9 + [1, 127, 128, 16383, 16384, 80000]):
+            self.file(f"資料/film-{i:02}-🎬.bin", b"x" * size)
+        self.file("Empty/nothing", b"")
+        snapshot = self.scan(cache_extensions=False)["snapshot_id"]
+        for codec in ("zip-store", "7z-copy"):
+            with self.subTest(codec=codec):
+                plan = self.plan(snapshot, codec=codec, minimum=0)
+                args = {"plan_id": plan["id"]}
+                unplugged = self.source.rename(self.base / "offline")
+                estimate = self.app.call("estimates", args)["rows"]
+                forecast = self.app.call("forecast", args)["compression"]
+                unplugged.rename(self.source)
+                data = {r["package_id"]: r for r in estimate if r["codec"] == codec}
+                self.assertEqual(forecast["evidence"]["recorded"], len(data))
+                self.assertEqual(len(data), 2)
+                pid = max(data, key=lambda k: data[k]["forecast_encoded_bytes"])
+                trial = approved_call(
+                    self.app, "sample", dict(args, package_id=pid, planned=True, max_bytes=32768)
+                )
+                self.assertFalse(trial["whole"])
+                self.assertEqual(
+                    trial["results"][0]["forecast_encoded_bytes"],
+                    data[pid]["forecast_encoded_bytes"],
+                )
+                after = self.app.call("forecast", args)["compression"]
+                self.assertEqual(
+                    after["archive_projection_bytes"], forecast["archive_projection_bytes"]
+                )
+                self.assertEqual(after["archive_budget_bytes"], forecast["archive_budget_bytes"])
+                built = self.build(plan, output=str(self.base / codec))
+                root, _, refs = recovery.inspect(built["path"])
+                for ref in refs:
+                    key = ref["package_id"]
+                    if key in data:
+                        row = data[key]
+                        actual = recovery.validate_receipt(root, ref)[1].stat().st_size
+                        self.assertEqual(row["basis"], "RECORDED")
+                        self.assertEqual(row["forecast_encoded_bytes"], actual)
+                        self.assertFalse(row["capacity_guarantee"])
+                for row in self.app.call("estimates", args)["rows"]:
+                    if row["package_id"] in data:
+                        self.assertTrue(row["exact_observation"])
+                        self.assertEqual(row["forecast_check"]["actual_minus_projected_bytes"], 0)
+
+    def test_zip64_local_central_and_end_records_follow_the_writer(self):
+        import io
+        from unittest import mock
+        import zipfile
+        from archivist import artifacts, membership
+        from archivist.progress import Progress
+        from archivist.store import Store
+
+        for index, size in enumerate((0, 950, 960, 1000, 1001)):
+            self.file("file-%d" % index, b"x" * size)
+        plan = self.plan(codec="zip-store")
+        with Store(self.workspace) as store:
+            package = store.one(
+                "SELECT * FROM packages WHERE plan_id=? AND kind='data'", (plan["id"],)
+            )
+            for threshold, count in ((1000, 100), (100000, 4), (100000, 5)):
+                with self.subTest(threshold=threshold, count=count), mock.patch.object(
+                    zipfile, "ZIP64_LIMIT", threshold
+                ), mock.patch.object(zipfile, "ZIP_FILECOUNT_LIMIT", count):
+                    raw = io.BytesIO()
+                    with zipfile.ZipFile(raw, "w", allowZip64=True) as archive, membership.ordered(
+                        store, plan["id"], package["id"]
+                    ) as rows:
+                        for item in rows:
+                            name = "disk/" + store.observed_path(item)
+                            data = io.BytesIO(b"x" * item["size"])
+                            reader = artifacts.HashReader(data, Progress(), name)
+                            artifacts._zip_file(archive, package, dict(item, name=name), reader)
+                    _, estimate = composition.stored_layout(
+                        store, package, "disk", "zip-store", Progress()
+                    )
+                    self.assertEqual(estimate["forecast_encoded_bytes"], len(raw.getvalue()))
+
     def test_overlap_measures_a_single_sample_while_preserving_the_full_exposure(self):
         import hashlib
 

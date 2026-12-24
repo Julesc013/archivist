@@ -181,7 +181,7 @@ def _validated_check(report, actual):
         return {}
     require(
         isinstance(check, dict)
-        and check.get("basis") in ("HEURISTIC", "SAMPLED", "CALIBRATED")
+        and check.get("basis") in ("HEURISTIC", "SAMPLED", "CALIBRATED", "RECORDED")
         and all(
             type(check.get(k)) is int
             for k in (
@@ -456,7 +456,7 @@ def _container_key(store, package):
     )
 
 
-def _sample(store, package, basis, dialect):
+def _sample(store, package, basis, dialect, layout=None):
     namespace = _namespace(store, package)
     key = composition.sample_key(package["logical_id"], namespace, dialect)
     # Seek directly into the measurement primary key. Do not parse every path in
@@ -500,6 +500,16 @@ def _sample(store, package, basis, dialect):
                 "MEASUREMENT",
                 "Saved sample has incomplete coverage",
             )
+            if result.get("recorded_layout"):
+                require(
+                    layout
+                    and method is None
+                    and layout["forecast_encoded_bytes"] == result.get("forecast_encoded_bytes"),
+                    "MEASUREMENT",
+                    "Saved container layout is inconsistent",
+                )
+                # Archived byte lengths take precedence over any partial trial.
+                continue
             if method is not None:
                 container = package["codec"] in recovery.CONTAINER_METHODS
                 framed = result.get("framed_input_bytes")
@@ -623,7 +633,17 @@ def _plain_tar(store, package, dialect, basis, progress):
 
 def _estimate(store, package, profile, policy, history, p):
     p.check()
-    basis = composition.lookup(store, package, p)
+    layout = None
+    if (
+        package["kind"] == "data"
+        and profile == recovery.BASE_PROFILE
+        and package["codec"] in composition.STORED
+    ):
+        basis, layout = composition.stored_layout(
+            store, package, _namespace(store, package), package["codec"], p
+        )
+    else:
+        basis = composition.lookup(store, package, p)
     key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
     candidates = history.get(key, []) if package["kind"] == "data" else []
     measured = []
@@ -666,7 +686,9 @@ def _estimate(store, package, profile, policy, history, p):
             exact = observed["artifact_bytes"]
             comparison = _validated_check(observed, exact)
     trial = (
-        _sample(store, package, basis, policy.tar_format) if baseline and exact is None else None
+        _sample(store, package, basis, policy.tar_format, layout)
+        if baseline and exact is None
+        else None
     )
     if exact is not None:
         value.update(
@@ -676,6 +698,12 @@ def _estimate(store, package, profile, policy, history, p):
             exact_observation=True,
             **comparison,
             reason="Verified build of the same observation, paths and setting. A new build can differ.",
+        )
+    elif layout and (not trial or trial.get("projection_method") != "complete_container"):
+        value.update(
+            **layout,
+            basis="RECORDED",
+            reason="Calculated from each recorded path, file size and the current container layout. No source content is required.",
         )
     elif trial:
         value.update(trial)
@@ -719,7 +747,7 @@ def plan_projection(store, plan_id, progress=None):
     policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
     history, _, truncated = _history(store, p)
     projected = budget = reserved = logical = sampled = files = 0
-    counts = {"assumed": 0, "sampled": 0, "verified": 0, "history": 0, "metadata": 0}
+    counts = {"assumed": 0, "sampled": 0, "verified": 0, "history": 0, "metadata": 0, "recorded": 0}
     stored = {"text": 0, "compressed": 0, "unknown": 0}
     encoded = 0
     for package in store.db.execute(
@@ -731,6 +759,8 @@ def plan_projection(store, plan_id, progress=None):
             key = "metadata"
         elif row.get("exact_observation"):
             key = "verified"
+        elif row["basis"] == "RECORDED":
+            key = "recorded"
         elif row["basis"] == "CALIBRATED":
             key = "history"
         elif row["basis"] == "SAMPLED":

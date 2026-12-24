@@ -2981,7 +2981,7 @@ $('sample-codec').onclick = safe(async () => {
         if (!visible()) return;
         const row = report.rows[0];
         if ((report.plan_ref || report.plan_id) !== planId || !row || row.package_id !== packageId) throw new Error('Reopen the selected package.');
-        const basis = row.exact_observation ? 'Verified build' : row.basis === 'SAMPLED' ?
+        const basis = row.exact_observation ? 'Verified build' : row.basis === 'RECORDED' ? 'Recorded paths and sizes' : row.basis === 'SAMPLED' ?
             (['complete_tar', 'complete_container'].includes(row.projection_method) ? 'Whole package measured' : 'Sampled ' + byteLabel(row.sample_logical_bytes)) :
             row.basis === 'CALIBRATED' ? 'Similar builds' : row.codec === 'none' ? 'Recorded sizes and headers' : 'Estimated from file mix';
         const margin = row.codec_allowance_bytes ? ' including ' + byteLabel(row.codec_allowance_bytes) + ' for possible expansion' : '';
@@ -3062,6 +3062,7 @@ async function planReport(action, offset = 0) {
     } else if (action === 'estimates') {
         out.append(el('h2', 'Compression estimates'), el('p', `${result.history_samples} measured history samples${result.history_truncated ? ' (history window truncated)' : ''}. Matching: ${result.sample_match}.`, 'muted'));
         const evidence = row => row.exact_observation ? 'Same package verified' :
+            row.basis === 'RECORDED' ? 'Calculated from recorded paths and sizes' :
             row.basis === 'CALIBRATED' ? 'Forecast from measured history' :
             row.basis === 'SAMPLED' ? 'Sample · ' + byteLabel(row.sample_logical_bytes) + ' read' : 'Assumptions only';
         out.append(reportTable(['Package', 'Evidence basis', 'Projected archive', 'Archive budget', 'Extra PAX allowance', 'Matching samples'], result.rows.map(row => [row.package_id, evidence(row), size(row.forecast_encoded_bytes), size(row.estimated_artifact_bytes), size(row.extended_metadata_allowance_bytes), row.sample_count])));

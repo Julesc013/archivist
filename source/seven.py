@@ -31,6 +31,22 @@ def options(size, level):
     return 2 * (exponent - 12), dict(id=module.FILTER_LZMA2, preset=level, dict_size=1 << exponent)
 
 
+def copy_framing(files, streams, names, widths):
+    """Byte length of the Copy profile's start and next headers.
+
+    Count UTF-16LE names including terminators and variable-length stream
+    sizes. Copy has identical packed and unpacked lengths, no dictionary.
+    """
+    total = 32 + 6 + len(uint(files)) + len(uint(1 + names)) + names
+    if streams:
+        total += 15 + 2 * len(uint(streams)) + 2 * widths + 7 * streams
+    if files > streams:
+        for count in (files, files - streams):
+            flags = (count + 7) // 8
+            total += 1 + len(uint(flags)) + flags
+    return total
+
+
 def header_cost(name):
     # Name, terminator, two nine-byte lengths, coder, CRC, flags and slack.
     return len(name.encode("utf-16-le")) + 40
