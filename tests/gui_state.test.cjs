@@ -2348,14 +2348,16 @@ async function check(name, fn) {
     });
     await check('A pool placement preview is read-only and carries its exact package selection', async () => {
         const h = harness(); h.api.S.plans = [plan]; h.api.S.plan = plan.id; h.respond(baseRead);
-        h.respondWork((action, args) => { assert.equal(action, 'staging_allocate'); assert.deepEqual(args.packages, ['P000001']); assert(!Object.hasOwn(args, 'approval')); return { ...args, pool_revision: 2, placements: [], unallocated: ['P000001'], offline_members: [{}] }; });
+        h.respondWork((action, args) => { assert.equal(action, 'staging_allocate'); assert.deepEqual(args.packages, ['P000001']); assert(!Object.hasOwn(args, 'approval')); return { ...args, pool_revision: 2, placements: [], unallocated: ['P000001'], offline_members: [{}], retained_plan_reservation_bytes: '9007199254740993' }; });
         h.api.stagingBuildDialog({ id: 'pool', label: 'Two disks', revision: 2 }); input(h, 'Staging package IDs (optional)').value = 'P000001';
         await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Preview placement').listeners.click[0]();
+        assert(h.node('dialog-body').textContent.includes('This plan still reserves 9007199254740993 B'));
         assert(h.node('dialog-body').textContent.includes('Not allocated: P000001')); assert(h.node('dialog-body').textContent.includes('offline or changed')); assert.equal(posted(h, 'staging_build').length, 0);
     });
     await check('Pool build uses current approval and reports each destination before confirmation', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork((action, args) => action === 'preflight_staging_build' ? { ...args, approval: 'current-pool-approval', pool_revision: 3, placements: [{ volume_id: 'disk-a', output: '/a/set', used: 200, available_bytes: 500, packages: ['P000001'], reusable: [] }] } : { state: 'VERIFIED', sets: [] });
         await h.api.reviewAndRun('staging_build', { pool_id: 'pool', plan_id: plan.id });
+        assert(!h.node('dialog-body').textContent.includes('This plan still reserves'));
         assert(h.node('dialog-body').textContent.includes('/a/set')); assert(h.node('dialog-body').textContent.includes('pool revision 3')); assert.equal(posted(h, 'staging_build').length, 0);
         await submit(h); assert.equal(posted(h, 'staging_build')[0].args.approval, 'current-pool-approval');
     });

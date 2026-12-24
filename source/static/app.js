@@ -3783,6 +3783,9 @@ function stagingPlacementReport(report) {
         panel.append(exactRecord({ package_ids: row.packages, package_count: packageCount, package_ids_omitted: !!row.packages_omitted, reusable_count: row.reusable_count, capacity_domain: row.capacity_domain, binding: row.binding }, 'Package selection and capacity domain')); out.append(panel);
     }
     if ((report.offline_members || []).length) out.append(el('p', report.offline_members.length + ' pool members are offline or changed. They do not contribute available capacity.', 'review-note'));
+    if (report.retained_plan_reservation_bytes > 0) {
+        out.append(el('p', 'This plan still reserves ' + size(report.retained_plan_reservation_bytes) + ' outside this placement. Check the reservations before releasing any unfinished work.', 'review-note'));
+    }
     if ((report.unallocated || []).length) out.append(el('p', 'Not allocated: ' + report.unallocated.join(', ') + '. Attach the pinned disks, free capacity, or revise the selection before building.', 'error'));
     out.append(el('p', report.basis || 'Current identities and capacity are checked again at execution.', 'muted'));
     return out;
