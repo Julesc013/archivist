@@ -162,11 +162,11 @@ class Distribution(unittest.TestCase):
         for count in (minimum, minimum + 1, 23000003, 32 << 20, 64 << 20):
             for size, probes in (
                 (count * 4 + 1, 6),
-                (count * 4, 18),
-                (count * 2 + 1, 18),
-                (count * 2, 18),
-                (count * 2 - 1, 18),
-                (count * 10 // 9 + 1, 18),
+                (count * 4, 42),
+                (count * 2 + 1, 42),
+                (count * 2, 42),
+                (count * 2 - 1, 42),
+                (count * 10 // 9 + 1, 42),
                 (count * 10 // 9, 7),
             ):
                 with self.subTest(count=count, size=size):

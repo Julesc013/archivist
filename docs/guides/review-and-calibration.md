@@ -135,7 +135,7 @@ per file, or seven regions for larger reads so no individual gap holds
 more than one sixth of the missed bytes, rounded up.
 
 For coverage from 25% up to but excluding 90%, a file with at least 16 MiB
-of approved reads uses 18 regions. Offsets vary across the file to reduce
+of approved reads uses 42 regions. Offsets vary across the file to reduce
 the chance of hitting the same part of a repeating record. When coverage
 falls below half, the first and last 4 KiB are included. Smaller budgets
 and sparser partial reads use up to six regions. The extra seeks can cost

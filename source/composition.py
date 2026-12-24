@@ -198,35 +198,37 @@ def _shares(weights, limits, budget, minimum=1):
     return shares
 
 
-# Bit-reversed order interleaves offsets in adjacent strata. The same
-# displacement in every stratum can repeatedly hit (or miss) a record.
-_OFFSETS = (0, 16, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15)
-
-
 def _spread_regions(size, count):
-    """Place 18 disjoint windows without spending another byte of the budget."""
+    """Spread large partial reads over 42 windows, preserving the exact budget."""
     gap = size - count
+    # Vary the position within the middle half of consecutive strata.
+    # Bit reversal interleaves distant offsets without relying on an RNG.
+    # Integer cumulative positions keep the intervals ordered and disjoint.
+    parts = 41 if count >= gap else 40
+    ranks = [0]
+    while len(ranks) < parts:
+        ranks = [v + step for v in ranks for step in (0, len(ranks)) if v + step < parts]
+
+    def offsets(total):
+        for i, rank in enumerate(ranks):
+            yield total * (4 * parts * i + parts + 2 * rank + 1) // (4 * parts * parts)
+
     regions = []
-    if 2 * count >= size:
-        # Spread 17 equal gaps through the sampled bytes. Keep each gap
-        # inside the middle half of its stratum to bound the shortest run.
-        parts = len(_OFFSETS)
+    if count >= gap:
+        # At least half covered. Interleave equal gaps through the read bytes.
         pos = 0
-        for i, rank in enumerate(_OFFSETS):
-            split = count * (4 * parts * i + parts + 2 * rank + 1) // (4 * parts * parts)
+        for i, split in enumerate(offsets(count)):
             end = split + gap * i // parts
             regions.append((pos, end - pos))
             pos = split + gap * (i + 1) // parts
         return regions + [(pos, size - pos)]
 
-    # Smaller fractions keep 4 KiB edge probes. Place 16 equal runs in
-    # the gaps between them. Cumulative divisions preserve every byte.
+    # Otherwise interleave equal runs through the unread bytes, retaining
+    # small header and trailer probes.
     edge = 4096
     inside = count - 2 * edge
-    parts = len(_OFFSETS) - 1
-    for i, rank in enumerate(v for v in _OFFSETS if v < parts):
+    for i, skip in enumerate(offsets(gap)):
         start = inside * i // parts
-        skip = gap * (4 * parts * i + parts + 2 * rank + 1) // (4 * parts * parts)
         regions.append((edge + start + skip, inside * (i + 1) // parts - start))
     return [(0, edge), *regions, (size - edge, edge)]
 
