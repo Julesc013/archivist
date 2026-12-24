@@ -46,6 +46,7 @@ class Breakpoint(Progress):
             (boundary == "backup" and path == "SQLite snapshot")
             or (boundary == "compression" and self.name == "Compress evidence")
             or (boundary == "verification" and self.name == "Check compressed project")
+            or (boundary == "hash" and self.name == "Hash compressed project")
             or (boundary == "expand" and self.name == "Import evidence")
         ):
             force()
@@ -139,6 +140,8 @@ with tempfile.TemporaryDirectory(prefix="archivist-owned-") as d:
             dict(project=proposal["project"], output=str(root / "seed.ap2"), no_disk_scratch=True),
         )
         assert saved["readback"] and saved["proposals"] == 2
+        with zipfile.ZipFile(root / "seed.ap2") as z:
+            assert evidence.project_header(z)["format"] == "AP2Workspace/10"
         app.call("ram_discard", dict(project=proposal["project"]))
         seed = sha(root / "seed.ap2")
         out["seed_bytes"] = (root / "seed.ap2").stat().st_size
@@ -146,6 +149,7 @@ with tempfile.TemporaryDirectory(prefix="archivist-owned-") as d:
         ("backup", "scratch"),
         ("compression", "memory"),
         ("verification", "memory"),
+        ("hash", "memory"),
         ("export-before", "memory"),
         ("export-after", "memory"),
         ("expand", "import"),

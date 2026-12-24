@@ -293,4 +293,12 @@ require bubblewrap with user namespaces. They mount fresh 128 MiB and
 48 MiB temporary filesystems inside a read-only view of the host. They
 fill only the smaller temporary mount and run child processes that exit
 without cleanup. Run them with no arguments. A missing mount or an
-unavailable sandbox invalidates the test.
+unavailable sandbox invalidates the test. The control test also starts an
+independent writer after a RAM export has created its draft. It requires a
+real `ENOSPC`, reclamation of just the new draft, preservation of a previous
+partial and a verified offline retry after the mount has space again.
+
+For an abrupt stop at each publication boundary, including the final
+compressed file hash, run `python review/scale/project_interruptions.py "$PWD/tests"`
+from the checkout root. The trial verifies the surviving save and performs a
+standalone restore with the source, writer workspace and staging removed.

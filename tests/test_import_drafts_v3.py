@@ -80,6 +80,24 @@ class WorkspaceDraftTests(TestCase):
             self.assertEqual(other.read_bytes(), b"original")
             self.assertEqual(draft.read_bytes(), b"other" if kind == "replaced" else b"original")
 
+    def test_second_flush_error_still_reclaims_a_closed_draft(self):
+        path = self.base / "draft"
+        stream = path.open("x+b")
+        wrapper = mock.Mock(wraps=stream)
+
+        def close():
+            stream.close()
+            wrapper.closed = stream.closed
+            raise OSError("flush failed again")
+
+        wrapper.close.side_effect = close
+        with mock.patch.object(Path, "open", return_value=wrapper):
+            with self.assertRaisesRegex(OSError, "primary"):
+                with evidence._export_draft(path):
+                    raise OSError("primary")
+        self.assertTrue(stream.closed)
+        self.assertFalse(path.exists())
+
     def test_uncertain_export_and_cleanup_failures_preserve_the_primary_outcome(self):
         with mock.patch.object(Path, "unlink", side_effect=OSError("secondary")):
             with self.assertRaisesRegex(OSError, "primary"):

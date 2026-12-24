@@ -326,8 +326,11 @@ def _export_draft(temp):
             # the original I/O, readback or cancellation error.
             with suppress(Exception):
                 if owned():
-                    stream.close()
-                    if owned():
+                    # A full filesystem can fail again flushing buffered data
+                    # on close, even though the descriptor was released.
+                    with suppress(OSError):
+                        stream.close()
+                    if stream.closed and owned():
                         temp.unlink()
                         fsync_dir(temp.parent)
             raise

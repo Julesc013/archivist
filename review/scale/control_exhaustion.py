@@ -23,6 +23,7 @@ from archivist import __commit__, evidence
 from archivist.jobs import Journal
 from archivist.progress import Progress
 from archivist.store import Store
+from archivist.util import Problem
 
 MIB = 1024**2
 LIMIT = 48 * MIB
@@ -188,6 +189,53 @@ def continuation(root):
     return dict(error=failure, partials=0, retry="ok")
 
 
+def export_failure(root):
+    """Fill only the independently limited mount, after exclusive AP2 creation."""
+    limited = volume(root)
+    output = limited / "Retry.ap2"
+    other = limited / ".Retry.ap2.partial-earlier"
+    other.write_bytes(b"unrelated")
+    source = root / "for-export"
+    source.mkdir()
+    for i in range(1000):
+        (source / str(i)).write_bytes(b"input")
+    app = reviewed_app(root / "export-control")
+    journal = Journal(app.workspace)
+    args = approved_arguments(
+        app, "export", dict(root=str(source), retain=True, output=str(output), no_disk_scratch=True)
+    )
+
+    class Flood(Progress):
+        def phase(self, name, *args, **kwargs):
+            super().phase(name, *args, **kwargs)
+            if name == "Compress evidence":
+                assert len(list(limited.glob(".Retry.ap2.partial-*"))) == 2
+                # A competing process owns the filler. The job is only approved for the AP2 path.
+                subprocess.run(SCRIPT + ["fill", str(root)], check=True, timeout=15)
+
+    try:
+        journal.run_session(app, "export", args, Flood())
+    except Problem as exc:
+        assert exc.detail.get("errno") == errno.ENOSPC, exc
+        project = exc.detail["retained_project"]
+    else:
+        raise AssertionError("Expected the compressed output to run out of space")
+    assert not output.exists() and list(limited.glob(".Retry.ap2.partial-*")) == [other]
+    assert other.read_bytes() == b"unrelated" and not app.call("ram_current")["saved"]
+    assert not app.call("ram_current", {"recoveries": True})["recoveries"]
+    (limited / "fill").unlink()
+    source.rename(root / "absent-export-source")
+    retry = approved_arguments(app, "export", dict(project=project, output=str(output)))
+    saved = journal.run_session(app, "export", retry, Progress())
+    app.trials.close()
+    restored = app.call("ram_plan", dict(retain=True, recover_job=saved["checkpoint"]["job"]))
+    assert restored["plan"]["fingerprint"] == saved["checkpoint"]["fingerprint"]
+    assert restored["plan"]["counts"]["files"] == 1000
+    assert other.read_bytes() == b"unrelated"
+    app.trials.close()
+    return dict(error="ENOSPC", partials=0, unrelated_unchanged=True, recovered_files=1000)
+
+
 def isolated(script):
     """Run a qualification driver with one disposable, independently limited mount."""
     with tempfile.TemporaryDirectory() as td:
@@ -243,6 +291,7 @@ def main():
             control=restart(root, False),
             acknowledgement=restart(root, True),
             continuation=continuation(root),
+            export=export_failure(root),
             status="PASS",
         )
         print(json.dumps(result, indent=2))
