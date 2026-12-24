@@ -7,6 +7,7 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [What a million files cost](3.0-alpha-million-files.md) compares inventory depth, complete projects, memory, temporary space, writes and offline restart at 3fd1dd8.
 - [Editing and measuring temporary projects](3.0-alpha-shared-planning.md) covers storage exhaustion, recovery, 100,000-file costs and 207 comparisons to verified archive payloads.
 
 - [One scan workflow](3.0-alpha-scan-workflow.md) covers a direct offline workspace copy, shared estimates and the limits of partial measurements.
