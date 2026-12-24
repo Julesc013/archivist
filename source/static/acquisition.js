@@ -472,8 +472,14 @@ function showTrial(result) {
     const actions = el('div', undefined, 'ram-actions');
     if (copy && !result.retained) actions.append(button('Open project copy…', () => fileAction('import', copy.path), 'primary'));
     if (result.retained) {
-        actions.append(button('Continue on disk…', () => fileAction('import', '', result), 'primary'),
-            button('Adjust grouping…', () => newPlan(null, result)),
+        const adjust = button('Adjust grouping…', () => newPlan(null, result));
+        if (result.plan.policy && result.plan.policy.locked_packages && result.plan.policy.locked_packages.length) {
+            adjust.disabled = true;
+            summary.append(el('p', 'Unlock protected groups on Plan before replacing the grouping.', 'review-note'));
+        }
+        if (result.plan_ref) actions.append(button('Edit on Plan', () => openTemporaryPlan(result), 'primary'));
+        actions.append(button('Continue on disk…', () => fileAction('import', '', result)),
+            adjust,
             button('Folder summary…', () => newSurvey({project: result.project}, result)),
             button(copy ? 'Save another copy…' : 'Save project…', () => saveTrial(result)));
         actions.append(button(copy ? 'Close RAM project…' : 'Discard RAM project…', () => discardTrial(result), 'secondary'));

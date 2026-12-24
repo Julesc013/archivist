@@ -414,7 +414,7 @@ function workflowGuidance() {
     $('new-scan').disabled = !!scanAttempt && !failed;
     $('plan-title').textContent = S.plan ? 'Review your plan' : 'Plan your archives';
     $('new-plan').classList.toggle('primary', !S.plan);
-    $('open-build').hidden = !S.plan;
+    $('open-build').hidden = !S.plan || temporaryPlan(S.plan);
     $('stage-title').textContent = libraryView ? 'Archive library' : copyView ? 'Copy from staging' : 'Stage your archives';
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
         : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
@@ -422,19 +422,22 @@ function workflowGuidance() {
         : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Scan once, then review files and plan archives offline. Your originals stay in place.';
     $('plan-go-sources').hidden = eligible;
     ramPlanGuidance();
-    $('archive-go-plan').hidden = !!S.plan;
-    $('archive-go-plan').textContent = S.plans.length || eligible ? 'Go to Plan' : 'Go to Sources';
-    $('archive-next').textContent = libraryView ? 'Inspect recorded packages, staged sets and stored copies. Verification requires the recorded media.' : copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
+    $('archive-go-plan').hidden = !!S.plan && !temporaryPlan(S.plan);
+    $('archive-go-plan').textContent = temporaryPlan(S.plan) || S.plans.length || eligible ? 'Go to Plan' : 'Go to Sources';
+    $('archive-next').textContent = libraryView ? 'Inspect recorded packages, staged sets and stored copies. Verification requires the recorded media.' : copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : temporaryPlan(S.plan) ? 'Choose Save or continue on Plan before building from memory.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
         : 'Choose a saved plan to build, or work with the recorded archive sets and copies below.';
 }
 $('plan-go-sources').onclick = () => view('sources');
-$('archive-go-plan').onclick = () => view(S.plans.length || eligibleScans().length ? 'plan' : 'sources');
+$('archive-go-plan').onclick = () => view(temporaryPlan(S.plan) || S.plans.length || eligibleScans().length ? 'plan' : 'sources');
 function planActions() {
     workflowGuidance();
     $('bulk-codec').disabled = !S.plan;
     $('merge-packages').disabled = !S.plan || S.selected.size < 2;
-    $('open-build').disabled = $('build-plan').disabled = !S.plan;
-    for (const id of ['review-plan', 'estimate-plan', 'duplicate-plan', 'export-review', 'export-handoff', 'archive-context-handoff']) $(id).disabled = !S.plan;
+    const temporary = temporaryPlan(S.plan);
+    const saved = !!S.plan && !temporary;
+    $('open-build').disabled = $('build-plan').disabled = !saved;
+    $('plan-analysis').hidden = $('allocation').hidden = temporary;
+    for (const id of ['review-plan', 'estimate-plan', 'duplicate-plan', 'export-review', 'export-handoff', 'archive-context-handoff', 'archive-context-refresh']) $(id).disabled = !saved;
     const selected = S.packageRecord && S.packagePlan === S.plan && S.packageRecord.id === S.package;
     const payload = selected && S.packageRecord.kind === 'data';
     const locked = payload && S.packageRecord.locked;
@@ -924,7 +927,7 @@ function savePreferences() {
     if (!preferencePending || preferenceWrite || pendingSubmissions || unconfirmedResumes.size || workspaceSwitching || S.active || serviceStopped) return;
     preferencePending = false;
     const workspace = workspaceVersion;
-    const values = { selected_plan: S.plan, selected_snapshot: S.scan };
+    const values = { selected_plan: temporaryPlan(S.plan) ? null : S.plan, selected_snapshot: S.scan };
     // Keep the actual in-flight request so foreground work can drain it once.
     // Failed settings remain visible; they never trigger a user-work retry.
     const pending = request('/api/preferences', values).then(
@@ -1622,6 +1625,13 @@ async function runWork(action, args, completed) {
         schedulePolling(0);
         const t = await finished;
         if (workspace !== workspaceVersion) return t.result;
+        if (temporaryPlan(S.plan) && (args.plan_id === S.plan || 'ram:' + args.project === S.plan)) {
+            if (action === 'ram_discard') selectPlan(null);
+            else if (t.result && t.result.plan_ref && t.result.retained) {
+                selectPlan(t.result.plan_ref);
+                renderRam({state: t.result.saved ? 'saved' : 'unsaved', project: t.result.project});
+            }
+        }
         let refreshError = null;
         try { if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh(); } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
@@ -1988,7 +1998,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (editing) {
         if (!current()) throw new Error('Plan selection changed. Start a new review.');
         const decision = action === 'revert' ? 'Reuse the decisions from ' + args.target_plan_id : revisionDecision(args, r);
-        clear(target).append(el('h3', 'Save a new revision'), el('p', decision), el('p', 'Parent ' + args.plan_id, 'path'), el('p', r.workspace, 'path'), el('p', r.effect, 'muted'));
+        clear(target).append(el('h3', r.temporary_plan ? 'Apply revision in memory' : 'Save a new revision'), el('p', decision), el('p', 'Parent ' + args.plan_id, 'path'), el('p', r.temporary_plan ? 'Job history · ' + r.workspace : r.workspace, 'path'), el('p', r.effect, 'muted'));
     }
     taskPage(`Review ${label}`, [target, commandDisclosure(explanationPanel), currentEvidence], `Confirm ${label}`, async () => {
         if (catalogueReview && (!current() || !operationDetailsCurrent())) throw new Error('This review expired. Reopen the editor.');
@@ -2112,11 +2122,25 @@ function issueList(errors, issues) {
 $('new-scan').onclick = safe(() => newScan());
 $('survey-source').onclick = safe(() => { if (S.scan && !scanAttempt) newSurvey({snapshot_id: S.scan}); });
 let ramStatus = {state: 'empty'};
+function temporaryPlan(id) { return typeof id === 'string' && id.indexOf('ram:') === 0; }
+async function openTemporaryPlan(result) {
+    if (!result.plan_ref || !result.retained) throw new Error('Open the current temporary plan again.');
+    closeDialog();
+    selectPlan(result.plan_ref);
+    renderRam({state: result.saved ? 'saved' : 'unsaved', project: result.project});
+    view('plan');
+    await packages();
+    if (S.plan === result.plan_ref && S.view === 'plan') $('plan-select').focus();
+}
 function ramPlanGuidance() {
-    const available = !!ramStatus.project && !S.plan;
+    const temporary = temporaryPlan(S.plan);
+    const available = temporary || !!ramStatus.project && !S.plan;
+    $('plan-open-ram').textContent = temporary ? 'Save or continue…' : 'Open RAM plan…';
     $('plan-open-ram').hidden = !available;
-    $('plan-open-ram').disabled = ramStatus.state === 'unavailable';
-    $('plan-next').textContent = S.plan ? 'Select an archive to inspect its files before staging.'
+    $('plan-open-ram').disabled = ['busy', 'unavailable'].includes(ramStatus.state);
+    $('plan-next').textContent = temporary && ramStatus.state === 'unavailable' ? 'Reconnect to check your changes in memory.'
+        : temporary ? 'Editing in memory. Save a copy before closing, or continue on disk to build.'
+        : S.plan ? 'Select an archive to inspect its files before staging.'
         : available && ramStatus.state === 'unavailable' ? 'Reconnect to check the RAM project. Unsaved changes may be unavailable.'
         : available ? 'Open your temporary plan to adjust grouping or continue on disk for staging.'
         : eligibleScans().length ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
@@ -2124,6 +2148,11 @@ function ramPlanGuidance() {
 function renderRam(status) {
     const changed = ramStatus.project !== status.project || ramStatus.state !== status.state;
     ramStatus = status;
+    if (temporaryPlan(S.plan) && !pendingSubmissions && status.state !== 'busy' && status.state !== 'unavailable' && S.plan !== 'ram:' + status.project) {
+        selectPlan(null);
+        renderPlanSelector();
+        notice(status.project ? 'This plan changed in another tab. Reopen the current project.' : 'The temporary plan is closed.');
+    }
     if (changed) ramPlanGuidance();
     const disconnected = status.state === 'unavailable';
     const preview = $('ram-changed');
@@ -2488,12 +2517,15 @@ function newPlan(suggestion = null, held = null) {
 $('new-plan').onclick = () => newPlan();
 $('use-plan').onclick = () => newPlan();
 function renderPlanSelector() {
-    const sel = clear($('plan-select')); sel.append(new Option('Select a saved plan', ''));
-    const visible = S.planRecord && S.planRecord.id === S.plan && !S.plans.some(p => p.id === S.plan) ? [S.planRecord, ...S.plans] : S.plans;
+    const sel = clear($('plan-select'));
+    $('plan-selection-label').textContent = temporaryPlan(S.plan) ? 'Current plan' : 'Saved plan';
+    sel.append(new Option('Select a saved plan', ''));
+    if (temporaryPlan(S.plan)) sel.append(new Option('In memory · ' + (S.planRecord ? S.planRecord.label : 'Temporary plan'), S.plan));
+    const visible = !temporaryPlan(S.plan) && S.planRecord && S.planRecord.id === S.plan && !S.plans.some(p => p.id === S.plan) ? [S.planRecord, ...S.plans] : S.plans;
     for (const p of visible) sel.append(new Option(planLabel(p), p.id));
     sel.value = S.plan || ''; const archiveSelector = clear($('archive-plan-select'));
     archiveSelector.append(new Option('Select a saved plan', ''));
-    for (const p of visible) archiveSelector.append(new Option(planLabel(p), p.id)); archiveSelector.value = S.plan || '';
+    for (const p of visible) archiveSelector.append(new Option(planLabel(p), p.id)); archiveSelector.value = temporaryPlan(S.plan) ? '' : S.plan || '';
     workflowGuidance();
 }
 $('plan-select').onchange = safe(async () => { selectPlan($('plan-select').value); await packages(); prefs(); });
@@ -2554,10 +2586,34 @@ async function compareRevision(plan) {
     }
     return page(null, false);
 }
-async function packages() { if (!S.plan)
-    return; const ticket = beginRead('packages'), planId = S.plan, offset = S.packageOffset; const r = await read('packages', { plan_id: planId, offset }); if (S.plan !== planId || S.packageOffset !== offset || !currentRead('packages', ticket)) return; S.packages = r.packages; S.planRecord = r.plan; renderPlanSelector(); const revision = clear($('plan-revision-note')); revision.append(el('span', `Saved ${localDate(r.plan.created)}. ${r.plan.parent_plan ? 'Revision of ' + r.plan.parent_plan + '.' : 'Original plan.'} TAR file headers · ${(r.plan.policy && r.plan.policy.tar_format || 'pax').toUpperCase()}. Directory metadata · PAX. Membership was checked when this revision was saved.`)); if (r.plan.parent_plan) revision.append(button('Compare changes', () => compareRevision(r.plan), 'link'), button('Open previous revision', async () => { selectPlan(r.plan.parent_plan); await packages(); prefs(); }, 'link')); const summary = clear($('plan-summary')); for (const text of [r.plan.state, `${r.plan.counts.files.toLocaleString()} files`, byteLabel(r.plan.counts.logical_bytes), `${r.total} packages`, `${r.plan.counts.excluded_observations} excluded`])
-    summary.append(el('span', text));
-    summary.append(resourcePanel('Size, time and tape estimates', () => ({ plan_id: planId })));
+async function packages() {
+    if (!S.plan) return;
+    const ticket = beginRead('packages'), planId = S.plan, offset = S.packageOffset;
+    const r = await read('packages', { plan_id: planId, offset });
+    if (S.plan !== planId || S.packageOffset !== offset || !currentRead('packages', ticket)) return;
+    const temporary = temporaryPlan(planId);
+    S.packages = r.packages;
+    S.planRecord = r.plan;
+    renderPlanSelector();
+    const revision = clear($('plan-revision-note'));
+    const origin = temporary ? 'In memory' : 'Saved ' + localDate(r.plan.created);
+    const ancestry = r.plan.parent_plan ? 'Revision of ' + r.plan.parent_plan + '.' : 'Original plan.';
+    revision.append(el('span', origin + '. ' + ancestry + ' TAR file headers · ' +
+        (r.plan.policy && r.plan.policy.tar_format || 'pax').toUpperCase() +
+        '. Directory metadata · PAX. Membership was checked when this revision was created.'));
+    if (r.plan.parent_plan) {
+        const current = Object.assign({}, r.plan, {id: planId});
+        revision.append(button('Compare changes', () => compareRevision(current), 'link'));
+        if (!temporary) revision.append(button('Open previous revision', async () => {
+            selectPlan(r.plan.parent_plan); await packages(); prefs();
+        }, 'link'));
+    }
+    const summary = clear($('plan-summary'));
+    for (const text of [r.plan.state, r.plan.counts.files.toLocaleString() + ' files',
+        byteLabel(r.plan.counts.logical_bytes), r.total + ' packages', r.plan.counts.excluded_observations + ' excluded'])
+        summary.append(el('span', text));
+    summary.append(resourcePanel('Size, time and tape estimates', () => temporary ?
+        {project: planId.slice(4)} : {plan_id: planId}));
     const rows = clear($('package-rows')); for (const p of r.packages) {
     const tr = el('tr');
     tr.dataset.select = p.id;
@@ -2659,7 +2715,13 @@ async function members() {
     pager($('member-pages'), r.total, S.memberOffset, 100, async n => { S.memberOffset = n; await members(); });
     planActions();
 }
-async function edited(result) { selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.'); }
+async function edited(result) {
+    if (result.plan_ref) {
+        if (S.plan === result.plan_ref) notice('Updated in memory. Previous proposals are retained.');
+        return;
+    }
+    selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.');
+}
 $('edit-codec').onclick = safe(() => openEncoding());
 async function openEncoding(suggestion, trials) {
     if (!S.package) throw new Error('Select a package.');
@@ -2676,7 +2738,7 @@ async function openEncoding(suggestion, trials) {
     contextTask('encoding-editor', 'Encoding · ' + packageId, [
         el('p', 'Current archive budget · ' + size(p.estimated_bytes), 'review-note'),
         encoding.panel, el('p', 'Save a new revision using the same original paths and membership.', 'muted')
-    ], 'Save revision', 'revise', args, edited, $('edit-codec'), current);
+    ], temporaryPlan(planId) ? 'Review revision' : 'Save revision', 'revise', args, edited, $('edit-codec'), current);
 }
 $('bulk-codec').onclick = safe(() => {
     const planId = S.plan, workspace = workspaceVersion, selected = [...S.selected];
@@ -2825,7 +2887,9 @@ $('sample-codec').onclick = safe(async () => {
         return request;
     };
     settings.append(summary, mode.label, limit.label, compare.label, extra.panel, help);
-    const panel = contextTask('sample-panel', 'Archive size', [
+    const panel = temporaryPlan(planId) ? openContextPanel('sample-panel', 'Archive size', [
+        estimate, el('p', 'Continue on disk to measure original file data.', 'field-help')
+    ], $('sample-codec')) : contextTask('sample-panel', 'Archive size', [
         estimate, el('p', 'Review the file count and bytes before measuring. Your plan stays unchanged.', 'field-help'), settings
     ], 'Review sample', 'sample', args, r => {
         estimate.hidden = true;
@@ -2903,7 +2967,7 @@ $('sample-codec').onclick = safe(async () => {
         const report = await read('estimates', {plan_id: planId, package_id: packageId});
         if (!visible()) return;
         const row = report.rows[0];
-        if (report.plan_id !== planId || !row || row.package_id !== packageId) throw new Error('Reopen the selected package.');
+        if ((report.plan_ref || report.plan_id) !== planId || !row || row.package_id !== packageId) throw new Error('Reopen the selected package.');
         const basis = row.exact_observation ? 'Verified build' : row.basis === 'SAMPLED' ?
             (['complete_tar', 'complete_container'].includes(row.projection_method) ? 'Whole package measured' : 'Sampled ' + byteLabel(row.sample_logical_bytes)) :
             row.basis === 'CALIBRATED' ? 'Similar builds' : row.codec === 'none' ? 'Recorded sizes and headers' : 'Estimated from file mix';
@@ -3992,7 +4056,7 @@ async function archiveView() {
     const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset), loadBatches(batchOffset), loadCatalogues(catalogueOffset)]);
     if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas();
-    if (S.plan) await archiveContext(); else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
+    if (S.plan && !temporaryPlan(S.plan)) await archiveContext(); else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
     const dests = clear($('destination-list'));
     if (!S.destinations.length) dests.append(el('p', 'No destinations registered. Choose Register destination to review a disk directory or mounted LTFS volume.', 'empty'));
     for (const d of S.destinations) {

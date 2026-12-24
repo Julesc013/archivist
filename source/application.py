@@ -782,7 +782,10 @@ class Application:
                     )
                 if action.startswith("preflight_"):
                     return planning.review_change(store, action[10:], args, p, session=(s, a[key]))
-                return self._read(store, action, args, p)
+                view = self._read(store, action, args, p)
+                if action == "estimates":
+                    view["plan_ref"] = a[key]
+                return view
         if action == "ram_plan":
             return self.trials.plan(s, a, p)
         if action == "ram_current":

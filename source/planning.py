@@ -341,7 +341,7 @@ def review_change(store, action, arguments, progress=None, *, session=None):
         **({"temporary_plan": reference} if session else {}),
         "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
         "inputs": inputs,
-        "arguments": args,
+        "arguments": dict(args, plan_id=reference) if session else args,
         "effect": effect,
     }
     if action == "revise":

@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -17,6 +18,44 @@ from playwright.sync_api import sync_playwright, expect
 
 work = Path(sys.argv[1]).resolve()
 work.mkdir()
+
+
+def check_offline_editor(page):
+    """Exercise the same package table while the original folder is absent."""
+    page.get_by_role("button", name="Edit on Plan", exact=True).click()
+    expect(page.locator("#plan-select")).to_be_focused()
+    expect(page.locator("#open-build")).to_be_hidden()
+    expect(page.locator("#plan-next")).to_contain_text("Editing in memory")
+    expect(page.locator("#plan-summary")).to_contain_text("4 files")
+    data = page.locator("#package-rows tr").filter(has=page.locator("input:enabled")).first
+    data.press("Enter")
+    expect(page.locator("#member-rows tr").first).to_be_visible()
+    page.locator("#sample-codec").click()
+    expect(page.locator("#sample-panel")).to_contain_text("projected")
+    expect(page.get_by_role("button", name="Review sample")).to_have_count(0)
+    page.screenshot(path=work / "temporary-estimate.png")
+    for button in ("Lock group", "Unlock group"):
+        if page.locator("#edit-groups").get_attribute("aria-pressed") != "true":
+            page.get_by_role("button", name="Edit groups", exact=True).click()
+        data.press("Enter")
+        page.get_by_role("button", name=button, exact=True).click()
+        expect(page.locator("#dialog-body")).to_contain_text("Apply revision in memory")
+        page.get_by_role("button", name="Confirm revision", exact=True).click()
+        expect(page.locator("#plan-revision-note")).to_contain_text("Revision of")
+        if button == "Lock group":
+            expect(data).to_contain_text("Locked")
+            page.get_by_role("button", name="Compare changes", exact=True).click()
+            expect(page.locator("#dialog-body")).to_contain_text("Locked")
+            page.keyboard.press("Escape")
+        else:
+            expect(data).not_to_contain_text("Locked")
+    expect(page.locator("#plan-select")).to_have_value(re.compile("^ram:"))
+    page.locator("#plan-open-ram").click()
+    expect(page.locator("#dialog-body")).to_contain_text("5 proposals")
+    page.keyboard.press("Escape")
+    print("offline package inspector, forecast, lock, comparison and unlock PASS")
+
+
 with tempfile.TemporaryDirectory() as td:
     base = Path(td)
     os.environ["ARCHIVIST_CONFIG_HOME"] = str(base / "config")
@@ -187,6 +226,8 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#ram-actions")).to_be_hidden()
                 other.close()
                 status.click()
+                check_offline_editor(page)
+                status.click()
                 page.get_by_role("button", name="Discard RAM project…").click()
                 expect(page.locator("#dialog-cancel")).to_be_focused()
                 page.keyboard.press("Escape")
@@ -264,6 +305,7 @@ with tempfile.TemporaryDirectory() as td:
                 print("preview, immediate save and service shutdown PASS")
                 assert not errors
             except Exception:
+                page.screenshot(path=work / "error.png")
                 print(page.locator("body").inner_text()[-1100:])
                 raise
             finally:

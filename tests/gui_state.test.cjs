@@ -788,6 +788,32 @@ async function check(name, fn) {
         await h.node('package-rows').children[0].onclick();
         const newRequests = h.requests.slice(before); assert.equal(newRequests.length, 1); assert.equal(readAction(newRequests[0].url), 'members');
     });
+    await check('Temporary edits stay in Plan until another tab changes the active project', async () => {
+        const h = harness(), current = 'ram:first';
+        let ram = { state: 'unsaved', project: 'first' };
+        h.api.S.plans = [plan];
+        h.respond(url => {
+            if (url === '/api/tasks') return { tasks: [], ram };
+            assert.equal(readAction(url), 'packages');
+            assert.equal(readArgs(url).plan_id, current);
+            return { plan: { ...plan, id: 'local-db-id' }, packages: [fullPackage], total: 1 };
+        });
+        await h.api.polling();
+        h.api.selectPlan(current); await h.api.packages();
+        assert.equal(h.node('plan-select').value, current);
+        assert.equal(h.node('archive-plan-select').value, '');
+        assert(!h.node('archive-plan-select').textContent.includes('In memory'));
+        assert(h.node('open-build').hidden && h.node('build-plan').disabled);
+        assert(h.node('allocation').hidden && !h.node('bulk-codec').disabled);
+        assert(h.node('plan-open-ram').textContent.includes('Save'));
+        ram = { state: 'busy' }; await h.api.polling();
+        assert.equal(h.api.S.plan, current); assert(h.node('plan-open-ram').disabled);
+        ram = { state: 'saved', project: 'second' }; await h.api.polling();
+        assert.equal(h.api.S.plan, null); assert.equal(h.node('package-rows').children.length, 0);
+        assert(!h.node('plan-open-ram').hidden);
+        h.api.selectPlan(plan.id);
+        assert(!h.node('allocation').hidden && !h.node('build-plan').disabled);
+    });
     await check('Same-label plan revisions have distinct visible identity', async () => {
         const h = harness(); h.api.S.plans = [plan, { ...plan, id: 'plan-two', parent_plan: plan.id }];
         h.api.renderPlanSelector(); const labels = h.node('plan-select').children.map(x => x.textContent);
