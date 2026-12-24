@@ -1,0 +1,12 @@
+{"commit": "94a99789608c2458d6fd718e8b0cef477a048828", "python": "3.12.16", "host": "Linux-6.18.64-x86_64-with-glibc2.41", "sqlite": "3.55.0", "files": 1000000, "logical": 8000064496928, "written": 500000, "separate_devices": true}
+{"stage": "scan-and-plan", "seconds": 64.49038139000004, "write_bytes": 32768, "current_rss_bytes": 264060928, "peak_rss_bytes": 263520256}
+{"assignment": "916abee9c2c5be78e30f85427ab67ff9257b5a256e709fa89207efab34e970f4", "files": 1000000, "groups": 77, "database": 182693888, "plan": "30cef75a775d0c0ca6544af9673484d64ab076d8d9a01d3505e51feed5e3811d", "scan": "94579658d97147c251488fd67f1800c3585c9626abd5d804d0954059e77b55c0"}
+{"stage": "auto", "seconds": 4.108600600999125, "write_bytes": 259334144, "current_rss_bytes": 264306688, "peak_rss_bytes": 268849152}
+{"database_image": "scratch", "database_bytes": 182693888, "bytes": 76310263, "format": "AP2Workspace/10", "sha256": "92236fae6b6ac073da7d9ce18c96c3f19fe1461ee6092ca213843fac0e588a74"}
+{"stage": "strict", "seconds": 3.358273879999615, "write_bytes": 76656640, "current_rss_bytes": 264310784, "peak_rss_bytes": 629051392}
+{"database_image": "memory", "database_bytes": 182693888, "bytes": 76310291, "format": "AP2Workspace/10", "sha256": "d899a9ee1c006645f91c37ba2c8ae7493f1ec91b74cdf8f9539bf2bc0a6ef939"}
+{"stage": "reopen-0", "seconds": 12.83334785199986, "write_bytes": 32768, "current_rss_bytes": 219275264, "peak_rss_bytes": 397893632}
+{"offline": true, "equivalent": true}
+{"stage": "reopen-1", "seconds": 13.853113084000142, "write_bytes": 32768, "current_rss_bytes": 219271168, "peak_rss_bytes": 397778944}
+{"offline": true, "equivalent": true}
+{"cleanup": true}

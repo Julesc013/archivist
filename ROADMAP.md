@@ -34,8 +34,10 @@ temporary planning, compressed saves and forecast accuracy. Keep the
 existing exact workspace as the control throughout these experiments.
 [Restart and measurement results](docs/validation/3.0-alpha-checkpoints.md)
 cover local save history, interrupted package publication and the optional
-whole-package check. Extend them to storage exhaustion, independent native
-recovery and larger, unseen workloads before promotion.
+whole-package checks. [AP2 and mixed-project results](docs/validation/3.0-alpha-ap2.md)
+extend these to Linux storage exhaustion, independent readback and a million
+files. Next compare on native Windows and macOS, then repeat on exact
+candidate kits before promotion.
 
 Use the [scale qualification programme](docs/plans/3.0/ScaleQualification.md) alongside the gates above. Beta 1 covers checked counters and browser transport, bounded comparisons, per-pool admission and recoverable exhaustion, equivalent compact-catalogue trials, deep acquisition through recovery and a software reproduction attempt for the terabyte failure. Keep actual measured and extended stress workloads separate.
 

@@ -14,7 +14,15 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
   schema 10. Read earlier `.ap20` copies, including schema 10 alpha saves.
   Suggest a new path beside the workspace. Existing archive and restore
   formats stay unchanged.
-
+- Check the project and both compressed inventory reports before publishing.
+  Show temporary storage needs for a saved RAM project. Keep the previous
+  copy on failure. Reuse bounded file observations for offline replay.
+- Split new ZIP and 7z proposals before names or member counts exceed
+  reader limits. Spread large partial samples over more regions without
+  increasing the read budget. [See the accuracy and resource trade-offs](docs/validation/3.0-alpha-ap2.md).
+- Stream Everything exports directly into the inventory. Retain the digest
+  of the original listing and refuse completion if the file changes.
+- Discard late catalogue lookups after another selection, navigation or Escape.
 - Keep space reserved for interrupted packages when staging only part of
   the same plan. Show outstanding claims on the placement preview. Retry
   pinned sets with a single allowance for each output.

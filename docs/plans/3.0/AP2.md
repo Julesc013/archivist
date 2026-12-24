@@ -18,6 +18,20 @@ The project contains the records of the selected database. A retained RAM scan c
 
 Keep **Scan a source** and **Plan** common to both storage choices. A user can save a project file, keep editing, or continue directly in a fresh disk workspace. File import and direct continuation share validation and unbinding. A folder summary deliberately loses detail. Its depth cannot truncate the editable project.
 
+## Readback and recovery
+
+The current writer hashes database pages during compression and decodes the
+saved database for comparison. The ZIP reader tracks the contiguous prefix
+already covered by the compressed receipt. After random access it resumes
+hashing from the first missing byte, including any legacy preamble or trailer.
+An import checks the reviewed file and open handle through extraction and
+receipt calculation before publishing a new workspace. Review alone never
+expands an input file. Reopening a saved RAM session checks the complete
+local digest before opening the ZIP.
+
+See [Linux measurements and native checks](../../validation/3.0-alpha-ap2.md)
+for memory and disk costs, known failure cases and replay results.
+
 ## Implementation order
 
 1. Qualify the AP2 boundary with old and new saves, fresh processes, disconnected sources and a standalone restore. Fail before publication on mismatch or cancellation. Retain uncertain files for inspection.
