@@ -124,7 +124,7 @@ function harness(options = {}) {
         }
     });
     for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
-    api = vm.runInContext('({request, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, view, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', compression_profiles: profiles, operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -2693,6 +2693,25 @@ async function check(name, fn) {
         await h.api.catalogueAdoptDialog({ id: current.id, root: current.root });
         input(h, 'Catalogue label').value = 'Intentionally renamed'; await submit(h);
         assert.equal(posted(h, 'catalogue_adopt')[1].args.label, 'Intentionally renamed');
+    });
+    await check('Only the last reverify request can open and leaving the page cancels the lookup', async () => {
+        for (const navigate of [false, true]) {
+            const h = harness(), waiting = [];
+            h.respond(url => readAction(url) === 'catalogue' ? new Promise(resolve => waiting.push(resolve)) : baseRead(url));
+            h.api.view('archive');
+            const first = h.api.catalogueAdoptDialog({ id: 'old' });
+            const second = h.api.catalogueAdoptDialog({ id: 'current' });
+            await new Promise(resolve => setImmediate(resolve));
+            if (navigate) h.api.view('library');
+            waiting[0]({ id: 'old', root: '/old', detail: { label: 'Older request' } });
+            await first;
+            assert(!h.node('dialog').hasAttribute('open'));
+            waiting[1]({ id: 'current', root: '/current', detail: { label: 'Latest request' } });
+            await second;
+            assert.equal(h.node('dialog').hasAttribute('open'), !navigate);
+            if (!navigate) assert.equal(input(h, 'Catalogue label').value, 'Latest request');
+            assert.equal(posted(h, 'catalogue_adopt').length, 0);
+        }
     });
     await check('A late catalogue-label lookup cannot replace a newer dialog', async () => {
         const h = harness(); let release; const pending = new Promise(resolve => { release = resolve; });

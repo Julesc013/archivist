@@ -681,7 +681,10 @@ $('dialog-close').onclick = () => inspectionReturn ? inspectionReturn() : closeD
 $('dialog-cancel').onclick = closeDialog;
 $('dialog').addEventListener('cancel', e => { e.preventDefault(); if (inspectionReturn) inspectionReturn(); else closeDialog(); });
 document.addEventListener('keydown', e => {
-    if (!dialogOpen()) { if (e.key === 'Escape') $('file-menu').open = false; return; }
+    if (!dialogOpen()) {
+        if (e.key === 'Escape') { $('file-menu').open = false; beginRead('catalogue-reverify'); }
+        return;
+    }
     if (e.key === 'Escape') { e.preventDefault(); if (inspectionReturn) inspectionReturn(); else closeDialog(); return; }
     if (e.key !== 'Tab' || surfaceKind === 'task') return;
     const controls = Array.from($('dialog').querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]')).filter(x => !x.disabled && !x.hidden && x.tabIndex !== -1 && x.getClientRects().length);
@@ -1015,6 +1018,7 @@ function view(name) {
     if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return;
     const copy = name === 'copy', library = name === 'library', screen = copy || library ? 'archive' : name;
     const changed = S.view !== screen || copy !== copyView || library !== libraryView;
+    if (changed) beginRead('catalogue-reverify');
     copyView = copy; libraryView = library; S.view = screen;
     $('view-archive').classList.toggle('library-view', library);
     if (library) $('archive-catalogues').open = true;
@@ -4049,8 +4053,9 @@ async function cataloguePackages(id, offset = 0) {
 async function catalogueAdoptDialog(record = {}) {
     const workspace = workspaceVersion, opened = dialogVersion;
     if (record.id) {
+        const ticket = beginRead('catalogue-reverify');
         const current = await read('catalogue', { catalogue_id: record.id });
-        if (workspace !== workspaceVersion || opened !== dialogVersion) return;
+        if (!currentRead('catalogue-reverify', ticket) || opened !== dialogVersion) return;
         if (!current || current.id !== record.id || !current.detail || typeof current.detail.label !== 'string') throw new Error('The current catalogue label could not be checked. Refresh the catalogue before verifying it again.');
         record = Object.assign({}, current, { label: current.detail.label });
     }

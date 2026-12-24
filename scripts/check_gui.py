@@ -2836,10 +2836,17 @@ def main():
                     page.locator("#catalogue-list").get_by_role(
                         "button", name="Reverify catalogue…", exact=True
                     ).first.click()
-                    expect(page.get_by_label("Catalogue label", exact=True)).to_have_value(
-                        "Fleet source archive"
+                    # The previous, now hidden form still holds the original label.
+                    # Reverification loads its current record asynchronously.
+                    reverify = page.get_by_role(
+                        "heading", name="Reverify external archive catalogue", exact=True
                     )
+                    expect(reverify).to_be_visible()
+                    field = page.get_by_label("Catalogue label", exact=True)
+                    expect(field).to_be_visible()
+                    expect(field).to_have_value("Fleet source archive")
                     page.keyboard.press("Escape")
+                    expect(page.locator("#dialog")).to_be_hidden()
                     adopted = app.call("catalogues")["rows"][0]
                     adopted_packages = app.call(
                         "catalogue_packages", {"catalogue_id": adopted["id"]}
