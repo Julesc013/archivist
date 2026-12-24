@@ -61,6 +61,13 @@ def json_read(path: Path, limit: int = 16 * 1024 * 1024) -> Any:
         path=str(path),
     )
 
+    with path.open("r", encoding="utf-8-sig") as stream:
+        return parse_json(stream.read())
+
+
+def parse_json(text):
+    """Parse a bounded document without silently choosing between contradictory keys."""
+
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -68,14 +75,10 @@ def json_read(path: Path, limit: int = 16 * 1024 * 1024) -> Any:
             result[key] = value
         return result
 
-    with path.open("r", encoding="utf-8-sig") as stream:
-        return json.load(
-            stream,
-            object_pairs_hook=unique,
-            parse_constant=lambda x: (_ for _ in ()).throw(
-                Problem("JSON_NUMBER", "Non-finite JSON number")
-            ),
-        )
+    def invalid_number(value):
+        raise Problem("JSON_NUMBER", "Non-finite JSON number")
+
+    return json.loads(text, object_pairs_hook=unique, parse_constant=invalid_number)
 
 
 def fsync_dir(path: Path) -> None:

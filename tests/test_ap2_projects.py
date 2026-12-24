@@ -93,6 +93,24 @@ class ProjectFormats(Fixture):
                 self.assertFalse(dest.exists())
                 self.assertFalse(list(self.base.glob(".refused.partial-*")))
 
+    def test_reject_ambiguous_headers_and_malformed_checksums_before_expansion(self):
+        path = self.base / "ambiguous.ap2"
+        valid = json.dumps(self.metadata)
+        for raw, code in (
+            ('{"format":"AP20Workspace/10",' + valid[1:], "BUNDLE_HEADER"),
+            ('{"workspace_schema":9,' + valid[1:], "BUNDLE_HEADER"),
+            ('{"number":NaN,' + valid[1:], "BUNDLE_HEADER"),
+            (json.dumps(dict(self.metadata, sha256="x" * 64)), "BUNDLE_HASH"),
+            (json.dumps(dict(self.metadata, sha256=None)), "BUNDLE_HASH"),
+        ):
+            with self.subTest(raw=raw):
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("FORMAT.json", raw)
+                    z.writestr("workspace.sqlite", self.database)
+                with zipfile.ZipFile(path) as z, self.assertRaises(Problem) as bad:
+                    evidence.project_header(z)
+                self.assertEqual(bad.exception.code, code)
+
     def test_legacy_header_with_implicit_schema_one(self):
         meta = dict(self.metadata, format="AP20Workspace/1")
         del meta["workspace_schema"]

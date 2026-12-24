@@ -31,6 +31,7 @@ from .util import (
     json_read,
     no_links,
     now,
+    parse_json,
     rel_parts,
     require,
     uid,
@@ -428,8 +429,8 @@ def project_header(archive):
     info = archive.getinfo("FORMAT.json")
     require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
     try:
-        m = json.loads(archive.read(info))
-    except (ValueError, RecursionError) as exc:
+        m = parse_json(archive.read(info).decode("utf-8-sig"))
+    except (ValueError, Problem, RecursionError) as exc:
         raise Problem("BUNDLE_HEADER", "Invalid project descriptor") from exc
     require(isinstance(m, dict), "BUNDLE_HEADER", "Expected a project descriptor")
     name = m.get("format")
@@ -452,6 +453,14 @@ def project_header(archive):
         archive.getinfo("workspace.sqlite").file_size == m["bytes"],
         "BUNDLE_SIZE",
         "Database length differs from descriptor",
+    )
+    digest = m.get("sha256")
+    require(
+        isinstance(digest, str)
+        and len(digest) == 64
+        and all(c in "0123456789abcdef" for c in digest),
+        "BUNDLE_HASH",
+        "Invalid project database checksum",
     )
     return m
 
