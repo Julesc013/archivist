@@ -389,7 +389,7 @@ function trialControls(panel, root, mounts) {
     const grouping = el('details');
     grouping.append(el('summary', 'Archive settings'), ...plan.fields);
     const allowance = field('RAM per database · MiB', 256, 'number', '1–8192 MiB per database. Sorting, the queue and other process memory are additional.');
-    const output = field('New project file', '', 'text', 'Enter a new .ap20 file outside the source and workspace.');
+    const output = field('New project file', '', 'text', 'Enter a new AP2 project filename (.ap2) outside the source and workspace.');
     allowance.input.min = '1'; allowance.input.max = '8192'; allowance.input.step = '1';
     const finish = select('After planning', [['keep', 'Keep in RAM'], ['checkpoint', 'Save to disk and keep in RAM'], ['save', 'Save to disk and close'], ['preview', 'Preview once and discard']], 'keep');
     const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
@@ -508,7 +508,7 @@ function showTrial(result) {
 }
 
 function saveTrial(result) {
-    const output = field('New RAM project file', '', 'text', 'Enter a new .ap20 file outside the source and workspace.');
+    const output = field('New RAM project file', projectOutput(), 'text', 'Enter a new AP2 project filename (.ap2) outside the source and workspace.');
     const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
     const args = () => Object.assign({project: result.project, output: output.input.value.trim()}, memoryOnly.input.checked ? {no_disk_scratch: true} : {});
     taskPage('Save RAM project', [output.label, memoryOnly.label, el('p', 'Save the scan and all ' + result.proposals + ' proposal(s). The compressed project contains paths and metadata. Automatic mode can use a temporary database. RAM-only export needs SQLite serialization and extra memory for copies of the catalogue.')], 'Review save', () =>

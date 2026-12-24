@@ -3196,15 +3196,16 @@ def main():
                     page.set_viewport_size({"width": 1440, "height": 1000})
                     page.get_by_text("File", exact=True).first.click()
                     page.get_by_role("button", name="Save workspace copy…", exact=True).click()
-                    page.get_by_label("New output filename", exact=True).fill(
-                        str(base / "portable.ap20")
-                    )
+                    filename = page.get_by_label("New output filename", exact=True)
+                    suggested = Path(filename.input_value())
+                    assert suggested.suffix == ".ap2" and suggested.parent == app.workspace.parent
+                    filename.fill(str(base / "portable.ap2"))
                     page.get_by_role("button", name="Export", exact=True).click()
                     page.get_by_role(
                         "button", name="Confirm workspace evidence export", exact=True
                     ).click()
                     expect(page.locator("#notice")).to_contain_text("Exported:", timeout=15000)
-                    assert (base / "portable.ap20").exists()
+                    assert (base / "portable.ap2").exists()
                     passed("Unified File export produces a real portable workspace bundle")
 
                     # Import retains the original form and a non-authorizing
@@ -3213,7 +3214,7 @@ def main():
                     imported = base / "imported-control"
                     page.get_by_text("File", exact=True).first.click()
                     page.get_by_role("button", name="Open project copy…", exact=True).click()
-                    page.get_by_label("Project file", exact=True).fill(str(base / "portable.ap20"))
+                    page.get_by_label("Project file", exact=True).fill(str(base / "portable.ap2"))
                     page.get_by_label("New workspace directory", exact=True).fill(str(imported))
                     page.get_by_role("button", name="Review workspace copy", exact=True).click()
                     page.get_by_role("button", name="Confirm workspace import", exact=True).click()

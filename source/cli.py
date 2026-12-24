@@ -505,7 +505,7 @@ def parser(*, jobs_only=False):
     s.add_argument(
         "--output",
         default=argparse.SUPPRESS,
-        help="Save this scan and plan to a new .ap20 file via a reviewed control workspace",
+        help="Save this scan and plan to a new AP2 project (.ap2) via a reviewed control workspace",
     )
     plan_options(s)
     s.add_argument(
@@ -944,7 +944,9 @@ def parser(*, jobs_only=False):
     )
     s.add_argument("snapshot_id")
     s.add_argument("--yes", action="store_true")
-    s = sub.add_parser("export", help="Export a checked workspace; no source/archive payloads")
+    s = sub.add_parser(
+        "export", help="Save a checked AP2 project (.ap2) without source or archive payloads"
+    )
     s.add_argument(
         "--no-disk-scratch",
         action="store_true",
@@ -957,7 +959,7 @@ def parser(*, jobs_only=False):
         default=argparse.SUPPRESS,
         help="Save all proposals in this retained RAM project instead",
     )
-    s.add_argument("output")
+    s.add_argument("output", help="New AP2 project filename, for example archive.ap2")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("export-inventory", help="Generate an optional full gzip JSONL listing")
     s.add_argument("snapshot_id")
@@ -973,7 +975,10 @@ def parser(*, jobs_only=False):
     s = sub.add_parser("import", help="Continue a saved or in-memory project in a new workspace")
     scope = s.add_mutually_exclusive_group(required=True)
     scope.add_argument(
-        "input", nargs="?", default=argparse.SUPPRESS, help="Archivist project file (.ap20)"
+        "input",
+        nargs="?",
+        default=argparse.SUPPRESS,
+        help="AP2 project (.ap2) or earlier .ap20 file",
     )
     scope.add_argument(
         "--ram-project",
@@ -2453,7 +2458,7 @@ def _shell_can_close(app):
         ident = state["project"]
         print(
             "This RAM project has unsaved changes. Use ram-current to inspect it.\n"
-            f"  Save with export FILE.ap20 --ram-project {ident}\n"
+            f"  Save with export FILE.ap2 --ram-project {ident}\n"
             f"  Discard with ram-discard {ident}",
             file=sys.stderr,
         )

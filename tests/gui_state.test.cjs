@@ -912,7 +912,7 @@ async function check(name, fn) {
         assert(!output.disabled);
         await submit(h);
         assert(h.node('dialog-error').textContent.includes('Choose a new file'));
-        output.value = '/review/project.ap20';
+        output.value = '/review/project.ap2';
         choice.value = 'keep'; choice.listeners.change[0]();
         assert(output.disabled);
         h.respondWork(() => { throw new Error('Stop after observing the requested inputs'); });
@@ -920,6 +920,21 @@ async function check(name, fn) {
         assert.equal(posted(h, 'export').length, 0);
         const args = posted(h, 'ram_plan')[0].args;
         assert.equal(args.retain, true); assert(!('output' in args));
+    });
+    await check('AP2 save suggests a sibling outside the active workspace and opening still explains AP20', async () => {
+        for (const root of ['/tmp/Desk/New project', 'D:\\Archive\\Scan', '\\\\drive\\share\\Scan']) {
+            const h = harness();
+            h.api.S.status = {workspace: root};
+            await h.api.fileAction('export');
+            const suggestion = input(h, 'New output filename').value;
+            assert(suggestion.startsWith(root + '-') && suggestion.endsWith('.ap2'));
+            assert(!suggestion.slice(root.length).match(/[:\\/]/));
+            assert.equal(posted(h, 'export').length, 0);
+        }
+        const h = harness();
+        await h.api.fileAction('import');
+        assert(h.node('dialog-body').textContent.includes('.ap2)'));
+        assert(h.node('dialog-body').textContent.includes('.ap20'));
     });
     await check('Recovery lists local records and submits only the selected job and RAM bound', async () => {
         const h = harness();

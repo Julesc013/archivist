@@ -4648,7 +4648,15 @@ function handoffTask() {
     path.input.addEventListener('input', () => clear(panel));
     taskPage('Inspect and reconcile portable plan', [el('p', 'This is a control file, not a backup. Inspect it before selecting current local sources. No foreign path is executed.', 'muted'), path.label, bind, panel], '', null);
 }
-async function fileAction(action, savedProject = '', held = null) { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); const base = (S.status && S.status.workspace) || '.'; if (action === 'recover-ram') return recoverRam(); if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
+// Output review disallows writes inside the live workspace. Suggest a
+// sibling on the service host, preserving its native path spelling.
+function projectOutput(suffix = '.ap2') {
+    const base = (S.status && S.status.workspace) || '';
+    if (!base || base === '.' || /[\\/]$/.test(base) || /^\\\\[^\\]+\\[^\\]+$/.test(base)) return '';
+    return base + '-' + new Date().toISOString().slice(0, 19).replace(/:/g, '') + suffix;
+}
+
+async function fileAction(action, savedProject = '', held = null) { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); if (action === 'recover-ram') return recoverRam(); if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
     taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch\npython RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch --to /safe/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
     return;
 } if (action === 'doctor') {
@@ -4703,7 +4711,7 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
     return;
 } if (action === 'import') {
     const workspace = workspaceVersion, output = field('New workspace directory'), receipt = el('section');
-    const input = held ? null : field('Project file', savedProject, 'text', 'Choose a compressed Archivist project (.ap20).');
+    const input = held ? null : field('Project file', savedProject, 'text', 'Choose an AP2 project (.ap2) or an earlier .ap20 copy.');
     const args = () => Object.assign({output: output.input.value.trim()}, held ? {project: held.project} : {input: input.input.value});
     const source = held ? el('p', 'Copy this scan and all ' + held.proposals + ' proposal(s) to a new workspace. Your project stays in memory until you close it.') : input.label;
     taskPage(held ? 'Continue on disk' : 'Open project copy', [source, output.label, el('p', 'Only records and decisions are copied. Review the new workspace and reconnect the source to build archives.', 'muted'), receipt], 'Review workspace copy', async () => {
@@ -4729,8 +4737,8 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
 } if (action === 'export' || action === 'scan-export') {
     if (action === 'scan-export' && !S.scan)
         throw new Error('Select a recorded scan.');
-    const output = field('New output filename', `${base}/exports/${action === 'export' ? 'workspace-' + Date.now() + '.ap20' : S.scan + '.jsonl.gz'}`);
-    taskPage(action === 'export' ? 'Save workspace copy' : 'Export full scan listing', [output.label, el('p', action === 'export' ? 'Save a compressed project (.ap20) with scans, plans and job records. Original files and archives stay where they are.' : 'Save a report of this scan. The workspace keeps the editable records.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
+    const output = field('New output filename', projectOutput(action === 'export' ? '.ap2' : '-' + S.scan + '.jsonl.gz'));
+    taskPage(action === 'export' ? 'Save workspace copy' : 'Export full scan listing', [output.label, el('p', action === 'export' ? 'Save a compressed AP2 project (.ap2) with scans, plans and job records. Original files and archives stay where they are.' : 'Save a report of this scan. The workspace keeps the editable records.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
     setDialogOperation(action === 'export' ? 'export' : 'export_inventory', () => action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value });
 } }
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
