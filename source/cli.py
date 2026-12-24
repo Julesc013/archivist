@@ -22,6 +22,7 @@ from . import (
     workspace_access,
 )
 from .progress import ConsoleProgress
+from .trial import temporary_ref
 from .util import Problem, bytes_value, digest, json_read, require, sizes
 
 
@@ -518,7 +519,9 @@ def parser():
         "ram-discard", help="Discard the named RAM project including unsaved proposals"
     )
     s.add_argument("project")
-    s = sub.add_parser("packages")
+    s = sub.add_parser(
+        "packages", help="List a saved plan or the temporary plan reference printed in the shell"
+    )
     s.add_argument("plan_id")
     s.add_argument("--limit", type=int, default=100)
     s.add_argument("--offset", type=int, default=0)
@@ -1183,6 +1186,8 @@ def print_result(value, machine=False):
                 value["proposals"],
                 "proposals · save before closing",
             )
+            if value.get("plan_ref"):
+                print("Use with packages, members, estimates and edit ·", value["plan_ref"])
             if value.get("recovery_gap"):
                 print(
                     "Local recovery is unconfirmed. Save another copy to restart recovery history."
@@ -1856,6 +1861,8 @@ def execute(argv, *, session_app=None):
         return result
     if (
         command in ("ram-current", "ram-replan", "ram-discard")
+        or temporary_ref(args.get("plan_id"))
+        or temporary_ref(args.get("target_plan_id"))
         or "project" in args
         or args.get("retain")
     ):
@@ -2300,6 +2307,11 @@ def execute(argv, *, session_app=None):
         if session_app is not None and (
             (command == "export" and ("project" in args or args.get("retain")))
             or (command == "ram_plan" and "project" in args and app.trials.has_checkpoint())
+            or (
+                command in ("revise", "revert")
+                and temporary_ref(args.get("plan_id"))
+                and app.trials.has_checkpoint()
+            )
         ):
             from .jobs import Journal
 

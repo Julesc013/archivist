@@ -753,6 +753,36 @@ class Application:
         return trial.run(None, args, progress)
 
     def _read(self, s, action, a, p):
+        key = "target_plan_id" if action == "plan_diff" else "plan_id"
+        if trial.temporary_ref(a.get(key)):
+            require(
+                action
+                in (
+                    "packages",
+                    "package",
+                    "members",
+                    "estimates",
+                    "plan_diff",
+                    "preflight_revise",
+                    "preflight_revert",
+                ),
+                "RAM_SCOPE",
+                "Continue on disk before running this operation.",
+            )
+            with self.trials.access_plan(a[key], p) as (store, plan):
+                args = {**a, key: plan["id"]}
+                if action in ("preflight_revert", "plan_diff"):
+                    other = args.get(
+                        "target_plan_id" if action == "preflight_revert" else "plan_id"
+                    )
+                    require(
+                        other and other == plan["parent_plan"],
+                        "REVERT_SCOPE",
+                        "Choose the previous revision of the current temporary plan.",
+                    )
+                if action.startswith("preflight_"):
+                    return planning.review_change(store, action[10:], args, p, session=(s, a[key]))
+                return self._read(store, action, args, p)
         if action == "ram_plan":
             return self.trials.plan(s, a, p)
         if action == "ram_current":
@@ -1507,20 +1537,10 @@ class Application:
             return planning.create_plan(
                 s, a["snapshots"], p, label=a.get("label", "Archive plan"), policy=a.get("policy")
             )
-        if action == "revise":
-            return planning.revise_plan(
-                s,
-                a["plan_id"],
-                p,
-                codec_changes=a.get("codec_changes"),
-                batch=a.get("compression"),
-                merge=a.get("merge"),
-                split=a.get("split"),
-                lock=a.get("lock"),
-                move=a.get("move"),
-            )
-        if action == "revert":
-            return planning.revert_plan(s, a["plan_id"], a["target_plan_id"], p)
+        if action in ("revise", "revert"):
+            if trial.temporary_ref(a.get("plan_id")):
+                return self.trials.revise(s, action, a, p)
+            return planning.apply_revision(s, action, a, p)
         if action == "bind":
             src = s.need("sources", a["source_id"])
             root = no_links(Path(a["root"]))

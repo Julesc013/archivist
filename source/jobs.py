@@ -868,7 +868,14 @@ class Journal:
 
     def run_session(self, app, action, arguments, progress):
         """Journal one foreground shell operation without draining unrelated queued work."""
-        require(action in ("export", "ram_plan"), "ACTION", "Choose a RAM project operation")
+        from .trial import temporary_ref
+
+        require(
+            action in ("export", "ram_plan")
+            or (action in ("revise", "revert") and temporary_ref(arguments.get("plan_id"))),
+            "ACTION",
+            "Choose a RAM project operation",
+        )
         with workspace_access.scope(self.workspace), locked(self.workspace / ".jobs.lock"):
             attempt = uid("attempt")
             row = self.enqueue(app, action, arguments, _inline=(attempt, uid("shell")))

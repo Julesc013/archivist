@@ -300,7 +300,7 @@ def _check_revert_scope(store, plan_id, target_plan_id):
             )
 
 
-def review_change(store, action, arguments, progress=None):
+def review_change(store, action, arguments, progress=None, *, session=None):
     """Bind a proposed workspace write to immutable evidence using only saved inventory."""
     fields = {
         "plan": {"snapshots", "label", "policy", "workspace_reserve"},
@@ -330,10 +330,15 @@ def review_change(store, action, arguments, progress=None):
         if action == "revert":
             _check_revert_scope(store, args["plan_id"], args["target_plan_id"])
         effect = "Save a new revision in the control workspace. Keep existing plans and archives unchanged."
+    control = store
+    if session:
+        control, reference = session
+        effect = "Create a revision in memory. Job history stays in the control workspace. Save the project before closing."
     value = {
         "operation": action,
-        "workspace": str(store.root),
-        "workspace_identity": root_identity(store.root),
+        "workspace": str(control.root),
+        "workspace_identity": root_identity(control.root),
+        **({"temporary_plan": reference} if session else {}),
         "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
         "inputs": inputs,
         "arguments": args,
@@ -1300,6 +1305,25 @@ def _move_members(store, plan_id, move, policy, progress):
     return {**summary, "target": target}
 
 
+def apply_revision(store, action, args, progress, *, commit=True):
+    """One execution path for reviewed edits and replay on the active catalogue."""
+    if action == "revert":
+        return revert_plan(store, args["plan_id"], args["target_plan_id"], progress, commit=commit)
+    require(action == "revise", "ARGUMENTS", "Unknown revision action")
+    return revise_plan(
+        store,
+        args["plan_id"],
+        progress,
+        codec_changes=args.get("codec_changes"),
+        batch=args.get("compression"),
+        merge=args.get("merge"),
+        split=args.get("split"),
+        lock=args.get("lock"),
+        move=args.get("move"),
+        commit=commit,
+    )
+
+
 def revise_plan(
     store,
     plan_id,
@@ -1310,6 +1334,8 @@ def revise_plan(
     batch=None,
     split=None,
     lock=None,
+    *,
+    commit=True,
 ):
     """Create a new immutable revision. Never mutate a saved plan used by a build."""
     old = store.need("plans", plan_id)
@@ -1408,13 +1434,14 @@ def revise_plan(
                 **({"compression": batch} if batch is not None else {}),
             },
             inherited_dirs=json.loads(old["counts"])["directories"],
+            commit=commit,
         )
     except BaseException:
         store.db.rollback()
         raise
 
 
-def revert_plan(store, plan_id, target_plan_id, progress):
+def revert_plan(store, plan_id, target_plan_id, progress, *, commit=True):
     """Create a new child of the current plan containing a prior plan's decisions."""
     store.need("plans", plan_id)
     target = store.need("plans", target_plan_id)
@@ -1433,6 +1460,7 @@ def revert_plan(store, plan_id, target_plan_id, progress):
                 "manual_edit": True,
             },
             inherited_dirs=json.loads(target["counts"])["directories"],
+            commit=commit,
         )
     except BaseException:
         store.db.rollback()

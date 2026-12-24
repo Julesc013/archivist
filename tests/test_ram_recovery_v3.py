@@ -32,7 +32,7 @@ class Checkpoints(Fixture):
         super().tearDown()
 
     def run_job(self, action, **args):
-        if action == "export":
+        if action in ("export", "revise", "revert"):
             args = approved_arguments(self.app, action, args)
         row = self.journal.enqueue(self.app, action, args)
         p = Progress()
@@ -49,6 +49,98 @@ class Checkpoints(Fixture):
     def recover(self, value, **args):
         return self.app.call(
             "ram_plan", dict(retain=True, recover_job=value["checkpoint"]["job"], **args)
+        )
+
+    def test_offline_group_edits_replay_and_keep_stale_tabs_out(self):
+        first = self.run_job("export", **self.request)
+        self.source.rename(self.base / "absent")
+
+        def groups(value):
+            return self.app.call("packages", dict(plan_id=value["plan_ref"], kind="data"))[
+                "packages"
+            ]
+
+        def edit(value, **changes):
+            return self.run_job("revise", plan_id=value["plan_ref"], **changes)
+
+        (group,) = groups(first)
+        pid = group["id"]
+        request = dict(plan_id=first["plan_ref"], package_id=pid)
+        before = self.app.call("members", request)["rows"]
+        self.assertEqual(len(before), 2)
+        self.assertEqual(self.app.call("package", request)["id"], pid)
+        self.assertEqual(self.app.call("estimates", request)["rows"][0]["package_id"], pid)
+        split = edit(first, split=dict(package_id=pid, after=1))
+        self.assert_problem("RAM_STALE", "members", request)
+        self.assertEqual([r["file_count"] for r in groups(split)], [1, 1])
+        locked = edit(split, lock=dict(packages=[pid], locked=True))
+        self.assertTrue(groups(locked)[0]["locked"])
+        self.assert_problem(
+            "PACKAGE_LOCKED",
+            "preflight_revise",
+            dict(plan_id=locked["plan_ref"], codec_changes={pid: dict(codec="none")}),
+        )
+        self.assert_problem(
+            "PACKAGE_LOCKED", "ram_plan", dict(project=locked["project"], policy={})
+        )
+        self.assert_problem(
+            "PACKAGE_LOCKED",
+            "preflight_revert",
+            dict(plan_id=locked["plan_ref"], target_plan_id=split["plan"]["id"]),
+        )
+        changed = edit(locked, compression=dict(packages="all", codec="gzip", level=1))
+        self.assertEqual([g["codec"] for g in groups(changed)], [group["codec"], "gzip"])
+        diff = self.app.call(
+            "plan_diff", dict(plan_id=locked["plan"]["id"], target_plan_id=changed["plan_ref"])
+        )
+        self.assertEqual(len(diff["rows"]), 1)
+        undone = self.run_job(
+            "revert", plan_id=changed["plan_ref"], target_plan_id=locked["plan"]["id"]
+        )
+        self.assertEqual(undone["plan"]["fingerprint"], locked["plan"]["fingerprint"])
+        unlocked = edit(undone, lock=dict(packages=[pid], locked=False))
+        merged = edit(unlocked, merge=[r["id"] for r in groups(unlocked)])
+        moved = edit(merged, move=dict(node_ids=[before[0]["id"]], target=None))
+        self.assertEqual(moved["proposals"], 8)
+        self.assertFalse(moved["saved"])
+        self.assertEqual(self.app.call("plans"), [])
+        if not callable(getattr(sqlite3.Connection, "deserialize", None)):
+            return
+        self.reopen()
+        restored = self.recover(moved)
+        self.assertEqual(restored["plan"]["fingerprint"], moved["plan"]["fingerprint"])
+        self.assertEqual(restored["checkpoint"]["changes"], 7)
+        self.assert_problem("RAM_STALE", "packages", dict(plan_id=moved["plan_ref"]))
+        self.assertEqual([r["file_count"] for r in groups(restored)], [1, 1])
+        continued = self.base / "attached"
+        approved_call(self.app, "import", dict(project=restored["project"], output=str(continued)))
+        copied = reviewed_app(continued)
+        self.assertEqual(len(copied.call("plans")), 8)
+        self.assertEqual(
+            copied.call("packages", dict(plan_id=restored["plan"]["id"], kind="data"))["packages"],
+            groups(restored),
+        )
+
+    def test_memory_edit_preview_rollback_and_frozen_authority(self):
+        held = self.app.call("ram_plan", dict(root=str(self.source), retain=True))
+        args = dict(
+            plan_id=held["plan_ref"], compression=dict(packages="all", codec="gzip", level=3)
+        )
+        request = approved_arguments(self.app, "revise", args)
+        self.assert_problem(
+            "APPROVAL", "revise", dict(request, compression=dict(packages="all", codec="none"))
+        )
+        with mock.patch("archivist.trial.preview", side_effect=MemoryError):
+            with self.assertRaises(MemoryError):
+                self.app.call("revise", request)
+        self.assertEqual(self.app.call("ram_current"), held)
+        changed = self.app.call("revise", request)
+        self.assertEqual(changed["proposals"], 2)
+        self.assert_problem("RAM_STALE", "revise", request)
+        self.assert_problem(
+            "RAM_SCOPE",
+            "preflight_build",
+            dict(plan_id=changed["plan_ref"], output=str(self.base / "build")),
         )
 
     def test_only_explicit_local_saves_appear_and_discovery_never_opens_the_file(self):
@@ -89,6 +181,38 @@ class Checkpoints(Fixture):
                 ["--workspace", str(self.workspace), "--json", "--quiet", *params],
                 session_app=self.app,
             )
+
+    def test_shell_uses_one_edit_command_on_each_store_and_binds_replay(self):
+        held = self.shell("ram-plan", str(self.source), "--retain")
+        ref = held["plan_ref"]
+        (group,) = self.shell("packages", ref, "--kind", "data")["packages"]
+        self.assertEqual(len(self.shell("members", ref, group["id"])["rows"]), 2)
+        self.shell("export", str(self.save), "--ram-project", held["project"], "--yes")
+        edits = self.base / "edit.json"
+        edits.write_text(json.dumps({"lock": {"packages": [group["id"]], "locked": True}}))
+        changed = self.shell("edit", ref, "--changes", str(edits), "--yes")
+        self.assertEqual(changed["checkpoint"]["changes"], 1)
+        self.assertTrue(
+            self.shell("packages", changed["plan_ref"], "--kind", "data")["packages"][0]["locked"]
+        )
+        self.assertEqual(
+            self.shell("estimates", changed["plan_ref"], "--package", group["id"])["rows"][0][
+                "package_id"
+            ],
+            group["id"],
+        )
+        self.reopen()
+        with jobs.Store(self.workspace) as store:
+            altered = dict(changed, revision={"action": "revise", "edit": {"merge": []}})
+            store.db.execute(
+                "UPDATE jobs SET result=? WHERE id=?",
+                (json.dumps(altered), changed["checkpoint"]["job"]),
+            )
+            store.db.commit()
+        self.assert_problem(
+            "RAM_HISTORY", "ram_plan", dict(retain=True, recover_job=changed["checkpoint"]["job"])
+        )
+        self.assertEqual(self.app.call("ram_current"), {"retained": False})
 
     def test_shell_records_only_after_save_and_leaves_unrelated_jobs_queued(self):
         unrelated = self.journal.enqueue(self.app, "ram_plan", dict(root=str(self.source)))

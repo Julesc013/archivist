@@ -15,6 +15,11 @@ from .survey import DEFAULT_QUEUE, HEAD_BYTES
 from .util import Problem, canonical, disjoint, no_links, require, root_identity, uid
 
 DEFAULT_LIMIT = 256 * 1024**2
+PLAN_PREFIX = "ram:"
+
+
+def temporary_ref(value):
+    return isinstance(value, str) and value.startswith(PLAN_PREFIX)
 
 
 def _label(args):
@@ -66,7 +71,7 @@ def preview(store, plan, policy):
     rows = []
     used = 0
     for record in store.db.execute(
-        "SELECT kind,anchor,codec,level,file_count,dir_count,logical_bytes,estimated_bytes,reason "
+        "SELECT id,kind,anchor,codec,level,file_count,dir_count,logical_bytes,estimated_bytes,reason "
         "FROM packages WHERE plan_id=? ORDER BY estimated_bytes DESC,id LIMIT 100",
         (plan["id"],),
     ):
@@ -223,13 +228,14 @@ class Session:
             scope="Retained in this process. Save before closing. Replanning keeps previous proposals.",
             proposals=store.one("SELECT COUNT(*) n FROM plans")["n"],
         )
+        if value.get("recovered"):
+            # Even the unchanged base must reject buttons/approvals in an old tab.
+            value["project"] = uid("ram")
+        value["plan_ref"] = PLAN_PREFIX + value["project"]
         return value
 
     def install(self, store, result):
         value = self.describe(store, result)
-        if value.get("recovered"):
-            # Even the unchanged base must reject buttons/approvals in an old tab.
-            value["project"] = uid("ram")
         self.latest = deepcopy(value)
         self.store = store
         return value
@@ -311,11 +317,23 @@ class Session:
                 # drops the entire candidate, including earlier replayed proposals.
                 for mark, settings in changes:
                     p.check()
-                    policy = planning.resolve_policy(settings)
                     with store.db:
-                        plan = _proposal(store, mark, scan, policy, p)
+                        if "revision" in mark:
+                            action, edit = settings
+                            inputs = dict(edit, plan_id=plan["id"])
+                            if action == "revert":
+                                inputs["target_plan_id"] = plan["parent_plan"]
+                            planning.review_change(
+                                store, action, inputs, p, session=(control, mark["job"])
+                            )
+                            plan = planning.apply_revision(store, action, inputs, p, commit=False)
+                            policy = planning.Policy(**plan["policy"]).validate()
+                        else:
+                            policy = planning.resolve_policy(settings)
+                            plan = _proposal(store, mark, scan, policy, p)
                         require(
-                            plan["fingerprint"] == mark["fingerprint"],
+                            plan["fingerprint"] == mark["fingerprint"]
+                            and plan["label"] == mark["label"],
                             "RAM_REPLAY",
                             "The planner could not reproduce a recorded proposal. Open an earlier save.",
                             job=mark["job"],
@@ -340,6 +358,11 @@ class Session:
                     "Replan using only a policy and optional plan name",
                 )
                 prior = self.latest["plan"]["policy"]
+                require(
+                    not prior.get("locked_packages"),
+                    "PACKAGE_LOCKED",
+                    "Unlock protected groups before replacing the grouping.",
+                )
                 values = {**prior, **args["policy"]}
                 if "codec" in args["policy"] and "level" not in args["policy"]:
                     values.pop("level", None)
@@ -357,11 +380,7 @@ class Session:
                             policy,
                             p,
                         )
-                        retained = self.describe(self.store, result)
-                        prior_receipt = ram_recovery.confirmed(control, self.latest)
-                        ram_recovery.record(retained, p, prior_receipt)
-                        response = deepcopy(retained)
-                        p.check()
+                        retained, response = self._receipt(control, result, p)
                     self.latest = retained
                     return response
             require(args.get("retain") is True, "RAM_OPTIONS", "Request retention explicitly")
@@ -369,6 +388,38 @@ class Session:
             if "recover_job" in args:
                 return self._recover(control, args, p)
             return run(control, {k: v for k, v in args.items() if k != "retain"}, p, retain=self)
+
+    def _receipt(self, control, result, p, revision=None):
+        retained = self.describe(self.store, result)
+        prior = ram_recovery.confirmed(control, self.latest)
+        ram_recovery.record(retained, p, prior, revision=revision)
+        response = deepcopy(retained)
+        p.check()
+        return retained, response
+
+    @contextmanager
+    def access_plan(self, reference, p):
+        """Resolve an opaque, current-tab reference only while the session is held."""
+        with self._locked():
+            self._check(reference[len(PLAN_PREFIX) :])
+            with _capacity(self.store.memory_limit), p.sqlite(self.store.db):
+                p.check()
+                yield self.store, self.latest["plan"]
+
+    def revise(self, control, action, args, p):
+        with self.access_plan(args["plan_id"], p) as (store, parent):
+            edit = {k: v for k, v in args.items() if k not in ("plan_id", "target_plan_id")}
+            with store.db:
+                plan = planning.apply_revision(
+                    store, action, dict(args, plan_id=parent["id"]), p, commit=False
+                )
+                policy = planning.Policy(**plan["policy"]).validate()
+                result = _result(
+                    store, self.latest["scan"], plan, self.latest["queue_bytes"], policy
+                )
+                retained, response = self._receipt(control, result, p, (action, edit))
+            self.latest = retained
+            return response
 
     def binding(self, project):
         with self._locked():

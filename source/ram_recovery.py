@@ -1,7 +1,7 @@
 """Reopen an explicitly saved private project using local, completed job receipts.
 
 Only the compressed base contains a database. Later receipts contribute resolved
-planning settings, never commands, approvals, editable paths or SQLite statements.
+planning settings and declarative group edits. Never replay a command or approval.
 """
 
 from __future__ import annotations
@@ -25,12 +25,12 @@ PAGE = 32
 # Bound both the number of history rows visited per page and the size of each
 # job result brought into Python. No file probes during discovery.
 _LOCAL = """SELECT rowid AS cursor,id,completed,action,result FROM jobs
-    WHERE state='COMPLETE' AND local_authority=1 AND action IN ('export','ram_plan')
+    WHERE state='COMPLETE' AND local_authority=1 AND action IN ('export','ram_plan','revise','revert')
     AND length(CAST(result AS BLOB)) BETWEEN 1 AND 2097152"""
 _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
 
 
-def record(value, progress, previous=None):
+def record(value, progress, previous=None, *, revision=None):
     """Include a link in the existing job result. Never create a recovery file."""
     value.pop("checkpoint", None)
     value.pop("recovery_limit", None)
@@ -61,6 +61,12 @@ def record(value, progress, previous=None):
     }
     if prior:
         mark.update(previous=prior["job"], parent=digest(prior), policy=digest(plan["policy"]))
+        if revision:
+            action, edit = revision
+            # A replayed parent has a different SQL ID. Bind the operation to
+            # the preceding receipt and resolve its parent in the new store.
+            value["revision"] = {"action": action, "edit": edit}
+            mark["revision"] = digest(value["revision"])
     value["checkpoint"] = mark
 
 
@@ -92,8 +98,7 @@ def _entry(row):
         if n:
             plan = result["plan"]
             _check(
-                row["action"] == "ram_plan"
-                and result["saved"] is False
+                result["saved"] is False
                 and isinstance(mark["previous"], str)
                 and isinstance(mark["parent"], str)
                 and result["scan"]["snapshot_id"] == mark["snapshot"]
@@ -104,6 +109,20 @@ def _entry(row):
                 and isinstance(plan["policy"], dict)
                 and digest(plan["policy"]) == mark["policy"]
             )
+            if "revision" in mark:
+                revision = result["revision"]
+                action, edit = revision["action"], revision["edit"]
+                _check(
+                    action in ("revise", "revert")
+                    and row["action"] == action
+                    and digest(revision) == mark["revision"]
+                    and isinstance(edit, dict)
+                    and "plan_id" not in edit
+                    and "target_plan_id" not in edit
+                    and (action != "revert" or not edit)
+                )
+                return mark, (action, edit)
+            _check(row["action"] == "ram_plan")
             return mark, plan["policy"]
         receipt = result.get("export", result)
         _check(
