@@ -566,6 +566,29 @@ def _stream_experiment(data, frame, bands, codec, level, exe, version, progress,
     }
 
 
+def _period(block, regions):
+    """Accept only a pattern that agrees byte-for-byte at every reviewed offset."""
+    if len(regions) < 3:
+        return None
+    start, length = max(regions, key=lambda r: r[1])
+    index = sum(n for off, n in regions if off < start)
+    section = bytes(block[index : index + length])
+    width = section.find(section[: length // 3], 1)
+    if width < 1 or width > len(block) // 2:
+        return None
+    tile = section[:width]
+    shift = -start % width
+    tile = tile[shift:] + tile[:shift]
+    index = 0
+    for offset, count in regions:
+        shift = offset % width
+        expected = tile * ((count + shift + width - 1) // width)
+        if block[index : index + count] != expected[shift : shift + count]:
+            return None
+        index += count
+    return tile if index == len(block) else None
+
+
 def _experiment(data, bands, basis, codec, level, exe, version, progress, dialect):
     results = {}
     offset = 0
@@ -580,26 +603,41 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
             if not any(node["size"] + header >= 32768 for _, node in band["nodes"]):
                 lengths = None
         part = _measure(block, codec, level, exe, version, progress, lengths)
-        # Compare two independently encoded halves with the combined sample.
-        # Bound diagnostic work to one extra sample MiB per recipe. No rereads
+        # Test either a matching pattern or two independently encoded halves.
+        # Bound diagnostic work to one extra MiB per recipe. No rereads
         # and no inferred history across independent files or distinct bands.
         group = basis["groups"][name]
         if (
-            codec in ("xz", "zstd", "7z-lzma2")
+            codec in composition.GROWTH_CODECS
+            and (codec != "bzip2" or len(block) < 100000 * level)
             and group["files"] == 1
             and 32768 <= len(block) <= 1048576
             and group["bytes"] > len(block)
             and part["encoded_payload_bytes"] * 4 < len(block) * 3
-            and not any("half_payload_bytes" in value for value in results.values())
+            and not any("diagnostic_seconds" in value for value in results.values())
         ):
             started = time.perf_counter()
-            half = len(block) // 2
-            sizes = []
-            for segment in (block[:half], block[half:]):
+            tile = (
+                _period(block, band["regions"])
+                if codec in ("gzip", "zip-deflate", "bzip2")
+                else None
+            )
+            if tile:
+                # A model of consecutive repetitions, never evidence of having
+                # observed the gaps. Retain only lengths, not the pattern.
+                part["period_bytes"] = len(tile)
+                lengths = composition.repeat_lengths(group["bytes"], codec, level)
+                segments = ((tile * ((n + len(tile) - 1) // len(tile)))[:n] for n in lengths)
+                field = "repeat_costs"
+            else:
+                half = len(block) // 2
+                segments = (block[:half], block[half:])
+                field = "half_payload_bytes"
+            part[field] = []
+            for segment in segments:
                 progress.check()
                 test = _measure(segment, codec, level, exe, version, progress)
-                sizes.append(test["encoded_payload_bytes"])
-            part["half_payload_bytes"] = sizes
+                part[field].append(test["encoded_payload_bytes"])
             part["diagnostic_seconds"] = time.perf_counter() - started
         # _measure has compared every decoded byte with this input.
         verified.update(block)
@@ -631,7 +669,7 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
         "encode_seconds": sum(p["encode_seconds"] for p in results.values()),
         "decode_seconds": sum(p["decode_seconds"] for p in results.values()),
         "bands": results,
-        **composition.project(basis, codec, dialect, results),
+        **composition.project(basis, codec, dialect, results, level=level),
     }
 
 
@@ -686,6 +724,8 @@ def _projection_record(report):
         "mean_path_bytes",
         "framed_bytes",
         "half_payload_bytes",
+        "period_bytes",
+        "repeat_costs",
     )
     keep = (
         "codec",
@@ -755,6 +795,7 @@ def sample(
         band = bands.setdefault(
             node["band"], {"lengths": [], "paths": 0, "nodes": [], "partial": False}
         )
+        band["regions"] = regions if not band["lengths"] else None
         band["lengths"].append(sum(length for _, length in regions))
         name = namespace + "/" + relative
         band["nodes"].append((name, node))
@@ -889,7 +930,7 @@ def sample(
             if frame is not None and complete
             else "Partial sample. Compressed TAR trials use observed portions of every file in archive order. Unread bytes are estimated at the measured rate. Other methods use type and size bands. Unread content and framing can differ."
             if any(r.get("projection_method") == "sampled_tar" for r in results)
-            else "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A two-half trial may distinguish recurring data from new bytes. Framing is estimated. Unread data may differ. No settings or reservations changed."
+            else "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A repeated pattern or similar compressed halves can suggest shared data. Framing can vary. Unread data may differ. No settings or reservations changed."
         ),
         "memory_peak_measured": False,
     }

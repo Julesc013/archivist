@@ -2920,7 +2920,9 @@ $('sample-codec').onclick = safe(async () => {
             const v = ranked[0];
             out.append(el('h3', 'Partial sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)),
                 el('p', encodingLabel(v.codec, v.level) + ' · estimated archive ' + byteLabel(v.forecast_encoded_bytes), 'review-note'),
-                el('p', byteLabel(v.no_further_savings_bytes) + ' if unread data does not compress. Framing may vary. The build keeps its full space allowance.', 'muted'));
+                el('p', v.recorded_layout ? 'Calculated from the recorded paths and sizes. The build keeps its full space allowance.' :
+                    byteLabel(v.no_further_savings_bytes) + ' if unread data does not compress. Framing may vary. The build keeps its full space allowance.', 'muted'));
+            if (v.shared_history_adjustment_bytes > 0) out.append(el('p', 'Assumes repetition continues. The straight sample ratio gives ' + byteLabel(v.linear_forecast_bytes) + '.', 'muted'));
             return;
         }
         if (r.whole) {
@@ -2955,7 +2957,7 @@ $('sample-codec').onclick = safe(async () => {
             ])));
         const adjusted = ranked.filter(v => v.shared_history_adjustment_bytes > 0);
         if (adjusted.length) out.append(el('h3', 'Repetition in the sample'),
-            el('p', 'Two separately compressed halves took more space than one combined sample. The adjusted projection assumes some data repeats. The straight ratio shows how much that assumption changes the estimate.'),
+            el('p', 'The adjusted projection assumes that repetition found in the sample continues. Compare the straight ratio to see how much that assumption matters.'),
             reportTable(['Setting', 'Straight ratio', 'Adjusted projection'], adjusted.map(v => [encodingLabel(v.codec, v.level), byteLabel(v.linear_forecast_bytes), byteLabel(v.forecast_encoded_bytes)])));
         out.append(el('p', r.basis, 'muted'));
         out.append(el('p', 'The unread-bytes scenario keeps the assumed framing and removes predicted savings on the rest of the data. It is not a limit.', 'muted'));

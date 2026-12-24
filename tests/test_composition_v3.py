@@ -53,6 +53,40 @@ class Distribution(unittest.TestCase):
             with self.assertRaises(Problem):
                 composition.growth_saving(group, {**trial, **change}, "xz")
 
+    def test_period_requires_all_original_offsets_and_respects_the_diagnostic_budget(self):
+        import hashlib
+        from archivist import sampling
+
+        tile = hashlib.shake_256(b"pattern").digest(6163)
+        source = tile * 230
+        regions = composition._regions(len(source), 98304)
+        observed = b"".join(source[i : i + n] for i, n in regions)
+        self.assertEqual(sampling._period(observed, regions), tile)
+        changed = bytearray(observed)
+        changed[-1] ^= 1
+        self.assertIsNone(sampling._period(changed, regions))
+        self.assertIsNone(sampling._period(observed, [(0, len(observed))]))
+        for codec in ("bzip2", "gzip", "zip-deflate"):
+            for level in range(1, 10):
+                for size in (32769, 262144, 513 * 1024, 999999, 10**12):
+                    lengths = composition.repeat_lengths(size, codec, level)
+                    self.assertTrue(0 < sum(lengths) <= 1048576)
+
+    def test_deflate_rejects_weak_overlap_and_invalid_periodic_costs(self):
+        from archivist.util import Problem
+
+        group = dict(bytes=1703936, files=1)
+        trial = dict(input_bytes=98304, encoded_payload_bytes=37624, files=1)
+        for codec in ("gzip", "zip-deflate"):
+            evidence = dict(trial, half_payload_bytes=[28950, 28953])
+            # Gaps can bring distant matches within Deflate's finite window.
+            self.assertEqual(composition.growth_saving(group, evidence, codec), 0)
+            for costs in ([0, 100], [4000], [1, 10**12]):
+                with self.assertRaises(Problem):
+                    composition.growth_saving(
+                        group, dict(trial, repeat_costs=costs, period_bytes=3), codec
+                    )
+
     def test_extreme_weights_cover_every_band_and_fill_budget(self):
         weights = {0: 10**15, **{i: 1 for i in range(1, 15)}}
         shares = composition._shares(weights, dict.fromkeys(weights, 48), 48)
@@ -368,6 +402,46 @@ class PlanAdvice(Fixture):
                         store, package, "disk", "zip-store", Progress()
                     )
                     self.assertEqual(estimate["forecast_encoded_bytes"], len(raw.getvalue()))
+
+    def test_periodic_models_keep_original_evidence_and_improve_over_the_straight_ratio(self):
+        import hashlib
+        from archivist import recovery
+
+        tile = hashlib.shake_256(b"recorded patterns").digest(7163)
+        data = tile * 203
+        self.file("sample.bin", data)
+        snapshot = self.scan()["snapshot_id"]
+        for codec in ("gzip", "zip-deflate", "bzip2"):
+            with self.subTest(codec=codec):
+                plan = self.plan(snapshot, codec=codec)
+                args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=98304, planned=True)
+                report = approved_call(self.app, "sample", args)
+                self.assertEqual(report["sample_bytes"], 98304)
+                observed = b"".join(
+                    data[r["offset"] : r["offset"] + r["bytes"]] for r in report["positions"]
+                )
+                measured = report["results"][0]
+                self.assertEqual(measured["roundtrip_sha256"], hashlib.sha256(observed).hexdigest())
+                band = next(iter(measured["bands"].values()))
+                self.assertEqual(band["period_bytes"], len(tile))
+                self.assertLessEqual(
+                    sum(composition.repeat_lengths(len(data), codec, measured["level"])), 1048576
+                )
+                unplugged = self.source.rename(self.base / "offline")
+                expected = self.estimate(plan)
+                self.assertEqual(
+                    measured["forecast_encoded_bytes"], expected["forecast_encoded_bytes"]
+                )
+                self.assertEqual(expected["basis"], "SAMPLED")
+                unplugged.rename(self.source)
+                built = self.build(plan, output=str(self.base / codec))
+                root, _, refs = recovery.inspect(built["path"])
+                item = next(r for r in refs if r["package_id"] == "P000001")
+                actual = recovery.validate_receipt(root, item)[1].stat().st_size
+                self.assertLess(
+                    abs(measured["forecast_encoded_bytes"] - actual),
+                    abs(measured["linear_forecast_bytes"] - actual),
+                )
 
     def test_overlap_measures_a_single_sample_while_preserving_the_full_exposure(self):
         import hashlib

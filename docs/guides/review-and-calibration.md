@@ -45,6 +45,13 @@ three figures answer different questions.
 | Projected size | How large the encoded archive may be with the selected setting. |
 | Archive budget | What to allow for the archive without counting compression savings. TAR wrappers include extra room for possible expansion. Staging has separate costs. |
 
+For ordinary ZIP Store and 7z Copy groups the service calculates the layout
+from the recorded paths and file lengths. This includes ZIP64 fields, 7z
+integer widths, empty streams and the namespace. It reads inventory rows
+in archive order and opens no originals. A complete trial or verified
+build is listed separately. The result does not include the manifest,
+recovery kit, parity or storage allocation.
+
 Use the exact package ID in the chosen plan to check the same archive
 from a terminal.
 
@@ -355,16 +362,28 @@ used different settings or evidence. Older records, directory-only packages
 and later manual calibration can lack a comparison. Re-verifying an exact
 match does not turn that known size into a perfect forecast.
 
-For Zstandard, XZ and 7z LZMA2 the sampler can compress two halves separately
-and compare their combined cost with compressing the sample once. When
-both halves behave similarly and substantial content repeats, the projection
-charges the estimated common cost once. Compare this result with the straight
-ratio and with the case where all remaining data is incompressible. All
-three depend on assumptions. The trial reads the selected bytes only once.
-Its extra diagnostic codec work is reported separately from the main timing.
+For Zstandard, XZ, 7z LZMA2, gzip, ZIP Deflate and bzip2 the sampler can
+compress two halves separately and compare their combined cost with
+compressing the sample once. If the halves behave similarly and startup
+cost is substantial, the estimator discounts repeated startup. Deflate
+requires the estimated common cost to be at least twice the remaining
+growth term because removing gaps can create misleading nearby matches.
+For bzip2 the model charges startup again at nominal block boundaries.
+Actual block lengths can differ after run-length encoding.
 
-The diagnostic applies to at most one single-file group per recipe, with a
-partial sample from 32 KiB through 1 MiB retaining less than 75% of its size.
-It does not transfer a dictionary between files. See the
+For gzip, ZIP Deflate and bzip2, a pattern that fits *every* sampled window
+at its original offset takes precedence over the half comparison. The
+diagnostic compresses a short run of this pattern in memory to model
+consecutive repetitions. Only lengths are saved. This can be badly wrong
+if unread regions differ. The trial digest, covered byte count and read
+allowance describe actual source bytes. Compare the estimate against the
+straight ratio and the scenario where unread data gives no further savings.
+Neither figure is a guaranteed limit.
+
+At most one single-file group per recipe qualifies. Its partial sample must
+span 32 KiB through 1 MiB and compress below 75% of the input length. Extra
+codec work covers at most 1 MiB per recipe, has a separate diagnostic time
+and requires no further source reads. It never transfers a dictionary between
+files. See the
 [paired measurements](../validation/3.0-beta.1-conversion.md#compression-forecast-checks)
 for how a switch to different content can still defeat a short sample.

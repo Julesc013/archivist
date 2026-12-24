@@ -323,19 +323,67 @@ def selection(store, plan_id, package_id, maximum, progress=None):
     return basis, windows
 
 
-def growth_saving(group, trial, codec):
+GROWTH_CODECS = frozenset(("xz", "zstd", "7z-lzma2", "gzip", "zip-deflate", "bzip2"))
+
+
+def repeat_lengths(size, codec, level):
+    """Keep the total diagnostic input within one MiB per recipe."""
+    if codec == "bzip2":
+        require(type(level) is int and 1 <= level <= 9, "MEASUREMENT", "Invalid block setting")
+        block = min(size, 100000 * level)
+        tail = size % block
+        return [block, tail] if tail and block + tail <= 1048576 else [block]
+    # Deflate reaches a steady rate only after its history window fills.
+    return [262144, 524288] if size > 524288 else [size]
+
+
+def _repeat_cost(size, codec, level, costs):
+    lengths = repeat_lengths(size, codec, level)
+    require(
+        isinstance(costs, list)
+        and len(costs) == len(lengths)
+        and all(type(c) is int and 0 < c <= 2 * n + 1024 for c, n in zip(costs, lengths)),
+        "MEASUREMENT",
+        "Invalid repeated pattern costs",
+    )
+    if codec == "bzip2":
+        blocks, tail = divmod(size, lengths[0])
+        return blocks * costs[0] + (costs[-1] if tail else 0)
+    if len(costs) == 1:
+        return costs[0]
+    growth = max(0, costs[1] - costs[0])
+    return costs[1] + ((size - lengths[1]) * growth + lengths[0] - 1) // lengths[0]
+
+
+def growth_saving(group, trial, codec, level=None):
     """Test for common startup data across two independently encoded halves."""
     halves = trial.get("half_payload_bytes")
-    if halves is None:
+    costs = trial.get("repeat_costs")
+    if halves is None and costs is None:
         return 0
     seen, total = trial["input_bytes"], trial["encoded_payload_bytes"]
     size = group["bytes"]
     require(
-        codec in ("xz", "zstd", "7z-lzma2")
+        codec in GROWTH_CODECS
         and group["files"] == trial["files"] == 1
         and 32768 <= seen <= 1048576
-        and seen < size
-        and isinstance(halves, list)
+        and seen < size,
+        "MEASUREMENT",
+        "Invalid compression growth evidence",
+    )
+    linear = (size * total + seen - 1) // seen
+    if costs is not None:
+        require(
+            halves is None
+            and codec in ("gzip", "zip-deflate", "bzip2")
+            and type(trial.get("period_bytes")) is int
+            and 0 < trial["period_bytes"] <= seen // 2,
+            "MEASUREMENT",
+            "Invalid periodic sample evidence",
+        )
+        return max(0, linear - _repeat_cost(size, codec, level, costs))
+    require(
+        isinstance(halves, list)
         and len(halves) == 2
         and all(type(n) is int and 0 < n <= 2 * seen for n in halves),
         "MEASUREMENT",
@@ -346,9 +394,24 @@ def growth_saving(group, trial, codec):
     common = sum(halves) - total
     if 3 * common < total or 4 * min(halves) < 3 * max(halves):
         return 0
+    # Deflate can gain artificial matches when removing the gaps brings
+    # distant data within its window. Require stronger evidence of reuse.
+    # The inferred common cost must be at least twice the growth term.
+    if codec in ("gzip", "zip-deflate") and 3 * common < 2 * total:
+        return 0
+    restarts = 0
+    if codec == "bzip2":
+        require(type(level) is int and 1 <= level <= 9, "MEASUREMENT", "Invalid block setting")
+        # Charge startup per nominal block. Run-length encoding
+        # can change the actual boundaries. Never extrapolate across a sample
+        # that already spans this nominal size.
+        block = 100000 * level
+        if seen >= block:
+            return 0
+        restarts = (size - 1) // block
     growth = max(0, total - common)
-    linear = (size * total + seen - 1) // seen
-    return linear - total - ((size - seen) * growth + seen - 1) // seen
+    model = total + ((size - seen) * growth + seen - 1) // seen
+    return max(0, linear - model - restarts * min(total, common))
 
 
 def stream_coverage(seen, size):
@@ -380,7 +443,7 @@ def stream_projection(length, seen, logical, *, container=False):
     }
 
 
-def project(basis, codec, dialect, trials=None):
+def project(basis, codec, dialect, trials=None, *, level=None):
     """Estimate the payload object only. No manifests, replicas, parity or capacity credit."""
     payload = framing = framed = exposure = startup = 0
     zipped = codec.startswith("zip-")
@@ -403,7 +466,7 @@ def project(basis, codec, dialect, trials=None):
             # the review budget it won. Count ZIP headers separately.
             encoded = trial["encoded_payload_bytes"]
             sampled = trial["input_bytes"]
-            saving = growth_saving(group, trial, codec)
+            saving = growth_saving(group, trial, codec, level)
             startup += saving
             payload += (size * encoded + sampled - 1) // sampled - saving
         else:

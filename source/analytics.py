@@ -548,7 +548,11 @@ def _sample(store, package, basis, dialect, layout=None):
                 )
             else:
                 projection = composition.project(
-                    report["population"], package["codec"], dialect, result["bands"]
+                    report["population"],
+                    package["codec"],
+                    dialect,
+                    result["bands"],
+                    level=package["level"],
                 )
                 require(
                     report["format"] == "ArchivistSample/2"
