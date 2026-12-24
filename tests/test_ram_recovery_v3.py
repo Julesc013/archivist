@@ -51,6 +51,19 @@ class Checkpoints(Fixture):
             "ram_plan", dict(retain=True, recover_job=value["checkpoint"]["job"], **args)
         )
 
+    def restart_for_replay(self, value):
+        self.reopen()
+        supported = callable(getattr(sqlite3.Connection, "deserialize", None))
+        current = self.app.call("ram_current", dict(recoveries=True))
+        self.assertEqual(current["available"], supported)
+        self.assertIn(value["checkpoint"]["job"], [r["job"] for r in current["recoveries"]])
+        if not supported:
+            self.assert_problem(
+                "RAM_READER", "ram_plan", dict(retain=True, recover_job=value["checkpoint"]["job"])
+            )
+            self.assertEqual(self.app.call("ram_current"), {"retained": False})
+        return supported
+
     def test_sample_replay_survives_edits_without_reopening_originals(self):
         saved = self.run_job("export", **self.request, policy=dict(codec="gzip"))
         package = dict(plan_id=saved["plan_ref"], package_id="P000001")
@@ -86,7 +99,8 @@ class Checkpoints(Fixture):
         self.assertEqual(again["checkpoint"]["changes"], 3)
         self.assertEqual(again["checkpoint"]["samples"], 2)
         self.source.rename(self.base / "offline")
-        self.reopen()
+        if not self.restart_for_replay(again):
+            return
         with mock.patch("archivist.sampling.regular_source", side_effect=AssertionError):
             restored = self.recover(again)
             self.assertEqual(restored["proposals"], 2)
@@ -194,9 +208,8 @@ class Checkpoints(Fixture):
         self.assertEqual(moved["proposals"], 8)
         self.assertFalse(moved["saved"])
         self.assertEqual(self.app.call("plans"), [])
-        if not callable(getattr(sqlite3.Connection, "deserialize", None)):
+        if not self.restart_for_replay(moved):
             return
-        self.reopen()
         restored = self.recover(moved)
         self.assertEqual(restored["plan"]["fingerprint"], moved["plan"]["fingerprint"])
         self.assertEqual(restored["checkpoint"]["changes"], 7)
@@ -315,7 +328,8 @@ class Checkpoints(Fixture):
         self.assertEqual(report["plan_ref"], ref)
         self.assertEqual(self.shell("ram-current")["project"], report["project"])
         self.source.rename(self.base / "offline")
-        self.reopen()
+        if not self.restart_for_replay(report):
+            return
         later = self.recover(report)
         self.assertEqual(later["proposals"], 1)
         self.assertEqual(
