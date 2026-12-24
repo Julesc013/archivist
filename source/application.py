@@ -1264,7 +1264,7 @@ class Application:
             prior = None
             path = no_links(Path(args["input"]))
             identity = inventory.listing_identity(path.lstat())
-            effect = "Read this listing into control scratch and record an observation of unknown coverage"
+            effect = "Read and hash this listing once and record an observation of unknown coverage"
         value = {
             "operation": action,
             "workspace": str(store.root),

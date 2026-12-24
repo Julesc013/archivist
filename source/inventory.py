@@ -10,6 +10,7 @@ from itertools import chain, groupby, islice
 from operator import itemgetter
 import datetime as dt
 import hashlib
+import io
 import json
 import ntpath
 import os
@@ -918,146 +919,164 @@ def listing_identity(st):
     }
 
 
-def _freeze_listing(source, frozen, expected, progress):
-    """Read only the reviewed file length, verify the handle and hash as we copy."""
-    from .intent_files import checked_input
+class _ListingReader(io.RawIOBase):
+    """Feed the CSV decoder exactly the bytes covered by the listing digest."""
 
-    with checked_input(source, (1 << 63) - 1, code="EFU_CHANGED") as (stream, before):
-        require(
-            expected is None or listing_identity(before) == expected,
-            "EFU_CHANGED",
-            "Listing identity changed after review",
-        )
-        remaining = before.st_size
-        progress.phase("Freeze index", remaining, "bytes")
-        checksum = hashlib.sha256()
-        with frozen.open("xb") as output:
-            while remaining:
-                progress.check()
-                block = stream.read(min(remaining, 1024 * 1024))
-                require(block, "EFU_CHANGED", "Listing ended early")
-                output.write(block)
-                checksum.update(block)
-                remaining -= len(block)
-                progress.advance(len(block), str(source))
-        require(not stream.read(1), "EFU_CHANGED", "Listing grew during import")
-    return checksum.hexdigest()
+    def __init__(self, stream, length, progress):
+        self.stream = stream
+        self.remaining = length
+        self.progress = progress
+        self.checksum = hashlib.sha256()
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if not self.remaining or not buffer:
+            return 0
+        self.progress.check()
+        view = memoryview(buffer)[: self.remaining]
+        count = self.stream.readinto(view)
+        require(count, "EFU_CHANGED", "Listing ended early")
+        self.checksum.update(view[:count])
+        self.remaining -= count
+        return count
+
+
+def _parse_listing(stream, b, root, progress):
+    csv.field_size_limit(1024 * 1024)
+    reader = csv.reader(stream)
+    header = next(reader, None)
+    require(header is not None, "EFU_HEADER", "Missing export header")
+    keys = [x.strip().lower() for x in header]
+    require(
+        len(keys) == len(set(keys)),
+        "EFU_HEADER",
+        "Duplicate export columns are not accepted",
+    )
+    require(
+        "size" in keys and "attributes" in keys,
+        "EFU_HEADER",
+        "Export must contain Size and Attributes",
+    )
+    for line, values in enumerate(reader, 2):
+        progress.check()
+        b.counts["input_rows"] += 1
+        try:
+            require(len(values) == len(keys), "EFU_ROW", "Field count mismatch", line=line)
+            r = dict(zip(keys, values))
+            full = (
+                r.get("filename")
+                or r.get("full path and name")
+                or r.get("full path")
+                or ntpath.join(r["path"], r["name"])
+            )
+            rel = windows_relative(full, root)
+            if rel is None:
+                b.counts["outside_root_rows"] += 1
+                continue
+            attr = parse_attributes(r["attributes"])
+            isdir = bool(attr & 16)
+            link = bool(attr & 1024)
+            size = 0
+            if not isdir:
+                require(
+                    bool(re.fullmatch(r"\d+", r["size"].strip())),
+                    "EFU_SIZE",
+                    "File size must be integer bytes",
+                    line=line,
+                )
+                size = int(r["size"])
+            kind = "directory" if isdir else "link" if link else "file"
+            eligible = not (link or bool(attr & RISK_ATTRIBUTES))
+            mtime = timestamp_ns(r.get("date modified", r.get("date-modified", "")))
+            ident = b.add(rel, kind, size=size, mtime_ns=mtime, attributes=attr, eligible=eligible)
+            b.counts["accepted_rows" if eligible else "excluded_rows"] += 1
+            if not eligible:
+                b.issue(
+                    rel,
+                    "INDEX_EXCLUDED",
+                    "Reparse/offline/encrypted/recall observation excluded",
+                    node_id=ident,
+                )
+            if kind == "file" and mtime is None:
+                b.issue(
+                    rel,
+                    "MTIME_UNKNOWN",
+                    "No unambiguous modification time; bind/rescan before building",
+                    "error",
+                    ident,
+                )
+        except (KeyError, ValueError, Problem, UnicodeError) as exc:
+            if isinstance(exc, Problem) and exc.code in (
+                "WORKSPACE_SPACE",
+                "CANCELLED",
+                "PAUSED",
+            ):
+                raise
+            b.counts["invalid_rows"] += 1
+            b.issue("row:" + str(line), "INVALID_EXPORT_ROW", str(exc), "error")
+        progress.update(b.counts["input_rows"])
 
 
 def import_efu(
     store, source, root, label, progress, source_id=None, provenance=None, *, expected=None
 ):
-    source = Path(source)
-    # Freeze the input before multiple passes; never mutate the user's export.
-    with tempfile.TemporaryDirectory(prefix="ap20-efu-", dir=recovery.scratch_directory()) as td:
-        frozen = Path(td) / "input.efu"
-        meta = {
-            "input_sha256": _freeze_listing(source, frozen, expected, progress),
-            "input_bytes": frozen.stat().st_size,
-            "coverage": "Export observations only; index completeness unknown",
-            **(provenance or {}),
-        }
-        b = InventoryBuilder(
-            store,
-            root,
-            label,
-            "everything" if meta.get("live_ipc") else "efu",
-            meta,
-            progress,
-            source_id,
+    from .intent_files import checked_input
+
+    b = None
+    try:
+        with checked_input(Path(source), (1 << 63) - 1, code="EFU_CHANGED") as (stream, before):
+            require(
+                expected is None or listing_identity(before) == expected,
+                "EFU_CHANGED",
+                "Listing identity changed after review",
+            )
+            meta = {
+                **(provenance or {}),
+                "input_bytes": before.st_size,
+                "coverage": "Export observations only; index completeness unknown",
+            }
+            b = InventoryBuilder(
+                store,
+                root,
+                label,
+                "everything" if meta.get("live_ipc") else "efu",
+                meta,
+                progress,
+                source_id,
+            )
+            progress.phase("Import index", None, "rows")
+            reader = _ListingReader(stream, before.st_size, progress)
+            with io.TextIOWrapper(
+                io.BufferedReader(reader), encoding="utf-8-sig", newline=""
+            ) as text:
+                _parse_listing(text, b, root, progress)
+            require(
+                not reader.remaining and not stream.read(1),
+                "EFU_CHANGED",
+                "Listing length changed during import",
+            )
+            meta["input_sha256"] = reader.checksum.hexdigest()
+
+        # Only complete the observation after the handle and visible path agree.
+        # Earlier committed batches remain ineligible if the last check fails.
+        store.db.execute(
+            "UPDATE snapshots SET provenance=? WHERE id=? AND state='RUNNING'",
+            (canonical(meta).decode(), b.id),
         )
-        progress.phase("Import index", None, "rows")
-        csv.field_size_limit(1024 * 1024)
-        try:
-            with frozen.open(encoding="utf-8-sig", newline="") as stream:
-                reader = csv.reader(stream)
-                header = next(reader, None)
-                require(header is not None, "EFU_HEADER", "Missing export header")
-                keys = [x.strip().lower() for x in header]
-                require(
-                    len(keys) == len(set(keys)),
-                    "EFU_HEADER",
-                    "Duplicate export columns are not accepted",
-                )
-                require(
-                    "size" in keys and "attributes" in keys,
-                    "EFU_HEADER",
-                    "Export must contain Size and Attributes",
-                )
-                for line, values in enumerate(reader, 2):
-                    progress.check()
-                    b.counts["input_rows"] += 1
-                    try:
-                        require(
-                            len(values) == len(keys), "EFU_ROW", "Field count mismatch", line=line
-                        )
-                        r = dict(zip(keys, values))
-                        full = (
-                            r.get("filename")
-                            or r.get("full path and name")
-                            or r.get("full path")
-                            or ntpath.join(r["path"], r["name"])
-                        )
-                        rel = windows_relative(full, root)
-                        if rel is None:
-                            b.counts["outside_root_rows"] += 1
-                            continue
-                        attr = parse_attributes(r["attributes"])
-                        isdir = bool(attr & 16)
-                        link = bool(attr & 1024)
-                        size = 0
-                        if not isdir:
-                            require(
-                                bool(re.fullmatch(r"\d+", r["size"].strip())),
-                                "EFU_SIZE",
-                                "File size must be integer bytes",
-                                line=line,
-                            )
-                            size = int(r["size"])
-                        kind = "directory" if isdir else "link" if link else "file"
-                        eligible = not (link or bool(attr & RISK_ATTRIBUTES))
-                        mtime = timestamp_ns(r.get("date modified", r.get("date-modified", "")))
-                        ident = b.add(
-                            rel, kind, size=size, mtime_ns=mtime, attributes=attr, eligible=eligible
-                        )
-                        b.counts["accepted_rows" if eligible else "excluded_rows"] += 1
-                        if not eligible:
-                            b.issue(
-                                rel,
-                                "INDEX_EXCLUDED",
-                                "Reparse/offline/encrypted/recall observation excluded",
-                                node_id=ident,
-                            )
-                        if kind == "file" and mtime is None:
-                            b.issue(
-                                rel,
-                                "MTIME_UNKNOWN",
-                                "No unambiguous modification time; bind/rescan before building",
-                                "error",
-                                ident,
-                            )
-                    except (KeyError, ValueError, Problem, UnicodeError) as exc:
-                        if isinstance(exc, Problem) and exc.code in (
-                            "WORKSPACE_SPACE",
-                            "CANCELLED",
-                            "PAUSED",
-                        ):
-                            raise
-                        b.counts["invalid_rows"] += 1
-                        b.issue("row:" + str(line), "INVALID_EXPORT_ROW", str(exc), "error")
-                    progress.update(b.counts["input_rows"])
-            if b.counts["outside_root_rows"]:
-                b.issue(
-                    "",
-                    "OUTSIDE_ROOT",
-                    str(b.counts["outside_root_rows"])
-                    + " export rows were outside the selected root",
-                    "info",
-                )
-            return b.finish()
-        except BaseException as exc:
+        if b.counts["outside_root_rows"]:
+            b.issue(
+                "",
+                "OUTSIDE_ROOT",
+                str(b.counts["outside_root_rows"]) + " export rows were outside the selected root",
+                "info",
+            )
+        return b.finish()
+    except BaseException as exc:
+        if b is not None:
             b.failed(exc)
-            raise
+        raise
 
 
 def es_arguments(exe, root, target, instance="1.5a"):
