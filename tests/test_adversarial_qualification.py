@@ -1,6 +1,7 @@
 """The qualification gate must fail honestly and mutate only its private copy."""
 
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -33,6 +34,8 @@ class AdversarialQualificationTests(unittest.TestCase):
             matching = list(gate.generate_cases(2422026, 26, first, first))
             self.assertNotEqual(different[0]["corpus_text"], matching[0]["corpus_text"])
 
+    # An imported checkout on the parent's search path must not shadow the fixture.
+    @mock.patch.dict(os.environ, {"PYTHONPATH": str(ROOT)})
     def test_survivor_and_unresolved_never_pass_or_modify_checkout(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -123,7 +123,7 @@ CHILD_RUNNER = r"""
 import io,json,sys,unittest
 from pathlib import Path
 sys.dont_write_bytecode=True
-sys.path.insert(0,str(Path.cwd()/'tests'))
+sys.path[:0]=[str(Path.cwd()/'tests'),str(Path.cwd())]
 names=json.loads(sys.argv[1])
 suite=unittest.defaultTestLoader.loadTestsFromNames(names)
 output=io.StringIO()
@@ -224,6 +224,9 @@ def _copy_source(destination):
 def _child(source, scratch, names, ordinal, *, timeout=CHILD_TIMEOUT):
     path = scratch / ("child-%02d.log" % ordinal)
     environment = dict(os.environ)
+    # Only the selected tree supplies product and test modules. In particular,
+    # the caller may have exported another checkout while running scale tests.
+    environment.pop("PYTHONPATH", None)
     fixture = scratch / "fixtures"
     fixture.mkdir(exist_ok=True)
     environment.update(
