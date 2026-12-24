@@ -10,6 +10,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Keep space reserved for interrupted packages when staging only part of
+  the same plan. Show outstanding claims on the placement preview. Retry
+  pinned sets with a single allowance for each output.
 - Start CLI job controls without waiting for checkout version discovery or
   loading the planner. Keep the same workspace review, shared job arguments
   and durable stop request. Version output still identifies the build.

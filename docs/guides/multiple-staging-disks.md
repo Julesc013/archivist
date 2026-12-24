@@ -44,6 +44,15 @@ preflight; keep all resulting recovery kits. Every group's metadata, parity and
 kit bytes are included in the allocation. An offline staging disk contributes
 no available package capacity until it is reconnected.
 
+### When a smaller selection still does not fit
+
+Preview the placement again with the desired package IDs. If another part
+of this plan was interrupted, the preview shows how much space its active
+claims still hold on the attached storage. That amount includes any headroom
+assigned to those claims. A second folder on the same disk shares the
+budget. Retry the original selection on its recorded disk to reuse those
+claims. Reverification of a sealed package still reads its contents.
+
 Inspect space claims with `staging reservations --pool-id POOL_ID`. To abandon
 placement claims, use `staging release RESERVATION_ID ...`. That command deletes
 no files. Existing archive directories remain protected from overwrite.

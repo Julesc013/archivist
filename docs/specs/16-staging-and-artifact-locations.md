@@ -48,8 +48,25 @@ uses conservative uncompressed/PAX, manifest, codec-expansion and requested pari
 bounds. Every used set that needs writes carries staging headroom. Native limits,
 configured capacities and reserves constrain placement; two paths on the same
 observed filesystem share one free-space budget. Outstanding reservations for
-other pool/plan placements are deducted once per capacity domain. File-size limits cannot be
-relaxed by user settings or assumed compression gains.
+other pool/plan placements are deducted once per capacity domain. File-size
+limits cannot be relaxed by user settings or assumed compression gains.
+
+Within a pool and plan, debit each RESERVED, BUILDING and FAILED claim
+against its recorded domain. Only a placement accepted on the same volume
+for the same package can replace that claim. Charge a shared metadata
+package separately on each volume where needed. Preserve claims when a
+candidate is rejected, including attempts on another path to the same
+filesystem. A full retry considers each pinned set together so its one
+write allowance can be credited regardless of package order. VERIFIED
+objects already occupy measured disk space. RELEASED rows hold no space.
+
+The preview's `retained_plan_reservation_bytes` is the total of outstanding
+claims for this pool and plan on available domains after the proposed
+replacements. Counts on unavailable domains are excluded. The result is a
+planning observation. A preview never updates the reservation ledger.
+`remaining_by_capacity_domain` deducts the retained amounts and never reports
+negative free space. Rechecking an existing set without writing new objects
+remains possible under pressure.
 
 Before work begins, commit all selected placement reservations. Interrupted
 payloads stay pinned to their reviewed disk; an offline pinned member does not
