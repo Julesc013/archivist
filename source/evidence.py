@@ -23,6 +23,7 @@ from .planning import Planner, Policy
 from .schema import SCHEMA_VERSION
 from .util import (
     APP_ID,
+    Problem,
     canonical,
     disjoint,
     fsync_dir,
@@ -38,6 +39,14 @@ from .util import (
 
 MAX_DATABASE = 16 * 1024**3
 AUTO_RAM_IMAGE_BYTES = 64 * 1024**2
+
+# AP20 ended at schema 10. The two names share that schema only. The
+# portable descriptor is independent of the live database and archive IDs.
+PROJECT_FORMAT = f"AP2Workspace/{SCHEMA_VERSION}"
+PROJECT_SCHEMAS = {
+    **{f"AP20Workspace/{i}": i for i in range(1, 11)},
+    **{f"AP2Workspace/{i}": i for i in range(10, SCHEMA_VERSION + 1)},
+}
 
 
 def readonly(path):
@@ -79,7 +88,7 @@ def check_database(db):
         db.execute("PRAGMA application_id").fetchone()[0] == APP_ID
         and 1 <= db.execute("PRAGMA user_version").fetchone()[0] <= SCHEMA_VERSION,
         "EVIDENCE_VERSION",
-        "Unsupported V20 database",
+        "Unsupported Archivist workspace database",
     )
     require(
         db.execute("PRAGMA quick_check").fetchone()[0] == "ok",
@@ -263,7 +272,7 @@ def _compress_image(store, temp, progress, memory_only):
                     progress.advance(len(block))
             require(written == length, "EXPORT_IMAGE", "Database is shorter than expected")
             metadata = {
-                "format": "AP20Workspace/" + str(SCHEMA_VERSION),
+                "format": PROJECT_FORMAT,
                 "workspace_schema": SCHEMA_VERSION,
                 "created": now(),
                 "database": "workspace.sqlite",
@@ -324,37 +333,52 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
         "database_image": image_storage,
         "database_bytes": length,
         "database_sha256": digest,
-        "format": "AP20Workspace/" + str(SCHEMA_VERSION),
+        "format": PROJECT_FORMAT,
         "contains_payload": False,
     }
 
 
+def project_header(archive):
+    """Apply the same bounded project contract before disk or RAM expansion."""
+    require(
+        sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"],
+        "BUNDLE_MEMBERS",
+        "Project must contain exactly FORMAT.json and workspace.sqlite",
+    )
+    info = archive.getinfo("FORMAT.json")
+    require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
+    try:
+        m = json.loads(archive.read(info))
+    except (ValueError, RecursionError) as exc:
+        raise Problem("BUNDLE_HEADER", "Invalid project descriptor") from exc
+    require(isinstance(m, dict), "BUNDLE_HEADER", "Expected a project descriptor")
+    name = m.get("format")
+    version = PROJECT_SCHEMAS.get(name) if isinstance(name, str) else None
+    declared = m.get("workspace_schema", 1)
+    require(
+        version is not None
+        and type(declared) is int
+        and declared == version
+        and m.get("database") == "workspace.sqlite",
+        "BUNDLE_VERSION",
+        "Unsupported project format or workspace schema",
+    )
+    require(
+        type(m.get("bytes")) is int and 0 < m["bytes"] <= MAX_DATABASE,
+        "BUNDLE_SIZE",
+        "Database exceeds the 16 GiB import safety limit",
+    )
+    require(
+        archive.getinfo("workspace.sqlite").file_size == m["bytes"],
+        "BUNDLE_SIZE",
+        "Database length differs from descriptor",
+    )
+    return m
+
+
 def _unpack_project(source, temp, out, progress):
     with zipfile.ZipFile(source) as z:
-        require(
-            sorted(z.namelist()) == ["FORMAT.json", "workspace.sqlite"],
-            "BUNDLE_MEMBERS",
-            "Evidence bundle must contain exactly FORMAT.json and workspace.sqlite",
-        )
-        info = z.getinfo("FORMAT.json")
-        require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
-        m = json.loads(z.read(info))
-        require(
-            m.get("format") in tuple(f"AP20Workspace/{i}" for i in range(1, SCHEMA_VERSION + 1))
-            and m.get("database") == "workspace.sqlite",
-            "BUNDLE_VERSION",
-            "Unsupported evidence bundle",
-        )
-        require(
-            type(m.get("bytes")) is int and 0 < m["bytes"] <= MAX_DATABASE,
-            "BUNDLE_SIZE",
-            "Database exceeds the 16 GiB import safety limit",
-        )
-        require(
-            z.getinfo("workspace.sqlite").file_size == m["bytes"],
-            "BUNDLE_SIZE",
-            "Database length differs from descriptor",
-        )
+        m = project_header(z)
         require(
             shutil.disk_usage(temp).free >= m["bytes"] + 32 * 1024 * 1024,
             "IMPORT_SPACE",
@@ -406,7 +430,7 @@ def _copy_project(store, temp, progress):
     require(target.stat().st_size == length, "IMPORT_SIZE", "Incomplete workspace copy")
     progress.phase("Check workspace copy", length, "bytes")
     return {
-        "format": "AP20Workspace/" + str(SCHEMA_VERSION),
+        "format": PROJECT_FORMAT,
         "workspace_schema": SCHEMA_VERSION,
         "sha256": hash_file(target, progress),
     }
@@ -501,7 +525,7 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
         origin = {"source": "memory"}
         if source is not None:
             progress.phase("Check project file", source.stat().st_size, "bytes")
-            origin = {"source_sha256": hash_file(source, progress)}
+            origin = {"source_sha256": hash_file(source, progress), "project_format": m["format"]}
         progress.check()
         validate()
         db = readonly(temp / "workspace.sqlite")
@@ -509,11 +533,7 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
             check_database(db)
             version = db.execute("PRAGMA user_version").fetchone()[0]
             require(
-                (m["format"] == "AP20Workspace/1" and version == 1)
-                or (
-                    m["format"] == "AP20Workspace/" + str(version)
-                    and m.get("workspace_schema") == version
-                ),
+                PROJECT_SCHEMAS[m["format"]] == version,
                 "BUNDLE_VERSION",
                 "Evidence descriptor and database schema disagree",
             )
@@ -574,7 +594,7 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
         marker.write(
             canonical(
                 {
-                    "format": "AP20Import/1" if source is not None else "ArchivistWorkspaceCopy/1",
+                    "format": "AP2Import/1" if source is not None else "ArchivistWorkspaceCopy/1",
                     **origin,
                     "original_database_sha256": m["sha256"],
                     "created": now(),

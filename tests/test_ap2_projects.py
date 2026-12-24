@@ -1,0 +1,127 @@
+"""AP2 transition controls on both sides of the editable-project boundary."""
+
+import hashlib
+import json
+import sqlite3
+import unittest
+import zipfile
+from unittest import mock
+
+from test_core import Fixture
+from approval_helpers import approved_call, reviewed_app
+from archivist import evidence, ram_recovery
+from archivist.progress import Progress
+from archivist.util import Problem, hash_file
+
+
+class ProjectFormats(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.file("nested/file", b"kept at the source")
+        self.plan_record = self.plan()
+        self.path = self.base / "project.ap2"
+        args = {"output": str(self.path)}
+        self.review = self.app.call("preflight_export", args)
+        self.receipt = approved_call(self.app, "export", args)
+        with zipfile.ZipFile(self.path) as z:
+            self.metadata = json.loads(z.read("FORMAT.json"))
+            self.database = z.read("workspace.sqlite")
+
+    def rewrite(self, header, name="older.ap20"):
+        path = self.base / name
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("workspace.sqlite", self.database)
+            archive.writestr("FORMAT.json", json.dumps(header))
+        return path
+
+    def test_review_save_import_and_resave_on_schema_ten(self):
+        self.assertEqual(self.metadata["format"], "AP2Workspace/10")
+        self.assertEqual(self.metadata["workspace_schema"], 10)
+        self.assertEqual(self.receipt["format"], self.metadata["format"])
+        self.assertEqual(self.review["project_format"], self.receipt["format"])
+        self.assertEqual(self.metadata["sha256"], hashlib.sha256(self.database).hexdigest())
+        self.assertEqual(int.from_bytes(self.database[60:64], "big"), 10)
+        self.assertFalse(self.metadata["contains_payload"])
+        self.assertEqual(self.receipt["sha256"], hash_file(self.path))
+        old = self.rewrite(dict(self.metadata, format="AP20Workspace/10"))
+        self.source.rename(self.base / "disconnected")
+        for n, path in enumerate((old, self.path, self.rewrite(self.metadata, "no-extension"))):
+            with self.subTest(path=path.name):
+                digest = hash_file(path)
+                dest = self.base / f"import-{n}"
+                receipt = approved_call(self.app, "import", dict(input=str(path), output=str(dest)))
+                self.assertEqual(receipt["state"], "IMPORTED_UNBOUND")
+                self.assertEqual(receipt["source_sha256"], digest)
+                marker = json.loads((dest / "IMPORT.json").read_bytes())
+                self.assertEqual(marker["format"], "AP2Import/1")
+                self.assertEqual(
+                    marker["project_format"], "AP20Workspace/10" if n == 0 else "AP2Workspace/10"
+                )
+                other = reviewed_app(dest)
+                self.assertEqual(
+                    other.call("plans")[0]["fingerprint"], self.plan_record["fingerprint"]
+                )
+                new = approved_call(
+                    other, "export", dict(output=str(self.base / f"resaved-{n}.ap2"))
+                )
+                self.assertEqual(new["format"], "AP2Workspace/10")
+                self.assertEqual(hash_file(path), digest)
+
+    def test_invalid_combinations_cannot_publish_an_import(self):
+        for fmt, version in (
+            ("AP2Workspace/9", 9),
+            ("AP2Workspace/11", 11),
+            ("AP20Workspace/11", 11),
+            ("AP20Workspace/9", 9),
+            ("AP2Workspace/10", 9),
+            ("AP2Workspace/10", 10.0),
+            ("AP2Workspace/10", None),
+            ("AP20Workspace/1", True),
+            (["AP2Workspace/10"], 10),
+        ):
+            with self.subTest(fmt=fmt, version=version):
+                header = dict(self.metadata, format=fmt)
+                if version is not None:
+                    header["workspace_schema"] = version
+                else:
+                    del header["workspace_schema"]
+                path = self.rewrite(header, "mislabelled.ap2")
+                dest = self.base / "refused"
+                self.assert_approved_problem(
+                    "BUNDLE_VERSION", "import", dict(input=str(path), output=str(dest))
+                )
+                self.assertFalse(dest.exists())
+                self.assertFalse(list(self.base.glob(".refused.partial-*")))
+
+    def test_legacy_header_with_implicit_schema_one(self):
+        meta = dict(self.metadata, format="AP20Workspace/1")
+        del meta["workspace_schema"]
+        with zipfile.ZipFile(self.rewrite(meta)) as z:
+            self.assertEqual(evidence.project_header(z), meta)
+
+    @unittest.skipUnless(
+        callable(getattr(sqlite3.Connection, "deserialize", None)), "SQLite RAM reader required"
+    )
+    def test_ram_reader_checks_the_receipt_descriptor_and_original_image_together(self):
+        for declared, receipt_format in (
+            ("AP20Workspace/10", "AP2Workspace/10"),
+            ("AP20Workspace/9", "AP20Workspace/9"),
+        ):
+            with self.subTest(declared=declared):
+                path = self.rewrite(
+                    dict(
+                        self.metadata, format=declared, workspace_schema=int(declared.split("/")[1])
+                    )
+                )
+                receipt = dict(
+                    self.receipt,
+                    format=receipt_format,
+                    path=str(path),
+                    bytes=path.stat().st_size,
+                    sha256=hash_file(path),
+                )
+                with mock.patch.object(ram_recovery.Store, "in_memory") as load:
+                    with self.assertRaises(Problem) as error:
+                        ram_recovery.open_saved(receipt, 16 * 1024**2, Progress())
+                    self.assertEqual(error.exception.code, "RAM_SAVE_CHANGED")
+                    load.assert_not_called()

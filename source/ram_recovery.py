@@ -17,7 +17,6 @@ import zipfile
 import zlib
 
 from . import evidence
-from .schema import SCHEMA_VERSION
 from .store import Store
 from .util import Problem, digest, no_links, require
 
@@ -153,7 +152,7 @@ def _entry(row):
             and mark["base"] == row["id"]
             and receipt["readback"] is True
             and receipt["contains_payload"] is False
-            and receipt["format"] in ("AP20Workspace/9", "AP20Workspace/" + str(SCHEMA_VERSION))
+            and evidence.PROJECT_SCHEMAS.get(receipt["format"], 0) >= 9
             and type(receipt["database_bytes"]) is int
             and 0 < receipt["database_bytes"] <= mark["limit"]
             and type(receipt["bytes"]) is int
@@ -313,9 +312,11 @@ def open_saved(receipt, limit, progress):
             _read(stream, info.st_size, receipt["sha256"], progress)
             progress.phase("Load database into RAM", length, "bytes")
             with zipfile.ZipFile(stream) as archive:
+                header = evidence.project_header(archive)
                 _verify(
-                    sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"]
-                    and archive.getinfo("workspace.sqlite").file_size == length
+                    header["format"] == receipt["format"]
+                    and header["bytes"] == length
+                    and header.get("sha256") == receipt["database_sha256"]
                 )
                 image = bytearray(length)
                 with archive.open("workspace.sqlite") as saved:
@@ -327,6 +328,9 @@ def open_saved(receipt, limit, progress):
                 and os.path.samestat(info, no_links(path).lstat())
             )
         progress.check()
+        # SQLite user_version is big endian at byte 60. Compare the saved
+        # schema before opening a private copy can migrate schema 9 to 10.
+        _verify(int.from_bytes(image[60:64], "big") == evidence.PROJECT_SCHEMAS[header["format"]])
         return Store.in_memory(limit, serialised=True, image=image)
     except (MemoryError, OverflowError) as exc:
         raise Problem(

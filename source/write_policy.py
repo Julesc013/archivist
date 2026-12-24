@@ -135,6 +135,13 @@ def output_review(store, action, arguments, progress, *, retained=None):
         "arguments": arguments,
         "effect": "Create a new reviewed output and its owned working files; existing output is never replaced",
     }
+    if action == "export":
+        from .evidence import PROJECT_FORMAT
+
+        value["project_format"] = PROJECT_FORMAT
+        value["effect"] = (
+            "Save a checked AP2 project copy. Source files and archives stay in place."
+        )
     memory_only = arguments.get("no_disk_scratch", False)
     if action == "export" and "no_disk_scratch" in arguments:
         require(
