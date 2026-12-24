@@ -26,6 +26,7 @@ from .util import (
     disjoint,
     fsync_dir,
     hash_file,
+    is_link,
     json_read,
     locked,
     no_links,
@@ -643,6 +644,36 @@ def _paths(state, progress):
             db.close()
 
 
+_PARTIAL_NAME = re.compile(r"(?:(?:member|native)-[0-9a-f]{32}|manifest-[0-9a-f]{16})\.partial")
+
+
+def _retained_partials(state, progress):
+    """Observe the session's work directory without reading data or inferring ownership."""
+    count = total = 0
+    complete = True
+    if state["marker"] is not None:
+        work = no_links(state["session"] / "work")
+        try:
+            with os.scandir(work) as entries:
+                for entry in entries:
+                    progress.check()
+                    if not _PARTIAL_NAME.fullmatch(entry.name):
+                        continue
+                    try:
+                        info = os.stat(entry.path, follow_symlinks=False)
+                    except OSError:
+                        complete = False
+                        continue
+                    if is_link(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        complete = False
+                        continue
+                    count += 1
+                    total += info.st_size
+        except OSError:
+            complete = False
+    return {"files": count, "logical_bytes": total, "complete": complete}
+
+
 def _capacity_review(state, paths, progress):
     """Budget present work; only fresh byte checks earn payload reuse credit."""
     data = state["output"] if state["output"].exists() else state["session"] / "data"
@@ -767,6 +798,8 @@ def _capacity_review(state, paths, progress):
     free = min(state["storage"]["free_bytes"], shutil.disk_usage(state["output"].parent).free)
     return {
         "free_bytes": free,
+        # These bytes already affect free space and earn no reuse credit.
+        "retained_partials": _retained_partials(state, progress),
         "known_logical_bytes": total,
         "verified_reusable_bytes": reused,
         "unverified_reuse_bytes": uncertain_reuse,
@@ -1288,7 +1321,8 @@ def restore(
         native_policy=state["native_metadata"],
     )
     with _paths(state, progress) as paths:
-        _require_capacity(_capacity_review(state, paths, progress), state["missing_count"] == 0)
+        capacity = _capacity_review(state, paths, progress)
+        _require_capacity(capacity, state["missing_count"] == 0)
     marker = _initialize(state)
     session = state["session"]
     progress.event("INFO", "RESTORE_SESSION", session=str(session), output=str(state["output"]))
@@ -1373,6 +1407,7 @@ def restore(
             db.commit()
             return {
                 "state": "WAITING_MEDIA",
+                "retained_partials": capacity["retained_partials"],
                 "execution_state": "WAITING",
                 "session": str(session),
                 "output": str(state["output"]),
@@ -1416,6 +1451,7 @@ def restore(
         db.commit()
         return {
             "state": "RESTORED_VERIFIED",
+            "retained_partials": capacity["retained_partials"],
             "session": str(session),
             "output": str(state["output"]),
             "published": True,

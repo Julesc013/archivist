@@ -261,6 +261,56 @@ class CollectionRestoreTests(Fixture):
             len(review["selected_package_ids"]), len(set(review["selected_package_ids"]))
         )
 
+    def test_retained_work_is_visible_without_reuse_credit_or_second_space_charge(self):
+        self.prepare_sets()
+        waiting, initial = self.run_restore([self.sets[0]])
+        empty = {"files": 0, "logical_bytes": 0, "complete": True}
+        self.assertEqual(initial["capacity"]["retained_partials"], empty)
+        self.assertEqual(waiting["retained_partials"], empty)
+        session = Path(waiting["session"])
+        work = session / "work"
+        args = {"bundles": [str(self.sets[1])], "session": str(session)}
+        before = self.app.call("preflight_collection_restore", args)["capacity"]
+        names = ["member-" + "1" * 32, "native-" + "2" * 32, "manifest-" + "3" * 16]
+        for index, name in enumerate(names):
+            (work / (name + ".partial")).write_bytes(b"x" * index)
+        (work / "unrelated.partial").write_bytes(b"leave me alone")
+        snapshot = {p.name: p.read_bytes() for p in work.iterdir()}
+        expected = {"files": 3, "logical_bytes": 3, "complete": True}
+        repeated, _ = self.run_restore([self.sets[0]], session)
+        self.assertEqual(repeated["state"], "WAITING_MEDIA")
+        self.assertEqual(repeated["retained_partials"], expected)
+        complete, review = self.run_restore([self.sets[1]], session)
+        self.assertEqual(complete["state"], "RESTORED_VERIFIED")
+        self.assertEqual(complete["retained_partials"], expected)
+        self.assertEqual(review["capacity"]["retained_partials"], expected)
+        for key in ("verified_reusable_bytes", "required_now_bytes"):
+            self.assertEqual(review["capacity"][key], before[key])
+        self.assertEqual({p.name: p.read_bytes() for p in work.iterdir()}, snapshot)
+
+    def test_partial_observation_is_shallow_and_reports_incomplete_accounting(self):
+        work = self.base / "work"
+        work.mkdir()
+        state = {"marker": {}, "session": self.base}
+        progress = Progress()
+        nested = work / ("member-" + "a" * 32 + ".partial")
+        nested.mkdir()
+        (nested / ("member-" + "d" * 32 + ".partial")).write_bytes(b"unrelated")
+        if os.name == "posix":
+            original = self.base / "outside"
+            original.write_bytes(b"other file")
+            (work / ("native-" + "b" * 32 + ".partial")).symlink_to(original)
+            os.link(original, work / ("member-" + "c" * 32 + ".partial"))
+        observe = collection_restore._retained_partials
+        unknown = {"files": 0, "logical_bytes": 0, "complete": False}
+        self.assertEqual(observe(state, progress), unknown)
+        with mock.patch.object(os, "scandir", side_effect=PermissionError):
+            self.assertEqual(observe(state, progress), unknown)
+        progress.cancelled.set()
+        with self.assertRaises(Problem) as error:
+            observe(state, progress)
+        self.assertEqual(error.exception.code, "CANCELLED")
+
     def test_interrupted_member_is_not_published_and_explicit_retry_reuses_owned_session(self):
         self.file("large.bin", b"x" * (3 * 1024 * 1024))
         plan = self.plan(maximum=8 * 1024 * 1024, target=4 * 1024 * 1024)
@@ -277,9 +327,12 @@ class CollectionRestoreTests(Fixture):
         self.assertFalse(self.output.exists())
         sessions = list(self.base.glob(".restored.archivist-restore-*"))
         self.assertEqual(len(sessions), 1)
-        self.assertTrue(list((sessions[0] / "work").glob("*.partial")))
+        (fragment,) = (sessions[0] / "work").glob("*.partial")
         self.assertFalse(list((sessions[0] / "data").rglob("large.bin")))
-        result, _ = self.run_restore()
+        result, retry = self.run_restore()
+        observed = {"files": 1, "logical_bytes": fragment.stat().st_size, "complete": True}
+        self.assertEqual(retry["capacity"]["retained_partials"], observed)
+        self.assertEqual(result["retained_partials"], observed)
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
         self.assertEqual(
             hash_file(next(self.output.rglob("large.bin"))), hash_file(self.source / "large.bin")
@@ -519,6 +572,7 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
         self.assertTrue(list((sessions[0] / "work").glob("manifest*.partial")))
         result, _ = self.run_restore()
         self.assertEqual(result["state"], "RESTORED_VERIFIED")
+        self.assertEqual(result["retained_partials"]["files"], 1)
 
     def test_cached_manifest_tampering_is_detected_before_resume(self):
         self.prepare_sets()
