@@ -45,6 +45,27 @@ class WorkspaceDraftTests(TestCase):
             evidence.import_workspace(None, self.target, Progress(), retained=store)
         self.assertTrue((self.target / "IMPORT.json").is_file())
 
+    def test_new_backup_needs_no_rollback_sidecar_and_preserves_existing_files(self):
+        target = self.base / "empty.sqlite"
+        with Store.in_memory(16 * 1024**2) as store:
+            store.db.execute("CREATE TABLE fixture AS SELECT zeroblob(3145728) AS payload")
+            store.db.commit()
+            progress = Progress()
+            updates = []
+
+            def check_snapshot(done, path):
+                self.assertEqual(path, "SQLite snapshot")
+                self.assertEqual(list(self.base.iterdir()), [target])
+                updates.append(done)
+
+            progress.update = check_snapshot
+            evidence._snapshot(store.db, target, progress)
+            self.assertGreater(len(updates), 1)
+            before = target.read_bytes()
+            with self.assertRaises(Problem):
+                evidence._snapshot(store.db, target, progress)
+            self.assertEqual(target.read_bytes(), before)
+
     def test_bad_import_does_not_sweep_existing_partials(self):
         old = self.base / ".copy.partial-earlier"
         old.mkdir()

@@ -168,9 +168,18 @@ def _try_image(db):
 def _snapshot(db, dbpath, progress):
     """Take one SQLite backup for a portable export or a new local workspace."""
     progress.check()
+    require(
+        not dbpath.exists() or dbpath.stat().st_size == 0,
+        "IMPORT_CHANGED",
+        "SQLite backup requires a new empty destination",
+    )
     target = sqlite3.connect(dbpath)
     try:
         configure_sqlite(target)
+        # No existing pages to preserve in this private, unpublished copy. A
+        # filesystem journal can outlive a failed backup when the volume fills.
+        # Never adopt or remove sidecars by name to clean up a failed attempt.
+        target.execute("PRAGMA journal_mode=MEMORY")
         db.backup(
             target,
             pages=256,
