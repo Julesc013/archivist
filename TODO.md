@@ -6,6 +6,8 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Collection recovery](docs/guides/collection-recovery.md#interruption-and-publication) reports retained partial files at the last capacity check. [Repeat six interruptions](review/scale/README.md#rotate-three-sets-and-interrupt-the-same-restore-six-times) with three different encodings, one attached set at a time, before extending recovery across native storage types. Matching names give no authority to delete files.
+
 - [What a million files cost](docs/validation/3.0-alpha-million-files.md) compares summaries, in-memory planning, persistent SQLite, report depths, scratch space, checked saves and process recovery on Linux.
 
 - [Editing and measuring temporary projects](docs/validation/3.0-alpha-shared-planning.md) covers the shared Plan screen, offline replay, full control storage and 207 verified payloads. A partial forecast can still miss the actual size by more than 100%. The local workspace accepts up to 64 completed changes per save for replay. Wider archive merges can use reviewed [decoded scratch](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev).

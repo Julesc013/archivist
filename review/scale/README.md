@@ -127,6 +127,25 @@ Playwright, zstd and par2. See the [test conditions](../../docs/validation/3.0-b
 python review/scale/partial_sets.py "$portable_zip" "$chromium_executable"
 ```
 
+## Rotate three sets and interrupt the same restore six times
+
+Use a trusted extracted kit with its tests, or set `kit` to the matching
+checkout. Run on a disposable Linux filesystem with zstd, zlib and LZMA.
+The driver makes its own inputs and directories under `TMPDIR`. It removes
+the original inputs, staging and writer workspace before recovery.
+
+```sh
+PYTHONPATH="$kit:$kit/tests" python review/scale/collection_turns.py
+```
+
+Only one set is presented at a time. A fresh child continues the same session
+on every turn. Two processes stop inside different members, two after package
+verification and two on either side of final directory publication. The
+driver checks exact missing package IDs, previously restored file identities,
+retained partial counts and sizes, empty directories, file hashes and unchanged
+input kits. It simulates detachment by renaming directories on one device.
+It cannot test a physical tape switch, power failure or delayed device error.
+
 ## Isolate the grouping cost
 
 Run `python review/scale/grouping.py "$scratch/mixed"` with the short, million, dirs or wide
