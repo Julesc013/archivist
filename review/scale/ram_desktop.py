@@ -221,6 +221,9 @@ with tempfile.TemporaryDirectory() as td:
                     ).check()
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-body")).to_contain_text("saved.ap2")
+                expect(page.locator("#dialog-body")).to_contain_text(
+                    "The compressed project needs separate space."
+                )
                 assert not (base / "saved.ap2").exists()
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text(
@@ -269,6 +272,11 @@ with tempfile.TemporaryDirectory() as td:
                     page.get_by_label("After planning", exact=True).select_option(mode)
                     if mode == "save":
                         direct = base / "direct.ap2"
+                        proposed = page.get_by_label("New project file", exact=True)
+                        suggested = Path(proposed.input_value())
+                        assert suggested.parent == ctrl.parent and suggested.suffix == ".ap2"
+                        assert not suggested.exists()
+                        proposed.fill("")
                         page.locator("#dialog-submit").click()
                         expect(page.locator("#dialog-error")).to_contain_text("Choose a new file")
                         page.get_by_label("New project file", exact=True).fill(str(direct))

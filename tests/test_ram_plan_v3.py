@@ -456,6 +456,36 @@ class RamPlanTests(Fixture):
         self.assertFalse(dest.exists())
         self.assertEqual(self.app.call("ram_current")["project"], project)
 
+    def test_review_uses_the_writer_threshold_and_separates_each_copy(self):
+        result = self.app.call("ram_plan", dict(self.request(), retain=True))
+        size = result["database_bytes"]
+        args = dict(project=result["project"], output=str(self.base / "project.ap2"))
+
+        def review(**extra):
+            raw = self.app.call("preflight_export", dict(args, **extra))
+            self.assertIn(raw["save_space"]["note"], raw["effect"])
+            return raw["save_space"]
+
+        with mock.patch.object(evidence, "AUTO_RAM_IMAGE_BYTES", size - 1):
+            scratch = review()
+            self.assertEqual(scratch["initial_image"], "scratch")
+            self.assertEqual(scratch["scratch_image_bytes"], size)
+            self.assertEqual(scratch["extra_image_ram_estimate_bytes"], 0)
+            if callable(getattr(sqlite3.Connection, "serialize", None)):
+                strict = review(no_disk_scratch=True)
+                self.assertEqual(strict["initial_image"], "memory")
+                self.assertEqual(strict["scratch_image_bytes"], 0)
+                self.assertEqual(strict["extra_image_ram_estimate_bytes"], 2 * size)
+        with mock.patch.object(evidence, "AUTO_RAM_IMAGE_BYTES", size):
+            auto = review()
+            self.assertEqual(auto["scratch_image_bytes"], size)
+            self.assertEqual(
+                auto["initial_image"],
+                "memory" if callable(getattr(sqlite3.Connection, "serialize", None)) else "scratch",
+            )
+        self.assertFalse((self.base / "project.ap2").exists())
+        self.app.call("ram_discard", dict(project=result["project"]))
+
     def test_snapshot_storage_is_explicit_and_no_scratch_never_falls_back(self):
         args = self.request()
         project = self.app.call("ram_plan", dict(args, retain=True))["project"]

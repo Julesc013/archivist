@@ -168,11 +168,10 @@ def output_review(store, action, arguments, progress, *, retained=None):
                 "RAM_OPTIONS",
                 "Select only a RAM proposal and output",
             )
-            value["effect"] = (
-                "Save this in-memory scan and all proposals using additional RAM for the database image. No uncompressed scratch database will be created."
-                if memory_only
-                else "Save this in-memory scan and all its proposals. No source content is read. Approved scratch may hold a temporary database."
-            )
+            from .evidence import save_space
+
+            value["save_space"] = save_space(store.db, retained["database_bytes"], memory_only)
+            value["effect"] = "Save this scan and its proposals. " + value["save_space"]["note"]
         else:
             from . import survey
 

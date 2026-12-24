@@ -1963,6 +1963,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (action === 'export' && (args.project || args.root)) {
         target.append(el('p', (args.project || args.retain ? 'The working project stays in RAM. ' : 'The RAM session ends after export. ') +
             'This compressed copy contains the scan and plans. Original files stay on the source.', 'review-note'));
+        if (r.save_space) target.append(el('p', r.save_space.note, 'review-note'));
     }
     if (action === 'build' && args.from_archive) {
         const input = r.conversion;

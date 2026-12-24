@@ -37,6 +37,7 @@ from .util import (
     parse_json,
     rel_parts,
     require,
+    sizes,
     uid,
     within,
 )
@@ -217,6 +218,34 @@ def _check_export_size(length):
     )
 
 
+def _use_ram_image(db, length, memory_only):
+    return callable(getattr(db, "serialize", None)) and (
+        memory_only or length <= AUTO_RAM_IMAGE_BYTES
+    )
+
+
+def save_space(db, length, memory_only):
+    """Plan one retained database. The compressed destination is always additional."""
+    _check_export_size(length)
+    in_memory = _use_ram_image(db, length, memory_only)
+    require(in_memory or not memory_only, "RAM_IMAGE", "This runtime requires temporary storage")
+    # SQLite serialization and the Python bytes may coexist during the copy.
+    extra = length * 2 if in_memory else 0
+    if not in_memory:
+        note = f"Allow {sizes(length)} for a temporary database on disk."
+    elif memory_only:
+        note = f"Budget about {sizes(extra)} of extra RAM for image copies. If memory runs low, saving stops."
+    else:
+        note = f"Try RAM first. If memory runs low, allow {sizes(length)} for a temporary database on disk."
+    return dict(
+        initial_image="memory" if in_memory else "scratch",
+        database_bytes=length,
+        scratch_image_bytes=0 if memory_only else length,
+        extra_image_ram_estimate_bytes=extra,
+        note=note + " The compressed project needs separate space.",
+    )
+
+
 @contextmanager
 def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
@@ -225,25 +254,24 @@ def _export_image(store, progress, memory_only=False):
         * store.db.execute("PRAGMA page_count").fetchone()[0]
     )
     _check_export_size(length)
-    if store.root is None and callable(getattr(store.db, "serialize", None)):
-        if memory_only or length <= AUTO_RAM_IMAGE_BYTES:
-            progress.check()
-            image = _try_image(store.db)
-            if image is not None:
-                with image:
-                    require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
-                    yield (
-                        length,
-                        (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
-                        "memory",
-                    )
-                return
-            progress.check()
-            require(
-                not memory_only,
-                "RAM_IMAGE",
-                "Cannot allocate a RAM image. Free memory or allow approved scratch and retry.",
-            )
+    if store.root is None and _use_ram_image(store.db, length, memory_only):
+        progress.check()
+        image = _try_image(store.db)
+        if image is not None:
+            with image:
+                require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
+                yield (
+                    length,
+                    (image[i : i + 1024**2] for i in range(0, length, 1024**2)),
+                    "memory",
+                )
+            return
+        progress.check()
+        require(
+            not memory_only,
+            "RAM_IMAGE",
+            "Cannot allocate a RAM image. Free memory or allow approved scratch and retry.",
+        )
     require(
         not memory_only,
         "RAM_IMAGE",

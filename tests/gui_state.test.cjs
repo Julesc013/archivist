@@ -897,12 +897,13 @@ async function check(name, fn) {
         assert(h.node('task-progress').hidden && h.node('cancel-task').hidden);
         assert(h.requests.every(r => r.url === '/api/tasks'));
     });
-    await check('RAM export requires an explicit target and returning to keep ignores a stale output field', async () => {
+    await check('RAM save suggests a sibling AP2 copy and returning to keep ignores the output field', async () => {
         const h = harness();
         h.respond(url => readAction(url) === 'ram_current' ? {retained: false} : baseRead(url));
         await h.node('new-scan').onclick();
         const storage = input(h, 'Keep scan in');
         assert.equal(storage.value, 'disk');
+        h.api.S.status.workspace = '/control/My archive';
         storage.value = 'memory'; storage.listeners.change[0]();
         assert.equal(h.node('dialog-submit').textContent, 'Scan and plan');
         const choice = input(h, 'After planning'), output = input(h, 'New project file');
@@ -910,6 +911,8 @@ async function check(name, fn) {
         input(h, 'Source directory').value = '/originals';
         choice.value = 'save'; choice.listeners.change[0]();
         assert(!output.disabled);
+        assert(output.value.startsWith('/control/My archive-') && output.value.endsWith('.ap2'));
+        output.value = '';
         await submit(h);
         assert(h.node('dialog-error').textContent.includes('Choose a new file'));
         output.value = '/review/project.ap2';

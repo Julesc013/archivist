@@ -197,15 +197,19 @@ Process memory also includes caches, sorting, journals and runtime overhead.
 Request a larger allowance or switch to a disk scan if a limit stops the run.
 No automatic switch to a disk catalogue takes place. Operation details
 can describe the current RAM project. A command copied to another process
-cannot access it. Use the desktop or shell where you started that project. Saving may temporarily
-need another image up to 64 MiB in RAM on supported runtimes. Larger databases
-and runtimes without SQLite serialization need approved disk scratch for a
-full uncompressed snapshot. In automatic mode, if that initial memory
-allocation fails, Archivist can use the same approved scratch space for a
-smaller project too. The writer hashes each database block while compressing it,
-releases the image, then reopens and checks the compressed project before
-publication. It never retries a failed write or readback this way. A failed save can leave a partial output.
-The compressed image is decoded and checked before publication.
+cannot access it. Use the desktop or shell where you started that project. For databases up to 64 MiB, automatic saving tries RAM first when SQLite
+serialization is available. The SQLite and Python copies may coexist. Budget
+about twice the database size in extra memory for those images. Larger
+databases, unsupported runtimes and failed initial allocations use an approved
+temporary disk image instead. The save review for an open RAM project shows
+the choice and the size of the temporary image. Allow separate space for
+the compressed file and operation history.
+
+The writer releases the image and verifies the compressed file before
+publication. A failed write or readback stops the operation. Handled failures
+remove only a private draft that still belongs to this attempt. After a crash
+or an uncertain rename, check for a completed file and partials before retrying.
+Choose a new name and keep earlier copies until you have verified your save.
 
 To prevent an uncompressed scratch database when saving a RAM project, tick
 **Use extra RAM** or supply `--no-disk-scratch` with `ram-plan --output` or
