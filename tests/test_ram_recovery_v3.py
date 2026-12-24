@@ -32,7 +32,7 @@ class Checkpoints(Fixture):
         super().tearDown()
 
     def run_job(self, action, **args):
-        if action in ("export", "revise", "revert"):
+        if action in ("export", "revise", "revert", "sample"):
             args = approved_arguments(self.app, action, args)
         row = self.journal.enqueue(self.app, action, args)
         p = Progress()
@@ -50,6 +50,95 @@ class Checkpoints(Fixture):
         return self.app.call(
             "ram_plan", dict(retain=True, recover_job=value["checkpoint"]["job"], **args)
         )
+
+    def test_sample_replay_survives_edits_without_reopening_originals(self):
+        saved = self.run_job("export", **self.request, policy=dict(codec="gzip"))
+        package = dict(plan_id=saved["plan_ref"], package_id="P000001")
+        args = dict(package, planned=True, trial=dict(codec="xz", level=2))
+        with mock.patch("archivist.sampling.regular_source", side_effect=AssertionError):
+            review = self.app.call("preflight_sample", args)
+            self.assertEqual(review["arguments"], args)
+            self.assertEqual(review["read_bytes"], 79872)
+            self.assert_problem(
+                "APPROVAL", "sample", dict(args, approval=review["approval"], max_bytes=4096)
+            )
+        report = self.run_job("sample", **args)
+        live = self.app.call("ram_current")
+        self.assertEqual(live["plan_ref"], saved["plan_ref"])
+        self.assertNotEqual(live["project"], saved["project"])
+        self.assertEqual(live["plan"]["fingerprint"], saved["plan"]["fingerprint"])
+        self.assertFalse(live["saved"])
+        self.assertEqual(live["checkpoint"]["samples"], 1)
+        self.assertEqual(report["checkpoint"], live["checkpoint"])
+        self.assert_problem("RAM_STALE", "ram_discard", dict(project=saved["project"]))
+        self.assert_problem("APPROVAL", "sample", dict(args, approval=review["approval"]))
+        self.assertEqual(self.app.call("estimates", package)["rows"][0]["sample_id"], report["id"])
+        revision = self.run_job(
+            "revise",
+            plan_id=saved["plan_ref"],
+            compression=dict(packages="all", codec="xz", level=2),
+        )
+        again = self.run_job(
+            "sample", plan_id=revision["plan_ref"], package_id="P000001", planned=True
+        )
+        self.assertEqual(again["checkpoint"]["proposals"], 2)
+        self.assertEqual(again["checkpoint"]["changes"], 3)
+        self.assertEqual(again["checkpoint"]["samples"], 2)
+        self.source.rename(self.base / "offline")
+        self.reopen()
+        with mock.patch("archivist.sampling.regular_source", side_effect=AssertionError):
+            restored = self.recover(again)
+            self.assertEqual(restored["proposals"], 2)
+            ref = dict(package, plan_id=restored["plan_ref"])
+            self.assertIn(
+                self.app.call("estimates", ref)["rows"][0]["sample_id"], [report["id"], again["id"]]
+            )
+            out = self.run_job(
+                "export", project=restored["project"], output=str(self.base / "copy.ap20")
+            )
+            self.reopen()
+            fresh = self.recover(out)
+            self.assertEqual(
+                self.app.call("estimates", dict(package, plan_id=fresh["plan_ref"]))["rows"][0][
+                    "basis"
+                ],
+                "SAMPLED",
+            )
+        self.reopen()
+        with self.journal.connection() as store:
+            report["results"][0]["forecast_encoded_bytes"] += 1
+            store.db.execute(
+                "UPDATE jobs SET result=? WHERE id=?",
+                (json.dumps(report), report["checkpoint"]["job"]),
+            )
+            store.db.commit()
+        self.assert_problem(
+            "RAM_HISTORY", "ram_plan", dict(retain=True, recover_job=again["checkpoint"]["job"])
+        )
+
+    def test_sample_failure_keeps_the_previous_project_and_approvals(self):
+        held = self.app.call(
+            "ram_plan", dict(root=str(self.source), retain=True, policy=dict(codec="gzip"))
+        )
+        args = dict(plan_id=held["plan_ref"], package_id="P000001", planned=True)
+        approved = approved_arguments(self.app, "sample", args)
+        with mock.patch.object(ram_recovery, "record", side_effect=MemoryError):
+            with self.assertRaises(MemoryError):
+                self.app.call("sample", approved)
+        self.assertEqual(self.app.call("ram_current"), held)
+        self.assertEqual(
+            self.app.call("estimates", dict(plan_id=held["plan_ref"], package_id="P000001"))[
+                "rows"
+            ][0]["basis"],
+            "HEURISTIC",
+        )
+        old = self.source.rename(self.base / "previous")
+        self.source.mkdir()
+        self.assert_problem("SOURCE_ROOT_CHANGED", "sample", approved)
+        self.assertEqual(self.app.call("ram_current"), held)
+        self.source.rmdir()
+        old.rename(self.source)
+        self.assertTrue(self.app.call("sample", approved)["whole"])
 
     def test_offline_group_edits_replay_and_keep_stale_tabs_out(self):
         first = self.run_job("export", **self.request)
@@ -213,6 +302,27 @@ class Checkpoints(Fixture):
             "RAM_HISTORY", "ram_plan", dict(retain=True, recover_job=changed["checkpoint"]["job"])
         )
         self.assertEqual(self.app.call("ram_current"), {"retained": False})
+
+    def test_shell_sample_records_an_offline_measurement_without_a_new_proposal(self):
+        held = self.shell("ram-plan", str(self.source), "--retain", "--codec", "gzip")
+        ref = held["plan_ref"]
+        self.shell("export", str(self.save), "--ram-project", held["project"], "--yes")
+        preview = self.shell("sample", ref, "P000001", "--review-only", "--max-bytes", "4KiB")
+        self.assertEqual(preview["read_bytes"], 4096)
+        report = self.shell("sample", ref, "P000001", "--max-bytes", "4KiB", "--yes")
+        self.assertEqual(report["sample_bytes"], 4096)
+        self.assertEqual(report["plan_ref"], ref)
+        self.assertEqual(self.shell("ram-current")["project"], report["project"])
+        self.source.rename(self.base / "offline")
+        self.reopen()
+        later = self.recover(report)
+        self.assertEqual(later["proposals"], 1)
+        self.assertEqual(
+            self.shell("estimates", later["plan_ref"], "--package", "P000001")["rows"][0][
+                "sample_id"
+            ],
+            report["id"],
+        )
 
     def test_shell_records_only_after_save_and_leaves_unrelated_jobs_queued(self):
         unrelated = self.journal.enqueue(self.app, "ram_plan", dict(root=str(self.source)))

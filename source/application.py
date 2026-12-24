@@ -708,6 +708,7 @@ class Application:
                     "plan_diff",
                     "preflight_revise",
                     "preflight_revert",
+                    "preflight_sample",
                 ),
                 "RAM_SCOPE",
                 "Continue on disk before running this operation.",
@@ -722,6 +723,10 @@ class Application:
                         other and other == plan["parent_plan"],
                         "REVERT_SCOPE",
                         "Choose the previous revision of the current temporary plan.",
+                    )
+                if action == "preflight_sample":
+                    return sampling.review(
+                        store, args, p, session=(s, a[key], self.trials.latest["project"])
                     )
                 if action.startswith("preflight_"):
                     return planning.review_change(store, action[10:], args, p, session=(s, a[key]))
@@ -1633,16 +1638,9 @@ class Application:
         if action == "migrate":
             return evidence.migrate_legacy(s, a["input"], p)
         if action == "sample":
-            return sampling.sample(
-                s,
-                a["plan_id"],
-                a["package_id"],
-                p,
-                a.get("max_bytes", 32 * 1024 * 1024),
-                a.get("trial"),
-                whole=a.get("whole", False),
-                planned=a.get("planned", False),
-            )
+            if trial.temporary_ref(a.get("plan_id")):
+                return self.trials.measure(s, a, p)
+            return sampling.apply(s, a, p)
         if action == "export_inventory":
             if "project" in a:
                 return self.trials.summary(a, p)

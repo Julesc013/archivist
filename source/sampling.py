@@ -21,7 +21,17 @@ from pathlib import Path
 from .artifacts import source_check, tar_info, TAR_FORMATS
 from . import native_command_recipes
 from .content_signatures import inspect_prefix
-from .util import Problem, canonical, digest, root_identity, now, regular_source, require, uid
+from .util import (
+    Problem,
+    canonical,
+    digest,
+    root_identity,
+    no_links,
+    now,
+    regular_source,
+    require,
+    uid,
+)
 
 
 CODEC_TIMEOUT = 180
@@ -285,7 +295,7 @@ def _inputs(
     )
 
 
-def review(store, args, progress=None):
+def review(store, args, progress=None, *, session=None):
     """Resolve actual read intervals from the offline catalogue only."""
     require(
         set(args) <= {"plan_id", "package_id", "max_bytes", "trial", "whole", "planned"},
@@ -302,11 +312,12 @@ def review(store, args, progress=None):
         whole=args.get("whole", False),
         planned=args.get("planned", False),
     )
+    control = session[0] if session else store
     value = {
         "operation": "sample",
-        "arguments": args,
-        "workspace": str(store.root),
-        "workspace_identity": root_identity(store.root),
+        "arguments": dict(args, plan_id=session[1]) if session else args,
+        "workspace": str(control.root),
+        "workspace_identity": root_identity(control.root),
         "plan_fingerprint": store.need("plans", args["plan_id"])["fingerprint"],
         "logical_id": package["logical_id"],
         "source": src["root"],
@@ -326,6 +337,12 @@ def review(store, args, progress=None):
         if args.get("planned")
         else "Read the selected original files once per region and save measurements in the workspace. No plan or archive changes.",
     }
+    if session:
+        value["memory_project"] = dict(project=session[2], root=src["root"])
+        value["effect"] = (
+            "Read the reviewed original bytes once. Keep measurements in the temporary project "
+            "and the report in local history. Save a new copy to take the results with you."
+        )
     return {**value, "approval": digest(value)}
 
 
@@ -809,6 +826,50 @@ def _projection_record(report):
     return dict(record, format="ArchivistProjection/1", results=results)
 
 
+def apply(store, args, progress, *, commit=True):
+    report = sample(
+        store,
+        args["plan_id"],
+        args["package_id"],
+        progress,
+        args.get("max_bytes", 32 * 1024**2),
+        args.get("trial"),
+        whole=args.get("whole", False),
+        planned=args.get("planned", False),
+    )
+    remember(store, args["plan_id"], observation(report))
+    if commit:
+        store.commit()
+    return report
+
+
+def observation(report):
+    return report["package_id"], report["created"], _projection_record(report)
+
+
+def remember(store, plan_id, observation):
+    """Keep advisory evidence against the local plan, including after offline replay."""
+    package_id, created, report = observation
+    package = store.one(
+        "SELECT logical_id FROM packages WHERE plan_id=? AND id=?", (plan_id, package_id)
+    )
+    require(
+        package and package["logical_id"] == report["logical_id"],
+        "MEASUREMENT",
+        "The measured package no longer matches the plan",
+    )
+    store.db.execute(
+        "INSERT INTO measurements VALUES (?,?,?,?,?)",
+        (
+            report["id"],
+            plan_id,
+            package_id,
+            created,
+            canonical(report).decode(),
+        ),
+    )
+
+
 def sample(
     store,
     plan_id,
@@ -832,6 +893,17 @@ def sample(
         (plan_id, package["snapshot_id"]),
     )["namespace"]
     root = Path(src["root"])
+    expected = json.loads(src["identity"])
+
+    def check_root():
+        actual = root_identity(no_links(root))
+        require(
+            all(actual[k] == expected.get(k) for k in ("device", "inode", "platform")),
+            "SOURCE_ROOT_CHANGED",
+            "The original folder changed. Reconnect it or rebind a disk project before measuring.",
+        )
+
+    check_root()
     bands = {}
     samples = []
     signatures = []
@@ -852,7 +924,7 @@ def sample(
         # Request only the reviewed offsets even for sub-block trials. The OS
         # and device may still read ahead independently of this process.
         with regular_source(root, relative, buffering=0) as (stream, st):
-            source_check(st, node, json.loads(src["identity"]).get("rebound", False))
+            source_check(st, node, expected.get("rebound", False))
             for offset, length in regions:
                 progress.check()
                 stream.seek(offset)
@@ -885,6 +957,7 @@ def sample(
                 "SAMPLE_CHANGED",
                 "File changed during sampling",
             )
+    check_root()
     data = sample_buffer.getvalue()
     sample_buffer.close()
     require(data, "EMPTY_SAMPLE", "No nonempty files in this package")
@@ -982,9 +1055,4 @@ def sample(
         ),
         "memory_peak_measured": False,
     }
-    store.db.execute(
-        "INSERT INTO measurements VALUES (?,?,?,?,?)",
-        (report["id"], plan_id, package_id, now(), canonical(_projection_record(report)).decode()),
-    )
-    store.commit()
     return report

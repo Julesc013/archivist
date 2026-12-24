@@ -872,7 +872,9 @@ class Journal:
 
         require(
             action in ("export", "ram_plan")
-            or (action in ("revise", "revert") and temporary_ref(arguments.get("plan_id"))),
+            or (
+                action in ("revise", "revert", "sample") and temporary_ref(arguments.get("plan_id"))
+            ),
             "ACTION",
             "Choose a RAM project operation",
         )

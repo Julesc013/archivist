@@ -1,7 +1,8 @@
 """Reopen an explicitly saved private project using local, completed job receipts.
 
 Only the compressed base contains a database. Later receipts contribute resolved
-planning settings and declarative group edits. Never replay a command or approval.
+planning settings, declarative group edits and completed measurements.
+Never replay a command, a source read or an approval.
 """
 
 from __future__ import annotations
@@ -25,12 +26,12 @@ PAGE = 32
 # Bound both the number of history rows visited per page and the size of each
 # job result brought into Python. No file probes during discovery.
 _LOCAL = """SELECT rowid AS cursor,id,completed,action,result FROM jobs
-    WHERE state='COMPLETE' AND local_authority=1 AND action IN ('export','ram_plan','revise','revert')
+    WHERE state='COMPLETE' AND local_authority=1 AND action IN ('export','ram_plan','revise','revert','sample')
     AND length(CAST(result AS BLOB)) BETWEEN 1 AND 2097152"""
 _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
 
 
-def record(value, progress, previous=None, *, revision=None):
+def record(value, progress, previous=None, *, revision=None, measurement=None):
     """Include a link in the existing job result. Never create a recovery file."""
     value.pop("checkpoint", None)
     value.pop("recovery_limit", None)
@@ -61,7 +62,12 @@ def record(value, progress, previous=None, *, revision=None):
     }
     if prior:
         mark.update(previous=prior["job"], parent=digest(prior), policy=digest(plan["policy"]))
-        if revision:
+        samples = prior.get("samples", 0) + int(measurement is not None)
+        if samples:
+            mark["samples"] = samples
+        if measurement is not None:
+            mark["measurement"] = digest(measurement)
+        elif revision:
             action, edit = revision
             # A replayed parent has a different SQL ID. Bind the operation to
             # the preceding receipt and resolve its parent in the new store.
@@ -85,7 +91,9 @@ def _entry(row):
             and type(n) is int
             and 0 <= n <= MAX_CHANGES
             and type(mark["proposals"]) is int
-            and mark["proposals"] > n
+            and type(mark.get("samples", 0)) is int
+            and 0 <= mark.get("samples", 0) <= n
+            and mark["proposals"] > n - mark.get("samples", 0)
             and type(mark["limit"]) is int
             and 1024**2 <= mark["limit"] <= 8 * 1024**3
             and type(mark["queue"]) is int
@@ -95,6 +103,21 @@ def _entry(row):
                 for k in ("base", "plan", "snapshot", "inventory", "fingerprint", "label")
             )
         )
+        if n and "measurement" in mark:
+            result.pop("checkpoint")
+            _check(
+                row["action"] == "sample"
+                and result["format"] == "ArchivistSample/2"
+                and result["plan_id"] == mark["plan"]
+                and "revision" not in mark
+                and mark["samples"] > 0
+                and digest(result) == mark["measurement"]
+            )
+            # Keep only the compact projection while walking the chain.
+            # Large position lists and signature reports stay in Jobs.
+            from . import sampling
+
+            return mark, sampling.observation(result)
         if n:
             plan = result["plan"]
             _check(
@@ -143,7 +166,7 @@ def _entry(row):
             and "\0" not in receipt["path"]
         )
         return mark, {k: v for k, v in receipt.items() if k != "checkpoint"}
-    except (TypeError, KeyError, ValueError, RecursionError) as exc:
+    except (TypeError, KeyError, ValueError, AttributeError, RecursionError) as exc:
         raise Problem("RAM_HISTORY", _INVALID) from exc
 
 
@@ -207,6 +230,7 @@ def discover(control, args):
                 label=mark["label"],
                 changes=mark["changes"],
                 proposals=mark["proposals"],
+                samples=mark.get("samples", 0),
                 base=mark["base"],
                 limit=mark["limit"],
                 path=data["path"],
@@ -223,18 +247,21 @@ def discover(control, args):
 
 
 def history(control, job):
-    """Follow a single branch backwards and retain only settings and identities."""
+    """Follow one branch backwards, retaining only data needed for replay."""
     _check(isinstance(job, str) and 1 <= len(job) <= 128)
     changes = []
     while True:
         mark, data = _entry(control.one(_LOCAL + " AND id=?", (job,)))
         if changes:
             child = changes[-1][0]
+            measured = "measurement" in child
             _check(
-                digest(mark) == child["parent"]
+                digest(mark) == child.get("parent")
                 and mark["changes"] + 1 == child["changes"]
-                and mark["proposals"] + 1 == child["proposals"]
+                and mark["proposals"] + (0 if measured else 1) == child["proposals"]
+                and mark.get("samples", 0) + int(measured) == child.get("samples", 0)
                 and all(mark[k] == child[k] for k in ("base", "snapshot", "inventory"))
+                and (not measured or mark["fingerprint"] == child["fingerprint"])
             )
         if not mark["changes"]:
             return mark, data, list(reversed(changes))

@@ -9,7 +9,7 @@ import json
 import threading
 import sqlite3
 
-from . import evidence, inventory, planning, ram_recovery, survey
+from . import evidence, inventory, planning, ram_recovery, sampling, survey
 from .store import Store
 from .survey import DEFAULT_QUEUE, HEAD_BYTES
 from .util import Problem, canonical, disjoint, no_links, require, root_identity, uid
@@ -250,6 +250,7 @@ class Session:
             return {
                 "state": "saved" if self.latest["saved"] else "unsaved",
                 "project": self.latest["project"],
+                "plan_ref": self.latest["plan_ref"],
                 "proposals": self.latest["proposals"],
             }
         finally:
@@ -318,7 +319,11 @@ class Session:
                 for mark, settings in changes:
                     p.check()
                     with store.db:
-                        if "revision" in mark:
+                        if "measurement" in mark:
+                            # The completed report has already been checked against
+                            # the local job. Never repeat the original source read.
+                            sampling.remember(store, plan["id"], settings)
+                        elif "revision" in mark:
                             action, edit = settings
                             inputs = dict(edit, plan_id=plan["id"])
                             if action == "revert":
@@ -392,7 +397,7 @@ class Session:
     def _receipt(self, control, result, p, revision=None):
         retained = self.describe(self.store, result)
         prior = ram_recovery.confirmed(control, self.latest)
-        ram_recovery.record(retained, p, prior, revision=revision)
+        ram_recovery.record(retained, p, prior, revision=deepcopy(revision))
         response = deepcopy(retained)
         p.check()
         return retained, response
@@ -401,10 +406,37 @@ class Session:
     def access_plan(self, reference, p):
         """Resolve an opaque, current-tab reference only while the session is held."""
         with self._locked():
-            self._check(reference[len(PLAN_PREFIX) :])
+            require(
+                self.latest is not None and self.latest["plan_ref"] == reference,
+                "RAM_STALE",
+                "Reopen the current temporary plan.",
+            )
             with _capacity(self.store.memory_limit), p.sqlite(self.store.db):
                 p.check()
                 yield self.store, self.latest["plan"]
+
+    def measure(self, control, args, p):
+        """Keep the plan stable and retire approvals for the previous project image."""
+        with self.access_plan(args["plan_id"], p) as (store, plan):
+            with store.db:
+                report = sampling.apply(store, dict(args, plan_id=plan["id"]), p, commit=False)
+                prior = ram_recovery.confirmed(control, self.latest)
+                value = dict(
+                    self.latest,
+                    project=uid("ram"),
+                    saved=False,
+                    database_bytes=store.db.execute("PRAGMA page_count").fetchone()[0]
+                    * store.db.execute("PRAGMA page_size").fetchone()[0],
+                )
+                for field in ("export", "recovered", "revision"):
+                    value.pop(field, None)
+                report.update(project=value["project"], plan_ref=value["plan_ref"])
+                ram_recovery.record(value, p, prior, measurement=report)
+                if "checkpoint" in value:
+                    report["checkpoint"] = deepcopy(value["checkpoint"])
+                p.check()
+            self.latest = value
+            return report
 
     def revise(self, control, action, args, p):
         with self.access_plan(args["plan_id"], p) as (store, parent):

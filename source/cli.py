@@ -1194,7 +1194,7 @@ def print_result(value, machine=False):
                 "proposals · save before closing",
             )
             if value.get("plan_ref"):
-                print("Use with packages, members, estimates and edit ·", value["plan_ref"])
+                print("Use with packages, members, estimates, sample and edit ·", value["plan_ref"])
             if value.get("recovery_gap"):
                 print(
                     "Local recovery is unconfirmed. Save another copy to restart recovery history."
@@ -1411,6 +1411,9 @@ def print_result(value, machine=False):
             ("Whole package · " if value.get("whole") else "Partial sample · ")
             + f"{sizes(value['sample_bytes'])} of {sizes(value['logical_bytes'])} from {value['sampled_files']} of {value['total_files']} files"
         )
+        if value.get("plan_ref"):
+            print("In RAM · current project", value["project"], "· plan", value["plan_ref"])
+            print("Save a new copy to keep these measurements with the project.")
         choice = value["recommendation"]
         if choice:
             print(f"Suggested {choice['codec']}:{choice['level']}  {choice['criterion']}")
@@ -2315,7 +2318,7 @@ def execute(argv, *, session_app=None):
             (command == "export" and ("project" in args or args.get("retain")))
             or (command == "ram_plan" and "project" in args and app.trials.has_checkpoint())
             or (
-                command in ("revise", "revert")
+                command in ("revise", "revert", "sample")
                 and temporary_ref(args.get("plan_id"))
                 and app.trials.has_checkpoint()
             )
