@@ -9,7 +9,7 @@ import json
 import threading
 import sqlite3
 
-from . import evidence, inventory, planning, ram_recovery, sampling, survey
+from . import evidence, inventory, planning, ram_recovery, survey
 from .store import Store
 from .survey import DEFAULT_QUEUE, HEAD_BYTES
 from .util import Problem, canonical, disjoint, no_links, require, root_identity, uid
@@ -247,12 +247,16 @@ class Session:
         try:
             if self.latest is None:
                 return {"state": "empty"}
-            return {
+            status = {
                 "state": "saved" if self.latest["saved"] else "unsaved",
                 "project": self.latest["project"],
-                "plan_ref": self.latest["plan_ref"],
                 "proposals": self.latest["proposals"],
             }
+            # Only a measurement can advance the image independently of
+            # the plan. Keep the usual task heartbeat small and compatible.
+            if self.latest["plan_ref"] != PLAN_PREFIX + self.latest["project"]:
+                status["plan_ref"] = self.latest["plan_ref"]
+            return status
         finally:
             self.lock.release()
 
@@ -322,6 +326,8 @@ class Session:
                         if "measurement" in mark:
                             # The completed report has already been checked against
                             # the local job. Never repeat the original source read.
+                            from . import sampling
+
                             sampling.remember(store, plan["id"], settings)
                         elif "revision" in mark:
                             action, edit = settings
@@ -417,6 +423,8 @@ class Session:
 
     def measure(self, control, args, p):
         """Keep the plan stable and retire approvals for the previous project image."""
+        from . import sampling
+
         with self.access_plan(args["plan_id"], p) as (store, plan):
             with store.db:
                 report = sampling.apply(store, dict(args, plan_id=plan["id"]), p, commit=False)

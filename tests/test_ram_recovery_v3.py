@@ -65,6 +65,7 @@ class Checkpoints(Fixture):
         report = self.run_job("sample", **args)
         live = self.app.call("ram_current")
         self.assertEqual(live["plan_ref"], saved["plan_ref"])
+        self.assertEqual(self.app.trials.status()["plan_ref"], live["plan_ref"])
         self.assertNotEqual(live["project"], saved["project"])
         self.assertEqual(live["plan"]["fingerprint"], saved["plan"]["fingerprint"])
         self.assertFalse(live["saved"])
