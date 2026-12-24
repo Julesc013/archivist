@@ -10,6 +10,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Show how many partial files a collection restore retained and how much
+  data they contain. Report incomplete counts and keep them separate from
+  additional space needed for the recovery.
 - Inspect, split, merge, move, lock and compare groups from **Edit on Plan**
   while the project stays in memory. Measure compression through the same
   reviewed controls as disk plans. Reopen checked measurements and edits

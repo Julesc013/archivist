@@ -1691,6 +1691,13 @@ function durabilityEvidence(record, reviewing = false) {
     panel.append(el('p', 'Physical cartridge reload, drive independence and power-loss behavior require separate hardware qualification. Operator notes cannot provide missing native mount/index observations.', 'muted'));
     return panel;
 }
+function showRetainedPartials(out, retained) {
+    if (!retained || (!retained.files && retained.complete)) return;
+    const count = retained.files;
+    const observed = count ? `Review found ${count.toLocaleString()} partial ${count === 1 ? 'file' : 'files'} (${size(retained.logical_bytes)} logical) in the session’s work folder. ` : '';
+    const caution = retained.complete ? '' : 'The partial file count is incomplete. ';
+    out.append(el('p', observed + caution + 'These files stay separate from the restored output. They already affect free space. Keep the session while recovery is in progress.', 'review-note'));
+}
 function reviewSpaces(action, review) {
     const panels = el('div', undefined, 'review-spaces'), capacity = review.capacity_breakdown || {};
     if (action === 'scan' && review.arguments && review.arguments.workspace_reserve) {
@@ -1730,6 +1737,7 @@ function reviewSpaces(action, review) {
         const budget = review.capacity || {}, coverage = review.coverage_complete === true || (review.coverage_complete === undefined && review.can_complete === true);
         panels.append(spaceReview('Collection restore destination', review.output, budget.required_now_bytes, budget.free_bytes, 'Available packages are verified into an owned session. The budget covers current expanded files, session metadata, directory allowances and reserve. The final directory is published only when the selected package coverage is complete.'));
         panels.append(el('p', 'Owned session: ' + review.session, 'path'));
+        showRetainedPartials(panels, budget.retained_partials);
         panels.append(el('p', coverage ? 'Package coverage: all selected manifests are available. Confirmation reads and verifies their contents.' : 'Package coverage: ' + review.missing_packages + ' packages are still needed. Attach the remaining archive sets and continue this same session after the available packages are restored.', coverage ? 'muted' : 'review-note'));
         if (review.capacity_ready !== undefined) panels.append(el('p', review.capacity_ready ? 'Space for current work: available at this review.' : 'Space for current work: insufficient. Free space or choose another destination before continuing.', review.capacity_ready ? 'muted' : 'error'));
         if (budget.future_coverage_bytes_known === false) panels.append(el('p', 'Future space is unknown for packages whose manifests are missing. This budget does not claim that the full collection will fit.', 'review-note'));
@@ -4432,6 +4440,7 @@ function showCollectionRecovery(result) {
     out.append(el('h3', result.published ? 'Collection restored and verified' : 'Collection waiting for media'));
     out.append(el('p', result.packages + ' of ' + result.expected_packages + ' packages restored and verified.', result.published ? 'good' : 'review-note'));
     out.append(el('p', 'Final destination: ' + result.output, 'path'), el('p', 'Owned session: ' + result.session, 'path'));
+    showRetainedPartials(out, result.retained_partials);
     if (!result.published) out.append(el('p', result.next_action || 'Attach the missing archive sets and review this same session to continue.'), el('p', 'The final destination has not been published. The private session retains completed work.', 'muted'));
     if ((result.missing_package_ids || []).length) out.append(el('p', 'Missing package IDs: ' + result.missing_package_ids.join(', '), 'path'));
     if (result.metadata_application && result.metadata_application.state === 'DEGRADED') out.append(el('p', 'File contents verified; some destination metadata differs. Inspect the metadata evidence before accepting preservation.', 'review-note'));

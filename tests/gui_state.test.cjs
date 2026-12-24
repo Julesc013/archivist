@@ -2423,6 +2423,23 @@ async function check(name, fn) {
         assert(complete.textContent.includes('all selected manifests are available')); assert(complete.textContent.includes('Space for current work: insufficient'));
         assert(!complete.textContent.includes('0 packages are still needed')); assert(!complete.textContent.includes('Future space is unknown'));
     });
+    await check('Interrupted restore work is visible on review and return without increasing the budget', async () => {
+        const h = harness(), retained = { files: 2, logical_bytes: 8192, complete: true };
+        const review = { output: '/out', session: '/session', coverage_complete: true, capacity_ready: true, capacity: { free_bytes: 65536, required_now_bytes: 4096, retained_partials: retained } };
+        const panel = h.api.reviewSpaces('collection_restore', review).textContent;
+        assert(panel.includes('Additional space required now: 4.1 KB / 4 KiB'));
+        assert(panel.includes('2 partial files (8.19 KB / 8 KiB logical)'));
+        const result = { published: true, output: '/out', session: '/session', packages: 2, expected_packages: 2 };
+        const show = value => {
+            h.api.showCollectionRecovery({ ...result, retained_partials: value });
+            return h.node('collection-result').textContent;
+        };
+        assert(show(retained).includes('2 partial files'));
+        assert(show({ files: 1, logical_bytes: 0, complete: true }).includes('1 partial file ('));
+        assert(show({ files: 0, logical_bytes: 0, complete: false }).includes('count is incomplete'));
+        assert(!show({ files: 0, logical_bytes: 0, complete: true }).includes('partial file'));
+        assert(!show(undefined).includes('partial file'));
+    });
     await check('Empty LTFS correction requires opt-in and a fresh review before changing registration', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork((action, args) => action === 'preflight_destination_repair' ? { ...args, approval: 'empty-current', path: '/ltfs', previous_kind: 'disk', empty: true, marker_changes: false } : { state: 'REGISTRATION_CORRECTED' });
         h.api.destinationRepairDialog({ id: 'disk', label: 'Mounted tape', path: '/ltfs', kind: 'disk', enabled: true });

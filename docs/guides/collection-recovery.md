@@ -91,6 +91,21 @@ rechecked and reused; a conflicting file or unexpected entry is retained and
 blocks completion. A fresh call performs the current review again. No operation
 merges into an unrelated populated directory.
 
+After an interruption, the same review and result show any matching partial
+files still in the session's `work` directory. The shell reports
+`capacity.retained_partials` at review and `retained_partials` on return.
+The count covers regular, single-link member, manifest and native metadata
+temporary files at the last capacity check. The byte total is logical length.
+It can differ from allocated disk space. If a matching entry cannot be counted,
+`complete` is false. This flag describes the count only. Check the restore
+state and package coverage separately.
+
+Partial files already affect free space. They earn no reuse credit, so the
+next attempt still budgets the full size of an unfinished member. Each retry
+can leave more partials. Keep the session through verification and any
+reconciliation. A matching name alone cannot establish ownership. Archivist
+leaves the files in place even after successful recovery.
+
 Directory metadata is applied last. While the session remains private, a retry
 may restore the owner access needed to check bytes and reapply interrupted
 restrictive metadata. Once the final output is published, reconciliation reads
