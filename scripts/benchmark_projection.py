@@ -262,6 +262,32 @@ def growth():
     yield "blank", {"scratch.raw": bytes(1755939)}
 
 
+def members():
+    """Fixed records from independent, shared, alternating and sparse populations."""
+    data = hashlib.shake_256(b"Archivist member study 2026-12").digest(3100000)
+    for width, same, label in (
+        (12288, 9403, "header"),
+        (18432, 6107, "footer"),
+        (16384, 0, "distinct"),
+        (9216, 0, "mixed"),
+        (12288, 7000, "alternate"),
+        (21504, 21504, "identical"),
+        (8192, 8192, "zeros"),
+        (41017, 23001, "distant"),
+    ):
+        files = {}
+        for i in range(64):
+            start = (i + 1) * width
+            tail = data[start : start + width - same]
+            base = width * (i % 2) if label == "alternate" else 0
+            common = data[base : base + same]
+            payload = tail + common if label == "footer" else common + tail
+            if label == "zeros" or (label == "mixed" and i % 3 == 0):
+                payload = bytes(width)
+            files[f"item-{i:04}.raw"] = payload
+        yield label, files
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     series = parser.add_mutually_exclusive_group()
@@ -269,6 +295,7 @@ def main():
     series.add_argument("--validation", action="store_true")
     series.add_argument("--skew", action="store_true")
     series.add_argument("--growth", action="store_true")
+    series.add_argument("--members", action="store_true")
     parser.add_argument("--planned", action="store_true", help="Use the desktop and CLI default")
     parser.add_argument("--max-bytes", type=int, default=LIMIT, help="Source read limit in bytes")
     options = parser.parse_args()
@@ -276,7 +303,9 @@ def main():
         raise SystemExit("Install zstd to measure all recipes")
     rows = []
     fixtures = (
-        growth
+        members
+        if options.members
+        else growth
         if options.growth
         else skew
         if options.skew
