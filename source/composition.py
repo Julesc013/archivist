@@ -298,13 +298,33 @@ def same_population(sampled, basis):
     return dict(sampled, groups=groups) == basis
 
 
-def selection(store, plan_id, package_id, maximum, progress=None):
+def record_sample(group, files, width):
+    """Limit framed trials to a short run of small, same-sized records."""
+    return (
+        4 <= files <= MAX_FILES
+        and files < group["files"]
+        and 4096 < width <= 24576
+        and width * group["files"] == group["bytes"]
+        and files * width <= 512 * 1024
+    )
+
+
+def selection(store, plan_id, package_id, maximum, progress=None, *, linked=False):
     """Cover each nonempty band, then favour bands holding more of the data."""
     basis, candidates = population(store, plan_id, package_id, progress, select=True)
     weights = {k: v["bytes"] for k, v in basis["groups"].items() if v["bytes"]}
     if not weights:
         return basis, []
     slots = min(MAX_FILES, max(len(weights), maximum // 4096))
+    if linked and len(weights) == 1:
+        # In a single uniform population, prefer whole records to splicing
+        # unrelated edges together. Never sacrifice coverage of another band.
+        key = next(iter(weights))
+        group = basis["groups"][key]
+        width = max(candidates[key][1])[0]
+        count = min(slots, maximum // width)
+        if not stream_coverage(maximum, group["bytes"]) and record_sample(group, count, width):
+            slots = count
     counts = _shares(weights, {k: len(candidates[k][0]) for k in weights}, slots)
     chosen = _choose(basis["groups"], candidates, counts)
     weights = {k: basis["groups"][k]["bytes"] for k in chosen}
@@ -323,7 +343,8 @@ def selection(store, plan_id, package_id, maximum, progress=None):
     return basis, windows
 
 
-GROWTH_CODECS = frozenset(("xz", "zstd", "7z-lzma2", "gzip", "zip-deflate", "bzip2"))
+LINKED = frozenset(("xz", "zstd", "gzip", "bzip2"))
+GROWTH_CODECS = LINKED | {"7z-lzma2", "zip-deflate"}
 
 
 def repeat_lengths(size, codec, level):
@@ -353,6 +374,40 @@ def _repeat_cost(size, codec, level, costs):
         return costs[0]
     growth = max(0, costs[1] - costs[0])
     return costs[1] + ((size - lengths[1]) * growth + lengths[0] - 1) // lengths[0]
+
+
+def member_saving(group, trial, codec, level):
+    """Charge startup once, then project the increase from a shorter PAX stream."""
+    if "prefix_bytes" not in trial:
+        return 0
+    prefix, total = trial["prefix_bytes"], trial["framed_bytes"]
+    files, seen = trial["files"], trial["input_bytes"]
+    require(
+        codec in LINKED
+        and type(files) is int
+        and files > 0
+        and seen % files == 0
+        and record_sample(group, files, seen // files)
+        and type(prefix) is int
+        and type(total) is int
+        and 0 < prefix <= 1048576
+        and 0 < total <= 1048576,
+        "MEASUREMENT",
+        "Invalid shared member evidence",
+    )
+    first = files // 2
+    common = (files * prefix - first * total) // (files - first)
+    if common <= 0 or total <= prefix:
+        return 0
+    growth = (group["files"] - files) * (total - prefix)
+    model = total + (growth + files - first - 1) // (files - first)
+    if codec == "bzip2":
+        require(type(level) is int and 1 <= level <= 9, "MEASUREMENT", "Invalid block setting")
+        block = 100000 * level
+        if seen >= block:
+            return 0
+        model += ((group["bytes"] - 1) // block) * common
+    return max(0, (group["files"] * total + files - 1) // files - model)
 
 
 def growth_saving(group, trial, codec, level=None):
@@ -457,7 +512,11 @@ def project(basis, codec, dialect, trials=None, *, level=None):
             seen = trial["input_bytes"]
             exposure += (size - seen) * max(0, seen - trial["encoded_payload_bytes"]) // seen
         if trial and "framed_bytes" in trial:
-            framed += (files * trial["framed_bytes"] + trial["files"] - 1) // trial["files"]
+            saving = member_saving(group, trial, codec, level)
+            startup += saving
+            framed += (files * trial["framed_bytes"] + trial["files"] - 1) // trial[
+                "files"
+            ] - saving
             continue
         if not size or codec in ("none", "zip-store", "7z-copy"):
             payload += size

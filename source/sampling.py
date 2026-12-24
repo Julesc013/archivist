@@ -267,7 +267,12 @@ def _inputs(
         else _whole_windows(store, package, max_bytes, progress, optional=planned)
     )
     basis, windows = complete or composition.selection(
-        store, plan_id, package_id, max_bytes, progress
+        store,
+        plan_id,
+        package_id,
+        max_bytes,
+        progress,
+        linked=selected[0] in composition.LINKED,
     )
     require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
     return (
@@ -443,10 +448,14 @@ def _framed(band, block):
     """Reproduce PAX repetition and padding when entire small files fit the review."""
     if len(block) > 4096 * len(band["lengths"]) or band["paths"] > 256 * 1024 or band["partial"]:
         return None
+    return _pax(band["nodes"], block)
+
+
+def _pax(nodes, block):
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as archive:
         stream = io.BytesIO(block)
-        for name, node in band["nodes"]:
+        for name, node in nodes:
             header = tar_info(
                 name, node["mode"] if node["mode"] is not None else 0o644, node["mtime_ns"], "pax"
             )
@@ -589,6 +598,32 @@ def _period(block, regions):
     return tile if index == len(block) else None
 
 
+def _member_frames(band, block, group):
+    """Test a recurring header or footer only on whole equal-sized records."""
+    files = len(band["lengths"])
+    width = band["lengths"][0]
+    if (
+        band["partial"]
+        or not composition.record_sample(group, files, width)
+        or len(set(band["lengths"])) > 1
+        or band["paths"] > 32768
+    ):
+        return None
+    edge = width // 4
+    if not any(
+        all(
+            block[i + pos : i + pos + edge] == block[pos : pos + edge]
+            for i in range(width, len(block), width)
+        )
+        for pos in (0, width - edge)
+    ):
+        return None
+    half = files // 2
+    prefix = _pax(band["nodes"][:half], block[: half * width])
+    full = _pax(band["nodes"], block)
+    return (prefix, full) if len(prefix) + len(full) <= 1048576 else None
+
+
 def _experiment(data, bands, basis, codec, level, exe, version, progress, dialect):
     results = {}
     offset = 0
@@ -605,7 +640,7 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
         part = _measure(block, codec, level, exe, version, progress, lengths)
         # Test either a matching pattern or two independently encoded halves.
         # Bound diagnostic work to one extra MiB per recipe. No rereads
-        # and no inferred history across independent files or distinct bands.
+        # and no inferred history across independent streams or distinct bands.
         group = basis["groups"][name]
         if (
             codec in composition.GROWTH_CODECS
@@ -653,6 +688,18 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
             if band["framed"]:
                 frame = _measure(band["framed"], codec, level, exe, version, progress)
                 part["framed_bytes"] = frame["output_bytes"]
+            elif len(bands) == 1 and codec in composition.LINKED:
+                if "member_frames" not in band:
+                    band["member_frames"] = _member_frames(band, block, group)
+                pair = band["member_frames"]
+                if pair and (codec != "bzip2" or len(pair[1]) < 100000 * level):
+                    started = time.perf_counter()
+                    for field, raw in zip(("prefix_bytes", "framed_bytes"), pair):
+                        progress.check()
+                        part[field] = _measure(raw, codec, level, exe, version, progress)[
+                            "output_bytes"
+                        ]
+                    part["diagnostic_seconds"] = time.perf_counter() - started
         results[name] = part
         offset = end
     require(offset == len(data), "SAMPLE_ROUNDTRIP", "Incomplete sample coverage")
@@ -724,6 +771,7 @@ def _projection_record(report):
         "mean_path_bytes",
         "framed_bytes",
         "half_payload_bytes",
+        "prefix_bytes",
         "period_bytes",
         "repeat_costs",
     )

@@ -53,6 +53,26 @@ class Distribution(unittest.TestCase):
             with self.assertRaises(Problem):
                 composition.growth_saving(group, {**trial, **change}, "xz")
 
+    def test_member_startup_applies_only_to_linked_equal_sized_records(self):
+        from archivist.util import Problem
+
+        group = dict(files=16, bytes=16 * 8192)
+        trial = dict(files=4, input_bytes=32768, framed_bytes=12000, prefix_bytes=10000)
+        self.assertEqual(composition.member_saving(group, trial, "xz", 3), 24000)
+        self.assertEqual(composition.member_saving(group, trial, "bzip2", 1), 16000)
+        for prefix in (6000, 12000):
+            item = dict(trial, prefix_bytes=prefix)
+            self.assertEqual(composition.member_saving(group, item, "gzip", 5), 0)
+        for codec, change in [
+            ("7z-lzma2", {}),
+            ("zip-deflate", {}),
+            ("xz", {"files": 0}),
+            ("xz", {"input_bytes": 32767}),
+            ("xz", {"prefix_bytes": -1}),
+        ]:
+            with self.assertRaises(Problem):
+                composition.member_saving(group, dict(trial, **change), codec, 3)
+
     def test_period_requires_all_original_offsets_and_respects_the_diagnostic_budget(self):
         import hashlib
         from archivist import sampling
@@ -402,6 +422,59 @@ class PlanAdvice(Fixture):
                         store, package, "disk", "zip-store", Progress()
                     )
                     self.assertEqual(estimate["forecast_encoded_bytes"], len(raw.getvalue()))
+
+    def test_reviewed_whole_records_share_only_tar_history_and_replay_offline(self):
+        import hashlib
+
+        common = hashlib.shake_256(b"common").digest(6824)
+        for i in range(36):
+            tail = hashlib.shake_256(str(i).encode()).digest(1368)
+            self.file(f"sheet-{i:03}.bin", common + tail)
+        snapshot = self.scan()["snapshot_id"]
+        for codec in ("gzip", "xz", "zip-deflate", "7z-lzma2"):
+            with self.subTest(codec=codec):
+                plan = self.plan(snapshot, codec=codec)
+                args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=65536, planned=True)
+                review = self.app.call("preflight_sample", args)
+                report = approved_call(self.app, "sample", args)
+                self.assertEqual(review["read_bytes"], report["sample_bytes"])
+                self.assertEqual(report["sample_bytes"], args["max_bytes"])
+                item = report["results"][0]
+                band = next(iter(item["bands"].values()))
+                if codec in ("zip-deflate", "7z-lzma2"):
+                    self.assertEqual(report["sampled_files"], 16)
+                    self.assertNotIn("prefix_bytes", band)
+                    continue
+                self.assertEqual(len(report["positions"]), 8)
+                self.assertTrue(
+                    all(s["offset"] == 0 and s["bytes"] == 8192 for s in report["positions"])
+                )
+                self.assertIn("prefix_bytes", band)
+                self.assertGreater(item["shared_history_adjustment_bytes"], 0)
+                unplugged = self.source.rename(self.base / "unplugged")
+                advice = self.estimate(plan)
+                self.assertEqual(advice["basis"], "SAMPLED")
+                self.assertEqual(advice["forecast_encoded_bytes"], item["forecast_encoded_bytes"])
+                self.assertFalse(advice["capacity_guarantee"])
+                unplugged.rename(self.source)
+                self.build(plan, output=str(self.base / codec))
+                actual = self.estimate(plan)["forecast_encoded_bytes"]
+                self.assertLess(
+                    abs(item["forecast_encoded_bytes"] - actual),
+                    abs(item["linear_forecast_bytes"] - actual),
+                )
+
+    def test_record_selection_preserves_near_complete_order_and_rejects_different_edges(self):
+        for i in range(16):
+            self.file(f"f-{i}.dat", bytes([i]) * 8192)
+        plan = self.plan(codec="gzip")
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True)
+        partial = approved_call(self.app, "sample", dict(args, max_bytes=65536))
+        band = next(iter(partial["results"][0]["bands"].values()))
+        self.assertNotIn("prefix_bytes", band)
+        almost = approved_call(self.app, "sample", dict(args, max_bytes=16 * 8192 - 1))
+        self.assertEqual(almost["sampled_files"], 16)
+        self.assertEqual(almost["results"][0]["projection_method"], "sampled_tar")
 
     def test_periodic_models_keep_original_evidence_and_improve_over_the_straight_ratio(self):
         import hashlib

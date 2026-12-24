@@ -381,9 +381,18 @@ straight ratio and the scenario where unread data gives no further savings.
 Neither figure is a guaranteed limit.
 
 At most one single-file group per recipe qualifies. Its partial sample must
-span 32 KiB through 1 MiB and compress below 75% of the input length. Extra
-codec work covers at most 1 MiB per recipe, has a separate diagnostic time
-and requires no further source reads. It never transfers a dictionary between
-files. See the
+span 32 KiB through 1 MiB and compress below 75% of the input length.
+
+For a compressed TAR of equal-sized records in one class, the same budget
+can cover fewer files in full. This applies above 4 KiB through 24 KiB per
+record when at least four fit. Near-complete coverage keeps the ordered
+stream calculation. If all selected records have the same first or last
+quarter, the PAX trial measures two lengths of the framed stream. Growth
+between them estimates the cost of adding more members. ZIP and non-solid
+7z always start a new stream per member. Alternating templates, changed
+headers and unrepresentative selections can make a short sample worse.
+
+The extra diagnostic encodes at most 1 MiB per recipe, reports separate
+timing and requires no further source reads. See the
 [paired measurements](../validation/3.0-beta.1-conversion.md#compression-forecast-checks)
 for how a switch to different content can still defeat a short sample.
