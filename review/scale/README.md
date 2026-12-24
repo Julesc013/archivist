@@ -296,6 +296,35 @@ Run `python review/scale/child_lookup.py` from a checkout with a private writabl
 Both use disposable generated trees. The reduced projections measure specific indexes and
 cannot be opened as Archivist workspaces. Allow at least 5 GB free and 210,000 free inodes.
 
+## Exercise ZIP and 7z header limits
+
+Run `PYTHONPATH="$PWD:$PWD/tests" python review/scale/container_headers.py`
+on Linux with a disposable temporary directory and support for long paths.
+The driver places 5,200 small files under eight long directory components.
+It plans from disconnected inventory, compares each split with an independent
+calculation at the real 8 MiB reader limit, reconnects the source to build,
+then disconnects both source and workspace. The bundled `RESTORE.py` runs in
+an isolated interpreter for each format. Every recovered path and file is checked.
+
+## Compare partial archive forecasts
+
+From the same checkout run each of the four suites. Use working Zstandard,
+gzip, bzip2 and LZMA providers. The command writes one JSON record per
+verified build. It generates data in disposable temporary directories.
+
+```sh
+for suite in pilot fresh holdout independent
+do
+    PYTHONPATH="$PWD:$PWD/tests" python review/scale/forecast_regions.py "$suite" > "$suite.jsonl" || exit 1
+done
+```
+
+Each suite has nine spatial layouts and six codecs. Compare the built size
+with both projections on the same bytes. The reference selects six regions.
+The current implementation selects its own offsets. The hard placement
+allowance must remain unchanged. The first three suites are regression
+controls. The fourth was set aside before evaluating the unequal spacing.
+
 ## Conversion and workspace limits
 
 From the repository root on Linux, run with assertions enabled. To check
