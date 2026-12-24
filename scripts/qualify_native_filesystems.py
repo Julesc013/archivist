@@ -57,9 +57,11 @@ WINDOWS_CELLS = ("ntfs", "exfat", "fat32")
 # Public fixture credential protects no private data; never a user password.
 FIXTURE_PASSPHRASE = "Archivist-owned-native-fixture-24"
 # APFS encryption/background mount services can keep an owned image busy after
-# all application handles close. Retry only ordinary eject, for a bounded 30 s
-# total backoff; never force an unmount or terminate another process.
+# all application handles close. The encrypted case has outlasted 30 s and
+# ejected during cleanup. Allow 60 s total backoff for this case only. Always
+# recheck ownership, and never force an unmount or terminate another process.
 DETACH_ATTEMPTS = 9
+ENCRYPTED_DETACH_ATTEMPTS = 15
 CREATE_BUSY_DELAYS = (1, 2, 4)
 
 
@@ -319,15 +321,15 @@ class AppleImage:
         ]
         if entities:
             require(bool(roots), "FIXTURE_DEVICE", "Cannot identify the owned image's whole device")
-            self.guard(roots[0])
-            for attempt in range(DETACH_ATTEMPTS):
+            attempts = ENCRYPTED_DETACH_ATTEMPTS if self.encrypted else DETACH_ATTEMPTS
+            for attempt in range(attempts):
                 self.guard(roots[0])
                 result = command(["hdiutil", "detach", roots[0]], timeout=30, allow_failure=True)
                 self.row.setdefault("detach_attempts", []).append(result.record())
                 if result.returncode == 0:
                     break
                 require(
-                    result.returncode == 16 and attempt + 1 < DETACH_ATTEMPTS,
+                    result.returncode == 16 and attempt + 1 < attempts,
                     "FIXTURE_UNMOUNT",
                     "Owned image could not complete a clean detach",
                     evidence=result.record(),

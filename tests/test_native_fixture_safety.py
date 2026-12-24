@@ -192,6 +192,39 @@ class NativeFixtureSafetyTests(Fixture):
         self.assertEqual(attempted, [["hdiutil", "detach", "/dev/disk9"]] * 7)
         self.assertLessEqual(sum(call.args[0] for call in delay.call_args_list), 30)
 
+    def test_apple_encrypted_retry_stays_bounded_and_rechecks_after_thirty_seconds(self):
+        image = native.AppleImage(self.base, "apfs-case-encrypted", {})
+        result = SimpleNamespace(returncode=16, record=lambda: {"returncode": 16})
+        for changed in (False, True):
+            with self.subTest(changed=changed), mock.patch.object(
+                native, "command", return_value=result
+            ) as command, mock.patch.object(native.time, "sleep") as delay:
+
+                def attached():
+                    other = changed and command.call_count == native.DETACH_ATTEMPTS
+                    return [{"dev-entry": "/dev/disk8" if other else "/dev/disk9"}]
+
+                with mock.patch.object(
+                    image, "associated", side_effect=attached
+                ), self.assertRaises(Problem) as caught:
+                    image.detach()
+                self.assertEqual(
+                    caught.exception.code, "FIXTURE_DEVICE" if changed else "FIXTURE_UNMOUNT"
+                )
+                self.assertEqual(
+                    sum(c.args[0] for c in delay.call_args_list), 35 if changed else 60
+                )
+                self.assertEqual(
+                    command.call_count,
+                    native.DETACH_ATTEMPTS if changed else native.ENCRYPTED_DETACH_ATTEMPTS,
+                )
+                self.assertTrue(
+                    all(
+                        c.args[0] == ["hdiutil", "detach", "/dev/disk9"]
+                        for c in command.call_args_list
+                    )
+                )
+
     def test_apple_permanently_busy_detach_remains_a_failed_gate(self):
         image = native.AppleImage(self.base, "apfs", {})
         result = SimpleNamespace(returncode=16, record=lambda: {"returncode": 16})
