@@ -132,9 +132,15 @@ For a gap of at most 64 bytes and at most 1% of a file, the reader takes
 a single prefix. Other samples covering at least 90% keep the beginning,
 middle and end. They use three regions below 224 KiB of approved bytes
 per file, or seven regions for larger reads so no individual gap holds
-more than one sixth of the missed bytes, rounded up. Lower coverage
-can use six regions. The review never approves more than the stated read
-budget. Unusual data in the gaps, repeated records and changes in
+more than one sixth of the missed bytes, rounded up.
+
+For coverage from 25% up to but excluding 90%, a file with at least 16 MiB
+of approved reads uses 18 regions. Offsets vary across the file to reduce
+the chance of hitting the same part of a repeating record. When coverage
+falls below half, the first and last 4 KiB are included. Smaller budgets
+and sparser partial reads use up to six regions. The extra seeks can cost
+time on rotating disks. The approved byte count stays the same.
+Unusual data in the gaps, repeated records and changes in
 compression history can still produce large relative errors.
 
 Other partial samples use the size and type populations. ZIP and non-solid

@@ -156,6 +156,32 @@ class Distribution(unittest.TestCase):
                 for (start, n), (next_start, _) in zip(offsets, offsets[1:]):
                     self.assertLessEqual(start + n, next_start)
 
+    def test_large_partial_reads_keep_edges_budget_and_order_at_all_cutovers(self):
+        minimum = 16 * 1024**2
+        self.assertEqual(len(composition._regions(2 * minimum, minimum - 1)), 6)
+        for count in (minimum, minimum + 1, 23000003, 32 << 20, 64 << 20):
+            for size, probes in (
+                (count * 4 + 1, 6),
+                (count * 4, 18),
+                (count * 2 + 1, 18),
+                (count * 2, 18),
+                (count * 2 - 1, 18),
+                (count * 10 // 9 + 1, 18),
+                (count * 10 // 9, 7),
+            ):
+                with self.subTest(count=count, size=size):
+                    spans = composition._regions(size, count)
+                    self.assertEqual(spans, composition._regions(size, count))
+                    self.assertEqual(len(spans), probes)
+                    self.assertEqual(spans[0][0], 0)
+                    self.assertEqual(sum(n for _, n in spans), count)
+                    self.assertEqual(sum(spans[-1]), size)
+                    end = 0
+                    for offset, length in spans:
+                        self.assertGreaterEqual(offset, end)
+                        self.assertGreaterEqual(length, 4096)
+                        end = offset + length
+
     def test_dense_windows_keep_the_tail_even_for_small_members(self):
         self.assertEqual(composition._regions(1000, 990), [(0, 990)])
         self.assertEqual(sum(composition._regions(1000, 989)[-1]), 1000)

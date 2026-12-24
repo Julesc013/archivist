@@ -198,6 +198,39 @@ def _shares(weights, limits, budget, minimum=1):
     return shares
 
 
+# Bit-reversed order interleaves offsets in adjacent strata. The same
+# displacement in every stratum can repeatedly hit (or miss) a record.
+_OFFSETS = (0, 16, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15)
+
+
+def _spread_regions(size, count):
+    """Place 18 disjoint windows without spending another byte of the budget."""
+    gap = size - count
+    regions = []
+    if 2 * count >= size:
+        # Spread 17 equal gaps through the sampled bytes. Keep each gap
+        # inside the middle half of its stratum to bound the shortest run.
+        parts = len(_OFFSETS)
+        pos = 0
+        for i, rank in enumerate(_OFFSETS):
+            split = count * (4 * parts * i + parts + 2 * rank + 1) // (4 * parts * parts)
+            end = split + gap * i // parts
+            regions.append((pos, end - pos))
+            pos = split + gap * (i + 1) // parts
+        return regions + [(pos, size - pos)]
+
+    # Smaller fractions keep 4 KiB edge probes. Place 16 equal runs in
+    # the gaps between them. Cumulative divisions preserve every byte.
+    edge = 4096
+    inside = count - 2 * edge
+    parts = len(_OFFSETS) - 1
+    for i, rank in enumerate(v for v in _OFFSETS if v < parts):
+        start = inside * i // parts
+        skip = gap * (4 * parts * i + parts + 2 * rank + 1) // (4 * parts * parts)
+        regions.append((edge + start + skip, inside * (i + 1) // parts - start))
+    return [(0, edge), *regions, (size - edge, edge)]
+
+
 def _regions(size, count):
     # Joining a few bytes removed from the middle can disrupt a repeating
     # stream. Only drop a suffix when both the absolute and relative gaps
@@ -216,6 +249,8 @@ def _regions(size, count):
             regions.append((start + gap * i // 6, length))
         return regions
     if count >= 24576 and not stream_coverage(count, size):
+        if count >= 16 * 1024**2 and 4 * count >= size:
+            return _spread_regions(size, count)
         # Long blank headers/trailers and a repeated midpoint can hide the
         # entire payload. Cap the two probes and spread the rest over quarters.
         regions = [(0, 4096)]
