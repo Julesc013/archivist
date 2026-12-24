@@ -1,0 +1,176 @@
+"""Linux. Reopen the same offline plan with and without the replay cache after a forced exit."""
+
+import argparse
+import hashlib
+import json
+import os
+from multiprocessing import get_context
+from pathlib import Path
+import resource
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+import time
+from unittest.mock import patch
+
+from approval_helpers import approved_arguments, reviewed_app
+from archivist import __commit__, __version__, membership, ram_recovery
+from archivist.jobs import Journal
+from archivist.progress import Progress
+from archivist.util import canonical, hash_file
+
+EDITS = 64
+
+
+def submit(app, action, **args):
+    return Journal(app.workspace).run_session(
+        app, action, approved_arguments(app, action, args), Progress()
+    )
+
+
+def groups(app, value):
+    result = {}
+    with app.trials.access_plan(value["plan_ref"], Progress()) as (store, plan):
+        for (key,) in store.db.execute(
+            "SELECT id FROM packages WHERE plan_id=? AND kind='data' ORDER BY id", (plan["id"],)
+        ):
+            with membership.identities(store, plan["id"], key) as rows:
+                result[key] = [row["id"] for row in rows]
+    return result
+
+
+def check(app, value, expected):
+    actual = groups(app, value)
+    assert actual == expected and value["plan"]["counts"]["exact_once"]
+    return dict(
+        assignment=hashlib.sha256(canonical(actual)).hexdigest(),
+        fingerprint=value["plan"]["fingerprint"],
+        groups={key: len(rows) for key, rows in actual.items()},
+    )
+
+
+def edit(root, count):
+    source = root / "Source"
+    folder = source / "scattered"
+    folder.mkdir(parents=True)
+    for i in range(count):
+        (folder / f"entry-{i:06}.txt").write_bytes(f"{i:08}\n".encode())
+    app = reviewed_app(root / "Control")
+    first = submit(
+        app,
+        "export",
+        root=str(source),
+        retain=True,
+        output=str(root / "Start.ap2"),
+        policy=dict(minimum=0, target=200_000_000, maximum=800_000_000, codec="none"),
+    )
+    source.rename(root / "Detached")
+    ((initial, ids),) = groups(app, first).items()
+    assert ids == sorted(set(ids)) and len(ids) == count
+    current = first
+    other = None
+    for n in range(EDITS):
+        current = submit(
+            app,
+            "revise",
+            plan_id=current["plan_ref"],
+            move=dict(node_ids=ids[2 * n :: 2 * EDITS], target=other),
+        )
+        assert current["checkpoint"]["changes"] == n + 1
+        if n == 0:
+            (other,) = set(groups(app, current)) - {initial}
+    expected = {initial: ids[1::2], other: ids[::2]}
+    result = check(app, current, expected)
+    (root / "expected.json").write_bytes(
+        canonical(
+            dict(
+                job=current["checkpoint"]["job"],
+                expected=expected,
+                result=result,
+                original=first["export"]["sha256"],
+            )
+        )
+    )
+    os._exit(71)
+
+
+def reopen(root, mode):
+    state = json.loads((root / "expected.json").read_bytes())
+    assert not (root / "Source").exists()
+    job = state["job"] if mode != "saved" else json.loads((root / "new.json").read_bytes())["job"]
+    before = time.monotonic()
+    app = reviewed_app(root / "Control")
+    observed = []
+    seal = ram_recovery._ReplayFiles.seal
+
+    def observe(cache, expected):
+        seal(cache, expected)
+        observed.append(cache.ready)
+
+    with patch.object(ram_recovery._ReplayFiles, "seal", observe), patch.object(
+        ram_recovery, "FRAME_ENTRIES", 0 if mode == "stream" else ram_recovery.FRAME_ENTRIES
+    ):
+        value = app.call("ram_plan", dict(retain=True, recover_job=job))
+    seconds = time.monotonic() - before
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    assert value["checkpoint"]["changes"] == (0 if mode == "saved" else EDITS)
+    assert value["proposals"] == EDITS + 1
+    proof = check(app, value, state["expected"])
+    assert proof == state["result"] and hash_file(root / "Start.ap2") == state["original"]
+    if mode == "automatic":
+        result = submit(app, "export", project=value["project"], output=str(root / "Latest.ap2"))
+        (root / "new.json").write_bytes(canonical(dict(job=result["checkpoint"]["job"])))
+    else:
+        assert not observed
+    app.trials.close()
+    print(
+        json.dumps(
+            dict(mode=mode, cached=any(observed), seconds=seconds, peak_rss_kib=peak, **proof)
+        ),
+        flush=True,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--files", type=int, default=4096)
+    n = parser.parse_args().files
+    if (
+        not __debug__
+        or not 128 <= n <= 262144
+        or n % 128
+        or not hasattr(sqlite3.Connection, "deserialize")
+    ):
+        parser.error(
+            "Use assertions, SQLite deserialize and a multiple of 128 files from 128 to 262144"
+        )
+    print(
+        json.dumps(
+            dict(
+                commit=__commit__,
+                version=__version__,
+                files=n,
+                changes=EDITS,
+                python=sys.version.split()[0],
+                sqlite=sqlite3.sqlite_version,
+            )
+        ),
+        flush=True,
+    )
+    with TemporaryDirectory() as temp:
+        root = Path(temp)
+        os.environ["ARCHIVIST_CONFIG_HOME"] = str(root / "config")
+        for action, arg, expected in [
+            (edit, n, 71),
+            (reopen, "automatic", 0),
+            (reopen, "stream", 0),
+            (reopen, "saved", 0),
+        ]:
+            child = get_context("spawn").Process(target=action, args=(root, arg))
+            child.start()
+            child.join()
+            assert child.exitcode == expected, (arg, child.exitcode)
+
+
+if __name__ == "__main__":
+    main()

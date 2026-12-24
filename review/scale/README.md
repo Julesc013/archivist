@@ -372,3 +372,23 @@ source path offline, saves twice and reopens both local receipts in separate
 processes. It checks every eligible file once, package order, fingerprints
 and the restored database size. Peak RSS is cumulative within each process.
 Linux write counts include journal activity. They cannot measure device wear.
+
+## Compare offline replay and a fresh save
+
+On Linux, use Python with SQLite deserialization. Start at 4,096 files
+and repeat with 65,536 and 131,072 to measure the effect of the cache.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -B review/scale/replay_edits.py --files 4096
+```
+
+The driver owns a new temporary directory. It writes a short file at every
+path, saves a checked AP2 project and takes the source offline. Each of 64
+edits moves another stripe of files into the second group. The writer exits
+abruptly. Three fresh processes recover the final plan with automatic
+caching, the same base with caching disabled, and a new save with zero edits.
+Compare elapsed seconds and Linux peak RSS in KiB. The cache flag records
+actual use. The program checks every ordered file ID against an expanded
+assignment and verifies both group identities, the plan fingerprint and
+the original project digest. Allow at least 1 GiB and 140,000 inodes for
+the 131,072-file case on a 4 KiB filesystem. It can take many minutes.
