@@ -713,7 +713,12 @@ class Conversion(Fixture):
                 else:
                     self.assertEqual(argv[-2], "--intent-json")
                     data = argv[-1]
-                self.assertEqual(json.loads(data)["arguments"]["from_archive"], expected)
+                arguments = json.loads(data)["arguments"]
+                self.assertEqual(arguments["from_archive"], expected)
+                self.assertEqual(
+                    arguments.get("conversion_scratch"),
+                    operation["arguments"].get("conversion_scratch"),
+                )
 
     def test_multilocation_replay_job_freeze_and_repeated_cli_input(self):
         from archivist import jobs
@@ -799,7 +804,9 @@ class Conversion(Fixture):
 
         self.seed()
         self.source.rename(self.base / "offline")
+        self.args = dict(self.moved(self.ids["Copy"]), conversion_scratch=2 * 1024**2)
         operation = self.app.describe_operation("build", self.args)
+        self.assertEqual(operation["arguments"]["conversion_scratch"], 2 * 1024**2)
         self.assert_replay_input(operation, str(self.parent))
         escaped = str(self.base / "Média 東京")
         self.assert_replay_input(
@@ -816,11 +823,13 @@ class Conversion(Fixture):
                 str(self.workspace),
                 "--json",
                 "build",
-                self.child["id"],
+                self.args["plan_id"],
                 "--output",
                 str(self.output),
                 "--from-archive",
                 str(self.parent),
+                "--conversion-scratch",
+                "2MiB",
                 "--yes",
             ],
             cwd=self.base,

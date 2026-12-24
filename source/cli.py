@@ -672,7 +672,14 @@ def parser():
         action="append",
         default=argparse.SUPPRESS,
         metavar="DIRECTORY",
-        help="Regroup or re-encode from an accepted set. Repeat for partial sets from the same inventory, in priority order. Use disjoint file groups across plans. Up to four interleaved readers. Sequential packages reuse readers. No original file content reads.",
+        help="Regroup or re-encode from an accepted set. Repeat for partial sets from the same inventory, in priority order. Use disjoint file groups across plans. Four simultaneous archive decoders. Use --conversion-scratch for wider merges or repeated splits. No original file content reads.",
+    )
+    s.add_argument(
+        "--conversion-scratch",
+        type=bytes_value,
+        default=argparse.SUPPRESS,
+        metavar="SIZE",
+        help="Allow this much uncompressed data in the workspace for archive inputs, for example 8GiB. Off by default. A forced exit can leave the temporary file.",
     )
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--package", dest="packages", action="append")

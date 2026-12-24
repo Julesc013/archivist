@@ -128,16 +128,34 @@ percentage. Both sides use the ordinary file profile.
 For a split, move or merge, revalidate the previous plan against its sealed
 fingerprint and bind each selected output to the contributing package IDs
 in the approval. Maintain the same inventory and source namespaces. Preserve
-directory packages. The approved read budget counts two logical passes per
+directory packages. The default read budget counts two logical payload passes per
 input and output pair. The parent identity stays constant on resume even
-when the next selection differs. One output can read up to four input
-packages concurrently. Each can hold a dictionary, archive index or decoder
-process. Schedule each contributing package from its first through last
+when the next selection differs. Up to four payload decoders may operate at
+once. Each can hold a dictionary, archive index or decoder process. Schedule each contributing package from its first through last
 parent ordinal. Reuse the earliest finishing reader only for a strictly later
 start. This allows sequential merges with more than four inputs. Include peak
 reader count in the preflight. Merge inventory positions in ascending order with a bounded heap.
 Check every skipped payload and drain all streams before publishing a package.
 Refuse missing coverage, overlapping input positions or unexpected members.
+
+A positive `conversion_scratch` byte limit permits up to 64 simultaneous
+manifest iterators while retaining four payload decoders. First cache the
+cheapest remaining whole reader sequences required by each merge. Then consider
+repeated inputs by descending saved archive bytes. The deterministic choice can
+exceed the global minimum. Preflight binds the limit, selected inputs, workspace
+identity, reserve, logical byte totals and read budgets. Check staging and
+scratch together when both report the same device. This is an admission check,
+not a reservation. Metadata, decoder buffers and filesystem overhead are separate.
+
+Decode each chosen package at most once per build attempt. Check every member,
+including unused bytes, against the accepted manifest on that pass. Write only
+file contents into one private workspace file, storing offsets per package in RAM.
+Recheck the receipt and manifest for each output. Bound reads to the corresponding
+extent, check selected payload hashes in the writer and retain independent output
+readback. Drain the final member and trailer before accepting input. Scratch
+paths and bytes convey no recovery authority. Never reuse a scratch file from an
+earlier operation, even after a crash. Preserve ordinary receipt and catalogue
+formats. Cleanup errors prevent a successful build result.
 
 Repeated inputs bind ordered, distinct roots for accepted builds of a single
 parent plan and fingerprint. All must pass the same namespace and ordinary

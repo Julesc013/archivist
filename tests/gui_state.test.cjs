@@ -1479,6 +1479,32 @@ async function check(name, fn) {
         assert.equal(posted(h, 'build').length, 0); await submit(h);
         assert.equal(posted(h, 'build')[0].args.from_archive, '/old');
     });
+    await check('Decoded temporary space is opt-in and must match review before submission', async () => {
+        for (const valid of [true, false]) {
+            const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+            h.respondWork((action, args) => action === 'preflight_build' ? { approval: 'scratch', output: args.output,
+                conversion_reads: { maximum_simultaneous_inputs: 4, maximum_passes_per_input: 2, distinct_input_packages: 6,
+                    input_payload_bytes_upper: 19200, scratch: { path: '/workspace', limit_bytes: valid ? 2097152 : 4194304,
+                        bytes: 1572864, inputs: ['P1'], archive_read_bytes_saved: 1024, read_bytes_upper: 1572864 } },
+                conversion: { path: '/old', parent: { catalogue_sha256: 'a'.repeat(64) }, original_payload_passes: 0 }
+            } : { state: 'COMPLETE' });
+            h.api.buildDialog(); input(h, 'Staging output directory').value = '/new';
+            const source = input(h, 'Re-encode from archive (optional)'), scratch = input(h, 'Temporary space limit (MiB)');
+            assert.equal(scratch.value, '0'); source.value = '/old'; source.listeners.input[0]();
+            scratch.value = '2'; source.value = ''; source.listeners.input[0](); assert.equal(scratch.value, '0');
+            source.value = '/old'; source.listeners.input[0](); scratch.value = '2';
+            await submit(h);
+            assert.equal(posted(h, 'preflight_build')[0].args.conversion_scratch, 2097152);
+            assert.equal(posted(h, 'build').length, 0);
+            if (!valid) {
+                assert.match(h.node('dialog-error').textContent, /Temporary space review/);
+                continue;
+            }
+            assert.match(h.node('dialog-body').textContent, /Temporary decoded data/);
+            assert.match(h.node('dialog-body').textContent, /forced exit/);
+            await submit(h); assert.equal(posted(h, 'build')[0].args.conversion_scratch, 2097152);
+        }
+    });
     await check('Build combines two selected input locations and reviews the assigned readers in order', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
         h.respondWork((action, args) => action === 'preflight_build' ? { approval: 'multi', output: args.output,

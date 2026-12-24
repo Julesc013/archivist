@@ -192,7 +192,7 @@ _arguments(
 )
 _arguments(
     "build",
-    "plan_id output packages accept_exclusions preservation parity_percent selection from_archive",
+    "plan_id output packages accept_exclusions preservation parity_percent selection from_archive conversion_scratch",
     "plan_id output",
     accept_exclusions=False,
 )
@@ -880,7 +880,7 @@ BOOL_FIELDS = frozenset(
     "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch recoveries whole planned".split()
 )
 INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
-    "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget".split()
+    "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget conversion_scratch".split()
 )
 LIST_FIELDS = frozenset(
     "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()

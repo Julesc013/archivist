@@ -239,11 +239,29 @@ A foreign archive or a new scan cannot replace this input.
 Check how many input packages the review expects to open at once. For example,
 twelve folders packaged in separate, consecutive runs can merge with one reader.
 Interleaved files keep readers open between the first and last file in each
-input. If more than four must stay open, merge smaller groups first, verify
-the intermediate set and use it for the next revision. Keep the previous sets intact.
+input. By default Archivist runs up to four decoders and leaves the decoded
+cache off. You can merge smaller groups first or allow temporary storage.
 
-Review the catalogue digest, read estimate and output allowance. Each output
-checks and decodes every contributing input in full. Moving one file from A
+For a wider merge or to read an input archive fewer times during a split,
+set **Temporary space limit (MiB)** after choosing the input archive.
+The CLI accepts a byte count or a size with units.
+
+```sh
+python3 archivist.py --workspace ./control build REVISED_PLAN_ID \
+  --from-archive ./old-set --output ./new-set --conversion-scratch 8GiB
+```
+
+The example allows up to 8 GiB of **uncompressed file contents** in the control
+workspace. Review the location, required bytes, temporary reads and estimated
+archive reads avoided. Large savings on a slow archive drive can mean *more*
+total I/O on the computer. Set zero to disable caching. The limit applies only
+to this attempt. Reconfirm it on resume. The service removes the file on normal
+completion, cancellation or a handled error. A hard stop or failed cleanup may
+leave an `archivist-conversion-*` file. Protect the workspace accordingly.
+A retry never reads that file. Keep previous archive sets intact.
+
+Review the catalogue digest, read estimate and output allowance. With no cache,
+each output checks and decodes every contributing input in full. Moving one file from A
 to B can cost four passes over A and two over B when both outputs are rebuilt.
 Splitting A into ten outputs can cost twenty passes. The estimate includes
 requested packages that might later pass reuse checks. It counts payloads
@@ -251,7 +269,8 @@ and excludes metadata, retries and device overhead. It is a logical estimate
 of reads, independent of the space reservation.
 
 The writer checks metadata and file hashes, including the unread remainder
-of an input after the last selected member. It creates no extracted copy.
+of an input after the last selected member. Cached inputs receive a full check
+on first decode. The writer rechecks each selected file against its manifest.
 Original payload reads are zero. The new set receives independent readback.
 Keep the parent available until completion. Continue a partial build with the
 same parent and options. The new sealed set can then be restored independently.

@@ -1969,8 +1969,21 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         });
         if (expected > 1) target.append(el('p', 'The first location with matching evidence supplies each package. Keep all listed locations attached. A missing or conflicting input stops the build.', 'review-note'));
         target.append(el('p', reads.distinct_input_packages + (reads.distinct_input_packages === 1 ? ' input package' : ' input packages') + ' · up to ' + reads.maximum_simultaneous_inputs + ' open at once · up to ' + byteLabel(reads.input_payload_bytes_upper) + ' of payload reads · up to ' + reads.maximum_passes_per_input + ' passes per input'),
-            el('p', 'Each output checks and decodes its inputs. No original file contents are read. Keep the inputs attached until the new set is verified.', 'review-note'));
-        if (reads.maximum_passes_per_input > 2) target.append(el('p', 'Splitting a package repeats both passes for each output that uses it, including files left out of that output.', 'review-note'));
+            el('p', 'Archive inputs are checked and decoded. No original file contents are read. Keep the inputs attached until the new set is verified.', 'review-note'));
+        const scratch = reads.scratch;
+        if (args.conversion_scratch || scratch) {
+            if (!scratch || !args.conversion_scratch || scratch.limit_bytes !== args.conversion_scratch ||
+                !scratch.path || !Array.isArray(scratch.inputs) || !Number.isSafeInteger(scratch.bytes) ||
+                scratch.bytes < 0 || scratch.bytes > scratch.limit_bytes || !byteAmount(scratch.archive_read_bytes_saved) ||
+                !byteAmount(scratch.read_bytes_upper)) throw new Error('Temporary space review is missing or inconsistent. Review the build again.');
+            if (scratch.inputs.length) {
+                target.append(el('h4', 'Temporary decoded data · ' + size(scratch.bytes)),
+                    el('p', operationVisible(scratch.path), 'path'),
+                    el('p', 'Limit ' + size(scratch.limit_bytes) + ' · Temporary reads up to ' + byteLabel(scratch.read_bytes_upper) + ' · Archive reads reduced by ' + byteLabel(scratch.archive_read_bytes_saved)),
+                    el('p', 'Uncompressed data is removed when the operation finishes. A forced exit can leave this file in your workspace.', 'review-note'));
+            } else target.append(el('p', 'No decoded data needs temporary storage within this limit.'));
+        }
+        if (reads.maximum_passes_per_input > 2) target.append(el('p', 'Splitting a package without temporary storage repeats both passes for each output that uses it, including omitted files.', 'review-note'));
     }
     if (action === 'compare_source') {
         if (r.format !== 'ArchivistSourceComparison/1' || r.write_targets.length || !Array.isArray(r.sources) || !r.sources.length || !r.catalogue_sha256) throw new Error('The comparison review is incomplete. No original files were read.');
@@ -3222,6 +3235,7 @@ function buildDialog(options = {}) {
         preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
         inputPaths = Array.isArray(options.from_archive) ? options.from_archive : [options.from_archive || ''],
         archiveInput = directoryField('Re-encode from archive (optional)', inputPaths[0], 'text', 'Leave blank to read original files. To combine partial sets, choose verified sets from the same scan in preferred order. Groups from different plans must cover distinct files. Use a separate output and retain the highest PAR2 percentage. Ordinary files only.'),
+        scratch = field('Temporary space limit (MiB)', '0', 'number', 'Optional for wide merges and repeated splits. Zero keeps decoded files off disk. A forced exit may leave uncompressed data in this workspace.'),
         moreInputs = el('div'), additional = [], addInput = button('Add input location', () => { taskInputsChanged(); addArchive('').input.focus(); }),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),
@@ -3252,6 +3266,18 @@ function buildDialog(options = {}) {
         return Promise.resolve();
     }
     scope.input.addEventListener('change', safe(showScope));
+    scratch.input.min = '0'; scratch.input.step = '1';
+    function showScratch() {
+        scratch.label.hidden = !archiveInput.input.value.trim();
+        if (scratch.label.hidden) scratch.input.value = '0';
+    }
+    archiveInput.input.addEventListener('input', showScratch);
+    showScratch();
+    function buildKey() {
+        return JSON.stringify([scope.input.value, output.input.value, archiveInput.input.value,
+            additional.map(f => f.input.value), scratch.input.value, preservation.input.value, parity.input.value, accept.input.checked,
+            (sourceChecks || []).filter(item => item[1].input.checked).map(item => item[0])]);
+    }
     let nextLocation = 2;
     function addArchive(value) {
         const number = nextLocation++, field = directoryField('Input archive ' + number, value);
@@ -3272,11 +3298,16 @@ function buildDialog(options = {}) {
             if (new Set(paths).size !== paths.length) throw new Error('Choose separate input locations.');
             args.from_archive = paths;
         } else if (paths[0].trim()) args.from_archive = paths[0];
+        if (args.from_archive && scratch.input.value) {
+            const limit = Number(scratch.input.value);
+            if (!Number.isSafeInteger(limit) || limit < 0 || !Number.isSafeInteger(limit * 1048576)) throw new Error('Enter a whole temporary space limit in MiB or use zero to disable it.');
+            if (limit) args.conversion_scratch = limit * 1048576;
+        }
         return args;
     }
     const resumeNote = options.build_id ? el('p', `Continue ${options.build_id}. Settings came from the owned build marker; ${Array.isArray(options.completed_package_ids) ? options.completed_package_ids.length : 0} committed packages are recorded. This has not reverified their payload bytes. Choose a scope and request a fresh review.`, 'review-note') : el('p', `Plan: ${planId}`, 'muted');
     const estimate = resourcePanel('Estimate for the full plan', () => ({ plan_id: planId }));
-    taskPage('Build archive set', [resumeNote, output.label, archiveInput.label, moreInputs, addInput, estimate, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
+    taskPage('Build archive set', [resumeNote, output.label, archiveInput.label, moreInputs, addInput, scratch.label, estimate, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         const percent = Number(parity.input.value);
         if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
@@ -3290,12 +3321,11 @@ function buildDialog(options = {}) {
             if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
             const snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]);
             if (!snapshots.length) throw new Error('Select at least one source observation, or explicitly choose all sources.');
-            const choiceKey = () => JSON.stringify([scope.input.value, output.input.value, archiveInput.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
-            const chosenKey = choiceKey();
-            args.selection = await sourcePackageSelection(planId, snapshots, () => current() && choiceKey() === chosenKey);
+            const key = buildKey();
+            args.selection = await sourcePackageSelection(planId, snapshots, () => current() && buildKey() === key);
         } else if (scope.input.value === 'all') {
-            const key = JSON.stringify([scope.input.value, output.input.value, archiveInput.input.value, preservation.input.value, parity.input.value, accept.input.checked]);
-            args.selection = await frozenPackageSelection(planId, {}, () => current() && key === JSON.stringify([scope.input.value, output.input.value, archiveInput.input.value, preservation.input.value, parity.input.value, accept.input.checked]));
+            const key = buildKey();
+            args.selection = await frozenPackageSelection(planId, {}, () => current() && key === buildKey());
         } else throw new Error('Choose a supported build scope.');
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         return reviewAndRun('build', args, async () => { view('archive'); await archiveView(); });
