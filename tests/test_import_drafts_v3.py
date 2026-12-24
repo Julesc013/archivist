@@ -22,6 +22,84 @@ class WorkspaceDraftTests(TestCase):
     def pending(self):
         return list(self.base.glob(".copy.partial-*"))
 
+    def test_cancelled_export_reclaims_only_this_attempt_even_in_final_hash(self):
+        old = self.base / ".copy.partial-earlier"
+        old.write_bytes(b"unrelated")
+        with Store.in_memory(8 * 1024**2) as store:
+            for phase in (
+                "Compress evidence",
+                "Check compressed project",
+                "Hash compressed project",
+            ):
+                progress = Progress()
+                progress.control_poll = lambda: "CANCEL" if progress.name == phase else None
+                with self.subTest(phase=phase), self.assertRaises(Problem) as stopped:
+                    evidence.export_workspace(store, self.target, progress, control_root=self.base)
+                self.assertEqual(stopped.exception.code, "CANCELLED")
+                self.assertFalse(self.target.exists())
+                self.assertEqual(self.pending(), [old])
+            self.assertEqual(old.read_bytes(), b"unrelated")
+            self.assertTrue(
+                evidence.export_workspace(store, self.target, Progress(), control_root=self.base)[
+                    "readback"
+                ]
+            )
+
+    def test_export_checks_transfer_ceiling_before_snapshot_and_delayed_flush_before_publish(self):
+        with Store.in_memory(8 * 1024**2) as store:
+            with mock.patch.object(evidence, "MAX_DATABASE", 1), mock.patch.object(
+                evidence, "_snapshot", side_effect=AssertionError
+            ), mock.patch.object(evidence, "_try_image", side_effect=AssertionError):
+                with self.assertRaises(Problem) as refused:
+                    evidence.export_workspace(
+                        store, self.target, Progress(), control_root=self.base
+                    )
+                self.assertEqual(refused.exception.code, "BUNDLE_SIZE")
+            with mock.patch.object(evidence.os, "fsync", side_effect=OSError("delayed failure")):
+                with self.assertRaisesRegex(OSError, "delayed failure"):
+                    evidence.export_workspace(
+                        store, self.target, Progress(), control_root=self.base
+                    )
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.pending(), [])
+
+    @skipIf(os.name == "nt", "Windows locks an open file against rename")
+    def test_replaced_and_linked_exports_are_never_published_or_reclaimed(self):
+        for kind in ("replaced", "linked"):
+            draft = self.base / kind
+            other = self.base / (kind + ".other")
+            with self.subTest(kind=kind), self.assertRaises(Problem) as refused:
+                with evidence._export_draft(draft) as stream:
+                    stream.write(b"original")
+                    if kind == "replaced":
+                        draft.rename(other)
+                        draft.write_bytes(b"other")
+                    else:
+                        os.link(draft, other)
+            self.assertEqual(refused.exception.code, "EXPORT_CHANGED")
+            self.assertEqual(other.read_bytes(), b"original")
+            self.assertEqual(draft.read_bytes(), b"other" if kind == "replaced" else b"original")
+
+    def test_uncertain_export_and_cleanup_failures_preserve_the_primary_outcome(self):
+        with mock.patch.object(Path, "unlink", side_effect=OSError("secondary")):
+            with self.assertRaisesRegex(OSError, "primary"):
+                with evidence._export_draft(self.base / "failed"):
+                    raise OSError("primary")
+        self.assertTrue((self.base / "failed").exists())
+
+        def after(source, target):
+            source.rename(target)
+            raise OSError("lost acknowledgement")
+
+        with Store.in_memory(8 * 1024**2) as store, mock.patch.object(
+            evidence, "publish_new", after
+        ):
+            with self.assertRaisesRegex(OSError, "lost acknowledgement"):
+                evidence.export_workspace(store, self.target, Progress(), control_root=self.base)
+        with evidence.zipfile.ZipFile(self.target) as archive:
+            self.assertEqual(evidence.project_header(archive)["format"], "AP2Workspace/10")
+        self.assertEqual(self.pending(), [])
+
     def test_no_space_or_cancel_after_backup_leaves_no_expanded_copy(self):
         with Store.in_memory(8 * 1024**2) as store:
             with mock.patch.object(evidence.shutil, "disk_usage") as usage:

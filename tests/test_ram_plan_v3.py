@@ -189,6 +189,7 @@ class RamPlanTests(Fixture):
         with mock.patch.object(evidence.zipfile.ZipFile, "read", return_value=b"corrupt"):
             self.assert_approved_problem("EXPORT_READBACK", "export", args)
         self.assertFalse(output.exists())
+        self.assertEqual(list(self.base.glob(".output.ap2.partial-*")), [])
 
     def test_retained_replan_and_both_exports_work_offline_and_discard_stales_approvals(self):
         from concurrent.futures import ThreadPoolExecutor

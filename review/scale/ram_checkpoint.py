@@ -71,15 +71,14 @@ def limited_save(base):
             raise AssertionError("a compressed write must have exceeded the file ceiling")
     assert not output.exists() and not app.call("ram_current")["saved"]
     assert not app.call("ram_current", {"recoveries": True})["recoveries"]
-    (partial,) = base.glob(".Limited.ap2.partial-*")
-    saved_partial = hash_file(partial)
+    assert not list(base.glob(".Limited.ap2.partial-*"))
     source.rename(base / "Unavailable")
     retry = approved_arguments(
         app, "export", dict(project=project, output=str(base / "Retry.ap2"))
     )
     with patch.object(inventory, "scan_filesystem", side_effect=AssertionError):
         saved = journal.run_session(app, "export", retry, Progress())
-    assert hash_file(partial) == saved_partial and not output.exists()
+    assert not list(base.glob(".Limited.ap2.partial-*")) and not output.exists()
     app.trials.close()
     restored = app.call("ram_plan", dict(retain=True, recover_job=saved["checkpoint"]["job"]))
     assert restored["plan"]["counts"]["files"] == 1000
@@ -89,8 +88,8 @@ def limited_save(base):
                 commit=__commit__,
                 method="RLIMIT_FSIZE",
                 limit=4096,
-                partial_bytes=partial.stat().st_size,
-                partial_unchanged=True,
+                partial_bytes=0,
+                private_draft_removed=True,
                 retry_bytes=saved["bytes"],
                 recovered_files=1000,
                 status="PASS",

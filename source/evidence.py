@@ -203,14 +203,25 @@ def _snapshot(db, dbpath, progress):
             pass
 
 
+def _check_export_size(length):
+    require(
+        0 < length <= MAX_DATABASE,
+        "BUNDLE_SIZE",
+        "The project database exceeds the 16 GiB transfer limit",
+        database_bytes=length,
+        maximum=MAX_DATABASE,
+    )
+
+
 @contextmanager
 def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
+    length = (
+        store.db.execute("PRAGMA page_size").fetchone()[0]
+        * store.db.execute("PRAGMA page_count").fetchone()[0]
+    )
+    _check_export_size(length)
     if store.root is None and callable(getattr(store.db, "serialize", None)):
-        length = (
-            store.db.execute("PRAGMA page_size").fetchone()[0]
-            * store.db.execute("PRAGMA page_count").fetchone()[0]
-        )
         if memory_only or length <= AUTO_RAM_IMAGE_BYTES:
             progress.check()
             image = _try_image(store.db)
@@ -241,6 +252,7 @@ def _export_image(store, progress, memory_only=False):
         _snapshot(store.db, dbpath, progress)
         with dbpath.open("rb") as source:
             before = os.fstat(source.fileno())
+            _check_export_size(before.st_size)
             yield before.st_size, iter(lambda: source.read(1024**2), b""), "scratch"
             after = os.fstat(source.fileno())
             require(
@@ -252,7 +264,7 @@ def _export_image(store, progress, memory_only=False):
             )
 
 
-def _compress_image(store, temp, progress, memory_only):
+def _compress_image(store, stream, progress, memory_only):
     # Keep the final memoryview and all scratch handles local to this pass.
     # Write the descriptor last so the database is read and hashed just once.
     with _export_image(store, progress, memory_only) as (length, chunks, storage):
@@ -260,7 +272,7 @@ def _compress_image(store, temp, progress, memory_only):
         h = hashlib.sha256()
         written = 0
         with zipfile.ZipFile(
-            temp, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True
+            stream, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True
         ) as z:
             with z.open("workspace.sqlite", "w", force_zip64=True) as out:
                 for block in chunks:
@@ -286,26 +298,51 @@ def _compress_image(store, temp, progress, memory_only):
         return metadata, storage
 
 
-def export_workspace(store, output, progress, *, control_root=None, memory_only=False):
-    source_media.require_transfer_supported(store.root if control_root is None else control_root)
-    output = no_links(Path(output), missing_ok=True)
-    require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
-    for src in store.rows("SELECT root FROM sources"):
-        require(
-            disjoint(Path(src["root"]), output),
-            "EXPORT_SOURCE",
-            "Evidence export must not be written inside any recorded source, including an offline source",
-        )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    progress.phase("Export evidence", None, "pages")
-    temp = output.with_name("." + output.name + ".partial-" + uid("export"))
-    metadata, image_storage = _compress_image(store, temp, progress, memory_only)
+@contextmanager
+def _export_draft(temp):
+    """Exclusively create this attempt's output. Never sweep by name."""
+    stream = temp.open("x+b")
+    try:
+        created = os.fstat(stream.fileno())
+
+        def owned():
+            item = no_links(temp).lstat()
+            return (
+                created.st_ino
+                and stat.S_ISREG(item.st_mode)
+                and item.st_nlink == 1
+                and os.path.samestat(item, created)
+            )
+
+        try:
+            yield stream
+            stream.close()  # required before publishing on Windows
+            require(owned(), "EXPORT_CHANGED", "The temporary project changed before publication")
+        except BaseException as error:
+            if isinstance(error, Problem) and error.code == "EXPORT_CHANGED":
+                raise
+            # On uncertainty retain the file. A cleanup failure must not hide
+            # the original I/O, readback or cancellation error.
+            with suppress(Exception):
+                if owned():
+                    stream.close()
+                    if owned():
+                        temp.unlink()
+                        fsync_dir(temp.parent)
+            raise
+    finally:
+        with suppress(Exception):
+            stream.close()
+
+
+def _check_export(stream, metadata, progress):
+    stream.flush()
+    os.fsync(stream.fileno())
+    written = os.fstat(stream.fileno())
     length, digest = metadata["bytes"], metadata["sha256"]
-    with temp.open("r+b") as stream:
-        os.fsync(stream.fileno())
     progress.phase("Check compressed project", length, "bytes")
     actual = hashlib.sha256()
-    with zipfile.ZipFile(temp) as archive:
+    with zipfile.ZipFile(stream) as archive:
         require(
             sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"]
             and archive.read("FORMAT.json") == canonical(metadata) + b"\n"
@@ -321,18 +358,61 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     require(
         actual.hexdigest() == digest, "EXPORT_READBACK", "Saved project differs from the database"
     )
+    # Compute the transfer receipt while the same file is open and a stop
+    # can still prevent publication, including on a slow destination.
+    progress.phase("Hash compressed project", written.st_size, "bytes")
+    stream.seek(0)
+    project = hashlib.sha256()
+    while block := stream.read(1024**2):
+        progress.check()
+        project.update(block)
+        progress.advance(len(block))
     progress.check()
-    require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
+    current = os.fstat(stream.fileno())
+    require(
+        stream.tell() == written.st_size == current.st_size
+        and written.st_mtime_ns == current.st_mtime_ns
+        and written.st_ctime_ns == current.st_ctime_ns,
+        "EXPORT_CHANGED",
+        "The compressed project changed during verification",
+    )
+    return written, project.hexdigest()
+
+
+def export_workspace(store, output, progress, *, control_root=None, memory_only=False):
+    source_media.require_transfer_supported(store.root if control_root is None else control_root)
+    output = no_links(Path(output), missing_ok=True)
+    require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
+    for src in store.rows("SELECT root FROM sources"):
+        require(
+            disjoint(Path(src["root"]), output),
+            "EXPORT_SOURCE",
+            "Evidence export must not be written inside any recorded source, including an offline source",
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    progress.phase("Export evidence", None, "pages")
+    temp = output.with_name("." + output.name + ".partial-" + uid("export"))
+    with _export_draft(temp) as stream:
+        metadata, image_storage = _compress_image(store, stream, progress, memory_only)
+        checked, project_hash = _check_export(stream, metadata, progress)
+        require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
+    # Leave an ambiguous rename outcome intact for review.
     publish_new(temp, output)
     fsync_dir(output.parent)
+    saved = no_links(output).lstat()
+    require(
+        os.path.samestat(checked, saved) and saved.st_size == checked.st_size,
+        "EXPORT_CHANGED",
+        "Published project differs from the checked file",
+    )
     return {
         "path": str(output),
-        "bytes": output.stat().st_size,
-        "sha256": hash_file(output),
+        "bytes": saved.st_size,
+        "sha256": project_hash,
         "readback": True,
         "database_image": image_storage,
-        "database_bytes": length,
-        "database_sha256": digest,
+        "database_bytes": metadata["bytes"],
+        "database_sha256": metadata["sha256"],
         "format": PROJECT_FORMAT,
         "contains_payload": False,
     }
