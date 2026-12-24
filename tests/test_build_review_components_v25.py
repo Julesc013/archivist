@@ -1,5 +1,6 @@
 from unittest import mock
-from archivist import artifacts
+from archivist import artifacts, native_storage
+from archivist.util import Problem
 from archivist.progress import Progress
 from archivist.store import Store
 from test_core import Fixture
@@ -35,3 +36,38 @@ class BuildReviewComponentTests(Fixture):
             ]
             self.assertIn("staging_location", changed)
             self.assertIn("storage_binding", changed)
+
+    def test_pool_visibility_change_revokes_build_approval_in_both_directions(self):
+        self.file("file.dat", b"control")
+        plan = self.plan(codec="none")
+        output = self.base / "new"
+        observed = {
+            "id": "apfs:00000000-0000-0000-0000-000000000000",
+            "basis": "simulated",
+            "available_bytes": None,
+            "shared": True,
+            "constraints": {},
+            "state": "OBSERVED",
+            "issues": [],
+        }
+        missing = dict(observed, id=None, state="UNKNOWN", issues=["unavailable"])
+        with Store(self.workspace) as store:
+            args = (store, plan["id"], str(output), Progress())
+            with mock.patch.object(native_storage, "allocation_pool", return_value=observed):
+                first = artifacts.preflight_build(*args)
+            with mock.patch.object(native_storage, "allocation_pool", return_value=missing):
+                second = artifacts.preflight_build(*args)
+            before, after = first["approval_components"], second["approval_components"]
+            changed = [key for key in before if before[key] != after[key]]
+            self.assertEqual(changed, ["storage_binding"])
+            for previous, current, pool in ((first, second, missing), (second, first, observed)):
+                with self.subTest(state=pool["state"]):
+                    with mock.patch.object(native_storage, "allocation_pool", return_value=pool):
+                        with self.assertRaises(Problem) as error:
+                            artifacts.build(*args, previous["approval"])
+                    self.assertEqual(error.exception.code, "APPROVAL")
+                    self.assertEqual(
+                        error.exception.detail["current_approval_components"],
+                        current["approval_components"],
+                    )
+                    self.assertFalse(output.exists())

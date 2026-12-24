@@ -156,8 +156,18 @@ class CollectionRestoreTests(Fixture):
                 row["id"] for row in packages if row["snapshot_id"] == snapshot["snapshot_id"]
             ]
             args = {"plan_id": plan["id"], "output": str(output), "packages": chosen}
-            args["approval"] = self.app.call("preflight_build", args)["approval"]
-            self.app.call("build", args)
+            review = self.app.call("preflight_build", args)
+            args["approval"] = review["approval"]
+            try:
+                self.app.call("build", args)
+            except Problem as error:
+                if error.code != "APPROVAL" or "current_approval_components" not in error.detail:
+                    raise
+                prior = review["approval_components"]
+                current = error.detail["current_approval_components"]
+                keys = prior.keys() | current.keys()
+                changed = sorted(key for key in keys if prior.get(key) != current.get(key))
+                self.fail(f"Set {number} build approval changed during setup in {changed}")
             self.sets.append(output)
         self.output = self.base / "restored"
         self.plan_record = plan
