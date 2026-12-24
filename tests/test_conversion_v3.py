@@ -193,8 +193,9 @@ class Conversion(Fixture):
         self.restore_without_parent(recovery.validate_kit(self.output)["index"])
 
     def test_limit_admits_six_interleaved_groups_with_four_decoders(self):
-        self.files = {"group-%d/resident" % i: bytes([i]) * 11 for i in range(6)}
-        self.files.update({"group-0/move-%d" % i: bytes([i]) * 9 for i in range(1, 6)})
+        self.files = {
+            "group-%d/member-%d" % (i, j): bytes([i, j]) * 7 for i in range(6) for j in range(6)
+        }
         for name, contents in self.files.items():
             self.file(name, contents)
         (self.source / "Empty").mkdir()
@@ -204,18 +205,23 @@ class Conversion(Fixture):
             for p in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
             if p["kind"] == "data"
         }
+        # Directory enumeration order varies by host. Pick the group that
+        # finishes first, keep its last file, and give one earlier file to
+        # every other group. All six intervals include that last ordinal.
+        positions = {name: [] for name in ids}
         with Store(self.workspace) as store:
-            moved = {
-                r["name"]: r["id"]
-                for r in store.rows("SELECT id,name FROM nodes WHERE name LIKE 'move-%'")
-            }
-        for i in range(1, 6):
+            for row in store.rows("SELECT * FROM nodes WHERE kind='file' ORDER BY id"):
+                positions[store.observed_path(row).split("/")[0]].append(row["id"])
+        self.assertEqual(len(positions), 6)
+        first = min(positions, key=lambda name: positions[name][-1])
+        others = sorted(set(ids) - {first})
+        for node, target in zip(positions[first][:-1], others):
             plan = approved_call(
                 self.app,
                 "revise",
                 dict(
                     plan_id=plan["id"],
-                    move={"node_ids": [moved["move-%d" % i]], "target": ids["group-%d" % i]},
+                    move={"node_ids": [node], "target": ids[target]},
                 ),
             )
         self.parent = Path(self.build(plan)["path"])
@@ -232,7 +238,8 @@ class Conversion(Fixture):
         review = self.app.call("preflight_build", args)
         reads = review["conversion_reads"]
         self.assertEqual(reads["maximum_simultaneous_inputs"], 4)
-        self.assertGreater(reads["scratch"]["maximum_open_manifests"], 4)
+        self.assertEqual(reads["scratch"]["maximum_open_manifests"], 6)
+        self.assertEqual(len(reads["scratch"]["inputs"]), 2)
         self.assertEqual(reads["scratch"]["bytes"], args["conversion_scratch"])
         self.assert_problem(
             "APPROVAL", "build", dict(args, conversion_scratch=4096, approval=review["approval"])
