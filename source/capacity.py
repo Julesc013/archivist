@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from . import recovery
+from . import recovery, seven
 from .util import no_links, require
 
 COPY_SET_ALLOWANCE_BYTES = 4 * 1024 * 1024
@@ -140,6 +140,27 @@ def require_readable_count(count):
         members=count,
         maximum=recovery.MAX_MEMBERS,
     )
+
+
+def container_limits(codec):
+    """Starting header cost and reader ceiling before any member is included."""
+    if codec in recovery.SEVEN_METHODS:
+        return 128, recovery.MAX_SEVEN_HEADER
+    return 0, recovery.MAX_ZIP_CENTRAL
+
+
+def container_entry(codec, name, length):
+    """Return reader header and conservative artifact increments for one full name."""
+    if codec in recovery.SEVEN_METHODS:
+        header = seven.header_cost(name)
+        # Independent LZMA2 termination and allowance for incompressible chunks.
+        extra = 64 + length // 100 if codec == "7z-lzma2" else 0
+        return header, length + header + extra
+    # Central directory, name and maximum ZIP64 extra. Allow two copies of
+    # the name, both headers and worst-case Deflate expansion in the artifact.
+    width = len(name.encode("utf-8"))
+    extra = 64 + length // 100 if codec == "zip-deflate" else 0
+    return 46 + width + 28, length + 2 * width + 192 + extra
 
 
 def codec_allowance(package, tar_bytes):

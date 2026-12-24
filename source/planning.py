@@ -8,7 +8,7 @@ import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import composition, compression, group_edits, membership
-from . import capacity, media_profiles, packing, recovery, seven
+from . import capacity, media_profiles, packing, recovery
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
 from .util import canonical, digest, now, require, root_identity, uid
@@ -632,7 +632,66 @@ class Planner:
             member_count += 1
             cost += entry_cost
 
+    def _fit_containers(self):
+        """Split a new automatic proposal only, before ownership pages are packed."""
+        prefixes = {
+            r["snapshot_id"]: r["namespace"] + "/"
+            for r in self.s.db.execute(
+                "SELECT snapshot_id,namespace FROM plan_sources WHERE plan_id=?", (self.id,)
+            )
+        }
+        # New package IDs increase monotonically. Only visit the original
+        # groups, even when new IDs appear in a later page of the same query.
+        original = self.seq
+        limit = self.policy.preferred_limit()
+        for group in _package_pages(self.s, self.id):
+            if group["kind"] != "data" or int(group["id"][1:]) > original:
+                continue
+            pid = group["id"]
+            codec = group["codec"]
+            prefix = prefixes[group["snapshot_id"]]
+            base, ceiling = capacity.container_limits(codec)
+            header, budget = base, PACKAGE_OVERHEAD
+            boundaries = []
+            with membership.container_rows(self.s, self.id, pid) as rows:
+                for row in rows:
+                    self.p.check()
+                    name = prefix + self.s.observed_path(row)
+                    entry, cost = capacity.container_entry(codec, name, row["size"])
+                    # An indivisible file still goes through final validation.
+                    # Stop before the overflowing file, never split its bytes.
+                    if budget > PACKAGE_OVERHEAD and (
+                        header + entry > ceiling or budget + cost > limit
+                    ):
+                        reason = (
+                            "CONTAINER_HEADER_LIMIT"
+                            if header + entry > ceiling
+                            else "CONTAINER_SIZE_LIMIT"
+                        )
+                        boundaries.append((row["id"], reason))
+                        header, budget = base, PACKAGE_OVERHEAD
+                    header += entry
+                    budget += cost
+            if not boundaries:
+                continue
+            self.s.db.execute(
+                "UPDATE packages SET reason=? WHERE plan_id=? AND id=?",
+                (boundaries[0][1], self.id, pid),
+            )
+            # Both container formats cap the initial group at 65,536 files.
+            # Allocate in order but detach from the tail so each range moves once.
+            targets = []
+            for boundary, reason in boundaries:
+                self.p.check()
+                new = self.new_package(group["snapshot_id"], "data", group["anchor"], reason, codec)
+                targets.append((new, boundary))
+            for target, boundary in reversed(targets):
+                self.p.check()
+                membership.split(self.s, self.id, pid, target, boundary)
+
     def finish(self, provenance=None, *, commit=True):
+        if self.policy.codec in recovery.CONTAINER_METHODS:
+            self._fit_containers()
         return finalize(self.s, self.id, self.policy, self.p, provenance, commit=commit)
 
 
@@ -703,9 +762,11 @@ def _measure_group(
     prefix_size = len(source["namespace"].encode("utf-8"))
     ph = hashlib.sha256(package["snapshot_id"].encode())
     budget = PACKAGE_OVERHEAD
-    zipped = package["codec"] in recovery.ZIP_METHODS
-    is_seven = package["codec"] in recovery.SEVEN_METHODS
-    central = 128 if is_seven else 0
+    codec = package["codec"]
+    container = codec in recovery.CONTAINER_METHODS
+    if container:
+        central, header_limit = capacity.container_limits(codec)
+        member_limit = recovery.payload_member_limit(codec)
     size = files = dirs = 0
     groups = {}
     frames = store.replay_frames
@@ -759,42 +820,22 @@ def _measure_group(
             ph.update(frame)
             if collect and data:
                 composition.include_key(groups, length, band)
-            if is_seven:
-                overhead = seven.header_cost(source["namespace"] + "/" + path)
-                central += overhead
+            if container:
+                entry, increment = capacity.container_entry(
+                    codec, source["namespace"] + "/" + path, length
+                )
+                central += entry
                 require(
-                    package["kind"] == "data"
-                    and files < recovery.payload_member_limit(package["codec"])
-                    and central <= recovery.MAX_SEVEN_HEADER,
-                    "SEVEN_LIMIT",
-                    "7z member count or header exceeds the independent reader limit. Split the package or select PAX.",
+                    data and files < member_limit and central <= header_limit,
+                    "SEVEN_LIMIT" if codec in recovery.SEVEN_METHODS else "ZIP_LIMIT",
+                    "The package exceeds the independent reader count or header limit. Split it or select PAX.",
                     package=package["id"],
                     header_bytes=central,
+                    maximum_header_bytes=header_limit,
                     files=files + 1,
+                    maximum_files=member_limit,
                 )
-                budget += length + overhead
-                if package["codec"] == "7z-lzma2":
-                    # Independent stream termination and allowance for incompressible chunks.
-                    budget += 64 + length // 100
-            elif zipped:
-                name_bytes = prefix_size + 1 + len(path.encode("utf-8"))
-                # Central header, name and maximum ZIP64 size/offset extra field.
-                central += 46 + name_bytes + 28
-                require(
-                    package["kind"] == "data"
-                    and files < recovery.payload_member_limit(package["codec"])
-                    and central <= recovery.MAX_ZIP_CENTRAL,
-                    "ZIP_LIMIT",
-                    "ZIP payload exceeds the independent reader count or directory budget. Split this package or select PAX.",
-                    package=package["id"],
-                    central_bytes=central,
-                    files=files + 1,
-                )
-                # Allow two copies of the name, local and central headers, ZIP64
-                # fields and worst-case Deflate expansion. Never assume savings.
-                budget += length + 2 * name_bytes + 192
-                if package["codec"] == "zip-deflate":
-                    budget += length // 100 + 64
+                budget += increment
             else:
                 budget += cost if data else tar_cost(0, len(path.encode()) + 80)
             size += length if data else 0

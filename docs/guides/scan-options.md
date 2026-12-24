@@ -470,6 +470,14 @@ branch up to 110 GB and leaves a hard maximum of 150 GB.
 python archivist.py plan SCAN_ID --group-depth 4 --outer-depth 4 --target 100GB --target-slack 10 --maximum 150GB --no-cache-mix
 ```
 
+For new ZIP and 7z plans the planner also checks each complete stored name,
+header space and the selected method's expansion allowance. A provisional
+group may split again in saved file order so the restore tool can read it.
+This extra pass uses inventory metadata only. The original paths stay
+intact. The plan explains whether the split was for header space, member
+count or archive size. One file that exceeds the hard byte ceiling still
+blocks the plan. A manual merge has to pass the reader checks itself.
+
 An empty flexibility field favours intact groups up to the maximum. Zero
 aims for target. Entering a percentage also lets compatible small groups
 from different parents keep filling after they reach the minimum. With

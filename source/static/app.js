@@ -393,6 +393,9 @@ function reasonText(reason) {
         SMALL_POLICY: 'The custom grouping threshold keeps this small archive separate.',
         SMALL_ENCODING: 'No other group uses this encoding. Review compression if you want to combine them.',
         SMALL_NO_CAPACITY: 'No compatible group has enough space for this whole group. Review the maximum or split it manually.',
+        READER_MEMBER_LIMIT: 'Split to keep each archive within the restore tool’s file count limit.',
+        CONTAINER_HEADER_LIMIT: 'Split because the file names and header records would exceed the restore tool’s limit.',
+        CONTAINER_SIZE_LIMIT: 'Split to fit the size allowance for the selected archive format.',
         DIRECT_FILES_TOGETHER: 'Direct files kept together.', LOOSE_FILES_SPLIT_LOCALLY: 'Loose files split within their parent directory to meet the package target.', WHOLE_DIRECTORY: 'A complete directory fits within the package limit.', WHOLE_SIBLINGS_COMBINED: 'Small sibling directories kept whole and grouped together.', DIRECTORY_METADATA: 'Directory structure and metadata recorded separately.', MANUAL_CODEC: 'Encoding changed in a saved revision.', MANUAL_MERGE: 'Packages merged by the operator.', MANUAL_SPLIT: 'Split in saved file order.', MANUAL_MOVE: 'Membership changed by the operator.' })[reason] || String(reason || '').replace(/_/g, ' ').toLowerCase();
 }
 let scanAttempt = null;

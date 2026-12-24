@@ -480,6 +480,11 @@ def ordered(store, plan_id, package_id):
     return _walk(store, plan_id, package_id, "n.*")
 
 
+def container_rows(store, plan_id, package_id):
+    """Only path and size facts are needed to split an unpublished container."""
+    return _walk(store, plan_id, package_id, "n.id,n.parent,n.name,n.kind,n.size")
+
+
 def identities(store, plan_id, package_id):
     return _walk(store, plan_id, package_id, "n.id,n.kind")
 
