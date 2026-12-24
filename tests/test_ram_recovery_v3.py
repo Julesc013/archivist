@@ -303,6 +303,7 @@ class Checkpoints(Fixture):
     @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "needs SQLite deserialize")
     def test_reopen_with_source_offline_and_replay_branched_changes(self):
         first = self.run_job("export", **self.request)
+        original = self.app.call("forecast", {"project": first["project"]})
         second = self.run_job("ram_plan", project=first["project"], policy=dict(group_depth=2))
         third = self.run_job(
             "ram_plan",
@@ -318,6 +319,8 @@ class Checkpoints(Fixture):
             saved = self.recover(first)
             self.assertTrue(saved["saved"])
             self.assertNotEqual(saved["project"], first["project"])
+            self.assertEqual(self.app.call("forecast", {"project": saved["project"]}), original)
+            self.assert_problem("RAM_STALE", "forecast", {"project": first["project"]})
             self.assert_problem("RAM_STALE", "ram_discard", dict(project=first["project"]))
             self.assert_problem(
                 "RAM_ACTIVE", "ram_plan", dict(retain=True, recover_job=first["checkpoint"]["job"])
@@ -331,6 +334,10 @@ class Checkpoints(Fixture):
             self.assertEqual(restored["plan"]["label"], "Use gzip")
             self.assertEqual(restored["plan"]["fingerprint"], third["plan"]["fingerprint"])
             self.assertNotEqual(restored["plan"]["id"], third["plan"]["id"])
+            self.assertIn(
+                "archive_projection_bytes",
+                self.app.call("forecast", {"project": restored["project"]})["compression"],
+            )
             self.assertEqual(self.app.call("scans"), [])
             self.assertEqual(self.app.call("plans"), [])
             self.reopen()

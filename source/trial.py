@@ -442,7 +442,11 @@ class Session:
             inputs = {k: v for k, v in args.items() if k != "project" and v is not None}
             require("plan_id" not in inputs, "FORECAST_INPUT", "Choose one plan")
             with p.sqlite(self.store.db):
-                return forecast.evaluate(self.store, dict(inputs, plan_id=args["project"]), p)
+                # Recovery rotates the public session token, even when opening
+                # the unchanged save. Only the retained plan ID belongs in SQLite.
+                return forecast.evaluate(
+                    self.store, dict(inputs, plan_id=self.latest["plan"]["id"]), p
+                )
 
     def summary(self, args, p):
         with self._locked():
