@@ -18,3 +18,7 @@ chosen repository.
 
 Product naming does not rewrite stored `AP20*/1` identifiers, `.ap20` evidence
 bundles, historic receipts, archive checksums or helpers already on media.
+
+Archivist 3.0 calls editable projects [AP2](plans/3.0/AP2.md) from schema
+10 onwards. Suggest `.ap2` and use `AP2Workspace/10` for schema 10. Keep
+older project files readable and recovery media independent.

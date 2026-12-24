@@ -1,10 +1,12 @@
 # Archivist development queue
 
-**3.0 Beta 1 · 24 December 2026** · [Campaign through RC 1](ROADMAP.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
+**3.0 Beta 1 · 25 December 2026** · [Campaign through RC 1](ROADMAP.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
 Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. Development builds use [3.0.0 alpha with the Git revision](docs/guides/installation.md#identify-a-development-build).
 
 ## What works on dev
+
+- [AP2 project files](docs/plans/3.0/AP2.md) replace AP20 for new saves from schema 10. Check Linux replay, peak space and interruptions first. Repeat on Windows, then macOS. Preserve historical transfer and independent recovery controls.
 
 - [Staging reservations](docs/guides/multiple-staging-disks.md#when-a-smaller-selection-still-does-not-fit) remain charged across partial retries and filesystem aliases. Keep the [interruption and exact-capacity cases](tests/test_staging_v23.py) in qualification. Extend to mixed removable sets and native shared allocation pools.
 - [Recovery, working storage and forecast checks](docs/validation/3.0-alpha-recovery-and-sampling.md) records the 89b1f57e kit results, including both Intel macOS failures. The CLI now selects the shared jobs parser directly and resolves build identity on demand. Recheck cancellation during exclusive SQL under contention. Keep approval drift diagnostics and the [mixed and repeating sample controls](review/scale/README.md#how-much-of-a-mixed-file-is-represented) in subsequent trials.

@@ -2,6 +2,11 @@
 
 ## Trying 3.0 development builds
 
+Archivist 3.0 saves new projects as [AP2](../plans/3.0/AP2.md) (`.ap2`).
+Open an earlier `.ap20` copy with **File → Open project copy** or `import`,
+choose a fresh workspace and save to a new file. Keep the original if you
+need to use the older software. Renaming a project does not convert it.
+
 Use fresh control storage for testing. The development workspace is at
 **schema 10**. Published older versions cannot open it. If a recognised
 older default is offered for review, choose a separate folder to preserve

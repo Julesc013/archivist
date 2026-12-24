@@ -5,11 +5,10 @@
 The V2 product version does not rename stored formats: `AP20Archive/1`,
 `AP20Package/1`, `AP20Workspace/1`, `AP20Replica/1`, and related format 1 identifiers
 remain recognizable. The internal journal identifier
-`ArchivePlannerKitTransaction/1` also remains unchanged. `.ap20` is an
-evidence-transfer suffix, not an archive
-payload format. SQLite retains application ID `0x41503230`. The published
+`ArchivePlannerKitTransaction/1` also remains unchanged. `.ap20` identifies earlier evidence transfers. SQLite retains application ID `0x41503230`. The published
 2.5 candidate uses `user_version=4`. Development workspaces use
-`user_version=10` and `AP20Workspace/10`. See [spec 13](13-workspace-evolution.md)
+`user_version=10` and save editable projects as `AP2Workspace/10` (`.ap2`).
+The [AP2 contract](../plans/3.0/AP2.md) defines the transition and legacy imports. See [spec 13](13-workspace-evolution.md)
 for verified migration, package ownership and import.
 Software versions, archive format identifiers and workspace schemas are distinct.
 Compatibility means accepting valid supported data, not continuing to accept

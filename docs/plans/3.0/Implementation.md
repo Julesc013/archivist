@@ -1,8 +1,8 @@
 # Archivist 3.0 Beta 1 implementation handoff
 
-**24 December 2026 · Implementation in progress on dev**
+**25 December 2026 · Implementation in progress on dev**
 
-Use [schema 10](../../specs/13-workspace-evolution.md) for fresh projects.
+Save [schema 10](../../specs/13-workspace-evolution.md) projects as [AP2](AP2.md) (`.ap2`).
 Check [archive size suggestions](../../guides/scan-options.md#size-a-plan-for-a-cartridge),
 the [read limits](../../guides/review-and-calibration.md) and earlier
 plan replay before making further changes. The [development queue](../../../TODO.md)

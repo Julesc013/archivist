@@ -26,14 +26,19 @@ the retained session.
 Both inputs go through database checks and the same local binding reset
 before publishing. The direct path records `ArchivistWorkspaceCopy/1` in
 `IMPORT.json` with the pre-reset database digest and memory origin. A file
-import retains `AP20Import/1`. Neither receipt changes the SQLite schema
+import records `AP2Import/1` and the original `project_format`. Neither receipt changes the SQLite schema
 or the archive reader. A later workspace switch and source binding require
 their own reviews.
 
 ## Schema 10 on dev
 
 The 3.0 development workspace uses `user_version=10` and exports
-`AP20Workspace/10`. Earlier programs cannot open it. The workspace migration does not rewrite archive payloads.
+`AP2Workspace/10` (`.ap2`). New versions keep the AP2 name with their
+actual schema number. The current reader accepts earlier `AP20Workspace/1`
+through `/10` projects, including the previous schema 10 alpha. Detect the
+format from the descriptor and check it against the SQLite snapshot. Save
+to a new path. Earlier programs cannot open AP2. Migration leaves archive
+payloads intact. See [AP2 project files](../plans/3.0/AP2.md).
 See [the separate archive contracts](03-bundle-format.md) for new builds. An explicitly approved upgrade
 retains a verified backup of the prior schema under `migrations/`. Versions
 1–5 convert both the inventory and ownership. Version 6 already has the

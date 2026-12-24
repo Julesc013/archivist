@@ -24,6 +24,8 @@ Version: python3 archivist.py --version
 The 3.0 dev workspace uses Source, Plan, Stage, Copy and Recover.
 Browse for existing local folders with Tk or enter the path by hand.
 For a new output directory select its parent and check the child name.
+Save project writes a compressed .ap2 copy. Open project copy also accepts
+older .ap20 files. Keep source files and backups separately.
 The initial scan reads metadata. Optional file hashes add a content pass.
 Check the write review before you confirm. Keep staging through readback.
 

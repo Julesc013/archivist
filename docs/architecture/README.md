@@ -142,7 +142,7 @@ than duplicating every SQLite row in a second object hierarchy.
 
 Compression measurements reuse the measurements store; replica verification
 links operation evidence through a normalized indexed relation. Owned filesystem snapshot
-records remain local lifecycle evidence; transferring a `.ap20` database does
+records remain local lifecycle evidence; transferring an AP2 (`.ap2`) snapshot does
 not convey ownership or cleanup authority over an external snapshot container.
 The workspace migration changes working evidence, not existing sealed archive
 bytes. Format-1/2 payload feature requirements and version-1 sequential transport

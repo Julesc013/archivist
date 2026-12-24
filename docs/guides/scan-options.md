@@ -56,7 +56,7 @@ executable membership. To edit a plan later, retain an exact scan.
 | Survey | Working memory and any report you request | Totals and the selected detail. No editable membership. |
 | Disk workspace | Expanded SQLite database and its journal | Scans, plan revisions, settings, measurements, job history and any recorded build or location evidence. |
 | RAM project | A separate in-memory SQLite database | One exact scan and its proposals until discarded or the service ends. Desktop job records live separately in the control workspace. |
-| Editable `.ap20` copy | ZIP with `FORMAT.json` and a checked snapshot named `workspace.sqlite` | All records in the selected database. A RAM save includes its proposals, independent of the disk workspace history. |
+| Editable `.ap2` copy | ZIP with `FORMAT.json` and a checked snapshot named `workspace.sqlite` | All records in the selected database. A RAM save includes its proposals, independent of the disk workspace history. |
 
 Inventory reports do not live inside either database. Lowering report depth
 saves report bytes only. To reduce scan storage, use a survey when you only
@@ -114,7 +114,10 @@ succeeds, **Review imported workspace** offers to close the temporary
 project before you approve the switch. Cancelling the switch leaves the
 new workspace on disk.
 
-Choose **Save project** for a portable compressed copy instead.
+Choose **Save project** for a portable compressed AP2 copy. Keep the suggested
+`.ap2` filename beside the workspace or choose a new path outside it.
+An explicit output path is preserved. The reader also accepts older `.ap20`
+projects and checks their contents regardless of the filename.
 **File → Open project copy** expands that file into a new workspace.
 In either case, reconnect and bind the source before staging.
 Keep the original files until you have built and verified an independent copy.
@@ -127,8 +130,8 @@ use a disk project. Continue on disk before building.
 
 ```sh
 python archivist.py ram-plan /mnt/source --group-depth auto --codec none --no-cache-mix
-python archivist.py --workspace /control ram-plan /mnt/source --output /exports/day.ap20 --ram-budget 512MiB --group-depth 4 --target 100GB --target-slack 10 --maximum 150GB
-python archivist.py --workspace /control import /exports/day.ap20 --output /projects/day
+python archivist.py --workspace /control ram-plan /mnt/source --output /exports/day.ap2 --ram-budget 512MiB --group-depth 4 --target 100GB --target-slack 10 --maximum 150GB
+python archivist.py --workspace /control import /exports/day.ap2 --output /projects/day
 ```
 
 The first command opens no disk workspace. The second creates a new compressed
@@ -158,7 +161,7 @@ sample REF PACKAGE --max-bytes 1MiB
 ram-current
 forecast --ram-project ID
 survey --ram-project ID --depth 16 --output /exports/tree.jsonl.gz
-export /exports/review.ap20 --ram-project ID
+export /exports/review.ap2 --ram-project ID
 ram-discard ID
 ```
 
@@ -221,7 +224,7 @@ in-memory project without removing saved copies or history.
 ### Recover a RAM project
 
 Choose **Save to disk and keep in RAM** or use **Save project** on an
-open proposal. After a successful first save, keep the checked `.ap20`
+open proposal. After a successful first save, keep the checked `.ap2`
 file in its original location and keep the same control workspace.
 If the save fails after planning finishes, the retained project stays in
 RAM. Review the error and any partial output. Use **Save project** with a
@@ -246,7 +249,7 @@ Save and replan in the owning session. Foreground recovery records use
 the workspace job lock and leave unrelated queued work alone.
 
 ```text
-ram-plan /mnt/source --retain --output /exports/day.ap20 --codec none
+ram-plan /mnt/source --retain --output /exports/day.ap2 --codec none
 ram-replan ID --group-depth 4 --target-slack 10
 ```
 
@@ -256,7 +259,7 @@ After restarting the shell with the same workspace, run
 ram-recoveries
 ram-recover JOB --ram-budget 256MiB
 ram-current
-export /exports/revised.ap20 --ram-project ID
+export /exports/revised.ap2 --ram-project ID
 ```
 
 If you see **Local recovery is unconfirmed**, keep the project open.
