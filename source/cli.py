@@ -9,12 +9,10 @@ import shlex
 import sys
 import time
 from pathlib import Path
-from . import __version__
 from . import (
     compression,
     media_profiles,
     operations,
-    planning,
     preservation,
     recovery,
     source_media,
@@ -22,7 +20,6 @@ from . import (
     workspace_access,
 )
 from .progress import ConsoleProgress
-from .trial import temporary_ref
 from .util import Problem, bytes_value, digest, json_read, require, sizes
 
 
@@ -89,6 +86,8 @@ def index_options(parser):
 
 
 def plan_options(s):
+    from . import planning
+
     s.add_argument(
         "--media",
         choices=list(planning.sizing_presets()),
@@ -148,14 +147,45 @@ def detail_depth(value):
     return "all" if value.lower() == "all" else int(value)
 
 
-def parser():
+def _job_commands(sub):
+    s = sub.add_parser("jobs", help="Submit, follow and control persistent local jobs")
+    job_commands = s.add_subparsers(dest="job_command", required=True)
+    command = job_commands.add_parser("list", help="List durable job history")
+    command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--offset", type=int, default=0)
+    for name in ("show", "follow", "cancel", "pause", "resume", "retry", "reconcile"):
+        command = job_commands.add_parser(name)
+        command.add_argument("job_id")
+    command = job_commands.add_parser("events", help="Read a bounded lifecycle event page")
+    command.add_argument("job_id")
+    command.add_argument("--after", type=int, default=0)
+    command.add_argument("--limit", type=int, default=100)
+    command = job_commands.add_parser("submit", help="Persist an operation with frozen arguments")
+    command.add_argument("action")
+    command.add_argument("--arguments", required=True, help="JSON file with operation arguments")
+    command.add_argument("--idempotency-key")
+    command.add_argument("--yes", action="store_true", help="Approve fresh write preflight")
+    command.add_argument("--run", action="store_true", help="Own and drain this workspace queue")
+    command = job_commands.add_parser("run", help="Run the queue with one local coordinator")
+    command.add_argument(
+        "--watch", action="store_true", help="Stay available for newly queued jobs"
+    )
+
+
+def parser(*, jobs_only=False):
     p = argparse.ArgumentParser(
         prog="archivist",
         description="Scan -> plan -> build -> copy -> verify/restore. Offline by default. No source deletion.",
         epilog="Global options --workspace PATH, --yes, --json and --quiet may appear before or after the command. --yes approves the selected control workspace and current operation write targets.",
     )
-    p.add_argument("--version", action="version", version=__version__)
+    if not jobs_only:
+        from . import __version__
+
+        p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command")
+    if jobs_only:
+        _job_commands(sub)
+        return p
     s = sub.add_parser("operations", help="Inspect shared approval, queue and retry contracts")
     s.add_argument("name", nargs="?", help="Optional application operation name")
     s = sub.add_parser(
@@ -1103,28 +1133,7 @@ def parser():
         if name == "build":
             command.add_argument("--accept-exclusions", action="store_true")
             command.add_argument("--yes", action="store_true")
-    s = sub.add_parser("jobs", help="Submit, follow and control persistent local jobs")
-    job_commands = s.add_subparsers(dest="job_command", required=True)
-    command = job_commands.add_parser("list", help="List durable job history")
-    command.add_argument("--limit", type=int, default=100)
-    command.add_argument("--offset", type=int, default=0)
-    for name in ("show", "follow", "cancel", "pause", "resume", "retry", "reconcile"):
-        command = job_commands.add_parser(name)
-        command.add_argument("job_id")
-    command = job_commands.add_parser("events", help="Read a bounded lifecycle event page")
-    command.add_argument("job_id")
-    command.add_argument("--after", type=int, default=0)
-    command.add_argument("--limit", type=int, default=100)
-    command = job_commands.add_parser("submit", help="Persist an operation with frozen arguments")
-    command.add_argument("action")
-    command.add_argument("--arguments", required=True, help="JSON file with operation arguments")
-    command.add_argument("--idempotency-key")
-    command.add_argument("--yes", action="store_true", help="Approve fresh write preflight")
-    command.add_argument("--run", action="store_true", help="Own and drain this workspace queue")
-    command = job_commands.add_parser("run", help="Run the queue with one local coordinator")
-    command.add_argument(
-        "--watch", action="store_true", help="Stay available for newly queued jobs"
-    )
+    _job_commands(sub)
     s = sub.add_parser("gui", help="Start the local browser interface")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--no-browser", action="store_true")
@@ -1706,7 +1715,9 @@ def execute(argv, *, session_app=None):
         help="Write bounded JSONL progress to stderr; final result uses stdout",
     )
     global_args, remaining = global_parser.parse_known_args(argv)
-    p = parser()
+    # After global options, only a literal jobs command can use this subset.
+    # Help and every other command still use the complete parser.
+    p = parser(jobs_only=remaining[:1] == ["jobs"])
     args = vars(p.parse_args(remaining))
     command = args.pop("command")
     if command == "build" and len(args.get("from_archive", ())) == 1:
@@ -1875,8 +1886,8 @@ def execute(argv, *, session_app=None):
         return result
     if (
         command in ("ram-current", "ram-replan", "ram-discard")
-        or temporary_ref(args.get("plan_id"))
-        or temporary_ref(args.get("target_plan_id"))
+        or operations.temporary_ref(args.get("plan_id"))
+        or operations.temporary_ref(args.get("target_plan_id"))
         or "project" in args
         or args.get("retain")
     ):
@@ -1886,6 +1897,8 @@ def execute(argv, *, session_app=None):
             "Use these RAM project options inside the interactive shell",
         )
     if command in ("plan", "ram-plan", "ram-replan"):
+        from . import planning
+
         names = (
             "minimum",
             "target",
@@ -2323,7 +2336,7 @@ def execute(argv, *, session_app=None):
             or (command == "ram_plan" and "project" in args and app.trials.has_checkpoint())
             or (
                 command in ("revise", "revert", "sample")
-                and temporary_ref(args.get("plan_id"))
+                and operations.temporary_ref(args.get("plan_id"))
                 and app.trials.has_checkpoint()
             )
         ):
@@ -2449,6 +2462,8 @@ def _shell_can_close(app):
 
 
 def shell(app, quiet=False):
+    from . import __version__
+
     print(f"Archivist {__version__}  |  {app.workspace}")
     print("scan -> plan -> build -> copy -> verify / restore")
     print("Start: gui (browser interface), scan --help (CLI acquisition), or help (all commands).")

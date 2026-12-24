@@ -16,7 +16,7 @@ from test_core import Fixture, ROOT
 from approval_helpers import approved_arguments, approved_call, reviewed_app
 from archivist.jobs import Coordinator, Journal
 from archivist.progress import Progress
-from archivist.cli import execute
+from archivist.cli import execute, parser
 from archivist.store import Store
 from archivist.util import Problem, digest, no_links
 
@@ -415,6 +415,23 @@ finally:
                 process.kill()
             process.communicate(timeout=5)
 
+    def test_job_arguments_match_the_complete_parser(self):
+        complete = parser()
+        jobs = parser(jobs_only=True)
+        for args in (
+            ["list"],
+            ["list", "--limit", "9", "--offset", "4"],
+            ["events", "id", "--after", "10"],
+            ["submit", "scan", "--arguments", "input.json", "--idempotency-key", "k", "--run"],
+            ["run", "--watch"],
+            *([action, "id"] for action in ("show", "follow", "cancel", "pause", "resume")),
+            ["retry", "id"],
+            ["reconcile", "id"],
+        ):
+            with self.subTest(args=args):
+                argv = ["jobs", *args]
+                self.assertEqual(complete.parse_args(argv), jobs.parse_args(argv))
+
     def test_cli_control_interrupts_exclusive_sql_without_waiting_for_its_transaction(self):
         script = """
 import sys, time, sqlite3
@@ -454,10 +471,20 @@ finally:
             lines = [process.stdout.readline().strip(), process.stdout.readline().strip()]
             self.assertIn("EXCLUSIVE", lines)
             ident = next(line for line in lines if line.startswith("task-"))
-            control_script = (
-                "import sqlite3; sqlite3.sqlite_version_info=(3,40,1); "
-                "from archivist.cli import main; main()"
-            )
+            control_script = """
+import sys, time
+start = time.monotonic()
+import sqlite3
+sqlite3.sqlite_version_info = (3, 40, 1)
+from archivist.cli import main
+loaded = time.monotonic()
+main()
+sent = time.monotonic()
+print(f"imports={loaded-start:.3f}s control={sent-loaded:.3f}s", file=sys.stderr)
+for module in ('_version', 'trial', 'inventory', 'planning'):
+    if 'archivist.' + module in sys.modules:
+        raise AssertionError('Unrelated startup work during cancellation: ' + module)
+"""
             started = time.monotonic()
             control = subprocess.run(
                 [
@@ -480,7 +507,8 @@ finally:
             )
             self.assertEqual(control.returncode, 0, control.stderr)
             self.assertTrue(json.loads(control.stdout)["cancel_requested"])
-            self.assertLess(time.monotonic() - started, 3)
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 3, f"CLI took {elapsed:.3f}s including {control.stderr}")
             _, error = process.communicate(timeout=5)
             self.assertEqual(process.returncode, 0, error)
             with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):

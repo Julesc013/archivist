@@ -10,16 +10,12 @@ import threading
 import sqlite3
 
 from . import evidence, inventory, planning, ram_recovery, survey
+from .operations import PLAN_PREFIX, temporary_ref as temporary_ref
 from .store import Store
 from .survey import DEFAULT_QUEUE, HEAD_BYTES
 from .util import Problem, canonical, disjoint, no_links, require, root_identity, uid
 
 DEFAULT_LIMIT = 256 * 1024**2
-PLAN_PREFIX = "ram:"
-
-
-def temporary_ref(value):
-    return isinstance(value, str) and value.startswith(PLAN_PREFIX)
 
 
 def _label(args):

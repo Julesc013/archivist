@@ -14,6 +14,13 @@ SOURCE_WRITES = ("scan", "bind", "import_efu")
 PLAN_CHANGES = ("plan", "revise", "revert")
 
 
+PLAN_PREFIX = "ram:"
+
+
+def temporary_ref(value):
+    return isinstance(value, str) and value.startswith(PLAN_PREFIX)
+
+
 APPROVALS = {
     name: "preflight_" + name
     for name in (
