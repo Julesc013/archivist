@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+import struct
 import sys
 import zipfile
 import zlib
@@ -32,36 +33,83 @@ _LOCAL = """SELECT rowid AS cursor,id,completed,action,result FROM jobs
 _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
 
 
-# Bound both the retained scalars/tuples and the dictionary entry count.
-# SQLite's private page limit is separate from this temporary process memory.
+# Slots and records share one allowance. Never allocate by a raw database ID.
 FRAME_LIMIT = 32 * 1024**2
-FRAME_ENTRIES = 100_000
+FRAME_ENTRIES = 262_144
+# Private size, TAR cost, mtime, missing-time flag, path and category widths.
+# The rest of each buffer contains the path, category and original digest input.
+_FACT = struct.Struct("<qqq?II")
 
 
 class _ReplayFiles:
     """File facts from the checked base, never package membership or order."""
 
-    def __init__(self, snapshot, limit):
+    def __init__(self, store, snapshot, eligible):
         self.snapshot = snapshot
-        self.remaining = min(FRAME_LIMIT, limit // 8)
-        self.files = {}
+        self.remaining = min(FRAME_LIMIT, store.memory_limit // 8)
+        self.files = None
         self.ready = False
+        self.count = 0
+        first, last = store.db.execute(
+            "SELECT (SELECT min(id) FROM nodes), (SELECT max(id) FROM nodes)"
+        ).fetchone()
+        if first is None:
+            return
+        slots = last - first + 1
+        # Include gaps and directories. Fall back to the ordered SQL stream
+        # for sparse identifiers, small allowances and obviously oversized scans.
+        if (
+            slots > FRAME_ENTRIES
+            or slots * struct.calcsize("P") + eligible * _FACT.size > self.remaining
+        ):
+            return
+        self.first = first
+        try:
+            self.files = [None] * slots
+            self.remaining -= sys.getsizeof(self.files)
+        except MemoryError:
+            self.files = None
 
     def remember(self, node_id, entry):
         if self.files is None:
             return
-        cost = sys.getsizeof(node_id) + sys.getsizeof(entry) + sum(map(sys.getsizeof, entry))
-        if cost > self.remaining or len(self.files) >= FRAME_ENTRIES:
-            # A partial index would need random SQL lookups. Resume streaming instead.
+        i = node_id - self.first
+        if not 0 <= i < len(self.files) or self.files[i] is not None:
             self.files = None
             return
-        self.files[node_id] = entry
-        self.remaining -= cost
+        path, frame, size, cost, mtime, band = entry
+        try:
+            name = path.encode("utf-8")
+            key = band.encode("ascii")
+            fields = _FACT.pack(size, cost, mtime or 0, mtime is None, len(name), len(key))
+            record = fields + name + key + frame
+            self.remaining -= sys.getsizeof(record)
+        except (MemoryError, struct.error):
+            self.files = None
+            return
+        if self.remaining < 0:
+            self.files = None
+            return
+        self.files[i] = record
+        self.count += 1
 
     def seal(self, expected):
-        self.ready = self.files is not None and len(self.files) == expected
+        self.ready = self.files is not None and self.count == expected
         if not self.ready:
             self.files = None
+
+    def get(self, node_id):
+        i = node_id - self.first
+        if not 0 <= i < len(self.files):
+            return None
+        record = self.files[i]
+        if record is None:
+            return None
+        size, cost, mtime, missing, length, width = _FACT.unpack_from(record)
+        stop = _FACT.size + length
+        path = record[_FACT.size : stop].decode("utf-8")
+        band = record[stop : stop + width].decode("ascii")
+        return path, record[stop + width :], size, cost, None if missing else mtime, band
 
 
 @contextmanager
@@ -74,7 +122,7 @@ def replay_frames(store, scan, changes):
     )
     eligible = scan["counts"]["eligible_files"] or 0
     if 0 < eligible <= FRAME_ENTRIES and sum("measurement" not in mark for mark, _ in changes) >= 2:
-        store.replay_frames = _ReplayFiles(scan["snapshot_id"], store.memory_limit)
+        store.replay_frames = _ReplayFiles(store, scan["snapshot_id"], eligible)
     try:
         yield
     finally:

@@ -785,7 +785,7 @@ def _measure_group(
                 "Mixed payload/directory metadata membership",
             )
             if warm:
-                entry = frames.files.get(r["id"])
+                entry = frames.get(r["id"])
                 require(entry is not None, "MEMBERSHIP", "Foreign/excluded member in package")
                 path, frame, length, cost, mtime, band = entry
             else:

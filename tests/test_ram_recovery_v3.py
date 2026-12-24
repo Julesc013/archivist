@@ -18,6 +18,70 @@ from archivist.progress import Progress
 from archivist.util import Problem
 
 
+class ReplayStorage(unittest.TestCase):
+    def frames(self, ids, limit=32 * 1024**2):
+        from contextlib import closing
+        from types import SimpleNamespace
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE nodes(id INTEGER PRIMARY KEY)")
+            db.executemany("INSERT INTO nodes VALUES (?)", [(node,) for node in ids])
+            return ram_recovery._ReplayFiles(
+                SimpleNamespace(db=db, memory_limit=limit * 8), "scan", len(ids)
+            )
+
+    def test_dense_high_ids_round_trip_full_values_and_never_alias_a_gap(self):
+        end = 2**63 - 1
+        ids = (end - 4, end - 3, end - 2, end)
+        cache = self.frames(ids)
+        expected = {}
+        for key, mtime in zip(ids, (None, 0, -(2**63), end)):
+            entry = ('字/🍂/\\".txt', b'["name","digest"]', end, end, mtime, "text/small")
+            cache.remember(key, entry)
+            expected[key] = entry
+        cache.seal(len(ids))
+        self.assertTrue(cache.ready)
+        for key, entry in expected.items():
+            self.assertEqual(cache.get(key), entry)
+        for key in (end - 1, end - 5, end + 1):
+            self.assertIsNone(cache.get(key))
+
+    def test_size_limit_counts_slots_and_records_and_abandons_partial_work(self):
+        ids = (3, 7)
+        entry = ("file", b"payload", 0, 0, None, "text/small")
+        allowance = 65536
+        cache = self.frames(ids, allowance)
+        for i in ids:
+            cache.remember(i, entry)
+        cache.seal(2)
+        self.assertTrue(cache.ready)
+        used = allowance - cache.remaining
+        for limit, ready in ((used, True), (used - 1, False)):
+            cache = self.frames(ids, limit)
+            for i in ids:
+                cache.remember(i, entry)
+            cache.seal(2)
+            self.assertEqual(cache.ready, ready)
+            if not ready:
+                self.assertIsNone(cache.files)
+        for first, second in ((3, 3), (3, 2), (3, 8)):
+            cache = self.frames(ids)
+            for i in (first, second):
+                cache.remember(i, entry)
+            cache.seal(2)
+            self.assertIsNone(cache.files)
+        for keys in ((), (1, 2**63 - 1), (0, ram_recovery.FRAME_ENTRIES)):
+            self.assertIsNone(self.frames(keys).files)
+
+    def test_cache_pressure_falls_back_before_publication(self):
+        cache = self.frames((1, 2))
+        with mock.patch.object(ram_recovery.sys, "getsizeof", side_effect=MemoryError):
+            cache.remember(1, ("file", b"frame", 0, 0, None, "text/small"))
+        cache.seal(2)
+        self.assertFalse(cache.ready)
+        self.assertIsNone(cache.files)
+
+
 class Checkpoints(Fixture):
     def setUp(self):
         super().setUp()
