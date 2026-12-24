@@ -6,6 +6,7 @@ from contextlib import ExitStack, contextmanager, suppress
 import gzip
 from itertools import islice
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -23,6 +24,7 @@ from .planning import Planner, Policy
 from .schema import SCHEMA_VERSION
 from .util import (
     APP_ID,
+    DigestReader,
     Problem,
     canonical,
     disjoint,
@@ -318,7 +320,7 @@ def _export_draft(temp):
         try:
             yield stream
             stream.close()  # required before publishing on Windows
-            require(owned(), "EXPORT_CHANGED", "The temporary project changed before publication")
+            require(owned(), "EXPORT_CHANGED", "The temporary file changed before publication")
         except BaseException as error:
             if isinstance(error, Problem) and error.code == "EXPORT_CHANGED":
                 raise
@@ -372,15 +374,37 @@ def _check_export(stream, metadata, progress):
         project.update(block)
         progress.advance(len(block))
     progress.check()
+    _check_stream(stream, written)
+    return written, project.hexdigest()
+
+
+def _check_stream(stream, written):
     current = os.fstat(stream.fileno())
     require(
         stream.tell() == written.st_size == current.st_size
         and written.st_mtime_ns == current.st_mtime_ns
         and written.st_ctime_ns == current.st_ctime_ns,
         "EXPORT_CHANGED",
-        "The compressed project changed during verification",
+        "The compressed file changed during verification",
     )
-    return written, project.hexdigest()
+
+
+def _publish_export(temp, output, checked, checksum):
+    # Leave an ambiguous rename outcome intact for review.
+    publish_new(temp, output)
+    fsync_dir(output.parent)
+    saved = no_links(output).lstat()
+    require(
+        os.path.samestat(checked, saved) and saved.st_size == checked.st_size,
+        "EXPORT_CHANGED",
+        "Published file differs from the checked file",
+    )
+    return {
+        "path": str(output),
+        "bytes": saved.st_size,
+        "sha256": checksum,
+        "readback": True,
+    }
 
 
 def export_workspace(store, output, progress, *, control_root=None, memory_only=False):
@@ -400,20 +424,8 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
         metadata, image_storage = _compress_image(store, stream, progress, memory_only)
         checked, project_hash = _check_export(stream, metadata, progress)
         require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
-    # Leave an ambiguous rename outcome intact for review.
-    publish_new(temp, output)
-    fsync_dir(output.parent)
-    saved = no_links(output).lstat()
-    require(
-        os.path.samestat(checked, saved) and saved.st_size == checked.st_size,
-        "EXPORT_CHANGED",
-        "Published project differs from the checked file",
-    )
     return {
-        "path": str(output),
-        "bytes": saved.st_size,
-        "sha256": project_hash,
-        "readback": True,
+        **_publish_export(temp, output, checked, project_hash),
         "database_image": image_storage,
         "database_bytes": metadata["bytes"],
         "database_sha256": metadata["sha256"],
@@ -710,6 +722,54 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
     }
 
 
+def export_report(output, progress, generate, *, summary=False, before_publish=None):
+    """Verify a gzip report and hash its compressed bytes in the same read."""
+    name = "summary" if summary else "inventory"
+    code = "SUMMARY_OUTPUT" if summary else "INVENTORY_OUTPUT"
+    temp = output.with_name("." + output.name + ".partial-" + uid(name))
+    expected = hashlib.sha256()
+    with _export_draft(temp) as stream:
+        with gzip.GzipFile(
+            filename="", fileobj=stream, mode="wb", compresslevel=3 if summary else 9, mtime=0
+        ) as archive:
+
+            def emit(record):
+                data = canonical(record) + b"\n"
+                expected.update(data)
+                try:
+                    archive.write(data)
+                except OSError as exc:
+                    # A failed report must never become a source exclusion.
+                    raise Problem(code, "Cannot write " + name, reason=str(exc)) from exc
+
+            result = generate(emit)
+        stream.flush()
+        os.fsync(stream.fileno())
+        written = os.fstat(stream.fileno())
+        progress.phase("Check compressed " + name, None, "bytes")
+        stream.seek(0)
+        reader = DigestReader(stream, written.st_size, progress, code)
+        actual = hashlib.sha256()
+        with io.BufferedReader(reader) as compressed, gzip.GzipFile(
+            fileobj=compressed, mode="rb"
+        ) as decoded:
+            while chunk := decoded.read(1024**2):
+                progress.check()
+                actual.update(chunk)
+                progress.advance(len(chunk))
+        require(
+            not reader.remaining and expected.digest() == actual.digest(),
+            code,
+            "Report readback differs",
+        )
+        if before_publish:
+            before_publish()
+        progress.check()
+        _check_stream(stream, written)
+        require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
+    return {**result, **_publish_export(temp, output, written, reader.checksum.hexdigest())}
+
+
 def export_inventory(store, snapshot, output, progress):
     scan = store.need("snapshots", snapshot)
     output = no_links(Path(output), missing_ok=True)
@@ -722,20 +782,16 @@ def export_inventory(store, snapshot, output, progress):
         )
     output.parent.mkdir(parents=True, exist_ok=True)
     progress.phase("Export records", json.loads(scan["counts"]).get("observations"), "records")
-    n = 0
-    partial = output.with_name(output.name + ".partial-" + uuid_short())
-    with partial.open("xb") as raw, gzip.GzipFile(
-        filename="", fileobj=raw, mode="wb", mtime=0
-    ) as out:
-        out.write(
-            canonical(
-                {
-                    "format": "AP20InventoryJSONL/1",
-                    "snapshot": scan,
-                    "source": store.need("sources", scan["source_id"]),
-                }
-            )
-            + b"\n"
+
+    def generate(emit):
+        n = 0
+        format_id = "AP20InventoryJSONL/1"
+        emit(
+            {
+                "format": format_id,
+                "snapshot": scan,
+                "source": store.need("sources", scan["source_id"]),
+            }
         )
         for row in store.ordered_nodes(snapshot):
             r = dict(row)
@@ -748,27 +804,16 @@ def export_inventory(store, snapshot, output, progress):
                 if r["digest"]
                 else None
             )
-            out.write(canonical({"record": "node", **r}) + b"\n")
+            emit({"record": "node", **r})
             n += 1
             progress.update(n)
         for row in store.db.execute(
             "SELECT * FROM issues WHERE snapshot_id=? ORDER BY id", (snapshot,)
         ):
-            out.write(canonical({"record": "issue", **dict(row)}) + b"\n")
-    with partial.open("r+b") as f:
-        os.fsync(f.fileno())
-    publish_new(partial, output)
-    fsync_dir(output.parent)
-    return {
-        "path": str(output),
-        "records": n,
-        "sha256": hash_file(output),
-        "format": "AP20InventoryJSONL/1",
-    }
+            emit({"record": "issue", **dict(row)})
+        return {"records": n, "format": format_id}
 
-
-def uuid_short():
-    return uid("export")
+    return export_report(output, progress, generate)
 
 
 def unpack_legacy(value):

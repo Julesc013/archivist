@@ -3,27 +3,20 @@
 from __future__ import annotations
 
 from collections import Counter
-import gzip
-import hashlib
 import json
-import os
 from pathlib import Path
 
 from . import composition, inventory
 from .planning import MAX_GROUP_DEPTH
-from .recovery import publish_new
+from .evidence import export_report
 from .traversal import DirectoryFrontier, MAX_PATH_BYTES
 from .util import (
-    Problem,
     canonical,
     disjoint,
-    fsync_dir,
-    hash_file,
     no_links,
     rel_parts,
     require,
     root_identity,
-    uid,
 )
 
 FORMAT = "ArchivistSummary/1"
@@ -308,60 +301,27 @@ def export(store, args, output, progress, checked_source=None):
             "Source changed after summary approval",
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name("." + dest.name + ".partial-" + uid("summary"))
-    expected = hashlib.sha256()
-    with tmp.open("xb") as stream:
-        with gzip.GzipFile(
-            filename="", mode="wb", fileobj=stream, compresslevel=3, mtime=0
-        ) as archive:
 
-            def emit(record):
-                data = canonical(record) + b"\n"
-                expected.update(data)
-                try:
-                    archive.write(data)
-                except OSError as exc:
-                    # A failed report must never become a source exclusion.
-                    raise Problem(
-                        "SUMMARY_OUTPUT", "Cannot write summary", reason=str(exc)
-                    ) from exc
-
-            emit(
-                {
-                    "format": FORMAT,
-                    "record": "header",
-                    "depth": args.get("depth", 1),
-                    "mix": args.get("mix", True),
-                    "executable": False,
-                }
-            )
-            result = run(store, args, progress, emit)
-            emit({"record": "totals", **result})
-        stream.flush()
-        os.fsync(stream.fileno())
-    progress.phase("Check compressed summary", None, "bytes")
-    actual = hashlib.sha256()
-    with gzip.open(tmp, "rb") as src:
-        while chunk := src.read(1024**2):
-            progress.check()
-            actual.update(chunk)
-            progress.advance(len(chunk))
-    require(expected.digest() == actual.digest(), "SUMMARY_OUTPUT", "Summary readback differs")
-    progress.check()
-    checksum = hash_file(tmp)
-    if "root" in args:
-        require(
-            root_identity(no_links(Path(args["root"]))) == checked_source,
-            "SOURCE_CHANGED",
-            "Source changed before report publication",
+    def generate(emit):
+        emit(
+            {
+                "format": FORMAT,
+                "record": "header",
+                "depth": args.get("depth", 1),
+                "mix": args.get("mix", True),
+                "executable": False,
+            }
         )
-    progress.check()
-    publish_new(tmp, dest)
-    fsync_dir(dest.parent)
-    return {
-        **result,
-        "path": str(dest),
-        "bytes": dest.stat().st_size,
-        "sha256": checksum,
-        "readback": True,
-    }
+        result = run(store, args, progress, emit)
+        emit({"record": "totals", **result})
+        return result
+
+    def recheck():
+        if "root" in args:
+            require(
+                root_identity(no_links(Path(args["root"]))) == checked_source,
+                "SOURCE_CHANGED",
+                "Source changed before report publication",
+            )
+
+    return export_report(dest, progress, generate, summary=True, before_publish=recheck)

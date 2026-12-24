@@ -813,6 +813,8 @@ class DestinationEvidenceTests(Fixture):
         )
         with gzip.open(path, "rt") as stream:
             rows = [json.loads(x) for x in stream]
+        self.assertTrue(r["readback"])
+        self.assertEqual(r["bytes"], path.stat().st_size)
         self.assertEqual(rows[0]["format"], "AP20InventoryJSONL/1")
         self.assertEqual(len([r for r in rows if r.get("record") == "node"]), 2)
         self.assertEqual(r["sha256"], hash_file(path))

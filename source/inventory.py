@@ -24,6 +24,7 @@ from pathlib import Path
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES, DirectoryCursor, DirectoryFrontier
 from .util import (
+    DigestReader,
     Problem,
     canonical,
     collision_key,
@@ -919,30 +920,6 @@ def listing_identity(st):
     }
 
 
-class _ListingReader(io.RawIOBase):
-    """Feed the CSV decoder exactly the bytes covered by the listing digest."""
-
-    def __init__(self, stream, length, progress):
-        self.stream = stream
-        self.remaining = length
-        self.progress = progress
-        self.checksum = hashlib.sha256()
-
-    def readable(self):
-        return True
-
-    def readinto(self, buffer):
-        if not self.remaining or not buffer:
-            return 0
-        self.progress.check()
-        view = memoryview(buffer)[: self.remaining]
-        count = self.stream.readinto(view)
-        require(count, "EFU_CHANGED", "Listing ended early")
-        self.checksum.update(view[:count])
-        self.remaining -= count
-        return count
-
-
 def _parse_listing(stream, b, root, progress):
     csv.field_size_limit(1024 * 1024)
     reader = csv.reader(stream)
@@ -1047,7 +1024,7 @@ def import_efu(
                 source_id,
             )
             progress.phase("Import index", None, "rows")
-            reader = _ListingReader(stream, before.st_size, progress)
+            reader = DigestReader(stream, before.st_size, progress, "EFU_CHANGED")
             with io.TextIOWrapper(
                 io.BufferedReader(reader), encoding="utf-8-sig", newline=""
             ) as text:

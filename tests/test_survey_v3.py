@@ -1,6 +1,7 @@
 """Live and saved summaries must agree without turning a summary into a plan."""
 
 import gzip
+import hashlib
 import io
 import json
 from contextlib import redirect_stdout
@@ -8,7 +9,7 @@ from unittest import mock
 
 from approval_helpers import approved_call
 from test_core import Fixture
-from archivist import cli, inventory, survey
+from archivist import cli, evidence, inventory, survey
 from archivist.progress import Progress
 from archivist.util import Problem
 
@@ -92,6 +93,7 @@ class SummaryTests(Fixture):
             request = dict(args, output=str(dest))
             receipt = approved_call(self.app, "export_inventory", request)
             self.assertTrue(receipt["readback"])
+            self.assertEqual(receipt["sha256"], hashlib.sha256(dest.read_bytes()).hexdigest())
             with gzip.open(dest, "rt") as f:
                 rows = list(map(json.loads, f))
             self.assertEqual(rows[0]["format"], survey.FORMAT)
@@ -102,6 +104,46 @@ class SummaryTests(Fixture):
         request = {"root": str(self.source), "depth": 0, "output": str(self.source / "lost.gz")}
         self.assert_problem("WRITE_TARGET_OVERLAP", "preflight_export_inventory", request)
         self.assertFalse((self.source / "lost.gz").exists())
+
+    def test_interrupted_reports_only_remove_the_current_unpublished_file(self):
+        def generate(emit):
+            emit({"payload": "report"})
+            return {}
+
+        for summary in (True, False):
+            with self.subTest(summary=summary):
+                output = self.base / "report.gz"
+                earlier = self.base / ".report.gz.partial-earlier"
+                earlier.write_bytes(b"evidence")
+                progress = Progress()
+                progress.control_poll = lambda: (
+                    "CANCEL" if progress.name.startswith("Check compressed") else None
+                )
+                with self.assertRaises(Problem) as stopped:
+                    evidence.export_report(output, progress, generate, summary=summary)
+                self.assertEqual(stopped.exception.code, "CANCELLED")
+                self.assertFalse(output.exists())
+                self.assertEqual(list(self.base.glob(".report.gz.partial-*")), [earlier])
+                self.assertEqual(earlier.read_bytes(), b"evidence")
+
+    def test_valid_gzip_with_changed_records_never_reaches_the_destination(self):
+        self.file("test")
+        sid = self.scan()["snapshot_id"]
+        write = gzip.GzipFile.write
+
+        def change(stream, data):
+            return write(stream, data.replace(b'"record":', b'"altered":'))
+
+        for code, args in [
+            ("SUMMARY_OUTPUT", {"depth": 2}),
+            ("INVENTORY_OUTPUT", {}),
+        ]:
+            dest = self.base / (code + ".gz")
+            request = dict(args, output=str(dest), snapshot_id=sid)
+            with mock.patch.object(gzip.GzipFile, "write", change):
+                self.assert_approved_problem(code, "export_inventory", request)
+            self.assertFalse(dest.exists())
+            self.assertFalse(list(self.base.glob("." + dest.name + ".partial-*")))
 
     def test_queue_refusal_and_errors_are_not_empty_trees(self):
         for index in range(8):

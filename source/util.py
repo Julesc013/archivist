@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 import re
@@ -104,6 +105,31 @@ def atomic_json(path: Path, value: Any) -> None:
     except BaseException:
         # A partial is retained as failure evidence; no completed file is advertised.
         raise
+
+
+class DigestReader(io.RawIOBase):
+    """Hash the exact bytes supplied to a decoder without closing its source."""
+
+    def __init__(self, stream, length, progress, code):
+        self.code = code
+        self.stream = stream
+        self.remaining = length
+        self.progress = progress
+        self.checksum = hashlib.sha256()
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if not self.remaining or not buffer:
+            return 0
+        self.progress.check()
+        view = memoryview(buffer)[: self.remaining]
+        count = self.stream.readinto(view)
+        require(count, self.code, "Input ended before its recorded length")
+        self.checksum.update(view[:count])
+        self.remaining -= count
+        return count
 
 
 def hash_file(path: Path, progress=None) -> str:
