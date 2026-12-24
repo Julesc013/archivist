@@ -1503,7 +1503,8 @@ async function check(name, fn) {
                 continue;
             }
             assert.match(h.node('dialog-body').textContent, /Temporary decoded data/);
-            assert.match(h.node('dialog-body').textContent, /forced exit/);
+            assert.match(h.node('dialog-body').textContent, /uncompressed data during the build/);
+            assert.match(h.node('dialog-body').textContent, /released when the last handle closes/);
             await submit(h); assert.equal(posted(h, 'build')[0].args.conversion_scratch, 2097152);
         }
     });
