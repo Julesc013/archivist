@@ -110,6 +110,14 @@ class HttpTests(Fixture):
             "/api/workspace", {"path": str(app.workspace), "approval": review["approval"]}
         )
 
+    def test_journalled_reconciliation_uses_the_bound_control_route(self):
+        status, raw, _ = self.request("/api/read?action=job_reconcile")
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(raw)["error"]["code"], "ACTION")
+        status, raw, _ = self.request("/api/job-control", {"id": "missing", "action": "reconcile"})
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(raw)["error"]["code"], "JOB")
+
     def test_missing_workspace_binding_refuses_reads_and_writes(self):
         for path, body in (
             ("/api/read?action=status", None),

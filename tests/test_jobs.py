@@ -18,7 +18,7 @@ from archivist.jobs import Coordinator, Journal
 from archivist.progress import Progress
 from archivist.cli import execute
 from archivist.store import Store
-from archivist.util import Problem, no_links
+from archivist.util import Problem, digest, no_links
 
 
 class JobTests(Fixture):
@@ -901,6 +901,24 @@ with locked(workspace/'.jobs.lock'):
         self.assertIn(ids[0], new["packages"])
         self.assertNotIn(ids[1], new["packages"])
         self.assertNotEqual(new["approval"], frozen["approval"])
+
+    def test_reconciliation_returns_full_review_and_records_only_its_digest_and_decision(self):
+        journal = Journal(self.workspace)
+        row = journal.enqueue(self.app, "build", {"plan_id": "p", "approval": "old"})
+        journal.claim(row["id"], "crashed")
+        journal.recover()
+        review = {"approval": "replacement", "packages": ["package-%05d" % i for i in range(20000)]}
+        client = mock.Mock()
+        client.call.return_value = review
+        report = journal.reconcile(client, row["id"])
+        self.assertEqual(report["review"], review)
+        self.assertFalse(report["may_retry"])
+        events = journal.events(row["id"])["events"]
+        summary = next(event["data"] for event in events if event["kind"] == "RECONCILED")
+        self.assertEqual(summary["review_sha256"], digest(review))
+        self.assertFalse(summary["approval_matches"])
+        self.assertNotIn("review", summary)
+        self.assertLess(len(json.dumps(summary)), 1024)
 
     def test_changed_approval_during_reconcile_never_mutates_frozen_intent(self):
         journal = Journal(self.workspace)

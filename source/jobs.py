@@ -33,8 +33,8 @@ from .util import (
     uid,
 )
 
-READ_ACTIONS = frozenset(("jobs", "job", "job_lookup", "job_events", "job_reconcile"))
-CONTROL_ACTIONS = frozenset(("job_submit", "job_cancel", "job_pause", "job_resume"))
+READ_ACTIONS = frozenset(("jobs", "job", "job_lookup", "job_events"))
+CONTROL_ACTIONS = operations.JOB_CONTROLS
 ACTIVE = ("QUEUED", "RUNNING")
 STOPPED = ("COMPLETE", "FAILED", "CANCELLED", "PAUSED", "WAITING", "INTERRUPTED")
 # Compatibility alias for callers; one policy supplies all client paths.
@@ -1187,8 +1187,13 @@ class Journal:
                 report["may_retry"] = False
                 report["error"] = _error(exc)
                 report["guidance"] = "Retry unavailable. " + report["error"]["message"]
+        # The caller needs the complete fresh review. Retain the decision and
+        # its digest without duplicating the input routes or approval in SQLite.
+        event = dict(report)
+        if "review" in event:
+            event["review_sha256"] = digest(event.pop("review"))
         with self.connection() as store:
-            self.event(store, ident, "RECONCILED", report)
+            self.event(store, ident, "RECONCILED", event)
             store.db.commit()
         if report.get("next_action") == "review_build":
             # The immutable job already stores the full selection. Return it only

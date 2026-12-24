@@ -1303,8 +1303,10 @@ def _effects(action, arguments):
         result = {"control_read"}
     if action == "sample":
         result |= {"control_write", "content_read", "subprocess"}
-    if base in ("job_submit", "job_pause", "job_cancel", "job_resume", "job_reconcile"):
+    if base in operations.JOB_CONTROLS:
         result.add("control_write")
+    if base == "replica_detached":
+        result |= {"native_observation", "host_read_effects"}
     if action.startswith("preflight_"):
         result -= {
             "output_write",
@@ -2374,6 +2376,15 @@ def describe(
         {"id": "step-" + str(index + 1), "title": title_, "detail": detail, "condition": None}
         for index, (title_, detail) in enumerate(PROCEDURES[GROUP[base]])
     ]
+    if action in operations.DIRECT:
+        procedure = [
+            dict(
+                id="direct",
+                title=title,
+                detail=operations.admission(action)["detail"],
+                condition=None,
+            )
+        ]
     if base == "ram_current":
         listing = arguments.get("recoveries")
         procedure = [
@@ -2488,6 +2499,7 @@ def describe(
         "authority": {
             "workspace_required": True,
             "operation_review_required": preparation is not None,
+            "admission": operations.admission(action),
             "preflight_action": preparation,
             "grants_authority": False,
             "default_media_access": "READ_ONLY",

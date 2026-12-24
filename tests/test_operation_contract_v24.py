@@ -151,6 +151,33 @@ class OperationContractTests(Fixture):
         for key in (None, "", "x" * 129, 1):
             self.assert_problem("IDEMPOTENCY_KEY", "job_lookup", {"idempotency_key": key})
 
+    def test_every_write_uses_one_admission_policy_for_description_and_execution(self):
+        from archivist import application, operation_explanation
+
+        writes = application.WRITE_ACTIONS
+        self.assertFalse(set(operations.APPROVALS) & set(operations.DIRECT))
+        self.assertFalse(application.READ_ACTIONS & writes)
+        self.assertEqual(
+            operation_explanation.registry_actions(), application.READ_ACTIONS | writes
+        )
+        rows = {r["name"]: r for r in self.app.call("operations")["operations"]}
+        for action in operations.DIRECT:
+            with self.subTest(action=action):
+                row = rows[action]
+                self.assertFalse(row["approval_required"] or row["read_only"])
+                self.assertEqual(row["queueable"], action not in operations.JOB_CONTROLS)
+                report = self.app.describe_operation(action, {})
+                self.assertEqual(row["admission"], report["authority"]["admission"])
+                self.assertIn(row["admission"]["detail"], str(report["procedure"]))
+                self.assertIn("control_write", {e["code"] for e in row["effects"]})
+                self.assertFalse(
+                    {"output_write", "deletion", "tape_write"} & {e["code"] for e in row["effects"]}
+                )
+        self.assertEqual(rows["job_reconcile"]["admission"]["basis"], "job")
+        self.assertEqual(rows["verify"]["admission"]["basis"], "readback")
+        self.assertEqual(rows["ram_discard"]["admission"]["basis"], "session")
+        self.assertEqual(rows["copy"]["admission"]["basis"], "review")
+
     def test_operation_catalogue_matches_registered_clients_and_scan_review(self):
         result = self.invoke("operations")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -56,7 +56,7 @@ job_cancel,write,jobs,,Jobs / Activity,Explicit contextual action
 job_events,read,jobs,,Jobs / Activity,Contextual inspection
 job_lookup,read,jobs,,Jobs / Activity,Context or supporting service
 job_pause,write,jobs,,Jobs / Activity,Explicit contextual action
-job_reconcile,read,jobs,,Jobs / Activity,Contextual inspection
+job_reconcile,write,jobs,,Jobs / Activity,Review retry and record the decision
 job_resume,write,jobs,,Jobs / Activity,Explicit contextual action
 job_submit,write,jobs,,Jobs / Activity,Context or supporting service
 jobs,read,jobs,,Jobs / Activity,Contextual inspection

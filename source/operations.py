@@ -57,6 +57,103 @@ APPROVALS = {
 }
 
 
+# Every mutating entry point has exactly one admission policy. These actions
+# stay within the approved control workspace, job inbox or live session.
+# Their individual handlers still enforce the state checks described here.
+DIRECT = {
+    "job_submit": (
+        "job",
+        "Freeze the request in the local queue. The requested operation keeps its own review requirements.",
+    ),
+    "job_cancel": (
+        "job",
+        "Request cancellation for this job generation. Check the final state before detaching media.",
+    ),
+    "job_pause": (
+        "job",
+        "Request a cooperative pause of this attempt. An existing cancellation takes priority.",
+    ),
+    "job_reconcile": (
+        "job",
+        "Check whether this stopped job can be retried and record the decision. No work is restarted.",
+    ),
+    "job_resume": (
+        "job",
+        "Recheck local authority, attempt and approval before queuing the unchanged request again.",
+    ),
+    "batch_cancel": (
+        "record",
+        "Cancel unfinished items of this local batch. Completed copies stay in place.",
+    ),
+    "set_preferences": (
+        "preference",
+        "Save only validated appearance, view and selection preferences.",
+    ),
+    "migrate": (
+        "record",
+        "Verify legacy seals and record supported observations and plans. Old approvals are excluded.",
+    ),
+    "catalogue_adopt": (
+        "readback",
+        "Verify the sealed set and record its catalogue. A failed verification can mark an earlier record historical.",
+    ),
+    "register_artifacts": (
+        "readback",
+        "Verify the requested packages before recording their current locations.",
+    ),
+    "drive_health": (
+        "observation",
+        "Query the named device and record its response. The query can wake a drive.",
+    ),
+    "replica_detached": (
+        "observation",
+        "Record absence of the finalized mount. This does not eject media or prove a physical reload.",
+    ),
+    "staging_pool_save": (
+        "record",
+        "Check the registered disks and update the placement pool at the expected revision.",
+    ),
+    "staging_release": (
+        "record",
+        "Release the selected inactive space claims. All archive files stay in place.",
+    ),
+    "freeze_allocation": (
+        "record",
+        "Record the selected package assignments. Copying still needs its own review.",
+    ),
+    "verify": (
+        "readback",
+        "Read and verify the selected archive contents. Record the result without restoring files.",
+    ),
+    "calibrate": (
+        "readback",
+        "Recheck the accepted build and record compression measurements. Existing plans stay unchanged.",
+    ),
+    "ram_discard": (
+        "session",
+        "Discard only the current in-memory proposal chain. Any previously saved copy stays on disk.",
+    ),
+}
+JOB_CONTROLS = frozenset(name for name, (scope, _) in DIRECT.items() if scope == "job")
+WRITE_ACTIONS = frozenset(APPROVALS) | frozenset(DIRECT)
+
+
+def admission(action):
+    if action in DIRECT:
+        basis, detail = DIRECT[action]
+    elif action in APPROVALS:
+        basis, detail = (
+            "review",
+            "Check the current review against this exact operation before execution.",
+        )
+    else:
+        basis, detail = (
+            "inspect",
+            "Use the selected scope for this query. Its result grants no write approval.",
+        )
+    return {"basis": basis, "detail": detail}
+
+
 def approval_action(action):
     return APPROVALS.get(action)
 
@@ -100,6 +197,7 @@ def describe(reads, writes, heavy_reads, controls, name=None):
                 "heavy": action in heavy_reads,
                 "queueable": queueable(action, reads, writes, heavy_reads, controls),
                 "approval_required": preparation is not None,
+                "admission": admission(action),
                 "preflight_action": preparation,
                 "retry_class": "device_reconciliation"
                 if device_reconciliation_required(action)

@@ -205,6 +205,12 @@ optional publisher cannot fail or complete an archival operation.
 | `job_reconcile` | `job_id` | Read-only payload review plus journaled audit event |
 | `job_resume` | `job_id` | Reconcile then explicitly requeue unchanged intent |
 
+Reconciliation is a control request because it records a decision. The ordinary
+GET query route rejects it. The caller receives the complete fresh review.
+The `RECONCILED` event keeps the decision, basis, attempt, guidance and, when
+a review was produced, the SHA-256 of its canonical JSON. Retrying still obtains
+a fresh review. Earlier events may contain an embedded review.
+
 The browser retains `/api/tasks`, `/api/task/ID`, `/api/task` and `/api/cancel`.
 `POST /api/job-control` accepts `{id, action}` for pause/cancel/resume/reconcile.
 Existing session token, Host/Origin validation and workspace-generation binding

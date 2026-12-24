@@ -1,8 +1,25 @@
 # 06 — Shared operations
 
-CLI and HTTP call `Application.call(action, arguments, progress)`. Write actions
-hold the workspace writer lock and record outcomes. UI/CLI MUST not implement
-different capacity, packing or recovery semantics.
+CLI and HTTP call `Application.call(action, arguments, progress)`. Ordinary writes
+hold the workspace writer lock and record outcomes. Job controls use a separate
+durable inbox and journal so cancellation remains reachable during payload work.
+Clients share capacity, packing and recovery semantics.
+
+The write registry is the union of reviewed actions and explicitly scoped
+direct actions. `operations` and passive explanations expose the same
+`admission` basis and detail. A review binds current inputs and authority.
+Direct operations carry no external write target. They still require an
+approved control workspace, validate their state and record the effect.
+No descriptor authorizes execution.
+
+| Direct basis | Operations | Current boundary |
+| --- | --- | --- |
+| Job | Submit, pause, cancel, reconcile, resume | Job identity, local authority, active attempt or generation and underlying review where required. No nested queueing. |
+| Record | Cancel batch, migrate, save pool, release reservations, freeze allocation | Local records only. Validate imported seals, member paths, expected pool revisions or exact inactive claims as applicable. |
+| Preference | Set preferences | Validate the complete update and commit atomically. |
+| Readback | Adopt catalogue, register artifacts, verify, calibrate | Read selected data and record results. Requires scratch. No restoration or change to selected archive contents. |
+| Observation | Drive health, replica detached | Observe the named device or finalized mount and record evidence. No physical reload claim. |
+| Session | Discard RAM project | Match the current proposal. Existing disk copies survive. |
 
 | Operation | Arguments | Result / semantics |
 |---|---|---|
@@ -45,8 +62,8 @@ different capacity, packing or recovery semantics.
 | settings / settings_schema / settings_resolve | Optional operation arguments for resolution | Typed defaults, saved origins/revision and effective frozen options |
 | settings_update / settings_reset / settings_check | Changes or reset keys/current revision; named capability for check | Atomic mutation or read-only readiness; Everything remains opt-in |
 | scan_diff | source observation IDs, bounded page/filter options | Immutable observation comparison; no new scan or inferred freshness |
-| jobs / job / job_events / job_reconcile | Stable job ID and bounded cursor/page where applicable | Persisted intent, attempts, progress, result and current retry review |
-| job_submit / job_pause / job_cancel / job_resume | Frozen action/arguments or exact job ID | Durable queue/control, explicit retry and no uncertain native replay; see spec 14 |
+| jobs / job / job_events | Stable job ID and bounded cursor or page where applicable | Persisted intent, attempts, progress and result |
+| job_submit / job_pause / job_cancel / job_reconcile / job_resume | Frozen action/arguments or exact job ID | Durable queue/control, explicit retry and no uncertain native replay; see spec 14 |
 | volumes / volume_history | Optional paging; volume_id for history | Stable medium identity and separate observed attachment history |
 | artifact_locations / register_artifacts | Optional plan/paging; bundle and selected packages for registration | Historical locations; registration requires full readback and may not reactivate retired staging |
 | batch_plan | 1–256 copies; optional label and purpose=duplicate/migrate | Immutable bounded manifest binding source/object closure and target identities; no payload copy or write approval |
