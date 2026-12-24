@@ -10,9 +10,18 @@ session proposal ID, plus a new output directory. A session review binds
 the project, observation, plan fingerprint, proposal count, source root
 and database length. A changed proposal invalidates it. A direct copy uses
 the SQLite backup API while holding the proposal lock. It needs space
-for an expanded database and local workspace changes. A failed copy
-can leave its private partial directory. It cannot replace an existing
-workspace or silently close the retained session.
+for an expanded database and local workspace changes. Use a private, fresh
+backup target with its rollback journal in memory while it has no original
+pages to preserve. Return it to DELETE mode before the binding reset.
+Durable workspace transactions keep their existing journal policy.
+
+A handled failure can remove the unpublished draft only if all its files
+are still the singly linked regular files created for this attempt and the
+private directory still has the same identity and exact contents. Unexpected
+sidecars, replacements and unknown files prevent reclamation. A hard stop or
+an uncertain rename can still leave a directory. Never sweep old drafts by
+name. A failed copy cannot replace an existing workspace or silently close
+the retained session.
 
 Both inputs go through database checks and the same local binding reset
 before publishing. The direct path records `ArchivistWorkspaceCopy/1` in

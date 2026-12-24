@@ -8,7 +8,7 @@ the [read limits](../../guides/review-and-calibration.md) and earlier
 plan replay before making further changes. The [development queue](../../../TODO.md)
 distinguishes implemented software from remaining qualification.
 
-Start with [schema 9 and the conversion baseline](../../validation/3.0-beta.1-conversion.md). Partial sets from several locations and compatible frozen plans now support [streaming splits, moves and merges](../../guides/quickstart.md#re-encode-a-verified-set-on-dev). See the [desktop and recovery rehearsal](../../validation/3.0-beta.1-location-merge.md). Review the [group editing and measurement trials](../../validation/3.0-alpha-group-editing.md) before extending this to different metadata profiles or generations. Handle merges needing more than four live decoders with explicit scratch and read budgets. Preserve the rejection of missing inputs and the independent readback of every new package.
+Start with [schema 9 and the conversion baseline](../../validation/3.0-beta.1-conversion.md). Partial sets from several locations and compatible frozen plans now support [streaming splits, moves and merges](../../guides/quickstart.md#re-encode-a-verified-set-on-dev). See the [desktop and recovery rehearsal](../../validation/3.0-beta.1-location-merge.md). Review the [group editing and measurement trials](../../validation/3.0-alpha-group-editing.md) before extending this to different metadata profiles or generations. Use reviewed temporary space to bring wider merges within the four-decoder ceiling. Exercise cancellation and restart with partial cached input. Preserve the rejection of missing inputs and the independent readback of every new package.
 
 Resume with [the integrated scale programme](ScaleQualification.md) and [open work](../../../TODO.md). The launch and acquisition cases below are retained controls. Keep the working sidebar, shared revisions and reader limits in [the measured baseline](../../validation/3.0-beta.1-implementation.md). Do not restart completed work.
 
@@ -46,15 +46,19 @@ and details on demand. [Staging and RAM restart checks](../../validation/3.0-alp
 now cover a fresh build review after target changes, reuse of published
 packages, a file limit during save and reconstruction after service loss.
 A failed SQLite completion now breaks the recovery chain until a new save.
-Next exercise delayed acknowledgements across multiple windows, a physically
-full control volume during job completion, native accessibility and interrupted
+Repeat [the Linux storage exhaustion check](../../../review/scale/control_exhaustion.py)
+when changing job completion or workspace import. Exercise delayed
+acknowledgements across multiple windows, native accessibility and interrupted
 builds across native hosts.
 
 ## Working data review
 
 [Inventory detail and flexible package sizes](RetentionAndFit.md) now include
 streaming summaries, retained offline RAM planning, late save and checked
-project import. Read the [paired results](../../validation/3.0-alpha-working-data.md)
+project import. Keep the shared group editor and explicitly reviewed sampler
+available through the Plan screen and interactive shell. Confirm the plan
+reference survives measurement while an earlier save or discard does not.
+Read the [paired results](../../validation/3.0-alpha-working-data.md)
 before changing the default storage policy. Continue with pressure and
 interruption during save, branch overrides and portable handoffs.
 [Inventory and forecasting decisions](WorkingData.md) describe the design
@@ -73,7 +77,7 @@ Keep [the three independent choices](../../guides/scan-options.md) additive. Met
 
 Write a failing portable-launch test with isolated user directories, disposable volumes and a closed stdin. Start from an unrelated working directory. Expect the visible Sources screen with the default path discoverable and no approval. Confirm that opening the GUI issued no scan, source probe, import, media registration, resume or target write. Then select a folder, inspect the request and cancel the first saved scan. Expect zero new observations. Exercise the same review through the CLI. Capture this failure before changing startup.
 
-The [active queue](../../../TODO.md#outstanding-operation-decisions) identifies actions outside shared review. Use their actual effects to decide whether the current guards suffice. Keep stop controls responsive. Test resolution, refusal and results through all clients. Preserve the [CLI predecessor map](commands.psv) while replacing old commands.
+The [active queue](../../../TODO.md#outstanding-operation-decisions) tracks the remaining checks for direct operations. Keep their authority and effects in the shared registry. Keep stop controls responsive. Test resolution, refusal and results through all clients. Preserve the [CLI predecessor map](commands.psv) while replacing old commands.
 
 **Extension test.** Use the [TAR and ZIP profiles](../../validation/3.0-beta.1-compression.md) as controls. Keep legal methods, limits, cost, streaming, verification and provider availability in the same decision path for both clients. Retain the bounded 7z reader and external controls before extending the writer. A mounted target and tape image must share sealed object identities while retaining separate finalisation rules. Never infer recovery support from a writer. Keep archive method, stream wrapper, drive compression and host pacing independent. Reject combinations the reader cannot reproduce. Keep future choices out of the ordinary screens until implemented.
 

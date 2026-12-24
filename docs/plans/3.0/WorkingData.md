@@ -57,7 +57,8 @@ Decision on 24 December 2026. Lead with **Scan a source**. Use the
 current workspace by default so a service stop need not lose the scan.
 Expose memory as a storage preference at that point, never as a required
 launch choice. Both paths retain exact membership and use the same
-planner, grouping controls and forecast. A folder summary has a different
+planner, group editor, package inspector, forecast and reviewed sampler.
+Only the operator can initiate a source measurement. A folder summary has a different
 purpose. Offer it against recorded metadata first. A live totals request
 can discard file detail, so building later needs another pass.
 
@@ -182,9 +183,11 @@ ambiguous writes before retrying.
 
 [Local recovery](../../guides/scan-options.md#recover-a-ram-project) uses
 one checked compressed image and the original control workspace. A completed
-save records both byte digests. Each subsequent completed local proposal links
-to the previous one and records its resolved policy and expected result. A
-fresh owner checks the base before deserialization, rebuilds the selected
+save records both byte digests. Each subsequent completed local change links
+to the previous one. A replan carries its resolved policy. A group revision
+carries the declarative edit. A measurement carries a digest of the completed
+report. Reinstall only the compact projection for the same logical package.
+A fresh owner checks the base before deserialization, rebuilds the selected
 branch and checks each result before exposing it. Cap replay at 64 changes.
 A new save starts a new branch. No source reads, approvals or interrupted
 execution transfer through this path. Keep disk import available when SQLite
@@ -233,7 +236,9 @@ sources or unknown files as workspace cleanup.
    TAR history, then the offline assumptions. TAR history requires compatible
    method, level, headers, preservation profile, dominant class, size within
    a factor of 16 and at least half the byte shares in common. ZIP and 7z
-   have separate size evidence. Measurements of one build do not guarantee
+   have separate size evidence. For ordinary ZIP Store and 7z Copy, price
+   the recorded member names and lengths using the actual container layout.
+   That calculation supersedes a partial sample. Measurements of one build do not guarantee
    byte-identical output on a rebuild.
 3. Without observed evidence, compressed payload assumptions retain 50% of
    text, 35% of structured text and 100% of other bytes. For files below
@@ -259,8 +264,11 @@ sources or unknown files as workspace cleanup.
    in build order or reproduce independently coded ZIP and 7z members.
    For partial coverage project each band's sampled ratio onto its full bytes. Cases include
    file boundaries for ZIP and non-solid 7z, small complete PAX members and
-   a limited repeated-data adjustment for Zstandard, XZ and LZMA2. Trial
-   settings will not silently change the plan. The suggestion picks the
+   a bounded repeated-data adjustment for Zstandard, XZ, LZMA2, Deflate and
+   bzip2. Compare two lengths of the framed PAX stream only for uniform
+   whole records with a shared edge. Keep straight extrapolation and unread
+   exposure visible. See [diagnostic limits](../../guides/review-and-calibration.md).
+   Trial settings will not silently change the plan. The suggestion picks the
    shortest measured encode plus decode time among settings within 2% of the
    smallest projection, including ties. This is a trial-time preference.
 6. **Forecast**, **conservative allowance**, **verified object length** and

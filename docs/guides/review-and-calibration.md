@@ -64,8 +64,11 @@ evidence. Otherwise the forecast can use an earlier reviewed measurement,
 similar verified builds, or a file mix and header estimate. The panel
 identifies the basis. For a complete plan in memory, expand **Size, time
 and tape estimates** in its results or run `forecast --ram-project ID`
-in the same shell. For a reviewed source measurement, continue on disk
-and bind the source first.
+in the same shell. For a reviewed measurement choose **Edit on Plan**,
+select a package and open **Estimate size… → Review sample**. Confirm
+the proposed read only with the original source connected. Save a new
+copy to include the result. A project imported into a disk workspace
+requires a new source binding before measurement.
 
 ## Estimate plain TAR with the source disconnected
 

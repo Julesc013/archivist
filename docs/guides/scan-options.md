@@ -78,6 +78,15 @@ same size, grouping and compression controls as a saved plan. Use
 later while the source is offline. Open **Size, time and tape estimates**
 to price the current proposal without a source read.
 
+Choose **Edit on Plan** to inspect a group, look through its files,
+change compression, move files or folders, split, merge, lock or compare
+revisions. These edits work with the source disconnected. Select an
+archive and choose **Estimate size…** to see the recorded projection.
+**Review sample** shows the source, file count and number of bytes the
+proposed test needs. Connect the original drive before confirming it.
+The result appears in the inspector. **Save or continue…** returns to
+the temporary project, where you can save a copy or continue on disk.
+
 A temporary scan records metadata only. Use a saved scan for indexed
 acquisition, managed snapshots, scan-time hashes, optional index caches or
 multiple sources. Switch back to see your original choices. Under **Memory
@@ -93,9 +102,10 @@ and save options**, the default is **Keep in RAM**.
 **Workspace on disk** identifies the control directory that holds job history
 and ordinary scans. A separate **RAM · Unsaved** button appears for the live
 in-memory project. After **Save project** it reads **RAM · Copy saved**.
-This records a checked save at that time. Replanning changes the button back
-to **Unsaved**. Earlier files stay unchanged. A new save includes the scan
-and every proposal. Closing a report or a tab leaves that project in the service.
+This records a checked save at that time. An edit or measurement changes
+the button back to **Unsaved**. Earlier files stay unchanged. A new save
+includes the scan, every proposal and the compact measurements. Closing a
+report or a tab leaves that project in the service.
 
 Choose **Continue on disk** to copy the scan and every proposal directly
 to a new workspace. The source can stay disconnected. There is no second
@@ -113,7 +123,7 @@ There is one retained project per local service or interactive shell. A
 scan without a first save is lost if the service stops or crashes. The desktop keeps
 job history, including inputs and result previews. For a fully disposable run
 use the standalone CLI command without a workspace. For automatic persistence
-use a disk project. Continue on disk for manual edits or building.
+use a disk project. Continue on disk before building.
 
 ```sh
 python archivist.py ram-plan /mnt/source --group-depth auto --codec none --no-cache-mix
@@ -129,20 +139,33 @@ files. The project contains metadata and plans only.
 
 ### Keep a project open in the CLI
 
-Open `python archivist.py --workspace /control shell`. Use the latest proposal
-ID printed by `ram-current` in place of `ID`. Each replan creates a fresh ID
-and invalidates stale approvals. The commands below are for that same shell.
+Open `python archivist.py --workspace /control shell`. Use the latest
+project ID printed by `ram-current` in place of `ID`. Use its `ram:` plan
+reference in place of `REF`. An edit replaces both identifiers. A measurement
+changes the project ID and keeps the plan selected. For `PACKAGE`, use a
+data package from `packages`. Run these commands in that same shell.
 
 ```text
 ram-plan /mnt/source --retain --codec none --group-depth auto
 ram-current
 ram-replan ID --group-depth 4 --target-slack 10
 ram-current
+packages REF --kind data
+members REF PACKAGE
+estimates REF --package PACKAGE
+sample REF PACKAGE --review-only --max-bytes 1MiB
+sample REF PACKAGE --max-bytes 1MiB
+ram-current
 forecast --ram-project ID
 survey --ram-project ID --depth 16 --output /exports/tree.jsonl.gz
 export /exports/review.ap20 --ram-project ID
 ram-discard ID
 ```
+
+Skip the `sample` commands to keep original content reads off. To protect
+a group use `edit REF --changes /path/changes.json` with a change such as
+`{"lock":{"packages":["P000001"],"locked":true}}`. Review the change
+and use `ram-current` again before the next operation.
 
 To continue directly in a new workspace, use
 `import --ram-project ID --output /projects/day` in that same shell.
@@ -207,12 +230,12 @@ new path before closing. A cancelled or failed scan cannot be reopened.
 1. Reopen the service on the original control workspace. Close any other
    RAM project after saving the changes you need.
 2. Choose **File → Recover RAM project**. Select the saved copy or a
-   later grouping change. Listing reads local history only. The listed
-   path can be offline, missing or changed.
+   later proposal, group edit or measurement. Listing reads local history
+   only. The listed path can be offline, missing or changed.
 3. Select **Recover in RAM**. The service checks the compressed file and
-   its database against the save receipt, then rebuilds every later
-   proposal in order. It checks membership and plan fingerprints before
-   showing the result. You can leave the source drive disconnected.
+   its database against the save receipt, then reproduces the chosen changes
+   in order. It checks membership, plan fingerprints and measurement reports
+   before showing the result. You can leave the source drive disconnected.
 4. Replayed changes show **Unsaved** until you save another copy. Import
    that new file into a fresh disk workspace and reconnect original files
    to build. The earlier copy stays as it was.
@@ -243,7 +266,8 @@ If the record failed, free space and save to a new file to include all
 proposals. A checked copy that was already written can still be imported.
 Earlier confirmed saves stay available.
 
-Up to 64 completed changes follow each save. Another checked save starts a
+Up to 64 completed changes follow each save. Measuring counts as one
+change and leaves the proposal count unchanged. Another checked save starts a
 new history. A forced stop before the job records completion can lose that
 change. You can reopen an earlier entry if later history is incomplete.
 Closing a project or choosing **Discard** leaves existing history and

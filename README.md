@@ -85,7 +85,9 @@ covers the changing interface, remaining gaps and test scope.
    [Level zero](docs/guides/quickstart.md#change-compression-without-rescanning)
    switches compression off. Moving files and folders retains their original paths.
    [Test compression](docs/guides/quickstart.md#compare-compression-on-a-small-source-sample)
-   to compare projected sizes before saving a revision.
+   to compare projected sizes before saving a revision. For a temporary
+   scan choose **Edit on Plan** to use those same controls, then
+   **Save or continue…** to open a workspace for staging.
 4. **Stage.** Choose **Build this plan**, enter a new output folder inside
    `demo/staging` and confirm after checking the exact paths.
 5. **Copy.** Select the staged set. Register `demo/replica` as a destination,

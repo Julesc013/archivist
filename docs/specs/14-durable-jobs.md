@@ -4,6 +4,26 @@ This contract describes job protocol 1 in Archivist 2.3. The workspace schema
 version is independent of the job protocol and sealed archive formats. An old
 sealed `RESTORE.py` is not changed by adding the execution service.
 
+## Temporary projects on dev
+
+The desktop and interactive shell share local recovery after an explicit
+checked save. Only completed local receipts from the original workspace
+can extend this history. The base binds the file and database digests.
+A child links the preceding receipt and records one replan, declarative
+revision or measurement. Sampling leaves proposal count and fingerprint
+unchanged. Verify the report digest, then keep its compact projection for
+the matching logical package. Reconstruct in a private database. Never
+execute a saved command, reapply an approval or repeat a source read.
+
+A branch has at most 64 changes after a save. Discovery reads at most
+32 candidates and one lookahead per page, with a 2 MiB result limit per
+job. If the terminal transaction fails, keep the latest confirmed job
+available and show a gap on the unconfirmed project. A failure to publish
+a status file after a successful SQLite commit can still leave a complete
+receipt. Read the journal before deciding whether to repeat work. A fresh
+checked save starts another branch. Closing a session leaves its saved
+files and local history intact.
+
 ## Durable intent and ownership
 
 **JOB-01.** CLI and HTTP MUST submit through the same application/job service.

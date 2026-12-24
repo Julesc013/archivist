@@ -19,7 +19,7 @@ No descriptor authorizes execution.
 | Preference | Set preferences | Validate the complete update and commit atomically. |
 | Readback | Adopt catalogue, register artifacts, verify, calibrate | Read selected data and record results. Requires scratch. No restoration or change to selected archive contents. |
 | Observation | Drive health, replica detached | Observe the named device or finalized mount and record evidence. No physical reload claim. |
-| Session | Discard RAM project | Match the current proposal. Existing disk copies survive. |
+| Session | Discard RAM project | Match the current project image. Existing disk copies survive. |
 
 | Operation | Arguments | Result / semantics |
 |---|---|---|
@@ -133,6 +133,24 @@ the slash notation here groups commands, not shell syntax.
 exits 0, operational errors exit 2, keyboard interruption exits 130. Help/version
 and `doctor` must not create a workspace. A remembered offline workspace is
 reported as a diagnostic condition, not a reason to suppress runtime diagnostics.
+
+## Session plans on dev
+
+`ram_current` returns the current project identifier and a separate
+`plan_ref` for a retained proposal. In the owning process, use `plan_ref`
+as `plan_id` for `packages`, `package`, `members`, `estimates`, `sample`,
+`revise`, `revert` and their reviews. For `plan_diff` use it as
+`target_plan_id`. The comparison and revert target the previous revision.
+Local plan row IDs confer no access to the private database. Operations
+hold the session lock while resolving the reference and using SQLite.
+
+Changing the proposal invalidates both identifiers. A measurement keeps
+the same plan, rotates the project identifier and invalidates a previous
+save, discard or sample request. Use the latest project identifier for
+reporting, export and continuation. Task status includes `plan_ref` when
+it differs from the original `ram:` reference for the project. Discard
+and recovery retire the old references. Building requires a separate
+durable workspace and a checked source binding.
 
 ## Internal browser transport
 
