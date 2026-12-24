@@ -6,6 +6,8 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Recovery, working storage and forecast checks](docs/validation/3.0-alpha-recovery-and-sampling.md) records the 89b1f57e kit results, including both Intel macOS failures. The CLI now selects the shared jobs parser directly and resolves build identity on demand. Recheck cancellation during exclusive SQL under contention. Keep approval drift diagnostics and the [mixed and repeating sample controls](review/scale/README.md#how-much-of-a-mixed-file-is-represented) in subsequent trials.
+
 - [Collection recovery](docs/guides/collection-recovery.md#interruption-and-publication) reports retained partial files at the last capacity check. [Repeat six interruptions](review/scale/README.md#rotate-three-sets-and-interrupt-the-same-restore-six-times) with three different encodings, one attached set at a time, before extending recovery across native storage types. Matching names give no authority to delete files.
 
 - [What a million files cost](docs/validation/3.0-alpha-million-files.md) compares summaries, in-memory planning, persistent SQLite, report depths, scratch space, checked saves and process recovery on Linux.

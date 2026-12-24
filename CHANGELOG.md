@@ -10,6 +10,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Start CLI job controls without waiting for checkout version discovery or
+  loading the planner. Keep the same workspace review, shared job arguments
+  and durable stop request. Version output still identifies the build.
 - Show how many partial files a collection restore retained and how much
   data they contain. Report incomplete counts and keep them separate from
   additional space needed for the recovery.
