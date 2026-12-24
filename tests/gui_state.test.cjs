@@ -806,6 +806,8 @@ async function check(name, fn) {
         assert(h.node('open-build').hidden && h.node('build-plan').disabled);
         assert(h.node('allocation').hidden && !h.node('bulk-codec').disabled);
         assert(h.node('plan-open-ram').textContent.includes('Save'));
+        ram = { state: 'unsaved', project: 'sampled', plan_ref: current }; await h.api.polling();
+        assert.equal(h.api.S.plan, current); assert.equal(h.node('plan-select').value, current);
         ram = { state: 'busy' }; await h.api.polling();
         assert.equal(h.api.S.plan, current); assert(h.node('plan-open-ram').disabled);
         ram = { state: 'saved', project: 'second' }; await h.api.polling();

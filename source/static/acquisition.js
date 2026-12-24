@@ -459,7 +459,7 @@ function showTrial(result) {
     }
     if (result.recovery_gap) summary.append(el('p', 'Local recovery is unconfirmed. Save another copy to restart recovery history.', 'review-note'));
     else if (result.recovery_limit) summary.append(el('p', 'Recovery covers the first ' + result.recovery_limit + ' changes since the last save. Save another copy to include this proposal.', 'review-note'));
-    else if (result.checkpoint) summary.append(el('p', 'File → Recover RAM project uses the checked copy and local job history. Only saved proposals travel with the file.', 'muted'));
+    else if (result.checkpoint) summary.append(el('p', 'File → Recover RAM project uses the checked copy and local job history. Only saved changes travel with the file.', 'muted'));
     if (copy) {
         summary.append(el('p', 'Checked ' + copy.path + ' · ' + byteLabel(copy.bytes), 'path'),
             el('p', 'To build archives, open the copy in a new workspace and reconnect the source.'));
@@ -562,7 +562,8 @@ async function recoverRam(cursors = []) {
         const row = selected();
         memory.input.value = Math.ceil(row.limit / 1048576);
         clear(detail).append(el('strong', operationVisible(row.label), 'path'), el('p', localDate(row.completed), 'muted'), el('p', operationVisible(row.path), 'path'),
-            el('p', byteLabel(row.database_bytes) + ' database · ' + row.proposals + (row.proposals === 1 ? ' proposal' : ' proposals')),
+            el('p', byteLabel(row.database_bytes) + ' database · ' + row.proposals + (row.proposals === 1 ? ' proposal' : ' proposals') +
+                (row.samples ? ' · ' + row.samples + (row.samples === 1 ? ' later measurement' : ' later measurements') : '')),
             el('p', row.changes ? 'Check the file, then reproduce ' + row.changes + (row.changes === 1 ? ' change' : ' changes') + ' from Jobs. Save a new copy to take the changes with you.' : 'Check the file and open the saved proposal in RAM.'));
     }
     choice.input.addEventListener('change', update);

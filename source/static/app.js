@@ -234,6 +234,15 @@ function contextTask(id, title, fields, submitText, action, argumentsNow, comple
                 status.className = 'muted';
                 status.textContent = action === 'sample' ? 'Measurement saved in Jobs. The plan is unchanged.' : 'Result recorded in Jobs.';
                 await completed(value, result, args);
+                if (action === 'sample' && current() && S.view === 'plan' && !dialogOpen()) {
+                    const heading = $('sample-results').querySelector('h3');
+                    if (heading && (document.activeElement === document.body ||
+                        document.activeElement === trigger || panel.panel.contains(document.activeElement))) {
+                        heading.tabIndex = -1;
+                        heading.focus();
+                        if (heading.scrollIntoView) heading.scrollIntoView({block: 'nearest'});
+                    }
+                }
             };
             if (needsReview) {
                 await reviewAndRun(action, args, finish, () => current() && explanationKey(args) === explanationKey(argumentsNow()));
@@ -1588,6 +1597,9 @@ async function runWork(action, args, completed) {
     if (serviceStopped) throw new Error('Reload to confirm the local service and active workspace before submitting more work.');
     if (workspaceSwitching) throw new Error('Wait for the workspace switch and its refresh to finish before submitting work.');
     const workspace = workspaceVersion;
+    // A measurement changes the project image while leaving this plan selected.
+    // Capture the binding before the status poll can report a new project.
+    const submittedPlan = args.plan_id || (args.project && args.project === ramStatus.project ? S.plan : null);
     // Reserve the foreground lane before the first await: a preference timer
     // must not acquire the writer lock between a click and task submission.
     pendingSubmissions++;
@@ -1625,11 +1637,11 @@ async function runWork(action, args, completed) {
         schedulePolling(0);
         const t = await finished;
         if (workspace !== workspaceVersion) return t.result;
-        if (temporaryPlan(S.plan) && (args.plan_id === S.plan || 'ram:' + args.project === S.plan)) {
+        if (temporaryPlan(S.plan) && submittedPlan === S.plan) {
             if (action === 'ram_discard') selectPlan(null);
             else if (t.result && t.result.plan_ref && t.result.retained) {
                 selectPlan(t.result.plan_ref);
-                renderRam({state: t.result.saved ? 'saved' : 'unsaved', project: t.result.project});
+                renderRam({state: t.result.saved ? 'saved' : 'unsaved', project: t.result.project, plan_ref: t.result.plan_ref});
             }
         }
         let refreshError = null;
@@ -2140,7 +2152,7 @@ async function openTemporaryPlan(result) {
     if (!result.plan_ref || !result.retained) throw new Error('Open the current temporary plan again.');
     closeDialog();
     selectPlan(result.plan_ref);
-    renderRam({state: result.saved ? 'saved' : 'unsaved', project: result.project});
+    renderRam({state: result.saved ? 'saved' : 'unsaved', project: result.project, plan_ref: result.plan_ref});
     view('plan');
     await packages();
     if (S.plan === result.plan_ref && S.view === 'plan') $('plan-select').focus();
@@ -2161,7 +2173,7 @@ function ramPlanGuidance() {
 function renderRam(status) {
     const changed = ramStatus.project !== status.project || ramStatus.state !== status.state;
     ramStatus = status;
-    if (temporaryPlan(S.plan) && !pendingSubmissions && status.state !== 'busy' && status.state !== 'unavailable' && S.plan !== 'ram:' + status.project) {
+    if (temporaryPlan(S.plan) && !pendingSubmissions && status.state !== 'busy' && status.state !== 'unavailable' && S.plan !== (status.plan_ref || 'ram:' + status.project)) {
         selectPlan(null);
         renderPlanSelector();
         notice(status.project ? 'This plan changed in another tab. Reopen the current project.' : 'The temporary plan is closed.');
@@ -2626,7 +2638,7 @@ async function packages() {
         byteLabel(r.plan.counts.logical_bytes), r.total + ' packages', r.plan.counts.excluded_observations + ' excluded'])
         summary.append(el('span', text));
     summary.append(resourcePanel('Size, time and tape estimates', () => temporary ?
-        {project: planId.slice(4)} : {plan_id: planId}));
+        {project: ramStatus.project || planId.slice(4)} : {plan_id: planId}));
     const rows = clear($('package-rows')); for (const p of r.packages) {
     const tr = el('tr');
     tr.dataset.select = p.id;
@@ -2900,10 +2912,10 @@ $('sample-codec').onclick = safe(async () => {
         return request;
     };
     settings.append(summary, mode.label, limit.label, compare.label, extra.panel, help);
-    const panel = temporaryPlan(planId) ? openContextPanel('sample-panel', 'Archive size', [
-        estimate, el('p', 'Continue on disk to measure original file data.', 'field-help')
-    ], $('sample-codec')) : contextTask('sample-panel', 'Archive size', [
-        estimate, el('p', 'Review the file count and bytes before measuring. Your plan stays unchanged.', 'field-help'), settings
+    const panel = contextTask('sample-panel', 'Archive size', [
+        estimate, el('p', temporaryPlan(planId) ?
+            'Measuring needs the original files. Save a new copy to include the results.' :
+            'Review the file count and bytes before measuring. Your plan stays unchanged.', 'field-help'), settings
     ], 'Review sample', 'sample', args, r => {
         estimate.hidden = true;
         settings.open = false;

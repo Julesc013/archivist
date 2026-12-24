@@ -32,7 +32,7 @@ def check_offline_editor(page):
     expect(page.locator("#member-rows tr").first).to_be_visible()
     page.locator("#sample-codec").click()
     expect(page.locator("#sample-panel")).to_contain_text("projected")
-    expect(page.get_by_role("button", name="Review sample")).to_have_count(0)
+    expect(page.get_by_role("button", name="Review sample")).to_be_visible()
     page.screenshot(path=work / "temporary-estimate.png")
     for button in ("Lock group", "Unlock group"):
         if page.locator("#edit-groups").get_attribute("aria-pressed") != "true":
@@ -174,13 +174,34 @@ with tempfile.TemporaryDirectory() as td:
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-title")).to_have_text("RAM plan results")
                 page.locator("#appearance").click()
+                page.get_by_role("button", name="Edit on Plan", exact=True).click()
+                data = (
+                    page.locator("#package-rows tr").filter(has=page.locator("input:enabled")).first
+                )
+                data.press("Enter")
+                page.locator("#sample-codec").click()
+                expect(page.locator("#sample-panel")).to_contain_text("No source read")
+                page.get_by_role("button", name="Review sample").click()
+                expect(page.locator("#dialog-body")).to_contain_text("temporary project")
+                expect(page.locator("#dialog-body")).to_contain_text("145,615 bytes")
+                page.locator("#dialog-submit").click()
+                expect(page.locator("#sample-results")).to_contain_text("Whole package")
+                expect(page.locator("#plan-select")).to_have_value(re.compile("^ram:"))
+                expect(page.locator("#sample-results h3").first).to_be_in_viewport()
+                page.screenshot(path=work / "temporary-measured.png")
                 root.rename(base / "offline")
+                page.locator("#sample-codec").click()
+                expect(page.locator("#sample-panel")).to_contain_text("Whole package measured")
+                print("RAM measurement, reviewed original read and offline forecast PASS")
+                status.click()
                 page.get_by_role("button", name="Adjust grouping…").click()
                 expect(page.get_by_label("Flexibility · %", exact=True)).to_have_value("15")
                 page.get_by_label("Prefer grouping at depth", exact=True).fill("4")
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#dialog-body")).to_contain_text("2 proposal")
-                page.get_by_text("Size, time and tape estimates", exact=True).click()
+                page.locator("#dialog-body").get_by_text(
+                    "Size, time and tape estimates", exact=True
+                ).click()
                 expect(page.locator("#ram-summary .forecast-panel")).to_contain_text(
                     "Estimates from Linux"
                 )
