@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Editing and measuring temporary projects](3.0-alpha-shared-planning.md) covers storage exhaustion, recovery, 100,000-file costs and 207 comparisons to verified archive payloads.
+
 - [One scan workflow](3.0-alpha-scan-workflow.md) covers a direct offline workspace copy, shared estimates and the limits of partial measurements.
 
 - [Whole projects and archive estimates](3.0-alpha-workspace.md) compares ordinary and warning-heavy projects, save costs and matched archive builds.

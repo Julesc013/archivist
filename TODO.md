@@ -6,6 +6,8 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Editing and measuring temporary projects](docs/validation/3.0-alpha-shared-planning.md) covers the shared Plan screen, offline replay, full control storage and 207 verified payloads. A partial forecast can still miss the actual size by more than 100%. The local workspace accepts up to 64 completed changes per save for replay. Wider archive merges can use reviewed [decoded scratch](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev).
+
 - [One scan workflow](docs/validation/3.0-alpha-scan-workflow.md) covers a shared planning form, the direct workspace copy, offline summary and forecast parity and 72 measured builds. Preserve the direct path through large-project and interruption trials.
 
 - [Whole projects and archive estimates](docs/validation/3.0-alpha-workspace.md) compares working databases, checked exports, memory and 72 matched archive builds. Test mixed warning rates, larger workspaces and elapsed cost under controlled load before generalising.
@@ -39,26 +41,29 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 
 | Area | Finish and demonstrate |
 | --- | --- |
-| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Measure process limits and repeat the forced exits at actual space and backup boundaries. Repeat the SQLite page-limit regression on an exhausted disposable control volume, including interrupted flush and restart. Define safe local reclamation. Preserve scope, arbitrary edits and exact execution evidence. |
+| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Repeat the isolated Linux ENOSPC and restart tests across native filesystem and delayed flush boundaries. Bound process memory during large saves and reopen. Keep the current narrow reclamation rule for private unpublished drafts. Define recovery or safe retirement of hard-stop leftovers without deleting uncertain data. |
 | Inventory and resources | Extend the generated million-entry trials and real directory controls to larger mixed populations with repeatable timings. Measure transient cost of packing drafts and the remaining full-walk overhead. Extend the [hybrid observation trials](review/scale/observations.md) to deep mixed shapes and reverse filename lookup. Compare a bounded decoded cache against the indexed store and an independent expanded list. Budget journal, scratch, concurrent projects, reserve and recovery from full storage. |
 | Scan and source lifetime | Reproduce the reported terabyte failure with software controls. Extend the Linux long-path enumeration and restore trials across native hosts and mount transitions. Report gaps, read budgets, cancellation latency, actual last source access and when disconnection is possible. Keep source disposal outside this decision. |
-| Planner and layout | Extend protected edits to private RAM sessions. Complete inheritance and exceptions for whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Keep [complete measurements](docs/validation/3.0-alpha-workspace.md) exact and reduce error when concentrated data falls outside the read budget. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |
-| Formats and conversion | Extend the tested non-solid 7z profile across native readers and larger boundaries. Extend TAR and ZIP64 interoperability and metadata coverage. Exercise large offsets, counts, times, names, unsupported variants and missing providers. Extend the compatible-parent path to different generations and metadata profiles. Test larger overlapping merges beyond the four-reader limit, bounded spooling for repeated split reads, interrupted resume and explicit metadata fidelity. Keep all accepted inputs immutable. |
+| Planner and layout | Stress interleaved edits and measurement history at the local recovery limit. Complete inheritance and exceptions for whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Keep [complete measurements](docs/validation/3.0-alpha-workspace.md) exact and reduce error when concentrated data falls outside the read budget. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |
+| Formats and conversion | Extend the tested non-solid 7z profile across native readers and larger boundaries. Extend TAR and ZIP64 interoperability and metadata coverage. Exercise large offsets, counts, times, names, unsupported variants and missing providers. Extend the compatible-parent path to different generations and metadata profiles. Stress the four-decoder and 64-input boundaries, full and interrupted scratch, interrupted resume and explicit metadata fidelity. Keep all accepted inputs immutable. |
 | Build, transfer and recovery | Complete multi-location reservations, partial sets, evidence and cross-location restore. Repeat staging and disk copy publication tests with storage faults and native hosts. Reconcile prior attempts without duplicating writes. Verify contents and metadata in a clean restore with source, project and stage unavailable. Repeat all nine native producer/consumer pairs for ordinary and mixed sets. |
 | Media and providers | Exercise disk, parity, native metadata, Everything, snapshot, LTFS, sequential tape and image paths in the software matrix. Withhold a volume, change attachment and exhaust scratch. Report exactly which data can still be recovered. Hardware tests belong after the beta series. |
-| CLI, jobs and desktop | Finish the shared operation path, exact CLI equivalents, interruption handling and durable cancellation. Cover the remaining actions below. Finish Windows workspace launch, project switching, task views, readable errors, keyboard, focus, zoom, touch, screen-reader and narrow-window tests. Remove obsolete routes after parity checks. |
+| CLI, jobs and desktop | Verify exact CLI equivalents, interruption handling and durable cancellation for all shared actions, including those below. Finish Windows workspace launch, project switching, task views, readable errors, keyboard, focus, zoom, touch, screen-reader and narrow-window tests. Remove obsolete routes after parity checks. |
 | Packaging and distribution | Exercise the [future-feature examples](docs/plans/3.0/Foundation.md) before freezing data contracts. Prepare the actual 3.0.0-beta.1 source, portable ZIP and TAR.GZ, 3.0.0b1 wheel and source distribution, matching recovery kit, operator instructions, dependency notes and release receipt. Repeat clean installs, early interruption, update, rollback, uninstall and standalone readback on all target hosts using the exact candidate. Publish the qualified prerelease through main. |
 
 ## Outstanding operation decisions
 
-[The operation registry](docs/plans/3.0/operation-surfaces.csv) includes RAM operations. Discarding a retained project requires its current proposal ID and an explicit desktop decision. It never deletes durable files. For the 16 earlier actions below, test the existing authority and actual effects. An operation that stops work or updates a harmless preference need not acquire a new confirmation dialog. Keep stale-target checks and evidence where appropriate.
+[The operation registry](docs/plans/3.0/operation-surfaces.csv) and the
+[shared policy](source/operations.py) cover reviewed writes and 18 direct
+actions. Check the actual authority and outcome on all clients. Avoid an
+extra confirmation for stopping work or changing a harmless preference.
 
-| Work | Operations outside the shared table |
+| Direct actions | Remaining checks |
 | --- | --- |
-| Jobs and batches | `job_submit`, `job_cancel`, `job_pause`, `job_resume`, `batch_cancel` |
-| Workspace and catalogue | `set_preferences`, `migrate`, `catalogue_adopt`, `register_artifacts` |
-| Storage and placement | `drive_health`, `replica_detached`, `staging_pool_save`, `staging_release`, `freeze_allocation` |
-| Content and measurements | `verify`, `calibrate` |
+| Job submit, stop, pause, resume, reconcile and batch cancel | Delay acknowledgements, interrupt status publication and compare CLI, HTTP and desktop results on the same job generation. |
+| Preferences, migration, catalogue adoption and artifact registration | Change workspace or input between selection and use. Reject stale identities and preserve unrelated history. |
+| Drive health, replica detachment, staging pool save, release and frozen allocation | Withhold media or change the selected record during work. Verify ownership and restart behaviour. |
+| Verify, calibrate and discard temporary projects | Compare recorded effects, scratch limits and stale session rejection. Confirm that a second tab cannot lose a later measurement. |
 
 ## Scale controls to retain
 

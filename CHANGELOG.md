@@ -10,6 +10,22 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Inspect, split, merge, move, lock and compare groups from **Edit on Plan**
+  while the project stays in memory. Measure compression through the same
+  reviewed controls as disk plans. Reopen checked measurements and edits
+  from local job history with the source disconnected.
+- Estimate ZIP Store and 7z Copy from recorded names and sizes. Account for
+  repeated windows and matching PAX records in partial measurements.
+  Keep the full space allowance even when the forecast is smaller.
+- Review optional temporary decoded storage for archive conversion. The
+  default uses none. Confirm the limit and location before allowing it.
+- Reclaim owned unpublished workspace copies after handled failures. Keep
+  uncertain contents untouched. Check local recovery before and after a
+  job receipt commit on full storage.
+- Classify job controls, preferences and local record changes alongside
+  reviewed actions. Keep the full reconciliation report available and
+  store a compact decision in the event log.
+
 - Start in one scan form. Keep the workspace default, choose temporary
   memory when useful and request a folder summary from a recorded scan.
   Use the same archive controls and offline forecast with either store.
@@ -54,7 +70,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 - Review interrupted staging with its original package selection when write evidence changes. Identify the changed folder, parent, storage or allocation pool when a reconnect stops.
 - Resume a checked ordinary disk copy after a pause, cancellation or service loss. Show the job, destination and reusable byte count in the recovery dialog. Keep abandoned writes outside the final replica and count only verified bytes towards fit.
 
-- Show the disk workspace, RAM save state and service connection across desktop views. Choose between a durable scan, in-memory planning and a folder survey. Open a saved copy through a reviewed import.
+- Show the disk workspace, RAM save state and service connection across desktop views. Use one scan form for storage preferences and request folder summaries separately. Open a saved copy through a reviewed import.
 - Protect unsaved RAM projects from normal desktop shutdown, including requests from another tab. Flag superseded previews and preserve newer drafts when earlier plans finish.
 - Follow copy progress and live job state without replacing the evidence being read. Keep pause and cancellation within reach in narrow windows. Label lost contact separately from confirmed shutdown and suspend stale RAM actions until reconnection.
 
@@ -71,7 +87,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 - Add schema 9 ownership bitmaps for fragmented drafts, preserve range-only plans and verify migration, checksum evidence and shared ownership on reopening.
 - Write and independently restore non-solid 7z Copy and LZMA2 beside TAR and ZIP. Read the tested external 7-Zip directory and encoded-header variants with explicit bounds.
-- Regroup or re-encode ordinary files with `build --from-archive` or the Stage form. Move subtrees, split a package or combine verified partial sets from the same plan. Reuse readers for sequential merges. Limit concurrent inputs to four and account for the extra receipt bytes. Show repeated reads before approval. Record contributing receipt and payload digests and preserve independent recovery.
+- Regroup or re-encode ordinary files with `build --from-archive` or the Stage form. Move subtrees, split a package or combine verified partial sets from the same plan. Reuse readers for sequential merges. Limit live decoders to four and account for the extra receipt bytes. Show repeated reads before approval. Record contributing receipt and payload digests and preserve independent recovery.
 - Reuse fully covered samples in one framed trial per setting. Include actual TAR order and headers, plus real member names and empty entries for ZIP and non-solid 7z.
 - Estimate recurring data from the same sampled bytes. Compare verified output with the projection before calibration and show signed differences in both clients.
 
