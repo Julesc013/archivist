@@ -1,5 +1,6 @@
 """Exercise opt-in stall reports in owned child interpreters, without hanging CI."""
 
+from collections import Counter
 import io
 import json
 import os
@@ -65,6 +66,21 @@ def run_diagnostic_child(command, *, report=None, stages=None, timeout=15):
             "Partial JSON report:\n" + file_evidence(report),
         ]
         raise AssertionError("\n\n".join(evidence)) from error
+
+
+class ModuleScheduleTests(unittest.TestCase):
+    def test_timed_modules_finish_before_concurrent_batches(self):
+        sizes = Counter(test_jobs=2, bulk=16, short=3, medium=4, test_gui_v2=1)
+        first, second = run_tests._module_rounds(sizes, 2)
+        self.assertEqual(first, [["test_gui_v2", "test_jobs"]])
+        self.assertEqual(second, [["bulk"], ["medium", "short"]])
+        self.assertCountEqual([m for group in first + second for m in group], sizes.keys())
+
+    def test_subsets_do_not_start_empty_workers(self):
+        timed = Counter(test_collection_restore=1, test_jobs=4)
+        self.assertEqual(list(run_tests._module_rounds(timed, 6)), [[list(timed)]])
+        ordinary = Counter(one=3, two=1)
+        self.assertEqual(list(run_tests._module_rounds(ordinary, 6)), [[["one"], ["two"]]])
 
 
 class TimeoutEvidenceTests(unittest.TestCase):

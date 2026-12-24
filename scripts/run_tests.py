@@ -209,6 +209,22 @@ def _tests(suite):
             yield item
 
 
+def _module_rounds(sizes, workers):
+    # These tests measure a real process deadline or wait on a worker that
+    # publishes durable state. Spare them the concurrent filesystem workload
+    # of the other suites. Keep every deadline and the normal discovery check.
+    timed = ("test_collection_restore", "test_gui_v2", "test_jobs")
+    isolated = [name for name in timed if name in sizes]
+    if isolated:
+        yield [isolated]
+    remaining = [name for name, _ in sizes.most_common() if name not in timed]
+    if remaining:
+        groups = [[] for _ in range(min(workers, len(remaining)))]
+        for name in remaining:
+            min(groups, key=lambda names: sum(sizes[item] for item in names)).append(name)
+        yield groups
+
+
 def _parallel(suite, workers, quiet, stall_seconds):
     # Keep fixtures together. Re-discover by module in fresh interpreters.
     cases = list(_tests(suite))
@@ -216,25 +232,24 @@ def _parallel(suite, workers, quiet, stall_seconds):
     sizes = Counter(type(test).__module__ for test in cases)
     if len(sizes) < 2:
         return _run(suite, quiet, stall_seconds)
-    assignments = [[] for _ in range(min(workers, len(sizes)))]
-    for module, _ in sizes.most_common():
-        min(assignments, key=lambda names: sum(sizes[name] for name in names)).append(module)
     records = []
     run = 0
     passed = True
     totals = Counter()
-    with ProcessPoolExecutor(
-        max_workers=len(assignments), mp_context=multiprocessing.get_context("spawn")
-    ) as pool:
-        futures = [
-            pool.submit(_module_worker, modules, quiet, stall_seconds) for modules in assignments
-        ]
-        for future in futures:
-            batch, count, ok, stats = future.result()
-            records.extend(batch)
-            run += count
-            passed &= ok
-            totals.update(stats)
+    for assignments in _module_rounds(sizes, workers):
+        with ProcessPoolExecutor(
+            max_workers=len(assignments), mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            futures = [
+                pool.submit(_module_worker, modules, quiet, stall_seconds)
+                for modules in assignments
+            ]
+            for future in futures:
+                batch, count, ok, stats = future.result()
+                records.extend(batch)
+                run += count
+                passed &= ok
+                totals.update(stats)
     observed = Counter(r["test"] for r in records if not r.get("fixture"))
     wanted = Counter(expected)
     if observed != wanted:
