@@ -228,3 +228,24 @@ Use `python review/scale/node_prices.py "$scratch"` with a private existing scra
 Run `python review/scale/child_lookup.py` from a checkout with a private writable parent.
 Both use disposable generated trees. The reduced projections measure specific indexes and
 cannot be opened as Archivist workspaces. Allow at least 5 GB free and 210,000 free inodes.
+
+## Conversion and workspace limits
+
+From the repository root on Linux, run with assertions enabled. To check
+an extracted kit, replace the first path in PYTHONPATH with its root and
+keep the matching checkout's tests second. Check the reported commit.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests${PYTHONPATH:+:$PYTHONPATH}"
+python review/scale/conversion_limits.py
+python review/scale/conversion_interruptions.py
+python review/scale/control_exhaustion.py
+```
+
+The first test generates 4,225 files, checks 64 and 65 overlapping inputs,
+counts open decoders and verifies an independent restore. The last two
+require bubblewrap with user namespaces. They mount fresh 128 MiB and
+48 MiB temporary filesystems inside a read-only view of the host. They
+fill only the smaller temporary mount and run child processes that exit
+without cleanup. Run them with no arguments. A missing mount or an
+unavailable sandbox invalidates the test.

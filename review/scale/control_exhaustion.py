@@ -188,40 +188,45 @@ def continuation(root):
     return dict(error=failure, partials=0, retry="ok")
 
 
+def isolated(script):
+    """Run a qualification driver with one disposable, independently limited mount."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td).resolve()
+        subprocess.run(
+            [
+                "bwrap",
+                "--unshare-user",
+                "--ro-bind",
+                "/",
+                "/",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--size",
+                str(128 * MIB),
+                "--tmpfs",
+                str(root),
+                "--dir",
+                str(root / "limited"),
+                "--size",
+                str(LIMIT),
+                "--tmpfs",
+                str(root / "limited"),
+                "--",
+                *script,
+                "isolated",
+                str(root),
+            ],
+            env=dict(os.environ, TMPDIR=str(root), ARCHIVIST_CONFIG_HOME=str(root / "config")),
+            check=True,
+            timeout=180,
+        )
+
+
 def main():
     if len(sys.argv) == 1:
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td).resolve()
-            subprocess.run(
-                [
-                    "bwrap",
-                    "--unshare-user",
-                    "--ro-bind",
-                    "/",
-                    "/",
-                    "--proc",
-                    "/proc",
-                    "--dev",
-                    "/dev",
-                    "--size",
-                    str(64 * MIB),
-                    "--tmpfs",
-                    str(root),
-                    "--dir",
-                    str(root / "limited"),
-                    "--size",
-                    str(LIMIT),
-                    "--tmpfs",
-                    str(root / "limited"),
-                    "--",
-                    *SCRIPT,
-                    "isolated",
-                    str(root),
-                ],
-                env=dict(os.environ, TMPDIR=str(root), ARCHIVIST_CONFIG_HOME=str(root / "config")),
-                check=True,
-                timeout=180,
-            )
+        isolated(SCRIPT)
     else:
         _, mode, name = sys.argv
         root = Path(name)
