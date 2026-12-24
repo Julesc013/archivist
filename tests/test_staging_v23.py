@@ -140,6 +140,79 @@ class StagingPoolTests(Fixture):
         self.assertTrue(report["unallocated"])
         self.assertEqual(len(report["remaining_by_capacity_domain"]), 1)
 
+    def test_interrupted_subset_keeps_its_space_across_same_filesystem_aliases(self):
+        plan, pool, _ = self.plan_and_pool()
+        first, other = [
+            p["id"]
+            for p in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+            if p["kind"] == "data"
+        ]
+        args = {"pool_id": pool["id"], "plan_id": plan["id"], "packages": [first]}
+        sibling = {**args, "packages": [other]}
+        self.assertFalse(self.app.call("staging_allocate", sibling)["unallocated"])
+        review = self.app.call("preflight_staging_build", args)
+        with mock.patch.object(build_service, "build", side_effect=Problem("CANCELLED", "stop")):
+            self.assert_problem(
+                "CANCELLED", "staging_build", {**args, "approval": review["approval"]}
+            )
+        held = self.app.call("staging_reservations")
+        self.assertEqual({row["state"] for row in held}, {"FAILED"})
+        expected = sum(row["bytes"] for row in held)
+        self.assertEqual(expected, review["placements"][0]["used"])
+        for state in ("RESERVED", "BUILDING", "FAILED"):
+            with self.subTest(state=state):
+                with Store(self.workspace) as store:
+                    store.db.execute("UPDATE staging_reservations SET state=?", (state,))
+                    store.commit()
+                blocked = self.app.call("staging_allocate", sibling)
+                self.assertIn(other, blocked["unallocated"])
+                self.assertEqual(blocked["retained_plan_reservation_bytes"], expected)
+                self.assert_problem("STAGING_CAPACITY", "preflight_staging_build", sibling)
+                retry = self.app.call("preflight_staging_build", args)
+                self.assertEqual(retry["approval"], review["approval"])
+                self.assertEqual(retry["retained_plan_reservation_bytes"], 0)
+                self.assertEqual(
+                    retry["remaining_by_capacity_domain"], review["remaining_by_capacity_domain"]
+                )
+        self.assertEqual(self.app.call("staging_reservations"), held)
+        self.app.call("staging_release", {"reservation_ids": [row["id"] for row in held]})
+        freed = self.app.call("staging_allocate", sibling)
+        self.assertFalse(freed["unallocated"])
+        self.assertEqual(freed["retained_plan_reservation_bytes"], 0)
+
+    def test_pinned_set_retries_at_exact_capacity_with_a_single_set_allowance(self):
+        plan, pool, disks = self.plan_and_pool()
+        args = {"pool_id": pool["id"], "plan_id": plan["id"]}
+
+        def capacity(disk, limit):
+            approved_call(
+                self.app,
+                "destination",
+                {"path": disk["path"], "label": disk["label"], "capacity": limit},
+            )
+
+        for disk in disks:
+            capacity(disk, None)
+        initial = self.app.call("staging_allocate", args)
+        self.assertFalse(initial["unallocated"])
+        self.assertEqual(len(initial["placements"]), 1)
+        amount = initial["placements"][0]["used"]
+        for disk in disks:
+            occupied = staging.destinations.tree_size(Path(disk["path"]))
+            capacity(disk, occupied + amount)
+        review = self.app.call("preflight_staging_build", args)
+        self.assertEqual(list(review["remaining_by_capacity_domain"].values()), [0])
+        with mock.patch.object(build_service, "build", side_effect=Problem("CANCELLED", "stop")):
+            self.assert_problem(
+                "CANCELLED", "staging_build", {**args, "approval": review["approval"]}
+            )
+        held = self.app.call("staging_reservations")
+        self.assertEqual(sum(row["bytes"] for row in held), amount)
+        retry = self.app.call("preflight_staging_build", args)
+        self.assertEqual(retry["retained_plan_reservation_bytes"], 0)
+        self.assertEqual(retry["approval"], review["approval"])
+        self.assertEqual(list(retry["remaining_by_capacity_domain"].values()), [0])
+
     def test_other_pool_reservations_count_even_for_the_same_plan(self):
         plan, pool, disks = self.plan_and_pool()
         other = self.app.call(

@@ -221,7 +221,7 @@ def _members(store, pool, plan_id, progress):
                     "destination_identity": json.loads(dest["identity"]),
                     "max_file": storage_capabilities.effective_file_limit(dest["max_file"], report),
                     "other_reservations": outstanding,
-                    "packages": [],
+                    "packages": set(),
                     "used": 0,
                 }
             )
@@ -299,7 +299,7 @@ def allocate(
     native_measured = set()
     for member in members:
         output = Path(member["root"]) / plan_id
-        member["reusable"] = []
+        member["reusable"] = set()
         if (output / "ARCHIVE.json").is_file():
             _, index, refs = recovery.inspect(output, progress=progress.recovery_callback())
             require(
@@ -342,7 +342,7 @@ def allocate(
                     footprints[package["id"]] = sum(sizes)
                     largest[package["id"]] = max(sizes)
                     native_measured.add(package["id"])
-            member["reusable"] = [r["package_id"] for r in refs]
+            member["reusable"] = {r["package_id"] for r in refs}
     native_review = None
     if preservation in preservation_profiles.NATIVE:
         unbuilt = [by_id[ident] for ident in sorted(requested - native_measured)]
@@ -362,21 +362,36 @@ def allocate(
                 )
                 footprints[ident] += native_bytes + additional_parity
                 largest[ident] = max(largest[ident] + additional_parity, native_bytes)
-    pins = {}
-    for row in store.rows(
-        "SELECT * FROM staging_reservations WHERE pool_id=? AND plan_id=? AND state!='RELEASED' ORDER BY created,id",
+    # _members already deducted other plans and pools. Keep every outstanding
+    # claim in this plan charged until the matching placement actually fits.
+    # Metadata can be needed on several volumes in the same capacity domain.
+    pins, claims = {}, {}
+    pending = dict.fromkeys(domains, 0)
+    volumes = {m["volume_id"]: m["capacity_domain"] for m in pool["members"]}
+    for row in store.db.execute(
+        "SELECT volume_id,package_id,state,bytes FROM staging_reservations "
+        "WHERE pool_id=? AND plan_id=? AND state!='RELEASED' ORDER BY created,id",
         (pool_id, plan_id),
     ):
-        if by_id[row["package_id"]]["kind"] == "data":
-            pins[row["package_id"]] = row["volume_id"]
+        progress.check()
+        ident, volume = row["package_id"], row["volume_id"]
+        if by_id[ident]["kind"] == "data":
+            pins[ident] = volume
+        domain = volumes.get(volume)
+        if domain in pending:
+            # Observed free space already accounts for verified files. Only
+            # the newest row per pair can be updated by build() below.
+            amount = 0 if row["state"] == "VERIFIED" else row["bytes"]
+            claims[volume, ident] = amount
+            pending[domain] += amount
     allocated = set()
 
     def place(group, preferred=None):
         for member in members:
             if preferred and member["volume_id"] != preferred:
                 continue
-            additions = group - set(member["packages"])
-            new_objects = additions - set(member["reusable"])
+            additions = group - member["packages"]
+            new_objects = additions - member["reusable"]
             allowance = (
                 capacity.STAGING_SET_ALLOWANCE_BYTES
                 if new_objects and not member.get("write_allowance")
@@ -384,18 +399,19 @@ def allocate(
             )
             amount = sum(footprints[i] for i in new_objects) + allowance
             if member["max_file"] is not None and any(
-                largest[i] > member["max_file"] for i in additions if i not in member["reusable"]
+                largest[i] > member["max_file"] for i in new_objects
             ):
                 continue
-            if (
-                amount > domains[member["capacity_domain"]]
-                or member["used"] + amount > member["available_bytes"]
-            ):
+            domain = member["capacity_domain"]
+            replaced = sum(claims.get((member["volume_id"], i), 0) for i in additions)
+            free = max(0, domains[domain] - pending[domain] + replaced)
+            if amount > free or member["used"] + amount > member["available_bytes"]:
                 continue
-            domains[member["capacity_domain"]] -= amount
+            pending[domain] -= replaced
+            domains[domain] -= amount
             member["used"] += amount
             member["write_allowance"] = member.get("write_allowance", 0) + allowance
-            member["packages"] = sorted(set(member["packages"]) | additions)
+            member["packages"].update(additions)
             allocated.update(additions)
             return True
         return False
@@ -410,21 +426,37 @@ def allocate(
             i,
         ),
     )
+    # One member has one set allowance. The row carrying that allowance
+    # may sort after the largest payload. Try its pinned set together before
+    # falling back to individual groups when only a subset still fits.
+    pinned_sets = {}
+    for ident in order:
+        if ident in pins:
+            group = pinned_sets.setdefault(pins[ident], set())
+            group.add(ident)
+            group.update(dependencies.get(ident, ()))
+    for volume, group in pinned_sets.items():
+        progress.check()
+        place(group, volume)
     for ident in order:
         progress.check()
-        place({ident, *dependencies.get(ident, ())}, pins.get(ident))
+        if ident not in allocated:
+            place({ident, *dependencies.get(ident, ())}, pins.get(ident))
     for ident in sorted((requested & set(metadata_ids)) - allocated):
         place({ident})
     placements = []
     for member in members:
         if member["packages"]:
+            packages_on_disk = sorted(member["packages"])
             placements.append(
                 {
                     **member,
+                    "packages": packages_on_disk,
+                    "reusable": sorted(member["reusable"]),
                     "output": str(Path(member["root"]) / plan_id),
                     "package_estimates": {
-                        i: 0 if i in member["reusable"] else footprints[i]
-                        for i in member["packages"]
+                        ident: 0 if ident in member["reusable"] else footprints[ident]
+                        for ident in packages_on_disk
                     },
                 }
             )
@@ -436,7 +468,10 @@ def allocate(
         "placements": placements,
         "unallocated": sorted(requested - allocated),
         "offline_members": offline,
-        "remaining_by_capacity_domain": domains,
+        "remaining_by_capacity_domain": {
+            key: max(0, free - pending[key]) for key, free in domains.items()
+        },
+        "retained_plan_reservation_bytes": sum(pending.values()),
         "preservation": preservation,
         "parity_percent": parity_percent,
         "native_metadata_review": native_review,
@@ -464,6 +499,7 @@ def preflight(
         "The selected packages do not fit the currently attached staging pool",
         unallocated=report["unallocated"],
         offline=report["offline_members"],
+        retained_plan_reservation_bytes=report["retained_plan_reservation_bytes"],
     )
     for placement in report["placements"]:
         remaining = sorted(set(placement["packages"]) - set(placement["reusable"]))
@@ -546,7 +582,7 @@ def build(
         row["reservation_ids"] = []
         for position, ident in enumerate(row["packages"]):
             old = store.one(
-                "SELECT id FROM staging_reservations WHERE pool_id=? AND plan_id=? AND volume_id=? AND package_id=? AND state!='RELEASED' ORDER BY created DESC LIMIT 1",
+                "SELECT id FROM staging_reservations WHERE pool_id=? AND plan_id=? AND volume_id=? AND package_id=? AND state!='RELEASED' ORDER BY created DESC,id DESC LIMIT 1",
                 (pool_id, plan_id, row["volume_id"], ident),
             )
             detail = canonical(
