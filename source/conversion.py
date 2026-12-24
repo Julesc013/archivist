@@ -9,7 +9,7 @@ import heapq
 from itertools import islice
 from pathlib import Path
 
-from . import build_history, membership, planning, recovery
+from . import build_history, conversion_cache, membership, planning, recovery
 from .util import CHUNK, canonical, disjoint, no_links, require, root_identity, within
 
 
@@ -78,7 +78,7 @@ def inputs_for(store, binding, refs, package, progress):
     return tuple(refs[key] for key in sorted(needed))
 
 
-def _schedule(store, refs, progress):
+def _schedule(store, refs, progress, *, allow_cache=False):
     """Partition closed ordinal intervals into the fewest sequential readers.
 
     A package must be read to its end, even for a one-member selection.
@@ -86,6 +86,7 @@ def _schedule(store, refs, progress):
     The first and last positions come from the immutable parent, not the
     edited selection. Membership.page handles both ranges and ownership masks.
     """
+    maximum = conversion_cache.MAX_LANES if allow_cache else MAX_INPUTS
     bounds = []
     for ref in refs:
         progress.check()
@@ -103,11 +104,13 @@ def _schedule(store, refs, progress):
         else:
             index, sequence = len(readers), []
             require(
-                index < MAX_INPUTS,
+                index < maximum,
                 "CONVERSION_FAN_IN",
-                "Too many interleaved input packages. Merge in smaller groups first.",
+                "Too many interleaved inputs. Merge fewer groups."
+                if allow_cache
+                else "Too many interleaved inputs. Set a conversion scratch limit or merge fewer groups.",
                 package=key,
-                maximum=MAX_INPUTS,
+                maximum=maximum,
             )
         sequence.append(ref)
         heapq.heappush(readers, (last, index, sequence))
@@ -215,6 +218,8 @@ def _collect(refs, locations, index, position, report, mixed):
             _check_copy(locations[old["_location"]], old, locations[position], item)
         else:
             refs[key] = dict(item, _location=position, _plan=plan, _key=key)
+            # Only this build may attach a live, verified scratch stream.
+            refs[key].pop("_cache", None)
 
 
 def _validate_parent(store, plan_id, fingerprint, progress):
@@ -226,7 +231,9 @@ def _validate_parent(store, plan_id, fingerprint, progress):
     )
 
 
-def review(store, path, output, packages, sources, profile, parity_percent, progress):
+def review(
+    store, path, output, packages, sources, profile, parity_percent, progress, *, scratch_limit=0
+):
     paths = path if isinstance(path, list) else [path]
     require(paths, "CONVERSION_PATH", "Choose at least one sealed input archive directory")
     locations = []
@@ -277,6 +284,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
     direct = {}
     uses = Counter()
     peak = 1
+    schedules = []
     lineage_bytes = {}
     for package in packages:
         progress.check()
@@ -289,7 +297,9 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
         if isinstance(selected, tuple):
             if not mixed and not routes:
                 _validate_parent(store, parent, parents[parent], progress)
-            schedule = _schedule(store, selected, progress)
+            schedule = _schedule(store, selected, progress, allow_cache=bool(scratch_limit))
+            if scratch_limit:
+                schedules.append([[ref["_key"] for ref in lane] for lane in schedule])
             peak = max(peak, len(schedule))
             if mixed:
                 # Rehearse the writer's exact merge using only saved ordinals.
@@ -324,6 +334,7 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
                 and r["logical_package_id"] == prior["logical_id"]
                 and r["member_count"] == prior["file_count"] + prior["dir_count"]
                 and r["logical_bytes"] == prior["logical_bytes"]
+                and (not scratch_limit or r["logical_bytes"] == ref.get("logical_bytes"))
                 and r["source_namespace"] == namespaces[prior["snapshot_id"]]
                 and r["artifact_sha256"] == ref["artifact_sha256"]
                 and r.get("verification") == "DECODE_VERIFIED",
@@ -331,7 +342,16 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
                 "Input receipt differs from the recorded package",
                 package=pid,
             )
+    scratch = None
+    passes = uses.copy()
+    if scratch_limit:
+        scratch, peak = conversion_cache.review(
+            store, schedules, refs, uses, scratch_limit, MAX_INPUTS
+        )
+        for key in scratch["inputs"]:
+            passes[key] = 1
     return binding, {
+        **({"scratch": scratch} if scratch else {}),
         "repartitioned": routes,
         **({"direct_inputs": direct} if direct else {}),
         **(
@@ -342,8 +362,10 @@ def review(store, path, output, packages, sources, profile, parity_percent, prog
         "distinct_input_packages": len(uses),
         "maximum_simultaneous_inputs": peak,
         "receipt_lineage_bytes": lineage_bytes,
-        "maximum_passes_per_input": 2 * max(uses.values()),
-        "input_payload_bytes_upper": sum(2 * refs[k]["actual_bytes"] * n for k, n in uses.items()),
+        "maximum_passes_per_input": 2 * max(passes.values()),
+        "input_payload_bytes_upper": sum(
+            2 * refs[k]["actual_bytes"] * n for k, n in passes.items()
+        ),
         "repeated_inputs": {k: n for k, n in uses.items() if n > 1},
     }
 
@@ -462,7 +484,10 @@ def members(binding, ref, progress):
         "CONVERSION_CHANGED",
         "Input archive was replaced",
     )
-    r, artifact, manifest = recovery.validate_receipt(root, ref, progress)
+    cached = ref.get("_cache")
+    r, artifact, manifest = recovery.validate_receipt(
+        root, ref, progress, hash_payload=cached is None
+    )
     require(
         r.get("preservation", recovery.BASE_PROFILE) == recovery.BASE_PROFILE
         and r["artifact_sha256"] == ref["artifact_sha256"]
@@ -470,7 +495,13 @@ def members(binding, ref, progress):
         "CONVERSION_RECEIPT",
         "Input package differs from the approved generation",
     )
-    with recovery.decoded_members(artifact, manifest, r, progress) as rows:
+    with ExitStack() as stack:
+        if cached is None:
+            rows = stack.enter_context(recovery.decoded_members(artifact, manifest, r, progress))
+        else:
+            stream, start = cached
+            records = stack.enter_context(closing(recovery.manifest_rows(manifest)))
+            rows = conversion_cache.replay(stream, start, r["logical_bytes"], records)
         yield rows
         # Exhaust through the format trailer and the manifest end. Never
         # commit an output prefix if there are extra input members.
@@ -488,8 +519,11 @@ def take(rows):
     return item
 
 
-def _verify_unused(row, payload, progress):
-    """An excluded file is still covered by its input package's integrity checks."""
+def _verify_input(row, payload, progress, output=None):
+    """Verify even omitted members. An optional sink receives checked, bounded bytes."""
+    if isinstance(payload, conversion_cache.Slice):
+        # The cache was populated by a complete checked pass including this member.
+        return
     require(payload is not None, "CONVERSION_MEMBER", "Expected an ordinary file")
     size = 0
     digest = hashlib.sha256()
@@ -499,12 +533,73 @@ def _verify_unused(row, payload, progress):
         if not chunk:
             break
         size += len(chunk)
+        require(size <= row["size"], "CONVERSION_CONTENT", "Input exceeds its manifest length")
         digest.update(chunk)
+        if output is not None:
+            require(output.write(chunk) == len(chunk), "CONVERSION_SHORT", "Short scratch write")
+            progress.advance(len(chunk))
     require(
         size == row["size"] and digest.hexdigest() == row["sha256"],
         "CONVERSION_CONTENT",
-        "Unselected input differs from its manifest",
+        "Unselected input differs from its manifest"
+        if output is None
+        else "Decoded input differs from its manifest",
     )
+
+
+@contextmanager
+def scratch_session(binding, reads, progress):
+    """Decode each selected input at most once, only if an output needs building."""
+    scratch = (reads or {}).get("scratch")
+    selected = set(scratch["inputs"]) if scratch else set()
+    saved = []
+    with ExitStack() as stack:
+        stream = None
+        offset = 0
+
+        def prepare(inputs):
+            nonlocal stream, offset
+            if not selected:
+                return
+            for ref in inputs if isinstance(inputs, tuple) else (inputs,):
+                if ref["_key"] not in selected or "_cache" in ref:
+                    continue
+                if stream is None:
+                    root = no_links(Path(recovery.scratch_directory()))
+                    require(
+                        str(root) == scratch["path"] and root_identity(root) == scratch["identity"],
+                        "CONVERSION_CHANGED",
+                        "Scratch path changed after review",
+                    )
+                    stream = stack.enter_context(recovery.temporary_file("archivist-conversion-"))
+                length = ref["logical_bytes"]
+                end = offset + length
+                require(
+                    end <= scratch["bytes"] <= scratch["limit_bytes"],
+                    "CONVERSION_SCRATCH",
+                    "Exceeded the approved temporary space",
+                )
+                stream.seek(offset)
+                with members(binding, ref, progress.recovery_callback()) as rows:
+                    progress.phase("Decode input " + ref["package_id"], length, "bytes")
+                    for row, payload in rows:
+                        require(
+                            stream.tell() + row["size"] <= end,
+                            "CONVERSION_SCRATCH",
+                            "Decoded member exceeds the package boundary",
+                        )
+                        _verify_input(row, payload, progress, stream)
+                stream.flush()
+                require(stream.tell() == end, "CONVERSION_SHORT", "Incomplete decoded package")
+                ref["_cache"] = stream, offset
+                saved.append(ref)
+                offset = end
+
+        try:
+            yield prepare
+        finally:
+            for ref in saved:
+                del ref["_cache"]
 
 
 def _positions(store, binding, sequence, streams, callback):
@@ -553,7 +648,7 @@ def _merge(positions, wanted, streams, progress):
         if selected:
             yield row, payload
         else:
-            _verify_unused(row, payload, progress)
+            _verify_input(row, payload, progress)
 
 
 @contextmanager
@@ -575,7 +670,12 @@ def ordered_input(store, plan_id, pid, binding, refs, progress):
         return
     # Leave each decoder open until the writer has consumed its current member.
     streams = {}
-    schedule = _schedule(store, refs, progress)
+    schedule = _schedule(store, refs, progress, allow_cache=any("_cache" in r for r in refs))
+    require(
+        sum(any("_cache" not in r for r in lane) for lane in schedule) <= MAX_INPUTS,
+        "CONVERSION_FAN_IN",
+        "Prepared inputs exceed the decoder limit",
+    )
     with _routing(store, plan_id, pid, schedule, progress, binding, streams) as (positions, wanted):
         rows = _merge(positions, wanted, streams, progress)
         yield rows

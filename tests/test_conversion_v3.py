@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 from approval_helpers import approved_call
 from test_core import Fixture
-from archivist import artifacts, capacity, conversion, recovery
+from archivist import artifacts, capacity, conversion, conversion_cache, recovery
+from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import canonical, hash_file, Problem
 
@@ -182,12 +183,162 @@ class Conversion(Fixture):
         (target,) = set(routes) - {self.ids["Docs"]}
         args["packages"] = [target]
         with patch.object(
-            conversion, "_verify_unused", side_effect=Problem("INVALID", "input mismatch")
+            conversion, "_verify_input", side_effect=Problem("INVALID", "input mismatch")
         ):
             self.assert_approved_problem("INVALID", "build", args)
         self.assertFalse((self.output / "ARCHIVE.json").exists())
         self.assertFalse(list(self.output.rglob("receipt.json")))
         args.pop("packages")
+        self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+
+    def test_limit_admits_six_interleaved_groups_with_four_decoders(self):
+        self.files = {"group-%d/resident" % i: bytes([i]) * 11 for i in range(6)}
+        self.files.update({"group-0/move-%d" % i: bytes([i]) * 9 for i in range(1, 6)})
+        for name, contents in self.files.items():
+            self.file(name, contents)
+        (self.source / "Empty").mkdir()
+        plan = self.plan(codec="gzip")
+        ids = {
+            p["anchor"]: p["id"]
+            for p in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
+            if p["kind"] == "data"
+        }
+        with Store(self.workspace) as store:
+            moved = {
+                r["name"]: r["id"]
+                for r in store.rows("SELECT id,name FROM nodes WHERE name LIKE 'move-%'")
+            }
+        for i in range(1, 6):
+            plan = approved_call(
+                self.app,
+                "revise",
+                dict(
+                    plan_id=plan["id"],
+                    move={"node_ids": [moved["move-%d" % i]], "target": ids["group-%d" % i]},
+                ),
+            )
+        self.parent = Path(self.build(plan)["path"])
+        self.source.rename(self.base / "offline")
+        merged = approved_call(
+            self.app, "revise", dict(plan_id=plan["id"], merge=list(ids.values()))
+        )
+        self.output = self.base / "merged"
+        args = dict(plan_id=merged["id"], from_archive=str(self.parent), output=str(self.output))
+        self.assert_problem("CONVERSION_FAN_IN", "preflight_build", args)
+        args["conversion_scratch"] = 1
+        error = self.assert_problem("CONVERSION_SCRATCH", "preflight_build", args)
+        args["conversion_scratch"] = error.detail["required_bytes"]
+        review = self.app.call("preflight_build", args)
+        reads = review["conversion_reads"]
+        self.assertEqual(reads["maximum_simultaneous_inputs"], 4)
+        self.assertGreater(reads["scratch"]["maximum_open_manifests"], 4)
+        self.assertEqual(reads["scratch"]["bytes"], args["conversion_scratch"])
+        self.assert_problem(
+            "APPROVAL", "build", dict(args, conversion_scratch=4096, approval=review["approval"])
+        )
+        live = peak = 0
+        original = recovery.decoded_members
+
+        @contextmanager
+        def counted(*values):
+            nonlocal live, peak
+            live += 1
+            peak = max(live, peak)
+            try:
+                with original(*values) as members:
+                    yield members
+            finally:
+                live -= 1
+
+        with patch.object(recovery, "decoded_members", counted):
+            self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        self.assertEqual(peak, 4)
+        self.assertEqual(live, 0)
+        self.assertEqual(list(self.workspace.glob("archivist-conversion-*")), [])
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+
+    def test_scratch_reuses_one_decode_across_a_split_and_is_removed_before_completion(self):
+        self.seed()
+        args = self.moved(self.ids["Copy"])
+        self.source.rename(self.base / "offline")
+        before = self.app.call("preflight_build", args)["conversion_reads"]
+        args["conversion_scratch"] = 1150000
+        reads = self.app.call("preflight_build", args)["conversion_reads"]
+        scratch = reads["scratch"]
+        self.assertEqual(scratch["inputs"], [self.ids["Docs"]])
+        self.assertEqual(scratch["bytes"], 1150000)
+        self.assertEqual(reads["maximum_passes_per_input"], 2)
+        self.assertGreater(scratch["archive_read_bytes_saved"], 0)
+        self.assertEqual(
+            reads["input_payload_bytes_upper"] + scratch["archive_read_bytes_saved"],
+            before["input_payload_bytes_upper"],
+        )
+        original = recovery.decoded_members
+        parents = []
+
+        @contextmanager
+        def counted(artifact, manifest, receipt, progress):
+            if self.parent in artifact.parents:
+                parents.append(receipt["package_id"])
+            with original(artifact, manifest, receipt, progress) as rows:
+                yield rows
+
+        with patch.object(recovery, "decoded_members", counted):
+            self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        self.assertEqual(parents.count(self.ids["Docs"]), 1)
+        self.assertEqual(list(self.workspace.glob("archivist-conversion-*")), [])
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+
+    def test_scratch_limits_shared_volume_cancellation_and_retry(self):
+        self.seed()
+        for value in (-1, True, 3.5, 2**63):
+            self.assert_problem(
+                "CONVERSION_SCRATCH", "preflight_build", dict(self.args, conversion_scratch=value)
+            )
+        args = dict(self.moved(self.ids["Copy"]), conversion_scratch=1150000)
+        self.source.rename(self.base / "offline")
+        review = self.app.call("preflight_build", args)
+        scratch = review["conversion_reads"]["scratch"]
+        limit = review["estimated_required_bytes"]
+        with patch.object(conversion_cache.shutil, "disk_usage") as usage:
+            usage.return_value.free = limit + scratch["bytes"] - 1
+            with self.assertRaises(Problem) as caught:
+                conversion_cache.check_space(scratch, self.base, limit)
+            self.assertEqual(caught.exception.code, "CONVERSION_SPACE")
+            self.assertEqual(caught.exception.detail["shared_staging_bytes"], limit)
+        progress = Progress()
+
+        def cancel():
+            if progress.name.startswith("Decode input ") and progress.done:
+                return "CANCEL"
+            return None
+
+        progress.control_poll = cancel
+        with self.assertRaises(Problem) as caught:
+            approved_call(self.app, "build", args, progress)
+        self.assertEqual(caught.exception.code, "CANCELLED")
+        self.assertEqual(list(self.workspace.glob("archivist-conversion-*")), [])
+        self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
+        self.restore_without_parent(recovery.validate_kit(self.output)["index"])
+
+    def test_changed_cache_fails_and_a_fresh_review_can_resume(self):
+        self.seed()
+        args = dict(self.moved(self.ids["Copy"]), conversion_scratch=1150000)
+        self.source.rename(self.base / "offline")
+        replay = conversion_cache.replay
+
+        def corrupt(stream, start, length, rows):
+            stream.seek(start)
+            stream.write(b"X")
+            yield from replay(stream, start, length, rows)
+
+        with patch.object(conversion_cache, "replay", corrupt):
+            self.assert_approved_problem("CONVERSION_CONTENT", "build", args)
+        self.assertEqual(list(self.workspace.glob("archivist-conversion-*")), [])
+        self.assertEqual(
+            json.loads((self.output / "BUILD.json").read_text())["state"], "INTERRUPTED"
+        )
         self.assertEqual(approved_call(self.app, "build", args)["state"], "COMPLETE")
         self.restore_without_parent(recovery.validate_kit(self.output)["index"])
 
@@ -280,8 +431,6 @@ class Conversion(Fixture):
         self.assertFalse(self.output.exists())
 
     def test_validate_skipped_payload_and_trailing_members_before_finishing_a_split(self):
-        from archivist.progress import Progress
-
         # Deliver only the centre item. A bad final input must prevent
         # publication even after the writer has consumed all selected bytes.
         progress = Progress()

@@ -24,6 +24,7 @@ from . import (
     build_history,
     capacity,
     conversion,
+    conversion_cache,
     kit_publication,
     parity,
     storage_capabilities,
@@ -311,6 +312,7 @@ def preflight_build(
     preservation=preservation_profiles.BASE,
     parity_percent=0,
     from_archive=None,
+    conversion_scratch=0,
 ):
     preservation_profiles.known_profile(preservation)
     parity.check_options(parity_percent)
@@ -394,6 +396,13 @@ def preflight_build(
             output=str(output),
         )
     sources = [source for source in sources if source["snapshot_id"] in owners]
+    require(
+        type(conversion_scratch) is int
+        and 0 <= conversion_scratch <= 2**63 - 1
+        and (not conversion_scratch or from_archive is not None),
+        "CONVERSION_SCRATCH",
+        "Choose input archives and a nonnegative temporary byte limit",
+    )
     origin, reads = (
         conversion.review(
             store,
@@ -404,6 +413,7 @@ def preflight_build(
             preservation,
             parity_percent,
             progress,
+            scratch_limit=conversion_scratch,
         )
         if from_archive is not None
         else (None, None)
@@ -572,6 +582,7 @@ def preflight_build(
             max_file_bytes=file_limit,
         )
     need = staging["required_bytes"]
+    conversion_cache.check_space((reads or {}).get("scratch"), parent, need)
     free = shutil.disk_usage(parent).free
     require(
         free >= need,
@@ -1099,6 +1110,7 @@ def build(
     preservation=preservation_profiles.BASE,
     parity_percent=0,
     from_archive=None,
+    conversion_scratch=0,
 ):
     review = preflight_build(
         store,
@@ -1110,6 +1122,7 @@ def build(
         preservation=preservation,
         parity_percent=parity_percent,
         from_archive=from_archive,
+        conversion_scratch=conversion_scratch,
     )
     require(
         approval == review["approval"],
@@ -1132,6 +1145,7 @@ def build(
             preservation=preservation,
             parity_percent=parity_percent,
             from_archive=from_archive,
+            conversion_scratch=conversion_scratch,
         )
         require(
             approval == review["approval"],
@@ -1251,95 +1265,103 @@ def build(
                     )
             build_history.record(store, output, previous, current_hash)
         progress.set_overall(0, len(review["packages"]), "built and verified packages")
-        for position, pid in enumerate(review["packages"], 1):
-            progress.check()
-            check_output()
-            progress.set_package(pid, position, len(review["packages"]))
-            p = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
-            src = sources[p["snapshot_id"]]
-            inputs = conversion.reviewed_inputs(parent_refs, review.get("conversion_reads"), pid)
-            if origin is None:
-                source_consistency(store, [src], progress)
-            rel = package_path(src["namespace"], p, policy.outer_depth)
-            folder = output.joinpath(*rel.split("/"))
-            no_links(folder, missing_ok=True)
-            folder.parent.mkdir(parents=True, exist_ok=True)
-            if folder.exists():
-                # A crash after package commit but before catalogue publication is recoverable.
-                ref = {
-                    "package_id": pid,
-                    "receipt": rel + "/receipt.json",
-                    "receipt_sha256": hash_file(folder / "receipt.json"),
-                }
-                r, _, _ = recovery.validate_receipt(output, ref, hash_payload=False)
-                require(
-                    r["plan_id"] == plan_id
-                    and r["logical_package_id"] == p["logical_id"]
-                    and r.get("converted_from") == conversion.lineage(origin, inputs)
-                    and r["codec"] == p["codec"]
-                    and r["level"] == p["level"]
-                    and r.get("tar_format", "pax") == policy.headers(p),
-                    "RESUME_MISMATCH",
-                    "Existing package does not match the plan",
+        with conversion.scratch_session(
+            origin, review.get("conversion_reads"), progress
+        ) as prepare:
+            for position, pid in enumerate(review["packages"], 1):
+                progress.check()
+                check_output()
+                progress.set_package(pid, position, len(review["packages"]))
+                p = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, pid))
+                src = sources[p["snapshot_id"]]
+                inputs = conversion.reviewed_inputs(
+                    parent_refs, review.get("conversion_reads"), pid
                 )
-                require(
-                    r.get("preservation", preservation_profiles.BASE) == preservation
-                    and r.get("parity_percent", 0) == parity_percent,
-                    "RESUME_OPTIONS",
-                    "Existing package has different preservation or parity options",
-                )
-                recovery.verify_package(output, ref, recovery_progress(progress))
-                recovery.sidecar_status(output, r, recovery_progress(progress), required=True)
-                refs[pid] = {
-                    **ref,
-                    "artifact_sha256": r["artifact_sha256"],
-                    "actual_bytes": r["artifact_bytes"],
-                    "logical_bytes": r["logical_bytes"],
-                }
-                progress.event("INFO", "REUSED_VERIFIED_PACKAGE", package=pid)
-            else:
-                refs[pid] = build_package(
+                if origin is None:
+                    source_consistency(store, [src], progress)
+                rel = package_path(src["namespace"], p, policy.outer_depth)
+                folder = output.joinpath(*rel.split("/"))
+                no_links(folder, missing_ok=True)
+                folder.parent.mkdir(parents=True, exist_ok=True)
+                if folder.exists():
+                    # A crash after package commit but before catalogue publication is recoverable.
+                    ref = {
+                        "package_id": pid,
+                        "receipt": rel + "/receipt.json",
+                        "receipt_sha256": hash_file(folder / "receipt.json"),
+                    }
+                    r, _, _ = recovery.validate_receipt(output, ref, hash_payload=False)
+                    require(
+                        r["plan_id"] == plan_id
+                        and r["logical_package_id"] == p["logical_id"]
+                        and r.get("converted_from") == conversion.lineage(origin, inputs)
+                        and r["codec"] == p["codec"]
+                        and r["level"] == p["level"]
+                        and r.get("tar_format", "pax") == policy.headers(p),
+                        "RESUME_MISMATCH",
+                        "Existing package does not match the plan",
+                    )
+                    require(
+                        r.get("preservation", preservation_profiles.BASE) == preservation
+                        and r.get("parity_percent", 0) == parity_percent,
+                        "RESUME_OPTIONS",
+                        "Existing package has different preservation or parity options",
+                    )
+                    recovery.verify_package(output, ref, recovery_progress(progress))
+                    recovery.sidecar_status(output, r, recovery_progress(progress), required=True)
+                    refs[pid] = {
+                        **ref,
+                        "artifact_sha256": r["artifact_sha256"],
+                        "actual_bytes": r["artifact_bytes"],
+                        "logical_bytes": r["logical_bytes"],
+                    }
+                    progress.event("INFO", "REUSED_VERIFIED_PACKAGE", package=pid)
+                else:
+                    prepare(inputs)
+                    refs[pid] = build_package(
+                        store,
+                        plan_id,
+                        p,
+                        Path(src["root"]),
+                        src["namespace"],
+                        folder,
+                        rel,
+                        policy.maximum,
+                        progress,
+                        json.loads(src["identity"]).get("rebound", False),
+                        preservation,
+                        parity_percent,
+                        output_guard=check_output,
+                        maximum_file=review["effective_max_file_bytes"],
+                        tar_format=policy.headers(p),
+                        origin=origin,
+                        parent_ref=inputs,
+                    )
+                # Each committed package is catalogued. A partial plan is clearly labelled.
+                if origin is None:
+                    source_consistency(store, [src], progress)
+                check_output()
+                publish_bundle(
+                    output,
                     store,
-                    plan_id,
-                    p,
-                    Path(src["root"]),
-                    src["namespace"],
-                    folder,
-                    rel,
-                    policy.maximum,
-                    progress,
-                    json.loads(src["identity"]).get("rebound", False),
-                    preservation,
-                    parity_percent,
-                    output_guard=check_output,
-                    maximum_file=review["effective_max_file_bytes"],
-                    tar_format=policy.headers(p),
-                    origin=origin,
-                    parent_ref=inputs,
+                    plan,
+                    sources,
+                    list(refs.values()),
+                    build_id,
+                    progress=progress,
+                    preservation=preservation,
+                    parity_percent=parity_percent,
+                    converted_from=conversion.lineage(origin),
                 )
-            # Each committed package is catalogued. A partial plan is clearly labelled.
-            if origin is None:
-                source_consistency(store, [src], progress)
-            check_output()
-            publish_bundle(
-                output,
-                store,
-                plan,
-                sources,
-                list(refs.values()),
-                build_id,
-                progress=progress,
-                preservation=preservation,
-                parity_percent=parity_percent,
-                converted_from=conversion.lineage(origin),
-            )
-            build_history.record(
-                store,
-                output,
-                json_read(output / "ARCHIVE.json"),
-                hash_file(output / "ARCHIVE.json"),
-            )
-            progress.set_overall(position, len(review["packages"]), "built and verified packages")
+                build_history.record(
+                    store,
+                    output,
+                    json_read(output / "ARCHIVE.json"),
+                    hash_file(output / "ARCHIVE.json"),
+                )
+                progress.set_overall(
+                    position, len(review["packages"]), "built and verified packages"
+                )
         recovery.validate_kit(output, progress=recovery_progress(progress))
         # Observer notifications can fail or request cancellation. Emit before
         # the durable completion fence, never convert a committed build later.
