@@ -486,7 +486,7 @@ async function check(name, fn) {
         h.node('sample-results').textContent = 'Earlier estimate';
         h.respondWork(() => {
             assert.equal(h.node('sample-results').textContent,'');
-            return {whole:false, sample_bytes:65536, logical_bytes:99999, results:[{codec:'gzip',level:6,planned:true,forecast_encoded_bytes:16384,no_further_savings_bytes:20000}]};
+            return {whole:false, recovery_limit:64, sample_bytes:65536, logical_bytes:99999, results:[{codec:'gzip',level:6,planned:true,forecast_encoded_bytes:16384,no_further_savings_bytes:20000}]};
         });
         await h.node('sample-codec').onclick();
         const mode = input(h,'Measurement','sample-panel');
@@ -499,6 +499,7 @@ async function check(name, fn) {
         await submit(h);
         assert.equal(posted(h,'sample')[0].args.planned,true);
         assert.match(h.node('sample-results').textContent,/estimated archive/);
+        assert.match(h.node('sample-results').textContent,/first 64 changes/);
         assert.match(h.node('sample-results').textContent,/unread data/);
         assert.doesNotMatch(h.node('sample-results').textContent,/Suggested setting/);
     });

@@ -2922,6 +2922,8 @@ $('sample-codec').onclick = safe(async () => {
         const previous = $('plan-summary').querySelector('details');
         if (previous) previous.open = false;
         const out = clear($('sample-results'));
+        const warning = recoveryWarning(r);
+        if (warning) out.append(el('p', warning, 'review-note'));
         const ranked = r.results.slice().sort((a, b) => a.forecast_encoded_bytes - b.forecast_encoded_bytes || a.encode_seconds - b.encode_seconds);
         const pick = r.recommendation;
         const reviewSetting = v => button('Review ' + encodingLabel(v.codec, v.level), async () => {

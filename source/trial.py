@@ -440,8 +440,9 @@ class Session:
                     value.pop(field, None)
                 report.update(project=value["project"], plan_ref=value["plan_ref"])
                 ram_recovery.record(value, p, prior, measurement=report)
-                if "checkpoint" in value:
-                    report["checkpoint"] = deepcopy(value["checkpoint"])
+                for key in ("checkpoint", "recovery_limit", "recovery_gap"):
+                    if key in value:
+                        report[key] = deepcopy(value[key])
                 p.check()
             self.latest = value
             return report

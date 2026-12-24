@@ -317,6 +317,67 @@ class Checkpoints(Fixture):
         )
         self.assertEqual(self.app.call("ram_current"), {"retained": False})
 
+    def test_interleaved_samples_and_changes_at_recovery_limit(self):
+        value = self.run_job("export", **self.request, policy=dict(codec="gzip"))
+
+        def measure(plan):
+            return self.run_job(
+                "sample",
+                plan_id=plan["plan_ref"],
+                package_id="P000001",
+                planned=True,
+                max_bytes=4096,
+            )
+
+        def measured_ids(plan):
+            with self.app.trials.access_plan(plan["plan_ref"], Progress()) as (store, _):
+                return {
+                    row[0]
+                    for row in store.db.execute(
+                        "SELECT id FROM measurements WHERE id GLOB 'sample-*'"
+                    )
+                }
+
+        ids = set()
+        for i in range(16):
+            parent = value["plan"]["id"]
+            ids.add(measure(value)["id"])
+            edited = self.run_job(
+                "revise",
+                plan_id=value["plan_ref"],
+                compression=dict(packages="all", codec="gzip", level=1 + i % 3),
+            )
+            ids.add(measure(edited)["id"])
+            value = self.run_job("revert", plan_id=edited["plan_ref"], target_plan_id=parent)
+            self.assertEqual(value["checkpoint"]["changes"], 4 * (i + 1))
+        self.assertEqual(value["checkpoint"]["samples"], 32)
+        self.assertEqual(value["proposals"], 33)
+        mark = value["checkpoint"]
+        last = measure(value)
+        self.assertNotIn("checkpoint", last)
+        self.assertEqual(last["recovery_limit"], 64)
+        with redirect_stdout(io.StringIO()) as rendered:
+            cli.print_result(last)
+        self.assertIn("Recovery limit reached", rendered.getvalue())
+        live = self.app.call("ram_current")
+        self.assertEqual(live["recovery_limit"], 64)
+        self.assertNotIn("checkpoint", live)
+        self.source.rename(self.base / "offline")
+        fresh = self.run_job("export", project=live["project"], output=str(self.base / "all.ap20"))
+        self.assertEqual(fresh["checkpoint"]["changes"], 0)
+        if not self.restart_for_replay(fresh):
+            return
+        with mock.patch("archivist.sampling.regular_source", side_effect=AssertionError):
+            recovered = self.recover(fresh)
+            self.assertEqual(recovered["proposals"], 33)
+            self.assertEqual(measured_ids(recovered), ids | {last["id"]})
+            self.reopen()
+            older = self.recover(value)
+            self.assertEqual(older["checkpoint"], mark)
+            self.assertEqual(older["plan"]["fingerprint"], value["plan"]["fingerprint"])
+            self.assertEqual(older["proposals"], 33)
+            self.assertEqual(measured_ids(older), ids)
+
     def test_shell_sample_records_an_offline_measurement_without_a_new_proposal(self):
         held = self.shell("ram-plan", str(self.source), "--retain", "--codec", "gzip")
         ref = held["plan_ref"]

@@ -1135,6 +1135,15 @@ def parser():
     return p
 
 
+def _print_recovery(value):
+    if value.get("recovery_gap"):
+        print("Local recovery is unconfirmed. Save another copy to restart recovery history.")
+    elif value.get("checkpoint"):
+        print("Local recovery · ram-recover", value["checkpoint"]["job"])
+    elif value.get("recovery_limit"):
+        print("Recovery limit reached. Save a new copy to include this change.")
+
+
 def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
@@ -1195,14 +1204,7 @@ def print_result(value, machine=False):
             )
             if value.get("plan_ref"):
                 print("Use with packages, members, estimates, sample and edit ·", value["plan_ref"])
-            if value.get("recovery_gap"):
-                print(
-                    "Local recovery is unconfirmed. Save another copy to restart recovery history."
-                )
-            elif value.get("checkpoint"):
-                print("Local recovery · ram-recover", value["checkpoint"]["job"])
-            elif value.get("recovery_limit"):
-                print("Recovery limit reached. Save a new copy to include this change.")
+            _print_recovery(value)
         if value["saved"]:
             print(
                 "Checked",
@@ -1413,7 +1415,9 @@ def print_result(value, machine=False):
         )
         if value.get("plan_ref"):
             print("In RAM · current project", value["project"], "· plan", value["plan_ref"])
-            print("Save a new copy to keep these measurements with the project.")
+            _print_recovery(value)
+            if not (value.get("recovery_limit") or value.get("recovery_gap")):
+                print("Save a new copy to keep these measurements with the project.")
         choice = value["recommendation"]
         if choice:
             print(f"Suggested {choice['codec']}:{choice['level']}  {choice['criterion']}")
