@@ -6,7 +6,7 @@ import stat
 import tempfile
 from unittest import TestCase, mock, skipIf
 
-from archivist import evidence
+from archivist import evidence, recovery
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
@@ -18,6 +18,9 @@ class WorkspaceDraftTests(TestCase):
         self.addCleanup(home.cleanup)
         self.base = Path(home.name).resolve()
         self.target = self.base / "copy"
+        scope = recovery.scratch_scope(self.base)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
 
     def pending(self):
         return list(self.base.glob(".copy.partial-*"))
@@ -44,6 +47,17 @@ class WorkspaceDraftTests(TestCase):
                     "readback"
                 ]
             )
+
+    def test_cancelled_scratch_save_reclaims_both_uncompressed_and_compressed_drafts(self):
+        # Exercise the backup path even when this interpreter can serialize.
+        progress = Progress()
+        progress.control_poll = lambda: "CANCEL" if progress.name == "Compress evidence" else None
+        with Store.in_memory(8 * 1024**2) as store, mock.patch.object(
+            evidence, "AUTO_RAM_IMAGE_BYTES", 0
+        ), self.assertRaises(Problem) as stopped:
+            evidence.export_workspace(store, self.target, progress, control_root=self.base)
+        self.assertEqual(stopped.exception.code, "CANCELLED")
+        self.assertEqual(list(self.base.iterdir()), [])
 
     def test_export_checks_transfer_ceiling_before_snapshot_and_delayed_flush_before_publish(self):
         with Store.in_memory(8 * 1024**2) as store:
