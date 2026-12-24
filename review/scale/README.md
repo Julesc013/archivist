@@ -353,3 +353,22 @@ For an abrupt stop at each publication boundary, including the final
 compressed file hash, run `python review/scale/project_interruptions.py "$PWD/tests"`
 from the checkout root. The trial verifies the surviving save and performs a
 standalone restore with the source, writer workspace and staging removed.
+
+## Reopen large AP2 projects on Linux
+
+Run from the checkout root with existing scratch directories on two local
+filesystems. Use the same Python with SQLite serialization for all processes.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -B review/scale/mixed_checkpoint.py "$source_scratch" "$control_scratch" --files 1000000
+```
+
+Start at 10,000 files. The million-file case creates half a million written
+small files and half a million sparse files. Budget at least 3 GB and
+1.1 million free inodes on a 4 KiB sparse source, another 2 GiB for control,
+and process memory in addition to any tmpfs allocation. The 8 TB figure
+is logical. No archive payload is read or written. The driver takes the
+source path offline, saves twice and reopens both local receipts in separate
+processes. It checks every eligible file once, package order, fingerprints
+and the restored database size. Peak RSS is cumulative within each process.
+Linux write counts include journal activity. They cannot measure device wear.
