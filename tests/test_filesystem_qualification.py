@@ -21,6 +21,37 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
 
+class NativeBuildDiagnostics(unittest.TestCase):
+    def test_approval_change_records_field_digests_without_retry(self):
+        prior = {"scope": "a", "path": "b", "lost": "c"}
+        actual = {"scope": "a", "path": "d", "new": "e"}
+        failure = Problem("APPROVAL", "drift", current_approval_components=actual)
+        app = mock.Mock()
+        app.call.side_effect = [{"approval": "review-only", "approval_components": prior}, failure]
+        with mock.patch.object(fixture, "approved_call", return_value={"id": "plan"}):
+            with self.assertRaises(Problem) as raised:
+                fixture.build(app, ["source"], "out", "none")
+        self.assertIs(raised.exception, failure)
+        self.assertEqual(failure.detail["reviewed_approval_components"], prior)
+        self.assertEqual(failure.detail["current_approval_components"], actual)
+        self.assertEqual(failure.detail["changed_approval_components"], ["lost", "new", "path"])
+        self.assertNotIn("review-only", json.dumps(failure.record()))
+        self.assertEqual(app.call.call_count, 2)
+
+    def test_missing_comparison_or_other_failure_keeps_original_detail(self):
+        for code, current in (("APPROVAL", None), ("CAPACITY", {"x": "changed"})):
+            app = mock.Mock()
+            failure = Problem(code, "original", current_approval_components=current)
+            before = failure.detail.copy()
+            app.call.side_effect = [{"approval": "first", "approval_components": {}}, failure]
+            with mock.patch.object(fixture, "approved_call", return_value={"id": "plan"}):
+                with self.assertRaises(Problem) as raised:
+                    fixture.build(app, [], "out", "none")
+            self.assertIs(raised.exception, failure)
+            self.assertEqual(failure.detail, before)
+            self.assertEqual(app.call.call_count, 2)
+
+
 @unittest.skipUnless(hasattr(os, "getuid"), "POSIX image ownership requires POSIX")
 class FilesystemQualificationTests(unittest.TestCase):
     def _restored_fixture(self, root):

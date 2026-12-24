@@ -270,7 +270,21 @@ def build(app, snapshots, output, codec):
     )
     args = {"plan_id": plan["id"], "output": str(output)}
     review = app.call("preflight_build", args)
-    result = app.call("build", {**args, "approval": review["approval"]})
+    try:
+        result = app.call("build", {**args, "approval": review["approval"]})
+    except Problem as exc:
+        # Preserve both sets of field digests for native filesystem reports.
+        # Never log the approval itself or automatically approve a second try.
+        prior = review.get("approval_components")
+        current = exc.detail.get("current_approval_components")
+        if exc.code == "APPROVAL" and isinstance(prior, dict) and isinstance(current, dict):
+            exc.detail["reviewed_approval_components"] = prior
+            exc.detail["changed_approval_components"] = sorted(
+                key
+                for key in prior.keys() | current.keys()
+                if key not in prior or key not in current or prior[key] != current[key]
+            )
+        raise
     require(result["state"] == "COMPLETE", "FIXTURE_BUILD", "Native build is incomplete")
     with recovery.scratch_scope(app.workspace):
         require(
