@@ -4,6 +4,7 @@ import contextvars
 import os
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -53,6 +54,54 @@ class ScratchFileTests(unittest.TestCase):
             self.assertFalse(path.exists())
         self.assertEqual(list(self.scratch.iterdir()), [])
         self.assertEqual(list(self.other.iterdir()), [])
+
+    def test_single_stream_cleanup_survives_abrupt_exit_under_the_same_write_guard(self):
+        with self.scope(), recovery.scratch_scope(self.other):
+            with self.assertRaises(Problem) as denied:
+                with recovery.temporary_file(discard_on_close=True):
+                    self.fail("No write allowance for this location")
+            self.assertEqual(denied.exception.code, "WRITE_ACCESS_REQUIRED")
+        with self.scope(), recovery.scratch_scope(self.scratch):
+            with recovery.temporary_file(discard_on_close=True) as stream:
+                if os.name != "nt":
+                    self.assertFalse(Path(stream.name).exists())
+                    self.assertEqual(os.fstat(stream.fileno()).st_nlink, 0)
+                stream.write(b"payload")
+                stream.seek(0)
+                self.assertEqual(stream.read(), b"payload")
+            self.assertTrue(stream.closed)
+        program = """
+import os
+import sys
+from pathlib import Path
+from archivist import recovery, write_access
+root = Path(sys.argv[1])
+review = write_access.review_targets([dict(path=str(root), role="scratch")])
+with write_access.authorized_scope(review, review["approval"]), recovery.scratch_scope(root):
+    with recovery.temporary_file(discard_on_close=True) as stream:
+        stream.write(b"payload" * 8192)
+        stream.flush()
+        os.fsync(stream.fileno())
+        os._exit(71)
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", program, str(self.scratch)],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 71, result.stderr)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        self.assertEqual(list(self.other.iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "Windows requests deletion when opening the handle")
+    def test_cannot_cache_payload_if_initial_unlink_is_refused(self):
+        with self.scope(), recovery.scratch_scope(self.scratch):
+            with mock.patch.object(Path, "unlink", side_effect=OSError("cannot detach")):
+                with self.assertRaisesRegex(OSError, "cannot detach"):
+                    with recovery.temporary_file(discard_on_close=True):
+                        self.fail("Never write decoded bytes to linked scratch")
+        self.assertEqual([p.stat().st_size for p in self.scratch.iterdir()], [0])
 
     def test_missing_scratch_does_not_fall_back_to_environment_temp(self):
         def attempt():

@@ -679,7 +679,7 @@ def parser():
         type=bytes_value,
         default=argparse.SUPPRESS,
         metavar="SIZE",
-        help="Allow this much uncompressed data in the workspace for archive inputs, for example 8GiB. Off by default. A forced exit can leave the temporary file.",
+        help="Allow this much uncompressed data in the workspace for archive inputs, for example 8GiB. Off by default. Use a private workspace. Released on last close.",
     )
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--package", dest="packages", action="append")

@@ -143,21 +143,41 @@ def scratch_directory():
 
 
 @contextlib.contextmanager
-def temporary_file(prefix="archivist-scratch-"):
-    """Keep scratch linked so every writable descriptor has a reviewed path.
+def temporary_file(prefix="archivist-scratch-", *, discard_on_close=False):
+    """Acquire the writable stream while its path is still linked and reviewable.
 
-    Python 3.8/3.9 TemporaryFile wraps an anonymous or already unlinked
-    descriptor, preventing the write guard from checking its identity. A named
-    file stays bound to approved scratch until it is closed, including on Windows.
+    Python 3.8/3.9 TemporaryFile can wrap an already unlinked descriptor.
+    NamedTemporaryFile lets the write guard check both creation and wrapping.
+    A single-stream caller can then request kernel cleanup on last close.
     """
+    native_delete = discard_on_close and os.name == "nt"
     stream = tempfile.NamedTemporaryFile(
-        mode="w+b", prefix=prefix, dir=scratch_directory(), delete=False
+        mode="w+b", prefix=prefix, dir=scratch_directory(), delete=native_delete
     )
     identity = None
     primary = None
+    remove = not native_delete
+
+    def unlink_owned():
+        path = no_links(Path(stream.name))
+        current = path.stat()
+        check(
+            identity == (current.st_dev, current.st_ino, stat.S_IFMT(current.st_mode)),
+            "Temporary scratch file changed before cleanup",
+        )
+        path.unlink()
+
     try:
         opened = os.fstat(stream.fileno())
         identity = (opened.st_dev, opened.st_ino, stat.S_IFMT(opened.st_mode))
+        if discard_on_close and not native_delete:
+            # No payload until the only directory entry has been removed.
+            # Keep this stream open throughout. A second descriptor wrapper
+            # must still pass the normal write checks, which refuse deleted paths.
+            check(opened.st_nlink == 1, "Temporary scratch needs a single link")
+            unlink_owned()
+            remove = False
+            check(os.fstat(stream.fileno()).st_nlink == 0, "Scratch name is still linked")
         yield stream
     except BaseException as exc:
         primary = exc
@@ -170,16 +190,11 @@ def temporary_file(prefix="archivist-scratch-"):
             stream.close()
         except BaseException as exc:
             cleanup_errors.append(exc)
-        try:
-            path = no_links(Path(stream.name))
-            current = path.stat()
-            check(
-                identity == (current.st_dev, current.st_ino, stat.S_IFMT(current.st_mode)),
-                "Temporary scratch file changed before cleanup",
-            )
-            path.unlink()
-        except BaseException as exc:
-            cleanup_errors.append(exc)
+        if remove:
+            try:
+                unlink_owned()
+            except BaseException as exc:
+                cleanup_errors.append(exc)
         if cleanup_errors:
             if primary is None:
                 raise cleanup_errors[0]

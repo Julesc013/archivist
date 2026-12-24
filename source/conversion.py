@@ -571,7 +571,9 @@ def scratch_session(binding, reads, progress):
                         "CONVERSION_CHANGED",
                         "Scratch path changed after review",
                     )
-                    stream = stack.enter_context(recovery.temporary_file("archivist-conversion-"))
+                    stream = stack.enter_context(
+                        recovery.temporary_file("archivist-conversion-", discard_on_close=True)
+                    )
                 length = ref["logical_bytes"]
                 end = offset + length
                 require(

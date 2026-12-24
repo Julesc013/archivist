@@ -1992,7 +1992,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
                 target.append(el('h4', 'Temporary decoded data · ' + size(scratch.bytes)),
                     el('p', operationVisible(scratch.path), 'path'),
                     el('p', 'Limit ' + size(scratch.limit_bytes) + ' · Temporary reads up to ' + byteLabel(scratch.read_bytes_upper) + ' · Archive reads reduced by ' + byteLabel(scratch.archive_read_bytes_saved)),
-                    el('p', 'Uncompressed data is removed when the operation finishes. A forced exit can leave this file in your workspace.', 'review-note'));
+                    el('p', 'The workspace holds uncompressed data during the build. Temporary storage is released when the last handle closes.', 'review-note'));
             } else target.append(el('p', 'No decoded data needs temporary storage within this limit.'));
         }
         if (reads.maximum_passes_per_input > 2) target.append(el('p', 'Splitting a package without temporary storage repeats both passes for each output that uses it, including omitted files.', 'review-note'));
@@ -3250,7 +3250,7 @@ function buildDialog(options = {}) {
         preservation = preservationChoice('Preservation profile', options.preservation || defaultOption('defaults.build.preservation')), parity = field('PAR2 redundancy (%) · 0 disables', String(options.parity_percent === undefined ? defaultOption('defaults.build.parity_percent') : options.parity_percent), 'number'),
         inputPaths = Array.isArray(options.from_archive) ? options.from_archive : [options.from_archive || ''],
         archiveInput = directoryField('Re-encode from archive (optional)', inputPaths[0], 'text', 'Leave blank to read original files. To combine partial sets, choose verified sets from the same scan in preferred order. Groups from different plans must cover distinct files. Use a separate output and retain the highest PAR2 percentage. Ordinary files only.'),
-        scratch = field('Temporary space limit (MiB)', '0', 'number', 'Optional for wide merges and repeated splits. Zero keeps decoded files off disk. A forced exit may leave uncompressed data in this workspace.'),
+        scratch = field('Temporary space limit (MiB)', '0', 'number', 'Optional for wide merges and repeated splits. Zero keeps the decoded cache off disk. Use a private workspace for temporary file contents.'),
         moreInputs = el('div'), additional = [], addInput = button('Add input location', () => { taskInputsChanged(); addArchive('').input.focus(); }),
         scope = select('Build scope', [['all', 'All sources in this plan'], ['sources', 'Only the source observations I choose'], ['packages', 'Only the package IDs I choose']], 'all'),
         chosen = el('div', undefined, 'object-checks build-source-choices'), ids = field('Build package IDs', Array.from(S.selected).join(', '), 'text', 'Comma or space separated. The review adds required directory-metadata packages for these sources.'),

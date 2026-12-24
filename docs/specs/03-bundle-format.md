@@ -150,6 +150,11 @@ not a reservation. Metadata, decoder buffers and filesystem overhead are separat
 Decode each chosen package at most once per build attempt. Check every member,
 including unused bytes, against the accepted manifest on that pass. Write only
 file contents into one private workspace file, storing offsets per package in RAM.
+Acquire the writable stream at its approved path. On Unix remove the checked
+name and require zero links before writing. On Windows request deletion on
+last close. Never reopen by name or transfer the open stream to another process.
+If detaching a Unix name fails, stop before decoding. A failed cleanup
+can leave an empty file. This makes no secure erasure guarantee.
 Recheck the receipt and manifest for each output. Bound reads to the corresponding
 extent, check selected payload hashes in the writer and retain independent output
 readback. Drain the final member and trailer before accepting input. Scratch

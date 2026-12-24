@@ -255,10 +255,12 @@ The example allows up to 8 GiB of **uncompressed file contents** in the control
 workspace. Review the location, required bytes, temporary reads and estimated
 archive reads avoided. Large savings on a slow archive drive can mean *more*
 total I/O on the computer. Set zero to disable caching. The limit applies only
-to this attempt. Reconfirm it on resume. The service removes the file on normal
-completion, cancellation or a handled error. A hard stop or failed cleanup may
-leave an `archivist-conversion-*` file. Protect the workspace accordingly.
-A retry never reads that file. Keep previous archive sets intact.
+to this attempt. Reconfirm it on resume. Use a private workspace. On Unix
+the name is removed before writing decoded content. On Windows the file
+requests deletion when the last handle closes. Neither behaviour securely
+erases the underlying storage. A snapshot or other open handle can retain
+data. A retry never reads a previous temporary file. Keep previous archive
+sets intact.
 
 Review the catalogue digest, read estimate and output allowance. With no cache,
 each output checks and decodes every contributing input in full. Moving one file from A
