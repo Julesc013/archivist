@@ -7,6 +7,7 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Archive forecasts and interruption checks](3.0-alpha-forecast-and-restart.md) records 339 builds, ZIP64 boundaries and three Intel macOS timing misses at 3fd1dd8.
 - [What a million files cost](3.0-alpha-million-files.md) compares inventory depth, complete projects, memory, temporary space, writes and offline restart at 3fd1dd8.
 - [Editing and measuring temporary projects](3.0-alpha-shared-planning.md) covers storage exhaustion, recovery, 100,000-file costs and 207 comparisons to verified archive payloads.
 
