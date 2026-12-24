@@ -16,7 +16,8 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
   formats stay unchanged.
 - Check the project and both compressed inventory reports before publishing.
   Show temporary storage needs for a saved RAM project. Keep the previous
-  copy on failure. Reuse bounded file observations for offline replay.
+  copy on failure. Pack file observations for [offline replay](docs/validation/3.0-alpha-ap2.md#large-revisions-and-restart-costs)
+  and count the index against the same temporary memory allowance.
 - Split new ZIP and 7z proposals before names or member counts exceed
   reader limits. Spread large partial samples over more regions without
   increasing the read budget. [See the accuracy and resource trade-offs](docs/validation/3.0-alpha-ap2.md).
