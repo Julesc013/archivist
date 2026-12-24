@@ -46,7 +46,7 @@ jobs, OS caches and the browser can cost more. The durable workflow works from d
 
 | Export | What can be done with it |
 | --- | --- |
-| [Workspace .ap20](../../../source/evidence.py) | A consistent SQLite backup plus format record, compressed using ZIP Deflate level 3. Import creates a new expanded workspace. Original roots need binding again. Target authority, active job authority and location eligibility do not travel. A disk workspace uses approved scratch. A private RAM project can require an in-memory image. |
+| [AP2 project .ap2](../../../source/evidence.py) | A consistent SQLite backup plus format record, compressed using ZIP Deflate level 3. Import creates a new expanded workspace. Original roots need binding again. Target authority, active job authority and location eligibility do not travel. A disk workspace uses approved scratch. A private RAM project can require an in-memory image. |
 | [Selected scan](../../../source/evidence.py) | Gzip JSON Lines with full node records, paths, digests and issues. Useful for inspection and interchange. There is no general command to reopen this report as an editable observation today. An Everything EFU import is a different path. |
 | [Portable plan](../../guides/portable-handoff.md) | A sealed JSON Lines stream with exact selection, membership, recipes and source evidence. The receiver re-establishes and reconciles sources. A paged HTML or JSON plan review is only a report. |
 | [Progress history](../../specs/21-history-maintenance.md) | Explicit export and verification before selected old progress details are compacted. Core job evidence survives. Freed SQLite pages may be reused without shrinking the file. Diagnostics and private logs have different disclosure rules. |
@@ -69,16 +69,11 @@ keeps old proposals, avoids a second traversal and gives the operator a
 chance to verify the result before closing the old session. No silent spill
 to disk. The disk control log is separate from a temporary inventory.
 
-Keep the user-facing name **project copy** and the suffix `.ap20` in this
-alpha. [Archive Planner provenance](../../architecture/v20-transition.md)
-explains the legacy name. The [format contracts](../../specs/03-bundle-format.md)
-separate the SQLite application ID, workspace schema and independent reader.
-2.0 used schema 1. The current work uses schema 10. The archive envelope
-still has feature-specific versions 1 and 2. A blanket AP3 or AP30 rename
-would obscure which reader is necessary. A future incompatible design
-should identify the affected contract, include migration and independent
-restore fixtures, and justify the storage, speed or recovery benefit
-before replacing it. A product release alone does not change the bytes.
+The [AP2 decision of 25 December](AP2.md) supersedes the earlier suffix.
+New editable project copies use `.ap2` and `AP2Workspace/10`. Import also
+accepts AP20 projects through schema 10. Retain the SQLite application ID
+and independent archive reader contracts. [Archive Planner provenance](../../architecture/v20-transition.md)
+explains the old name.
 
 For estimates, show the recorded projection first. Only an explicit
 measurement can open source data. Test the chosen recipe on the full
