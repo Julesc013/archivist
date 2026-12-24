@@ -56,7 +56,7 @@ def reviewed(app, action, **args):
     return app.call(action, dict(args, approval=review["approval"]))
 
 
-def measure(root, workload, files, codec, level=None, *, whole=False, planned=False, limit=LIMIT):
+def measure(root, workload, files, codec, level=None, *, whole=False, planned=False, limit):
     src = root / "source"
     src.mkdir()
     for name, data in files.items():

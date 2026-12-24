@@ -98,9 +98,11 @@ def matched(root):
         ("two equal sections", repeated[: size // 2] + raw[size // 2 :]),
     ):
         for cap in (98304, 2097152):
-            bench.LIMIT = cap
             with tempfile.TemporaryDirectory() as work:
-                row = bench.measure(Path(work).resolve(), name, {"journal.txt": content}, "zstd", 3)
+                row = bench.measure(
+                    Path(work).resolve(), name, {"journal.txt": content}, "zstd", 3, limit=cap
+                )
+                assert row["read"] == cap
                 output.append(row)
     assert {r["logical"] for r in output} == {size}
     assert len({r["cold"] for r in output}) == len({r["budget"] for r in output}) == 1

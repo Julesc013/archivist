@@ -33,6 +33,11 @@ group.add_argument(
     action="store_true",
     help="Measure the 32 MiB user default on the same six compression profiles",
 )
+group.add_argument(
+    "--planned",
+    action="store_true",
+    help="Measure the automatic planned setting with its 32 MiB limit, including eligible complete trials",
+)
 args = parser.parse_args()
 repo, bundle = (value.resolve(strict=True) for value in (args.checkout, args.portable))
 sys.path.insert(0, str(repo))
@@ -107,7 +112,7 @@ def main():
         packages=receipt["artifacts"],
         schema=1,
     )
-    limits = [32 * 1024**2] if args.default_budget else [98304, 524288, 2097152]
+    limits = [32 * 1024**2] if args.default_budget or args.planned else [98304, 524288, 2097152]
     if args.wide:
         from archivist import composition
 
@@ -116,16 +121,32 @@ def main():
         limits = [2 * 1024**2, 32 * 1024**2]
     for name, files in workloads():
         for limit in limits:
-            bench.LIMIT = limit
             for codec, level, default in recipes():
                 if limit != 98304 and (not default or level == 0):
                     continue
                 with tempfile.TemporaryDirectory(prefix="archivist-real-forecast-") as area:
                     start = time.monotonic()
-                    row = bench.measure(Path(area).resolve(), name, files, codec, level)
+                    row = bench.measure(
+                        Path(area).resolve(),
+                        name,
+                        files,
+                        codec,
+                        level,
+                        limit=limit,
+                        planned=args.planned,
+                    )
+                    if (
+                        (len(files) <= 48 or (args.planned and row["whole"]))
+                        and row["logical"] <= limit
+                        and row["read"] != row["logical"]
+                    ):
+                        raise RuntimeError(
+                            "The small complete corpus did not receive its stated budget"
+                        )
                     emit(
                         limit=limit,
                         at_default=default,
+                        planned=args.planned,
                         seconds=round(time.monotonic() - start, 5),
                         **({"file_limit": 256} if args.wide else {}),
                         **row,

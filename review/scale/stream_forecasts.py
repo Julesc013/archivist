@@ -51,7 +51,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("corpus", type=Path)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--planned", action="store_true", help="Use the automatic planned setting")
+    modes.add_argument(
         "--whole", action="store_true", help="Measure the planned setting on every nonempty file"
     )
     args = parser.parse_args()
@@ -62,14 +64,15 @@ def main():
     from scripts import benchmark_projection as bench
     from archivist import planning, sampling
 
-    bench.LIMIT = 32 * 1024**2
+    limit = 32 * 1024**2
     print(
         json.dumps(
             dict(
                 commit=impl,
                 corpus=corpus,
-                limit=bench.LIMIT,
+                limit=limit,
                 whole=args.whole,
+                planned=args.planned,
                 python=platform.python_version(),
                 sqlite=sqlite3.sqlite_version,
                 zstd=subprocess.check_output(["zstd", "--version"], text=True).strip(),
@@ -111,7 +114,13 @@ def main():
 
                 with mock.patch.object(planning, "namespace", fixed):
                     result = bench.measure(
-                        Path(base).resolve(), name, files, codec, whole=args.whole
+                        Path(base).resolve(),
+                        name,
+                        files,
+                        codec,
+                        whole=args.whole,
+                        limit=limit,
+                        planned=args.planned,
                     )
                 result.update(
                     input_digest=check.hexdigest(),

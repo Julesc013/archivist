@@ -20,7 +20,7 @@ from scripts import benchmark_projection as bench
 if not __debug__:
     raise SystemExit("Run without -O to enable qualification assertions")
 assert Path(planning.__file__).resolve().parent == Path.cwd() / "source"
-bench.LIMIT = 32 * 1024**2
+LIMIT = 32 * 1024**2
 assert composition.MAX_FILES == 48
 base = planning.namespace
 
@@ -92,7 +92,7 @@ print(
             sqlite=sqlite3.sqlite_version,
             python=platform.python_version(),
             unique_files=len(file_ids),
-            byte_limit=bench.LIMIT,
+            byte_limit=LIMIT,
             files_per_case=192,
             bytes_per_file=8192,
         )
@@ -107,7 +107,7 @@ for method, levels in [("gzip", [1, 6]), ("zstd", [1, 3]), ("zip-deflate", [1, 6
                 planning, "namespace", steady
             ), patch.object(sampling, "regular_source", wraps=sampling.regular_source) as opens:
                 measured = bench.measure(
-                    Path(d).resolve(), series + "-" + family, files, method, level
+                    Path(d).resolve(), series + "-" + family, files, method, level, limit=LIMIT
                 )
             totals = collections.Counter()
             for name, raw in files.items():
