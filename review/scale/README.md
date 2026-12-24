@@ -115,6 +115,32 @@ done
 The sample envelope must be remeasured after changes. Do not infer peak disk, device I/O,
 whole-application memory or qualification from the representation study.
 
+## How much of a mixed file is represented?
+
+Run `python -I -B review/scale/sample_coverage.py` from a clean checkout.
+This small arithmetic control compares the checkout's selector with equal
+centred regions, always reading a nominal 32 MiB out of 48 MiB. It computes
+the area of overlap with opaque data at 384 offsets. It reads no user files.
+The control isolates placement error. It cannot predict codec overhead,
+compression history or seek time.
+
+The [89b1f57e measurements](../../docs/validation/3.0-alpha-recovery-and-sampling.md)
+show a real mixed archive miss. Two counterexamples repeat an opaque first
+half and a zero second half 16 or 32 times across the same 48 MiB. On
+24 December 2026 an independent interval calculation gave these absolute
+errors in estimated opaque bytes, using that revision's selector.
+
+| Input | Current median / worst | 16 centred median / worst | 32 centred median / worst |
+| --- | ---: | ---: | ---: |
+| Two unequal opaque runs | 5.50% / 15.99% | 2% / 4% | 1% / 2% |
+| 16 cycles | 9.40% / 12.55% | 37.5% / 50% | 0% / 0% |
+| 32 cycles | 4.64% / 6.20% | 18.75% / 25% | 37.5% / 50% |
+
+Regular spacing can line up with a repeating structure and systematically
+miss the same part of every cycle. Keep all three layouts in comparisons.
+Test less regular offsets against a separate collection of verified archive
+builds and the same read budget before changing the application.
+
 ## Combine separate partial sets
 
 Use a trusted, locally built Archivist ZIP and a local Chromium executable.
