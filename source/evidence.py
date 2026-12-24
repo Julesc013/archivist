@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 import gzip
+from itertools import islice
 import hashlib
 import json
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import zipfile
 import zlib
@@ -21,7 +23,6 @@ from .planning import Planner, Policy
 from .schema import SCHEMA_VERSION
 from .util import (
     APP_ID,
-    atomic_json,
     canonical,
     disjoint,
     fsync_dir,
@@ -319,7 +320,7 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     }
 
 
-def _unpack_project(source, temp, progress):
+def _unpack_project(source, temp, out, progress):
     with zipfile.ZipFile(source) as z:
         require(
             sorted(z.namelist()) == ["FORMAT.json", "workspace.sqlite"],
@@ -353,7 +354,7 @@ def _unpack_project(source, temp, progress):
         progress.phase("Import evidence", m["bytes"], "bytes")
         h = hashlib.sha256()
         n = 0
-        with z.open("workspace.sqlite") as inp, (temp / "workspace.sqlite").open("xb") as out:
+        with z.open("workspace.sqlite") as inp:
             while block := inp.read(1024 * 1024):
                 progress.check()
                 n += len(block)
@@ -402,6 +403,68 @@ def _copy_project(store, temp, progress):
     }
 
 
+def _same_draft(root, directory, created):
+    """Never adopt an earlier partial, a replaced path or a SQLite sidecar."""
+    current = no_links(root).lstat()
+    if not stat.S_ISDIR(current.st_mode) or not os.path.samestat(current, directory):
+        return False
+    if set(islice(root.iterdir(), len(created) + 1)) != set(created):
+        return False
+    for path, original in created.items():
+        item = no_links(path).lstat()
+        if not (
+            stat.S_ISREG(item.st_mode) and item.st_nlink == 1 and os.path.samestat(item, original)
+        ):
+            return False
+    return True
+
+
+@contextmanager
+def _import_draft(destination):
+    """Remove only this attempt's private, unpublished files on a handled failure."""
+    root = destination.with_name("." + destination.name + ".partial-" + uid("import"))
+    root.mkdir(mode=0o700)
+    directory = root.lstat()
+    created = {}
+    handles = ExitStack()
+
+    def validate():
+        require(
+            _same_draft(root, directory, created),
+            "IMPORT_CHANGED",
+            "The private workspace changed before publication",
+        )
+
+    def create(name):
+        validate()
+        path = root / name
+        stream = handles.enter_context(path.open("xb"))
+        created[path] = path.lstat()
+        return stream
+
+    try:
+        yield root, create, validate
+        validate()
+        handles.close()
+        fsync_dir(root)
+    except BaseException:
+        # Keep the original cancellation, validation or storage error. On uncertainty
+        # leave the entire directory for inspection, never walk or purge by prefix.
+        with suppress(Exception):
+            identifiable = directory.st_ino and all(st.st_ino for st in created.values())
+            if identifiable and _same_draft(root, directory, created):
+                handles.close()
+                if _same_draft(root, directory, created):
+                    for path in created:
+                        path.unlink()
+                    root.rmdir()
+                    fsync_dir(root.parent)
+        raise
+    finally:
+        with suppress(Exception):
+            handles.close()
+
+
 def import_workspace(source, destination, progress, *, protected_roots=(), retained=None):
     require((retained is None) != (source is None), "IMPORT_INPUT", "Select exactly one project")
     source = no_links(Path(source)) if retained is None else None
@@ -419,18 +482,19 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
             "Evidence import must not overlap a protected source or workspace",
         )
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temp = destination.with_name("." + destination.name + ".partial-" + uid("import"))
-    temp.mkdir()
-    try:
+    with _import_draft(destination) as (temp, create, validate):
+        database = create("workspace.sqlite")
         m = (
-            _unpack_project(source, temp, progress)
+            _unpack_project(source, temp, database, progress)
             if retained is None
             else _copy_project(retained, temp, progress)
         )
-        origin = (
-            {"source_sha256": hash_file(source)} if source is not None else {"source": "memory"}
-        )
+        origin = {"source": "memory"}
+        if source is not None:
+            progress.phase("Check project file", source.stat().st_size, "bytes")
+            origin = {"source_sha256": hash_file(source, progress)}
         progress.check()
+        validate()
         db = readonly(temp / "workspace.sqlite")
         try:
             check_database(db)
@@ -447,6 +511,7 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
         finally:
             db.close()
         # Import is a new local binding context, not authority to write to old devices.
+        validate()
         db = sqlite3.connect(temp / "workspace.sqlite")
         try:
             configure_sqlite(db)
@@ -496,30 +561,32 @@ def import_workspace(source, destination, progress, *, protected_roots=(), retai
             db.commit()
         finally:
             db.close()
-        atomic_json(
-            temp / "IMPORT.json",
-            {
-                "format": "AP20Import/1" if source is not None else "ArchivistWorkspaceCopy/1",
-                **origin,
-                "original_database_sha256": m["sha256"],
-                "created": now(),
-                "sources_require_binding": True,
-                "destinations_disabled": True,
-            },
+        marker = create("IMPORT.json")
+        marker.write(
+            canonical(
+                {
+                    "format": "AP20Import/1" if source is not None else "ArchivistWorkspaceCopy/1",
+                    **origin,
+                    "original_database_sha256": m["sha256"],
+                    "created": now(),
+                    "sources_require_binding": True,
+                    "destinations_disabled": True,
+                }
+            )
+            + b"\n"
         )
+        marker.flush()
+        os.fsync(marker.fileno())
         progress.check()
         require(not destination.exists(), "IMPORT_EXISTS", "Import destination appeared")
-        publish_new(temp, destination)
-        fsync_dir(destination.parent)
-        return {
-            "workspace": str(destination),
-            "state": "IMPORTED_UNBOUND",
-            **origin,
-            "contains_payload": False,
-        }
-    except BaseException:
-        # Owned partial directory is retained; the intended workspace is not published.
-        raise
+    publish_new(temp, destination)
+    fsync_dir(destination.parent)
+    return {
+        "workspace": str(destination),
+        "state": "IMPORTED_UNBOUND",
+        **origin,
+        "contains_payload": False,
+    }
 
 
 def export_inventory(store, snapshot, output, progress):

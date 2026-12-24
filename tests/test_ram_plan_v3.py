@@ -321,6 +321,7 @@ class RamPlanTests(Fixture):
         ):
             self.assert_problem("CANCELLED", "import", args)
         self.assertFalse(target.exists())
+        self.assertEqual(list(self.base.glob(".copy.partial-*")), [])
         self.assertEqual(self.app.call("ram_current"), held)
         self.assertEqual(approved_call(self.app, "import", move)["project"], held["project"])
 
