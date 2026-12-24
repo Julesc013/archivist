@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import errno
 import io
 import json
@@ -63,6 +63,49 @@ class Checkpoints(Fixture):
             )
             self.assertEqual(self.app.call("ram_current"), {"retained": False})
         return supported
+
+    def test_replay_reuses_only_file_facts_and_rechecks_every_assignment(self):
+        first = self.run_job("export", **self.request)
+        split = self.run_job(
+            "revise", plan_id=first["plan_ref"], split=dict(package_id="P000001", after=1)
+        )
+        latest = self.run_job("revise", plan_id=split["plan_ref"], merge=["P000001", "P000003"])
+        self.source.rename(self.base / "offline")
+        if not self.restart_for_replay(latest):
+            return
+
+        # Even an equal-count change in the original package order must fail.
+        identities = planning.membership.identities
+
+        @contextmanager
+        def reverse(*args):
+            with identities(*args) as rows:
+                yield reversed(list(rows))
+
+        with mock.patch.object(planning.membership, "identities", reverse):
+            with self.assertRaises(Problem) as changed:
+                self.recover(latest)
+            self.assertEqual(changed.exception.code, "PLAN_CHANGED")
+        self.assertFalse(self.app.call("ram_current")["retained"])
+
+        for limit, entries, cached in [(0, 100, False), (65536, 1, False), (65536, 100, True)]:
+            with self.subTest(limit=limit, entries=entries), mock.patch.object(
+                ram_recovery, "FRAME_LIMIT", limit
+            ), mock.patch.object(ram_recovery, "FRAME_ENTRIES", entries), mock.patch.object(
+                inventory, "node_digest", wraps=inventory.node_digest
+            ) as digests:
+                restored = self.recover(latest)
+                files = [
+                    call.args[0]["id"]
+                    for call in digests.call_args_list
+                    if call.args[0]["kind"] == "file"
+                ]
+                self.assertEqual(len(set(files)), 2)
+                self.assertEqual(len(files) == 2, cached)
+                self.assertEqual(restored["plan"]["fingerprint"], latest["plan"]["fingerprint"])
+                with self.app.trials.access_plan(restored["plan_ref"], Progress()) as (store, _):
+                    self.assertIsNone(store.replay_frames)
+                self.reopen()
 
     def test_sample_replay_survives_edits_without_reopening_originals(self):
         saved = self.run_job("export", **self.request, policy=dict(codec="gzip"))

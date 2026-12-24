@@ -296,9 +296,10 @@ class Session:
         limit = args.get("ram_budget", tip["limit"])
         with _capacity(limit), ExitStack() as lifetime:
             store = lifetime.enter_context(ram_recovery.open_saved(receipt, limit, p))
-            with p.sqlite(store.db):
+            with p.sqlite(store.db), ExitStack() as replay:
                 ram_recovery.validate(store, base, p)
                 scan = inventory.scan_receipt(store.need("snapshots", base["snapshot"]))
+                replay.enter_context(ram_recovery.replay_frames(store, scan, changes))
                 row, policy, counts = planning.validate_plan(store, base["plan"], p)
                 require(
                     scan["fingerprint"] == base["inventory"]
@@ -314,6 +315,8 @@ class Session:
                     counts=counts,
                     provenance=json.loads(row["provenance"]),
                 )
+                if store.replay_frames is not None:
+                    store.replay_frames.seal(counts["files"])
                 # Build in an unpublished connection. A failed or cancelled step
                 # drops the entire candidate, including earlier replayed proposals.
                 for mark, settings in changes:

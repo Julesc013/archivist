@@ -7,12 +7,14 @@ Never replay a command, a source read or an approval.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import sqlite3
 import stat
+import sys
 import zipfile
 import zlib
 
@@ -28,6 +30,55 @@ _LOCAL = """SELECT rowid AS cursor,id,completed,action,result FROM jobs
     WHERE state='COMPLETE' AND local_authority=1 AND action IN ('export','ram_plan','revise','revert','sample')
     AND length(CAST(result AS BLOB)) BETWEEN 1 AND 2097152"""
 _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
+
+
+# Bound both the retained scalars/tuples and the dictionary entry count.
+# SQLite's private page limit is separate from this temporary process memory.
+FRAME_LIMIT = 32 * 1024**2
+FRAME_ENTRIES = 100_000
+
+
+class _ReplayFiles:
+    """File facts from the checked base, never package membership or order."""
+
+    def __init__(self, snapshot, limit):
+        self.snapshot = snapshot
+        self.remaining = min(FRAME_LIMIT, limit // 8)
+        self.files = {}
+        self.ready = False
+
+    def remember(self, node_id, entry):
+        if self.files is None:
+            return
+        cost = sys.getsizeof(node_id) + sys.getsizeof(entry) + sum(map(sys.getsizeof, entry))
+        if cost > self.remaining or len(self.files) >= FRAME_ENTRIES:
+            # A partial index would need random SQL lookups. Resume streaming instead.
+            self.files = None
+            return
+        self.files[node_id] = entry
+        self.remaining -= cost
+
+    def seal(self, expected):
+        self.ready = self.files is not None and len(self.files) == expected
+        if not self.ready:
+            self.files = None
+
+
+@contextmanager
+def replay_frames(store, scan, changes):
+    """One unpublished connection. Only plans and measurements change during replay."""
+    require(
+        store.root is None and store.replay_frames is None,
+        "RAM_REPLAY",
+        "Expected a private project",
+    )
+    eligible = scan["counts"]["eligible_files"] or 0
+    if 0 < eligible <= FRAME_ENTRIES and sum("measurement" not in mark for mark, _ in changes) >= 2:
+        store.replay_frames = _ReplayFiles(scan["snapshot_id"], store.memory_limit)
+    try:
+        yield
+    finally:
+        store.replay_frames = None
 
 
 def record(value, progress, previous=None, *, revision=None, measurement=None):

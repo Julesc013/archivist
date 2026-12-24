@@ -708,22 +708,39 @@ def _measure_group(
     central = 128 if is_seven else 0
     size = files = dirs = 0
     groups = {}
-    with membership.ordered(store, plan_id, package["id"]) as member_rows:
-        for row in member_rows:
-            r = dict(row)
+    frames = store.replay_frames
+    data = package["kind"] == "data"
+    if not data or (frames is not None and frames.snapshot != package["snapshot_id"]):
+        frames = None
+    warm = frames is not None and frames.ready
+    read = membership.identities if warm else membership.ordered
+    with read(store, plan_id, package["id"]) as member_rows:
+        for r in member_rows:
             progress.check()
             require(
-                r["eligible"] == 1 and r["snapshot_id"] == package["snapshot_id"],
-                "MEMBERSHIP",
-                "Foreign/excluded member in package",
-            )
-            require(
-                (package["kind"] == "data" and r["kind"] == "file")
+                (data and r["kind"] == "file")
                 or (package["kind"] == "directories" and r["kind"] == "directory"),
                 "PACKAGE_KIND",
                 "Mixed payload/directory metadata membership",
             )
-            path = store.observed_path(r)
+            if warm:
+                entry = frames.files.get(r["id"])
+                require(entry is not None, "MEMBERSHIP", "Foreign/excluded member in package")
+                path, frame, length, cost, mtime, band = entry
+            else:
+                require(
+                    r["eligible"] == 1 and r["snapshot_id"] == package["snapshot_id"],
+                    "MEMBERSHIP",
+                    "Foreign/excluded member in package",
+                )
+                path = store.observed_path(r)
+                frame = canonical([path, node_digest(r).hex()])
+                length, cost, mtime = r["size"], r["total_cost"], r["mtime_ns"]
+                band = None
+                if data and (collect or (frames is not None and frames.files is not None)):
+                    band = composition.population_key(length, r["class"], r["extension"], r["name"])
+                    if frames is not None:
+                        frames.remember(r["id"], (path, frame, length, cost, mtime, band))
             # Up to four UTF-8 bytes per code point. Account for the final
             # namespaced path even if the source-relative name itself fits.
             if prefix_size + 1 + 4 * len(path) > recovery.MAX_MEMBER_PATH_BYTES:
@@ -738,12 +755,10 @@ def _measure_group(
                     maximum=recovery.MAX_MEMBER_PATH_BYTES,
                 )
             if tar_format != "pax":
-                check_legacy_header(
-                    tar_format, source["namespace"] + "/" + path, r["size"], r["mtime_ns"]
-                )
-            ph.update(canonical([path, node_digest(r).hex()]))
-            if collect and r["kind"] == "file":
-                composition.include(groups, r["size"], r["class"], r["extension"], r["name"])
+                check_legacy_header(tar_format, source["namespace"] + "/" + path, length, mtime)
+            ph.update(frame)
+            if collect and data:
+                composition.include_key(groups, length, band)
             if is_seven:
                 overhead = seven.header_cost(source["namespace"] + "/" + path)
                 central += overhead
@@ -757,10 +772,10 @@ def _measure_group(
                     header_bytes=central,
                     files=files + 1,
                 )
-                budget += r["size"] + overhead
+                budget += length + overhead
                 if package["codec"] == "7z-lzma2":
                     # Independent stream termination and allowance for incompressible chunks.
-                    budget += 64 + r["size"] // 100
+                    budget += 64 + length // 100
             elif zipped:
                 name_bytes = prefix_size + 1 + len(path.encode("utf-8"))
                 # Central header, name and maximum ZIP64 size/offset extra field.
@@ -777,16 +792,14 @@ def _measure_group(
                 )
                 # Allow two copies of the name, local and central headers, ZIP64
                 # fields and worst-case Deflate expansion. Never assume savings.
-                budget += r["size"] + 2 * name_bytes + 192
+                budget += length + 2 * name_bytes + 192
                 if package["codec"] == "zip-deflate":
-                    budget += r["size"] // 100 + 64
+                    budget += length // 100 + 64
             else:
-                budget += (
-                    r["total_cost"] if r["kind"] == "file" else tar_cost(0, len(path.encode()) + 80)
-                )
-            size += r["size"] if r["kind"] == "file" else 0
-            files += int(r["kind"] == "file")
-            dirs += int(r["kind"] == "directory")
+                budget += cost if data else tar_cost(0, len(path.encode()) + 80)
+            size += length if data else 0
+            files += int(data)
+            dirs += int(not data)
             if checked_members is not None and (checked_members + files + dirs) % 1024 == 0:
                 progress.update(checked_members + files + dirs, path)
     lid = ph.hexdigest()

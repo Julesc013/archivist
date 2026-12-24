@@ -30,10 +30,17 @@ def _group(category, suffix, size):
 CACHE_MIN_FILES = 64
 
 
-def include(groups, size, category, extension, name):
+def population_key(size, category, extension, name):
     if category not in ("text", "compressed", "unknown"):
         category = "unknown"
-    key = _group(category, extension or classify(name)[0], size)
+    return _group(category, extension or classify(name)[0], size)
+
+
+def include(groups, size, category, extension, name):
+    return include_key(groups, size, population_key(size, category, extension, name))
+
+
+def include_key(groups, size, key):
     group = groups.get(key)
     if group is None:
         group = groups[key] = dict(files=0, bytes=0, padding=0)

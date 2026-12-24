@@ -108,6 +108,7 @@ def remember_workspace(path):
 
 class Store:
     memory_limit = None
+    replay_frames = None
 
     @classmethod
     def in_memory(cls, limit, *, serialised=False, image=None):
