@@ -201,35 +201,33 @@ def _shares(weights, limits, budget, minimum=1):
 def _spread_regions(size, count):
     """Spread large partial reads over 42 windows, preserving the exact budget."""
     gap = size - count
-    # Vary the position within the middle half of consecutive strata.
-    # Bit reversal interleaves distant offsets without relying on an RNG.
-    # Integer cumulative positions keep the intervals ordered and disjoint.
+    # Equal spacing can hit the same part of every record. Grow the
+    # strata linearly from about 2/3 to 4/3 of the mean length. Applying
+    # the same fractions to gaps and reads keeps local coverage balanced.
     parts = 41 if count >= gap else 40
-    ranks = [0]
-    while len(ranks) < parts:
-        ranks = [v + step for v in ranks for step in (0, len(ranks)) if v + step < parts]
 
-    def offsets(total):
-        for i, rank in enumerate(ranks):
-            yield total * (4 * parts * i + parts + 2 * rank + 1) // (4 * parts * parts)
+    def point(i, total):
+        return total * i * (2 * parts + i) // (3 * parts * parts)
 
     regions = []
     if count >= gap:
-        # At least half covered. Interleave equal gaps through the read bytes.
+        # At least half covered. Centre a gap in each stratum and retain
+        # both ends. Cumulative integer boundaries preserve the exact sum.
         pos = 0
-        for i, split in enumerate(offsets(count)):
-            end = split + gap * i // parts
+        for i in range(parts):
+            split = (point(i, count) + point(i + 1, count)) // 2
+            end = split + point(i, gap)
             regions.append((pos, end - pos))
-            pos = split + gap * (i + 1) // parts
+            pos = split + point(i + 1, gap)
         return regions + [(pos, size - pos)]
 
-    # Otherwise interleave equal runs through the unread bytes, retaining
-    # small header and trailer probes.
+    # Lower coverage. Centre a read in each stratum between edge probes.
     edge = 4096
     inside = count - 2 * edge
-    for i, skip in enumerate(offsets(gap)):
-        start = inside * i // parts
-        regions.append((edge + start + skip, inside * (i + 1) // parts - start))
+    for i in range(parts):
+        start = point(i, inside)
+        skip = (point(i, gap) + point(i + 1, gap)) // 2
+        regions.append((edge + start + skip, point(i + 1, inside) - start))
     return [(0, edge), *regions, (size - edge, edge)]
 
 

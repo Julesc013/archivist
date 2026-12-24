@@ -182,6 +182,23 @@ class Distribution(unittest.TestCase):
                         self.assertGreaterEqual(length, 4096)
                         end = offset + length
 
+    def test_partial_regions_do_not_lock_to_the_number_of_gaps(self):
+        # Count coverage analytically for a one-third occupied repeating
+        # record. Vary its phase, including records aligned with the edges.
+        for mib, read in ((27, 17), (47, 24), (68, 19)):
+            size, count = mib << 20, read << 20
+            spans = composition._regions(size, count)
+            for repeats in (40, 41):
+                for phase in range(97):
+
+                    def prefix(position):
+                        cycles, fraction = divmod(position * repeats * 97 + size * phase, size * 97)
+                        return cycles * size * 97 + min(3 * fraction, size * 97)
+
+                    sampled = sum(prefix(start + n) - prefix(start) for start, n in spans)
+                    expected = count * repeats * 97
+                    self.assertLess(abs(sampled - expected) * 10, 4 * expected)
+
     def test_dense_windows_keep_the_tail_even_for_small_members(self):
         self.assertEqual(composition._regions(1000, 990), [(0, 990)])
         self.assertEqual(sum(composition._regions(1000, 989)[-1]), 1000)

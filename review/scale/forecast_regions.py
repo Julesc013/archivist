@@ -150,8 +150,8 @@ def pilot(size):
 
 
 def holdout(size):
-    # Fixed after selector choice. Include the number of gaps in the dense
-    # selector as a period to expose, rather than average away, a resonance.
+    # This holdout exposed resonance in the fixed-gap prototype. Retain
+    # it as a regression control. It is no longer a blind validation set.
     yield "ends", [(0, size // 8), (size * 15 // 16, size)], size // 113
     yield (
         "period-41",
@@ -162,8 +162,20 @@ def holdout(size):
     yield "bands-7", [(a * 4096, b * 4096) for a, b in zip(pts[0::2], pts[1::2])], size // 31
 
 
+def independent(size):
+    yield "middle-17pct", [(size * 41 // 100, size * 58 // 100)], size // 91
+    yield (
+        "period-29",
+        [(j * size // 29, j * size // 29 + size * 4 // (29 * 7)) for j in range(29)],
+        size // 269,
+    )
+    pts = sorted(random.Random(64516 + size).sample(range(size // 4096), 26))
+    yield "bands-13", [(a * 4096, b * 4096) for a, b in zip(pts[0::2], pts[1::2])], size // 51
+
+
 def main():
     suites = {
+        "independent": (independent, [(26, 20), (39, 18), (67, 26)], {"level": 1}),
         "pilot": (pilot, [(48, 32), (64, 32), (96, 32)], {}),
         "fresh": (fresh, [(23, 16), (41, 21), (97, 32)], {"level": 1}),
         "holdout": (holdout, [(27, 17), (47, 24), (68, 19)], {"level": 1}),
