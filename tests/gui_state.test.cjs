@@ -2433,6 +2433,21 @@ async function check(name, fn) {
         await h.api.reviewAndRun('collection_restore', { bundles: ['/a'], output: '/restored' });
         assert(h.node('dialog-body').textContent.includes('P000001')); assert(h.node('dialog-body').textContent.includes('Missing package IDs: P000002')); assert(!h.node('dialog-body').textContent.includes('[object Object]'));
     });
+    await check('Restore review reports destination allocation separately from logical bytes', async () => {
+        const h = harness();
+        const budget = { required_now_bytes: 4096, free_bytes: 8192, known_logical_bytes: 1,
+            expanded_allocation_bytes: 1024, native_metadata_allocation_bytes: 512,
+            directory_allowance_bytes: 2048, reserve_bytes: 512, allocation_unit_bytes: 512,
+            allocation_basis: 'Reported filesystem fragment size' };
+        const panel = h.api.reviewSpaces('restore', { output: '/restore', logical_bytes: 1, capacity: budget });
+        assert(panel.textContent.includes('Additional space required now: 4.1 KB / 4 KiB'));
+        assert(panel.textContent.includes('Known logical file contents'));
+        assert(panel.textContent.includes('Native metadata allocation'));
+        assert(panel.textContent.includes(budget.allocation_basis));
+        assert(!panel.textContent.includes('Manifest cache'));
+        const older = h.api.reviewSpaces('restore', { output: '/old', logical_bytes: 4096 });
+        assert(older.textContent.includes('Additional space required now: 4.1 KB / 4 KiB'));
+    });
     await check('Collection review separates current expanded space from missing future coverage', async () => {
         const h = harness(), panel = h.api.reviewSpaces('collection_restore', { output: '/restore', session: '/session', logical_bytes_available: 990000, missing_packages: 2, coverage_complete: false, capacity_ready: true, can_complete: false, capacity: { required_now_bytes: 4096, free_bytes: 8192, known_logical_bytes: 3000, verified_reusable_bytes: 2000, expanded_allocation_bytes: 2048, reserve_bytes: 1024, future_coverage_bytes_known: false } });
         assert(panel.textContent.includes('Additional space required now: 4.1 KB / 4 KiB')); assert(!panel.textContent.includes('990 KB'));

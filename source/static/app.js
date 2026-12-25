@@ -1705,6 +1705,27 @@ function showRetainedPartials(out, retained) {
     const caution = retained.complete ? '' : 'The partial file count is incomplete. ';
     out.append(el('p', observed + caution + 'These files stay separate from the restored output. They already affect free space. Keep the session while recovery is in progress.', 'review-note'));
 }
+function restoreSpaceBreakdown(budget) {
+    const breakdown = el('details');
+    breakdown.append(el('summary', 'Expanded restore space and reuse'));
+    const rows = [
+        ['Known logical file contents', budget.known_logical_bytes],
+        ['Already verified reusable contents', budget.verified_reusable_bytes],
+        ['Existing contents requiring verification', budget.unverified_reuse_bytes],
+        ['Current expanded file allocation', budget.expanded_allocation_bytes],
+        ['Native metadata allocation', budget.native_metadata_allocation_bytes],
+        ['Manifest cache', budget.manifest_cache_bytes],
+        ['Session and journal allowance', budget.session_state_allowance_bytes],
+        ['Directory allowance', budget.directory_allowance_bytes],
+        ['Working reserve', budget.reserve_bytes],
+        ['Filesystem allocation unit', budget.allocation_unit_bytes],
+        ['SQLite page size', budget.session_page_bytes]
+    ].filter(row => row[1] !== undefined);
+    breakdown.append(reportTable(['Component', 'Bytes'], rows.map(row => [row[0], size(row[1])])));
+    if (budget.allocation_basis) breakdown.append(el('p', budget.allocation_basis, 'muted'));
+    if (budget.basis) breakdown.append(el('p', budget.basis, 'muted'));
+    return breakdown;
+}
 function reviewSpaces(action, review) {
     const panels = el('div', undefined, 'review-spaces'), capacity = review.capacity_breakdown || {};
     if (action === 'plan' && review.arguments && review.arguments.policy) {
@@ -1752,13 +1773,7 @@ function reviewSpaces(action, review) {
         panels.append(el('p', coverage ? 'Package coverage: all selected manifests are available. Confirmation reads and verifies their contents.' : 'Package coverage: ' + review.missing_packages + ' packages are still needed. Attach the remaining archive sets and continue this same session after the available packages are restored.', coverage ? 'muted' : 'review-note'));
         if (review.capacity_ready !== undefined) panels.append(el('p', review.capacity_ready ? 'Space for current work: available at this review.' : 'Space for current work: insufficient. Free space or choose another destination before continuing.', review.capacity_ready ? 'muted' : 'error'));
         if (budget.future_coverage_bytes_known === false) panels.append(el('p', 'Future space is unknown for packages whose manifests are missing. This budget does not claim that the full collection will fit.', 'review-note'));
-        if (Object.keys(budget).length) {
-            const breakdown = el('details'); breakdown.append(el('summary', 'Expanded restore space and reuse'));
-            const rows = [['Known logical file contents', budget.known_logical_bytes], ['Already verified reusable contents', budget.verified_reusable_bytes], ['Existing contents requiring verification', budget.unverified_reuse_bytes], ['Current expanded file allocation', budget.expanded_allocation_bytes], ['Manifest cache', budget.manifest_cache_bytes], ['Session and journal allowance', budget.session_state_allowance_bytes], ['Directory allowance', budget.directory_allowance_bytes], ['Working reserve', budget.reserve_bytes]].filter(row => row[1] !== undefined);
-            breakdown.append(reportTable(['Component', 'Bytes'], rows.map(row => [row[0], size(row[1])])));
-            if (budget.basis) breakdown.append(el('p', budget.basis, 'muted'));
-            panels.append(breakdown);
-        }
+        if (Object.keys(budget).length) panels.append(restoreSpaceBreakdown(budget));
         if ((review.missing_package_ids || []).length) panels.append(el('p', 'Missing package IDs: ' + review.missing_package_ids.join(', '), 'path'));
         if (review.intent && review.intent.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this collection.', 'error'));
     } else if (action === 'destination_repair') {
@@ -1768,7 +1783,11 @@ function reviewSpaces(action, review) {
         panels.append(el('p', review.empty && review.marker_changes === false ? 'The directory contains only its original ownership marker. Marker bytes stay unchanged.' : 'Inspect the exact review record before confirming.', 'review-note'));
         panels.append(el('p', 'Mounted LTFS remains experimental and is not physical tape qualification.', 'review-note'));
     } else if (action === 'restore') {
-        panels.append(spaceReview('Restore destination', review.output, review.logical_bytes, review.free_bytes, 'Restoration writes a new directory. The source archive remains in place.'));
+        const budget = review.capacity || {};
+        const needed = budget.required_now_bytes === undefined ? review.logical_bytes : budget.required_now_bytes;
+        const free = budget.free_bytes === undefined ? review.free_bytes : budget.free_bytes;
+        panels.append(spaceReview('Restore destination', review.output, needed, free, 'Restoration writes a new directory. The source archive remains in place.'));
+        if (Object.keys(budget).length) panels.append(restoreSpaceBreakdown(budget));
         if (review.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this restoration.', 'error'));
     } else if (action === 'snapshot_create') {
         panels.append(spaceReview('Snapshot container', review.output, null, null, 'Creates or reuses one owned read-only Btrfs snapshot on the same filesystem. Nested subvolumes are refused. This does not establish application consistency.'));
