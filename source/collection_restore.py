@@ -857,11 +857,14 @@ def preflight(
         native_metadata=native_metadata,
     )
     with _paths(state, progress) as db:
-        total, largest = db.execute(
-            "SELECT COALESCE(SUM(size),0),COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
-        ).fetchone()
+        largest = db.execute(
+            "SELECT COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
+        ).fetchone()[0]
         count = db.execute("SELECT COUNT(*) FROM paths WHERE explicit=1").fetchone()[0]
         capacity = _capacity_review(state, db, progress)
+        # Reuse the exact Python aggregate from the required manifest walk.
+        # SQLite SUM over signed 64-bit file sizes can overflow for a collection.
+        total = capacity["known_logical_bytes"]
         native_requirements = recovery.native_restore_requirements(
             [(row["receipt"], None, row["manifest"]) for row in state["rows"].values()],
             state["native_metadata"],
@@ -870,9 +873,9 @@ def preflight(
         )
         largest = max(largest, native_requirements["largest_file_bytes"])
     require(
-        total + native_requirements["stream_bytes"] <= recovery.MAX_BYTES,
+        total <= recovery.MAX_SELECTION_BYTES,
         "RESTORE_SIZE",
-        "Combined ordinary and native output exceeds the reader safety limit",
+        "Selected output exceeds the catalogue",
     )
     coverage_complete = state["missing_count"] == 0
     _require_capacity(capacity, coverage_complete)

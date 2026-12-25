@@ -142,3 +142,20 @@ class AutomaticBudgets(Fixture):
         self.assertIsNone(self.app.trials.store)
         with self.assertRaises(sqlite3.ProgrammingError):
             store.db.execute("SELECT 1")
+
+
+class SelectionTotals(unittest.TestCase):
+    def test_checked_receipts_can_exceed_a_single_object_and_signed_sum(self):
+        from contextlib import closing
+        from archivist import recovery
+
+        # Model the manifest walk without allocating payloads or huge file lists.
+        n = 32769
+        with closing(sqlite3.connect(":memory:")) as db, patch.object(
+            recovery, "validate_receipt", lambda *args, **kw: ({}, None, None)
+        ), patch.object(recovery, "prepare_manifest_paths", lambda *args: (recovery.MAX_BYTES, 1)):
+            receipts, total, count = recovery.prepare_paths(None, range(n), db)
+        self.assertEqual(count, len(receipts))
+        self.assertEqual(total, n * recovery.MAX_BYTES)
+        self.assertGreater(total, 2**63)
+        self.assertEqual(recovery.MAX_SELECTION_BYTES, 100_000 * recovery.MAX_BYTES)

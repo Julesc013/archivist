@@ -59,7 +59,10 @@ TAR_FILTER_FEATURE = "bzip2-xz-payload-v1"
 MAX_ZIP_MEMBERS = 65_536
 MAX_ZIP_CENTRAL = 8 * 1024**2
 MAX_MEMBER_PATH_BYTES = 32_768
+# Per-object format bound. A reviewed selection can contain many receipts.
 MAX_BYTES = 256 * 1024**4
+MAX_PACKAGES = 100_000
+MAX_SELECTION_BYTES = MAX_PACKAGES * MAX_BYTES
 BASE_PROFILE = "logical-files-v1"
 XATTR_PROFILE = "posix-user-xattrs-v1"
 APPLE_PROFILE = "apple-forks-v1"
@@ -1147,9 +1150,10 @@ def native_restore_requirements(receipts, policy, progress=None, block_size=4096
                     if key == "largest_file_bytes"
                     else result[key] + values[key]
                 )
+    # Physical allocation includes output rounding and sidecars. It is
+    # compared with real free space separately from the receipt byte lengths.
     check(
-        result["stream_bytes"] <= MAX_BYTES and result["allocation_bytes"] <= MAX_BYTES,
-        "Native output exceeds configured safety limits",
+        result["stream_bytes"] <= MAX_SELECTION_BYTES, "Native stream total exceeds the catalogue"
     )
     return {
         **result,
@@ -2641,8 +2645,11 @@ def catalogue_references(index):
     format_features(index, "Archive")
     refs = index.get("packages")
     planned = index.get("planned_packages")
-    check(isinstance(refs, list) and 0 < len(refs) <= 100000, "Invalid package catalogue")
-    check(type(planned) is int and len(refs) <= planned <= 100000, "Invalid planned package count")
+    check(isinstance(refs, list) and 0 < len(refs) <= MAX_PACKAGES, "Invalid package catalogue")
+    check(
+        type(planned) is int and len(refs) <= planned <= MAX_PACKAGES,
+        "Invalid planned package count",
+    )
     scope = index.get("scope")
     check(scope in ("COMPLETE_PLAN", "PARTIAL_PLAN"), "Invalid archive-set scope")
     check(
@@ -3198,7 +3205,7 @@ def prepare_paths(root, refs, db, progress=None):
         amount, n = prepare_manifest_paths(r, manifest, db, progress)
         total += amount
         count += n
-        check(total <= MAX_BYTES, "Restore exceeds configured safety limit")
+        check(total <= MAX_SELECTION_BYTES, "Selected output exceeds the catalogue")
         receipts.append((r, artifact, manifest))
     db.commit()
     return receipts, total, count
@@ -4387,10 +4394,8 @@ def run(
                     alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
                     member_profiles=[r.get("preservation", BASE_PROFILE) for r, _, _ in receipts],
                 )
-                check(
-                    total + native_requirements["stream_bytes"] <= MAX_BYTES,
-                    "Combined ordinary and native output exceeds configured safety limits",
-                )
+                # Data and native streams are distinct objects per receipt.
+                check(total <= MAX_SELECTION_BYTES, "Selected output exceeds the catalogue")
                 db.execute(
                     "CREATE TABLE restored_files(path TEXT PRIMARY KEY,device TEXT,inode TEXT,"
                     "size INTEGER,sha256 TEXT,mtime_ns INTEGER,mode INTEGER)"

@@ -1814,9 +1814,9 @@ class Application:
             )
             largest_member = max(largest_member, native_requirements["largest_file_bytes"])
         require(
-            total + native_requirements["stream_bytes"] <= recovery.MAX_BYTES,
+            total <= recovery.MAX_SELECTION_BYTES,
             "RESTORE_SIZE",
-            "Combined ordinary and native output exceeds the reader safety limit",
+            "Selected output exceeds the catalogue",
         )
         require(
             storage["max_file_bytes"] is None or largest_member <= storage["max_file_bytes"],
