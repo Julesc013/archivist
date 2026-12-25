@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import json
-from contextlib import contextmanager, closing
+from contextlib import contextmanager, closing, suppress
 import os
 import sqlite3
 import sys
@@ -295,7 +295,17 @@ class Store:
             raise
         self._paths: PathCache[int, str] = PathCache()
 
+    def release_caches(self):
+        """Drop derived paths and ask SQLite to release unpinned pages when idle."""
+        self._paths.clear()
+        with suppress(sqlite3.Error, MemoryError):
+            if not self.db.in_transaction:
+                self.db.execute("PRAGMA shrink_memory")
+
     def close(self):
+        if hasattr(self, "_paths"):
+            self._paths.clear()
+        self.replay_frames = None
         self.db.close()
 
     def __enter__(self):

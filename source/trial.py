@@ -206,7 +206,11 @@ class Session:
         try:
             yield
         finally:
-            self.lock.release()
+            try:
+                if self.store is not None:
+                    self.store.release_caches()
+            finally:
+                self.lock.release()
 
     def _check(self, project):
         require(

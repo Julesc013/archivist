@@ -114,3 +114,31 @@ class AutomaticBudgets(Fixture):
         with patch.object(resources, "window", return_value=resources.Window(0)):
             cache[1024] = "drop"
             self.assertEqual(len(cache), 0)
+
+    def test_retained_save_can_change_route_without_changing_consent(self):
+        from archivist import evidence
+
+        self.file("dir/sub/item")
+        result = self.app.call("ram_plan", dict(root=str(self.source), retain=True))
+        store = self.app.trials.store
+        self.assertFalse(store._paths)
+        store._paths[1234] = "discard when idle"
+        args = dict(project=result["project"], output=str(self.base / "retained.ap2"))
+        with patch.object(resources, "headroom", return_value=4 * 10**15):
+            first = self.app.call("preflight_export", args)
+        self.assertFalse(store._paths)
+        if hasattr(sqlite3.Connection, "serialize"):
+            self.assertEqual(first["save_space"]["initial_image"], "memory")
+        with patch.object(resources, "headroom", return_value=0), patch.object(
+            evidence, "_try_image", side_effect=AssertionError
+        ):
+            final = self.app.call("preflight_export", args)
+            self.assertEqual(first["approval"], final["approval"])
+            self.assertEqual(final["save_space"]["initial_image"], "scratch")
+            saved = self.app.call("export", dict(args, approval=first["approval"]))
+            self.assertEqual(saved["database_image"], "scratch")
+        self.assertFalse(list(self.base.rglob(".ap20-export-*")))
+        self.app.call("ram_discard", dict(project=result["project"]))
+        self.assertIsNone(self.app.trials.store)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            store.db.execute("SELECT 1")

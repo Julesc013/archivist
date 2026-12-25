@@ -16,7 +16,7 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
-from . import issue_schema, owner_schema, recovery, source_media, write_access
+from . import issue_schema, owner_schema, recovery, resources, source_media, write_access
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder, classify, node_digest
 from .recovery import publish_new
@@ -43,7 +43,7 @@ from .util import (
 )
 
 MAX_DATABASE = 16 * 1024**3
-AUTO_RAM_IMAGE_BYTES = 64 * 1024**2
+AUTO_RAM_IMAGE_BYTES = resources.ADDRESSABLE
 
 # Only the portable descriptor changes. Both earlier spellings stop at 10.
 # The database application ID and independent recovery contracts stay fixed.
@@ -221,7 +221,7 @@ def _check_export_size(length):
 
 def _use_ram_image(db, length, memory_only):
     return callable(getattr(db, "serialize", None)) and (
-        memory_only or length <= AUTO_RAM_IMAGE_BYTES
+        memory_only or length <= min(AUTO_RAM_IMAGE_BYTES, resources.window(fresh=True).image)
     )
 
 

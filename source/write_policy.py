@@ -170,8 +170,12 @@ def output_review(store, action, arguments, progress, *, retained=None):
             )
             from .evidence import save_space
 
+            # The reviewed policy (including any prohibition on scratch) is stable.
+            # Current pressure can change the estimate between review and save.
+            approval = digest(value)
             value["save_space"] = save_space(store.db, retained["database_bytes"], memory_only)
             value["effect"] = "Save this scan and its proposals. " + value["save_space"]["note"]
+            return {**value, "approval": approval}
         else:
             from . import survey
 
