@@ -370,7 +370,7 @@ class RamPlanTests(Fixture):
                 db.serialize = mock.Mock(side_effect=error)
                 with self.subTest(error=error):
                     with mock.patch.object(
-                        evidence.tempfile, "TemporaryDirectory", side_effect=AssertionError
+                        evidence, "_database_draft", side_effect=AssertionError
                     ), self.assertRaises(Problem) as refused:
                         with evidence._export_image(store, Progress(), memory_only=True):
                             self.fail("Strict save proceeded without an image")
@@ -497,9 +497,7 @@ class RamPlanTests(Fixture):
 
         with mock.patch.object(evidence, "AUTO_RAM_IMAGE_BYTES", 0):
             self.assertEqual(save("auto.ap2")["database_image"], "scratch")
-            with mock.patch.object(
-                evidence.tempfile, "TemporaryDirectory", side_effect=AssertionError
-            ):
+            with mock.patch.object(evidence, "_database_draft", side_effect=AssertionError):
                 if callable(getattr(sqlite3.Connection, "serialize", None)):
                     result = save("memory.ap2", no_disk_scratch=True)
                     self.assertEqual(result["database_image"], "memory")

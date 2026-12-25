@@ -12,7 +12,6 @@ import math
 import os
 import sqlite3
 import stat
-import tempfile
 import zipfile
 import zlib
 from pathlib import Path
@@ -314,11 +313,12 @@ def _export_image(store, progress, memory_only=False):
         "RAM_IMAGE",
         "Cannot allocate a RAM image. Free memory or allow approved scratch and retry.",
     )
-    with tempfile.TemporaryDirectory(
-        prefix=".ap20-export-", dir=recovery.scratch_directory()
-    ) as td:
-        dbpath = Path(td) / "workspace.sqlite"
+    scratch = Path(recovery.scratch_directory()) / (".ap20-export-" + uid("image"))
+    with _database_draft(scratch, temporary=True) as (root, create, validate):
+        dbpath = root / "workspace.sqlite"
+        create(dbpath.name)
         _snapshot(store.db, dbpath, progress, scratch=True)
+        validate()
         with dbpath.open("rb") as source:
             before = os.fstat(source.fileno())
             _check_export_size(before.st_size)
@@ -741,10 +741,14 @@ def _same_draft(root, directory, created):
     return True
 
 
-@contextmanager
 def _import_draft(destination):
-    """Remove only this attempt's private, unpublished files on a handled failure."""
     root = destination.with_name("." + destination.name + ".partial-" + uid("import"))
+    return _database_draft(root)
+
+
+@contextmanager
+def _database_draft(root, *, temporary=False):
+    """Track a new private directory until publication or scratch disposal."""
     root.mkdir(mode=0o700)
     directory = root.lstat()
     created = {}
@@ -753,8 +757,9 @@ def _import_draft(destination):
     def validate():
         require(
             _same_draft(root, directory, created),
-            "IMPORT_CHANGED",
-            "The private workspace changed before publication",
+            "EXPORT_IMAGE" if temporary else "IMPORT_CHANGED",
+            "The private database directory changed during transfer",
+            path=str(root),
         )
 
     def create(name):
@@ -764,23 +769,30 @@ def _import_draft(destination):
         created[path] = path.lstat()
         return stream
 
-    try:
-        yield root, create, validate
+    def discard():
+        # Recheck after the last handle closes, including on Windows. Never
+        # walk a replacement directory or recursively remove an unknown file.
         validate()
         handles.close()
-        fsync_dir(root)
+        validate()
+        for path in created:
+            path.unlink()
+        root.rmdir()
+        fsync_dir(root.parent)
+
+    try:
+        yield root, create, validate
+        if temporary:
+            discard()
+        else:
+            validate()
+            handles.close()
+            fsync_dir(root)
     except BaseException:
-        # Keep the original cancellation, validation or storage error. On uncertainty
-        # leave the entire directory for inspection, never walk or purge by prefix.
+        # A second failure during cleanup must not obscure the cause.
         with suppress(Exception):
-            identifiable = directory.st_ino and all(st.st_ino for st in created.values())
-            if identifiable and _same_draft(root, directory, created):
-                handles.close()
-                if _same_draft(root, directory, created):
-                    for path in created:
-                        path.unlink()
-                    root.rmdir()
-                    fsync_dir(root.parent)
+            if directory.st_ino and all(st.st_ino for st in created.values()):
+                discard()
         raise
     finally:
         with suppress(Exception):

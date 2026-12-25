@@ -128,7 +128,7 @@ class AutomaticBudgets(Fixture):
             review = self.app.call("preflight_export", args)
         with patch.object(resources, "headroom", return_value=needed - 1), patch.object(
             evidence, "_try_image", side_effect=AssertionError
-        ), patch.object(evidence.tempfile, "TemporaryDirectory", side_effect=AssertionError):
+        ), patch.object(evidence, "_database_draft", side_effect=AssertionError):
             self.assert_problem("RAM_IMAGE", "export", dict(args, approval=review["approval"]))
         self.assertFalse(path.exists())
         self.assertEqual(self.app.call("ram_current")["project"], project)

@@ -59,6 +59,28 @@ class WorkspaceDraftTests(TestCase):
         self.assertEqual(stopped.exception.code, "CANCELLED")
         self.assertEqual(list(self.base.iterdir()), [])
 
+    def test_unexpected_scratch_content_is_retained_on_success_or_cancellation(self):
+        with Store.in_memory(8 << 20) as store, mock.patch.object(
+            evidence, "AUTO_RAM_IMAGE_BYTES", 0
+        ):
+            for cancel in (False, True):
+                with self.subTest(cancel=cancel), self.assertRaises(Problem) as stopped:
+                    with evidence._export_image(store, Progress()) as (_, chunks, kind):
+                        self.assertEqual(kind, "scratch")
+                        directory = next(
+                            d
+                            for d in self.base.glob(".ap20-export-*")
+                            if not (d / "foreign").exists()
+                        )
+                        other = directory / "foreign"
+                        other.write_bytes(b"not owned")
+                        if cancel:
+                            raise Problem("CANCELLED", "stop")
+                        self.assertGreater(sum(map(len, chunks)), 0)
+                self.assertEqual(stopped.exception.code, "CANCELLED" if cancel else "EXPORT_IMAGE")
+                self.assertEqual(other.read_bytes(), b"not owned")
+                self.assertTrue((directory / "workspace.sqlite").exists())
+
     def test_export_checks_transfer_ceiling_before_snapshot_and_delayed_flush_before_publish(self):
         with Store.in_memory(8 * 1024**2) as store:
             with mock.patch.object(evidence, "MAX_DATABASE", 1), mock.patch.object(
