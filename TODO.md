@@ -6,6 +6,13 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Automatic sizing and cleanup](docs/guides/resources.md) now cover
+  working allowances, package grouping, measurement and AP2 transfer.
+  [Qualification](docs/validation/3.0-alpha-resources.md) separates process
+  tests from simulated capacity and physical hardware. Still needed are
+  aggregate accounting across simultaneous jobs, larger-than-signed
+  observations, paged catalogues and measured restore costs per device.
+
 - [AP2/10](docs/plans/3.0/AP2.md) is the current editable project. The [matched recovery and storage results](docs/validation/3.0-alpha-ap2-10.md) cover offline edits, image pressure, disk scratch and the limits of index rebuilds. Keep temporary inventory an explicit choice and automatic scratch the save default.
 
 - Earlier [AP2 projects](docs/plans/3.0/AP2.md) remain readable. [Measured Linux results](docs/validation/3.0-alpha-ap2.md) cover a million-file collection, 64 offline changes, independent recovery across six media orders, inventory report checks, large ZIP/7z splits and 216 forecast trials. Repeat on Windows, then macOS. Keep previous transfer and recovery fixtures.

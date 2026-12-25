@@ -7,6 +7,7 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Automatic resource use](3.0-alpha-resources.md) covers the 64 MB Linux process exercise, exact media inputs, AP2 growth, interrupted saves and offline restoration.
 - [AP2/10 storage and recovery](3.0-alpha-ap2-10.md) records the canonical ID, paired edit replay, page costs, failed allocations, process exits and the new million-file saves.
 - [AP2, large projects and offline restore](3.0-alpha-ap2.md) covers one million files, 64 scattered edits, full storage, six attachment orders, Windows listings and 216 paired forecasts.
 - [Recovery, working storage and forecast checks](3.0-alpha-recovery-and-sampling.md) covers the 89b1f57e kits, retained partial files, 339 measured builds, native handoff and both failed Intel macOS attempts.
