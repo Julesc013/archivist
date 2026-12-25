@@ -143,11 +143,8 @@ class Summary:
     def file(self, path, size):
         require(type(size) is int and 0 <= size < 2**63, "SUMMARY_LIMIT", "Unsupported file size")
         cost = inventory.tar_cost(size, len(path.encode()) + 80)
-        require(
-            self.total["tar_member_budget"] + cost < 2**63,
-            "SUMMARY_LIMIT",
-            "Total exceeds the supported inventory range",
-        )
+        # This is an exact, non-executable Python aggregate. Only individual
+        # file fields need to fit the native signed-size representation.
         name = path.rpartition("/")[2]
         if self.mix:
             ext, category = inventory.classify(name)

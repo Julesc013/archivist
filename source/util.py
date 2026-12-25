@@ -162,9 +162,10 @@ def bytes_value(value: str | int | float, *, maximum=(1 << 63) - 1) -> int:
         return value
     text = str(value).strip()
     m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([KMGTPEZY]?i?B)?", text, re.I)
-    require(
-        bool(m), "SIZE_FORMAT", "Use integer bytes or a unit such as 100GB or 100GiB", value=text
-    )
+    if m is None:
+        raise Problem(
+            "SIZE_FORMAT", "Use integer bytes or a unit such as 100GB or 100GiB", value=text
+        )
     from decimal import Decimal, localcontext
 
     unit = (m[2] or "B").upper()

@@ -1526,6 +1526,12 @@ def publish_bundle(
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
     require(
+        expected <= recovery.LEGACY_PLAN_COUNT
+        or recovery.LARGE_PLAN_CAPABILITY in index.get("helper_capabilities", []),
+        "PLAN_HELPER",
+        "The existing helper cannot read this plan count. Build into a new stage.",
+    )
+    require(
         not has_seven or recovery.SEVEN_FEATURE in index.get("helper_capabilities", []),
         "SEVEN_HELPER",
         "This recovery helper cannot read 7z. Build into a new stage.",

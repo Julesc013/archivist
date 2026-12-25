@@ -178,7 +178,34 @@ class SelectionTotals(unittest.TestCase):
         self.assertEqual(count, len(receipts))
         self.assertEqual(total, n * recovery.MAX_BYTES)
         self.assertGreater(total, 2**63)
-        self.assertEqual(recovery.MAX_SELECTION_BYTES, 100_000 * recovery.MAX_BYTES)
+        self.assertGreaterEqual(recovery.MAX_SELECTION_BYTES, 8 * 10**21)
+
+    def test_partial_large_plan_requires_a_matching_helper_and_no_missing_rows(self):
+        from archivist import recovery
+
+        ref = dict(package_id="P000001", receipt="receipt.json", receipt_sha256="e" * 64)
+        index = dict(
+            format="AP20Archive/1",
+            packages=[ref],
+            planned_packages=30_000_000,
+            scope="PARTIAL_PLAN",
+        )
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.catalogue_references(index)
+        index["helper_capabilities"] = list(recovery.HELPER_CAPABILITIES)
+        self.assertEqual(recovery.catalogue_references(index), [ref])
+        for field, value in (("planned_packages", 2**63), ("scope", "COMPLETE_PLAN")):
+            with self.assertRaises(recovery.RecoveryError):
+                recovery.catalogue_references({**index, field: value})
+
+    def test_summary_crosses_signed_total_with_individually_valid_sizes(self):
+        from archivist.survey import Summary
+
+        summary = Summary(dict(snapshot_id="offline", depth=0, mix=False), None, Progress())
+        for i in range(1000):
+            summary.file(str(i), 8 * 10**18)
+        self.assertEqual(summary.total["logical_bytes"], 8 * 10**21)
+        self.assertGreater(summary.total["tar_member_budget"], 8 * 10**21)
 
 
 class TransferPressure(unittest.TestCase):

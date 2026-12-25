@@ -153,7 +153,7 @@ def find_members(
         package_ids is None
         or (
             isinstance(package_ids, list)
-            and len(package_ids) <= 100000
+            and len(package_ids) <= recovery.MAX_PACKAGES
             and all(
                 isinstance(value, str) and re.fullmatch(r"P\d{6,}", value) for value in package_ids
             )

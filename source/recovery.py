@@ -62,7 +62,11 @@ MAX_ZIP_CENTRAL = 8 * 1024**2
 MAX_MEMBER_PATH_BYTES = 32_768
 # Per-object format bound. A reviewed selection can contain many receipts.
 MAX_BYTES = 256 * 1024**4
-MAX_PACKAGES = 100_000
+LEGACY_PLAN_COUNT = 100_000
+# A count on a partial set never authorizes allocation of missing entries.
+# The actual local catalogue must still fit MAX_JSON.
+MAX_PACKAGES = (1 << 63) - 1
+LARGE_PLAN_CAPABILITY = "large-plan-count-v1"
 MAX_SELECTION_BYTES = MAX_PACKAGES * MAX_BYTES
 BASE_PROFILE = "logical-files-v1"
 XATTR_PROFILE = "posix-user-xattrs-v1"
@@ -81,6 +85,7 @@ HELPER_CAPABILITIES = (
     TAR_FILTER_FEATURE,
     TAR_HEADER_FEATURE,
     WRITE_APPROVAL_CAPABILITY,
+    LARGE_PLAN_CAPABILITY,
 )
 NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
 NATIVE_POLICIES = ("native", "portable", "discard")
@@ -2678,6 +2683,11 @@ def catalogue_references(index):
         type(planned) is int and len(refs) <= planned <= MAX_PACKAGES,
         "Invalid planned package count",
     )
+    if planned > LEGACY_PLAN_COUNT:
+        check(
+            LARGE_PLAN_CAPABILITY in index.get("helper_capabilities", []),
+            "Use a recovery kit that supports this plan count",
+        )
     scope = index.get("scope")
     check(scope in ("COMPLETE_PLAN", "PARTIAL_PLAN"), "Invalid archive-set scope")
     check(
