@@ -142,21 +142,30 @@ def hash_file(path: Path, progress=None) -> str:
     return h.hexdigest()
 
 
-def bytes_value(value: str | int | float) -> int:
+MAX_AGGREGATE = ((1 << 63) - 1) ** 2  # Signed row count times signed object length.
+
+
+def aggregate_bytes(value: str | int | float) -> int:
+    return bytes_value(value, maximum=MAX_AGGREGATE)
+
+
+def bytes_value(value: str | int | float, *, maximum=(1 << 63) - 1) -> int:
     if type(value) is int:
-        require(0 <= value <= 2**63 - 1, "SIZE_RANGE", "Byte size is out of range")
+        require(0 <= value <= maximum, "SIZE_RANGE", "Byte size is out of range")
         return value
     text = str(value).strip()
-    m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([KMGTPE]?i?B)?", text, re.I)
+    m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([KMGTPEZY]?i?B)?", text, re.I)
     require(
         bool(m), "SIZE_FORMAT", "Use integer bytes or a unit such as 100GB or 100GiB", value=text
     )
-    from decimal import Decimal
+    from decimal import Decimal, localcontext
 
     unit = (m[2] or "B").upper()
-    power = "BKMGTPE".index(unit[0]) if unit[0] != "B" else 0
-    result = int(Decimal(m[1]) * ((1024 if "I" in unit else 1000) ** power))
-    require(0 <= result <= 2**63 - 1, "SIZE_RANGE", "Byte size is out of range")
+    power = "BKMGTPEZY".index(unit[0]) if unit[0] != "B" else 0
+    with localcontext() as context:
+        context.prec = len(m[1]) + 25
+        result = int(Decimal(m[1]) * ((1024 if "I" in unit else 1000) ** power))
+    require(0 <= result <= maximum, "SIZE_RANGE", "Byte size is out of range")
     return result
 
 
@@ -170,9 +179,9 @@ def sizes(n: int) -> str:
         return f"{x:,.2f} {units[i]}" if i else f"{n:,} B"
 
     return (
-        one(1000, ["B", "KB", "MB", "GB", "TB", "PB", "EB"])
+        one(1000, ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"])
         + " / "
-        + one(1024, ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"])
+        + one(1024, ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"])
     )
 
 

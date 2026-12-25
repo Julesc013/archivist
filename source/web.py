@@ -15,7 +15,7 @@ from . import forecast
 from .folder_picker import choose_archive, choose_folder
 from .jobs import Coordinator
 from .store import default_workspace
-from .util import Problem, bytes_value, canonical, require
+from .util import Problem, aggregate_bytes, bytes_value, canonical, require
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
@@ -81,7 +81,9 @@ def desktop_arguments(action, args):
                 "Use a whole number or decimal text for large amounts",
                 field=key,
             )
-            if key in ("logical_bytes", "archive_bytes", "rate"):
+            if key in ("logical_bytes", "archive_bytes"):
+                values[key] = aggregate_bytes(value)
+            elif key == "rate":
                 values[key] = bytes_value(value)
             else:
                 require(

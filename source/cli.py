@@ -20,7 +20,7 @@ from . import (
     workspace_access,
 )
 from .progress import ConsoleProgress
-from .util import Problem, bytes_value, digest, json_read, require, sizes
+from .util import Problem, aggregate_bytes, bytes_value, digest, json_read, require, sizes
 
 
 class JobOutcome(Problem):
@@ -434,9 +434,9 @@ def parser(*, jobs_only=False):
         type=int,
         help="Mean lowercase suffix bytes across all files, counting missing suffixes as zero",
     )
-    s.add_argument("--logical-bytes", type=bytes_value, help="Total file data, e.g. 10TB")
+    s.add_argument("--logical-bytes", type=aggregate_bytes, help="Total file data, e.g. 10TB")
     s.add_argument(
-        "--archive-bytes", type=bytes_value, help="Known or projected encoded package bytes"
+        "--archive-bytes", type=aggregate_bytes, help="Known or projected encoded package bytes"
     )
     s.add_argument("--rate", type=bytes_value, help="Effective bytes per second, e.g. 120MB")
     s.add_argument(

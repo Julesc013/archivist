@@ -326,6 +326,27 @@ class ForecastTests(Fixture):
             with self.assertRaises(Problem):
                 web.desktop_arguments("forecast", dict(files=value))
 
+    def test_exact_zettabyte_forecast_without_widening_database_fields(self):
+        from archivist import web
+        from archivist.util import bytes_value, aggregate_bytes, sizes
+
+        logical = 8 * 10**21
+        encoded = logical - 1
+        args = web.desktop_arguments(
+            "forecast", dict(files="100000000", logical_bytes="8ZB", archive_bytes=str(encoded))
+        )
+        report = forecast.evaluate(None, args)
+        self.assertEqual(report["inputs"]["logical_bytes"], logical)
+        self.assertEqual(web.desktop_values(report)["inputs"]["archive_bytes"], str(encoded))
+        self.assertIn("8.00 ZB", sizes(logical))
+        self.assertEqual(aggregate_bytes("8ZiB"), 8 << 70)
+        self.assertEqual(
+            aggregate_bytes("1234567.123456789012345678901234YB"), 1234567123456789012345678901234
+        )
+        with self.assertRaises(Problem):
+            bytes_value("8ZB")
+        self.assertFalse(report["grants_approval"])
+
     def test_invalid_combinations_fail_before_any_source_observation(self):
         for opts in (
             {},

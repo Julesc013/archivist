@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from . import owner_schema, settings, workspace_budget
-from .util import require
+from .util import MAX_AGGREGATE, require
 
 FORMAT = "ArchivistResourceForecast/1"
 MEGABYTE = 1_000_000
@@ -414,7 +414,12 @@ def evaluate(store, arguments, progress=None):
     scope = _workload(store, values, notes, totals)
     for key in NUMBERS:
         if key in values:
-            _number(values[key], key, 1 if key == "rate" else 0)
+            maximum = MAX_AGGREGATE if key in ("logical_bytes", "archive_bytes") else MAX
+            _number(values[key], key, 1 if key == "rate" else 0, maximum)
+    if any(values.get(key, 0) > MAX for key in ("logical_bytes", "archive_bytes")):
+        notes.append(
+            "Aggregate forecast only. A single workspace, medium or reader may require smaller collections."
+        )
     if values["files"] == 0:
         require(not values.get("logical_bytes"), "FORECAST_INPUT", "Zero files cannot contain data")
         values["logical_bytes"] = 0
