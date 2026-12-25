@@ -1,10 +1,13 @@
 # What to keep after a scan
 
-**Design review · 22 December 2026 · 3.0.0 alpha toward Beta 1**
+**Design review · 25 December 2026 · 3.0.0 alpha toward Beta 1**
+
+Use [AP2/10](AP2.md) for current storage behaviour, complexity and version
+boundaries. This document covers acquisition detail and future experiments.
 
 Keep an exact inventory for an editable project. Make a small estimate possible
 without retaining every name. Let the operator save a compressed project and
-retire its local working copy after verification. Never treat a summary as an
+consider retirement of a working copy only after verification and review. Never treat a summary as an
 exact source list.
 
 [Measurements and reproduction](https://github.com/Julesc013/archivist/blob/17b96f1ecb2a6b9850ea4dabbd3c45c1cb69f380/review/scale/retention.md) ·
@@ -18,9 +21,7 @@ exact source list.
 
 [Measured implementation](../../validation/3.0-alpha-working-data.md) adds live and recorded surveys, optional classification, retained RAM scans, offline replanning and checked exports. The following full inventory fields still apply.
 
-The baseline is [28ad2a0](https://github.com/Julesc013/archivist/tree/28ad2a045e8e5973e315ad83ac7fc763d8fa1fd5).
-The alpha identity change leaves this data path alone. Current full filesystem
-scans already enumerate entries throughout the chosen scope and save one
+Full filesystem scans already enumerate entries throughout the chosen scope and save one
 observation per recorded entry. Exclusions, errors and incomplete coverage
 matter. A live walk can span changes. Directory size from a stat call does
 not supply the recursive sum of eligible descendants.
@@ -152,20 +153,19 @@ revalidate the source and review the new revision before writing.
 
 ## Proposed session and export lifecycle
 
-| User choice | In RAM | On disk and on close |
-| --- | --- | --- |
-| **Quick estimate** | Stream counters, active folders, selected detail, optional candidates. No per-file Python dictionary for the whole tree. | No durable catalogue by default. Publish a compact report only on request. Explicit no-spill mode stops on a memory limit and discloses OS paging. Losing this session loses unsaved work. |
-| **Temporary project** | Keep exact compact rows in a bounded store, tested against SQLite in memory. Cache current pages, selections, drafts and totals. | Use a private recoverable working area only under the chosen persistence policy. Allow explicit, budgeted spill or stop before exhaustion. Offer **Save project**, **Keep for recovery**, **Discard** or cancel at close. A RAM-only choice has no crash recovery before save. |
-| **Saved project** | Bounded caches and active operation buffers. | Keep the indexed SQLite working copy for resumable operations. Save a portable compressed snapshot on demand. Offer to close and reclaim the owned working copy only after export readback, publication and explicit review. |
+The [current choices](AP2.md#what-to-automate) are settled for Beta 1.
+Use the current workspace by default. Keep a temporary inventory in RAM
+until an explicit copy, discard or service exit. The automatic choice of
+**save scratch** is separate from the persistence of the **working project**.
+Do not prompt for a memory tier before ordinary work.
 
-Retain today's durable default until the temporary workflow passes the same
-interruption tests. A future **automatic** mode should estimate peak memory and
-scratch from observed entry counts, names, chosen indexes, editors and current
-resources. Show the forecast and a user limit, revise it as the walk grows,
-and count other active projects. Do not promise that a 100 MB project fits a
-given memory budget. Show **local now**, **peak while saving**, **kept after
-close** and **staging and replica space** separately. A user can set a
-retention limit. Nothing in this proposal authorises deleting an existing project.
+For the next shared forecast, show **local now**, **peak while saving**,
+**kept after close** and **staging and replica space** separately.
+Count other projects, revise estimates as the walk grows and separate
+reusable pages from free disk space. If a budget runs out, preserve the
+last complete state. Offer a reviewed continuation when an exact project
+already exists. If the scan never completed, explain when a new walk
+is needed. No automatic deletion or spill of an unsaved inventory.
 
 A persistent job cannot depend on a private SQLite `:memory:` connection in
 another process. Use a single owner for an ephemeral planning session. Before
@@ -189,7 +189,7 @@ execution transfer through this path. Keep disk import available when SQLite
 cannot load the image. [Restart costs](../../validation/3.0-alpha-checkpoints.md)
 include the control history as well as the image.
 
-Prefer **Save project** for selected exact scans and dependent plans together.
+A future selective export could save exact scans and dependent plans together.
 Offer **Save scan**, **Export portable plan**, **Export summary** and **Export
 logs** separately. A stand-alone plan either includes its observation closure
 or declares exact dependencies by digest. Missing dependencies permit inspection
@@ -366,19 +366,18 @@ and explicit EFU import. A provider capability does not qualify a host.
 
 ## Implementation order
 
-1. Publish the cost and uncertainty breakdown in shared CLI and desktop review.
-   Start with report depth over an existing exact project. Test layers 1, 4,
-   16, All and branch overrides against an independent full traversal. Check
-   empty, flat, very deep, very wide, inaccessible and interrupted cases.
-2. Prototype streaming summaries and compact exact RAM storage behind the
-   same logical reader. Compare CPU, last original read, settled and peak
-   RAM, scratch and lookup times with the current database. Repeat with
-   long high-entropy names, unique hashes, millions of entries and 16/32 GB
-   memory scenarios. Test memory pressure and cancellation before defaulting.
-3. Add explicit save and reopen for selected observations with their plan
-   dependencies. Verify compression, exact membership, readback and unbound
-   import before testing any owned cleanup. Inject crashes during spill,
+1. Expand the shared [save review](AP2.md#storage-and-resource-decisions)
+   to account for concurrent work, volume aliases and pressure during
+   reopen. Preserve the current reviewed image choices. Test late flush
+   failure and restart with the previous copy offline.
+2. Compare compact observation blocks to today's indexed store with all
+   reverse lookups, cold and warm access, and long high-entropy names.
+   Vary the number of repeated edits and jobs. Include the points
+   immediately above and below each cache or image threshold.
+3. Before selective export or retirement, verify a complete dependency
+   closure against the ordinary whole-project copy. Inject crashes during
    snapshot, compression, publication, import, binding and retirement.
+   Keep summary depth tests separate from exact scan coverage.
 4. Benchmark the versioned ratio model, order-aware sampling and measured
    stage against the current estimator. Report confidence only where supported.
    Keep the placement tests independent of forecast quality.

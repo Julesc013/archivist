@@ -2,7 +2,11 @@
 
 **25 December 2026 · Implementation in progress on dev**
 
-Save [schema 10](../../specs/13-workspace-evolution.md) projects as [AP2](AP2.md) (`.ap2`).
+Save [schema 10](../../specs/13-workspace-evolution.md) projects as
+[AP2/10](AP2.md) (`.ap2`). Keep automatic cache and scratch choices
+independent of the operator's persistence choice. Use the
+[measured cost and version boundaries](AP2.md#cost-of-an-edit-and-a-save)
+for the next access or storage change.
 Check [archive size suggestions](../../guides/scan-options.md#size-a-plan-for-a-cartridge),
 the [read limits](../../guides/review-and-calibration.md) and earlier
 plan replay before making further changes. The [development queue](../../../TODO.md)
