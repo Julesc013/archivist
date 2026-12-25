@@ -339,7 +339,6 @@ _arguments(
     "sample",
     "plan_id package_id max_bytes trial whole planned",
     "plan_id package_id",
-    max_bytes=32 * 1024 * 1024,
 )
 _arguments(
     "recovery_find",

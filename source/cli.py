@@ -845,7 +845,12 @@ def parser(*, jobs_only=False):
     )
     s.add_argument("plan_id")
     s.add_argument("package_id")
-    s.add_argument("--max-bytes", type=bytes_value, default=32 * 1024 * 1024)
+    s.add_argument(
+        "--max-bytes",
+        type=bytes_value,
+        default=argparse.SUPPRESS,
+        help="Override the automatic measurement allowance. The review shows the actual bytes.",
+    )
     modes = s.add_mutually_exclusive_group()
     modes.add_argument(
         "--compare",

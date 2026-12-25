@@ -267,7 +267,7 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = 'plan-one'; h.api.S.package = 'P001001';
         h.respond((url, options) => readAction(url) === 'estimates' ? {rows:[]} : explanation(JSON.parse(options.body).action));
         await h.node('sample-codec').onclick(); await clickIn(h, 'sample-panel', 'Operation details');
-        assert.deepEqual(JSON.parse(h.requests[1].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001', max_bytes: 32 * 1024 * 1024, planned: true });
+        assert.deepEqual(JSON.parse(h.requests[1].options.body).arguments, { plan_id: 'plan-one', package_id: 'P001001', planned: true });
         assert.equal(posted(h, 'sample').length, 0); h.api.closeDialog();
         h.api.cancelBatchDialog({ id: 'batch-one', label: 'Pending intent' }); await h.node('dialog-operation-details').onclick();
         assert.deepEqual(JSON.parse(h.requests[2].options.body).arguments, { batch_id: 'batch-one' });
@@ -345,7 +345,8 @@ async function check(name, fn) {
         h.respond(url => url==='/api/describe' ? explanation('source_media_update') : policy);
         await h.api.sourceMediaDialog(); assert(h.node('dialog-body').textContent.includes('Every writable role')); assert(h.node('dialog-body').textContent.includes('does not change operating-system flags')); input(h,'Protected source roots').value='/original\n/other';
         await h.node('dialog-operation-details').onclick(); const body=JSON.parse(h.requests.find(item=>item.url==='/api/describe').options.body); assert.deepEqual(body.arguments,{roots:['/original','/other'],expected_revision:7}); assert.equal(posted(h,'source_media_update').length,0);
-        assert.throws(()=>h.api.protectedSourceRoots('/same\n/same'),/once/); assert.throws(()=>h.api.protectedSourceRoots(Array.from({length:65},(_,i)=>'/'+i).join('\n')),/64/);
+        assert.throws(()=>h.api.protectedSourceRoots('/same\n/same'),/once/); assert.equal(h.api.protectedSourceRoots(Array.from({length:300},(_,i)=>'/'+i).join('\n')).length,300);
+        assert.throws(()=>h.api.protectedSourceRoots('/' + 'x'.repeat(4096)),/4,096/);
     });
     await check('Compact archive action groups retain every lifecycle control without promoting deletion', async () => {
         const h=harness(); h.api.S.builds=[{id:'build-one',state:'COMPLETE',plan_id:'plan-one',path:'/staging/one'}]; h.api.renderBuilds();
@@ -466,7 +467,7 @@ async function check(name, fn) {
         await h.node('sample-codec').onclick();
         assert.equal(h.requests.length, 1);
         assert.match(h.node('sample-panel').textContent, /No source read/);
-        assert.match(h.node('sample-panel').textContent, /Automatic · up to 32 MiB/);
+        assert.match(h.node('sample-panel').textContent, /Automatic · Read size from available memory/);
         assert.match(h.node('sample-panel').textContent, /Archive budget .* including .* possible expansion/);
         assert.equal(posted(h,'sample').length,0);
         h.respond(() => { h.api.S.package = 'P000002'; return answer; });
@@ -538,7 +539,7 @@ async function check(name, fn) {
         const mode = input(h, 'Measurement', 'sample-panel'), limit = input(h, 'Maximum original read', 'sample-panel');
         mode.value = 'whole'; mode.listeners.change[0]();
         limit.value = '1'; limit.listeners.change[0]();
-        assert.match(h.node('sample-panel').textContent, /Select at least 4 MiB/);
+        assert.match(h.node('sample-panel').textContent, /Select at least 2 MiB/);
         assert.equal(limit.value, '1');
         await clickIn(h, 'sample-panel', 'Review sample');
         assert.match(h.node('sample-panel').textContent, /Limit too small/);

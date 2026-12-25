@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import compression, composition, membership, recovery, seven
+from . import compression, composition, membership, recovery, resources, seven
 from . import execution_evidence
 import errno
 import gzip
@@ -127,8 +127,13 @@ def run_codec(arguments, payload, progress, *, expected=None):
 # maximum name budget the extra headers must fit the 2 MiB framing allowance.
 WHOLE_FILES = 512
 WHOLE_MEMBERS = 768
-MAX_READ_BYTES = 64 * 1024**2
 NAME_BYTES = 256 * 1024
+
+
+def automatic_read():
+    """Round down within the live cache budget to stabilize repeated reviews."""
+    available = max(1024, resources.window(fresh=True).cache)
+    return 1 << (available.bit_length() - 1)
 
 
 def _whole_windows(store, package, maximum, progress, *, optional=False):
@@ -139,8 +144,6 @@ def _whole_windows(store, package, maximum, progress, *, optional=False):
             return None
         if files > WHOLE_MEMBERS:
             reason = f"This package has {files:,} files. The limit including empty entries is {WHOLE_MEMBERS:,}."
-        elif length > MAX_READ_BYTES:
-            reason = f"This package needs {length:,} bytes. The largest read limit is 64 MiB."
         else:
             reason = (
                 f"This package needs {length:,} bytes. Increase the {maximum:,}-byte read limit."
@@ -212,10 +215,12 @@ class _Methods:
 def _inputs(
     store, plan_id, package_id, max_bytes, trial=None, progress=None, *, whole=False, planned=False
 ):
+    if max_bytes is None:
+        max_bytes = automatic_read()
     require(
-        type(max_bytes) is int and 1024 <= max_bytes <= MAX_READ_BYTES,
+        type(max_bytes) is int and 1024 <= max_bytes <= resources.ADDRESSABLE,
         "SAMPLE_LIMIT",
-        "Sample limit must be 1 KiB to 64 MiB",
+        "Choose an addressable read allowance of at least 1 KiB",
     )
     require(
         isinstance(plan_id, str) and isinstance(package_id, str),
@@ -302,11 +307,13 @@ def review(store, args, progress=None, *, session=None):
         "ARGUMENTS",
         "Unknown sample field",
     )
+    allowance = args["max_bytes"] if "max_bytes" in args else automatic_read()
+    require(type(allowance) is int, "SAMPLE_LIMIT", "Supply a whole-byte read allowance")
     package, src, windows, methods, basis, whole = _inputs(
         store,
         args.get("plan_id"),
         args.get("package_id"),
-        args.get("max_bytes", 32 * 1024**2),
+        allowance,
         args.get("trial"),
         progress,
         whole=args.get("whole", False),
@@ -343,7 +350,9 @@ def review(store, args, progress=None, *, session=None):
             "Read the reviewed original bytes once. Keep measurements in the temporary project "
             "and the report in local history. Save a new copy to take the results with you."
         )
-    return {**value, "approval": digest(value)}
+    # Approval binds the exact regions and decisions. An allowance that still
+    # produces those same reads may change with memory pressure.
+    return {**value, "approval": digest(value), "read_allowance_bytes": allowance}
 
 
 def _measure(data, codec, level, exe, version, progress, lengths=None, names=None):
@@ -832,7 +841,7 @@ def apply(store, args, progress, *, commit=True):
         args["plan_id"],
         args["package_id"],
         progress,
-        args.get("max_bytes", 32 * 1024**2),
+        args.get("max_bytes"),
         args.get("trial"),
         whole=args.get("whole", False),
         planned=args.get("planned", False),
@@ -875,7 +884,7 @@ def sample(
     plan_id,
     package_id,
     progress,
-    max_bytes=32 * 1024**2,
+    max_bytes=None,
     trial=None,
     *,
     whole=False,
@@ -883,6 +892,17 @@ def sample(
 ):
     package, src, windows, methods, basis, whole = _inputs(
         store, plan_id, package_id, max_bytes, trial, progress, whole=whole, planned=planned
+    )
+    # A selection can be much smaller than its requested maximum. Check
+    # actual bytes before reading or framing several copies in memory.
+    amount = sum(length for _, regions in windows for _, length in regions)
+    budget = resources.window(fresh=True)
+    require(
+        amount <= budget.working // 8,
+        "SAMPLE_LIMIT",
+        "The reviewed sample no longer fits in memory. Review a smaller read or free memory.",
+        selected_bytes=amount,
+        available_bytes=budget.available,
     )
     experiments, exe = methods.choices, methods.executable
     from .planning import Policy

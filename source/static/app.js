@@ -2893,8 +2893,8 @@ $('sample-codec').onclick = safe(async () => {
     if (!S.package) throw new Error('Select a payload package.');
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
     const current = () => workspace === workspaceVersion && S.plan === planId && S.package === packageId;
-    const limits = [1, 4, 16, 32, 64];
-    const limit = select('Maximum original read', limits.map(n => [String(n), n + ' MiB']), '32');
+    const limit = field('Maximum original read', '', 'number', 'MiB. Leave blank for automatic sizing from available memory.');
+    limit.input.placeholder = 'Automatic'; limit.input.min = String(1 / 1024);
     const estimate = el('section', undefined, 'package-estimate');
     estimate.setAttribute('role', 'status');
     const settings = el('details'), summary = el('summary');
@@ -2903,7 +2903,7 @@ $('sample-codec').onclick = safe(async () => {
     const compare = checkbox('Try another setting on the same bytes');
     function explainMode() {
         const strategy = mode.input.value === 'planned' ? 'Automatic' : mode.input.value === 'whole' ? 'Whole package' : 'Common settings';
-        setText(summary, 'Measurement options · ' + strategy + ' · up to ' + limit.input.value + ' MiB' + (compare.input.checked ? ' · Extra setting' : ''));
+        setText(summary, 'Measurement options · ' + strategy + (limit.input.value ? ' · up to ' + limit.input.value + ' MiB' : ' · Read size from available memory') + (compare.input.checked ? ' · Extra setting' : ''));
         if (mode.input.value === 'planned') {
             setText(help, 'Test the planned setting once. Read all data within the limit for up to 512 nonempty files, 768 total and 256 KiB of names. Otherwise sample up to 48 files by type and size. Review the read before starting.');
             return;
@@ -2915,10 +2915,10 @@ $('sample-codec').onclick = safe(async () => {
         const record = S.packageRecord;
         let message = 'Read the entire package once. Up to 512 nonempty files, 768 total and 256 KiB of names.';
         if (record && record.id === packageId && S.packagePlan === planId) {
-            const least = limits.find(n => n * 1048576 >= record.logical_bytes);
-            if (!least || record.file_count > 768) message = 'This package exceeds the 768-entry or 64 MiB limit. Choose a sample.';
+            const least = Math.ceil(Number(record.logical_bytes) / 1048576);
+            if (record.file_count > 768) message = 'This package exceeds the whole-trial entry limit. Choose a sample.';
             else if (!Number(record.logical_bytes)) message = 'This package contains no file data to measure.';
-            else message = 'Read ' + byteLabel(record.logical_bytes) + ' once. ' + (Number(limit.input.value) < least ?
+            else message = 'Read ' + byteLabel(record.logical_bytes) + ' once. ' + (limit.input.value && Number(limit.input.value) * 1048576 < Number(record.logical_bytes) ?
                 'Select at least ' + least + ' MiB or choose a sample.' : 'Allow extra RAM for encoding and checking. Up to 512 nonempty files and 256 KiB of names. No archive is saved.');
         }
         setText(help, message);
@@ -2932,7 +2932,12 @@ $('sample-codec').onclick = safe(async () => {
     extra.panel.hidden = true;
     compare.input.onchange = () => { extra.panel.hidden = !compare.input.checked; explainMode(); };
     const args = () => {
-        const request = { plan_id: planId, package_id: packageId, max_bytes: Number(limit.input.value) * 1048576 };
+        const request = { plan_id: planId, package_id: packageId };
+        if (limit.input.validity && limit.input.validity.badInput) throw new Error('Enter a read size or leave it blank.');
+        if (String(limit.input.value).trim()) {
+            request.max_bytes = Number(limit.input.value) * 1048576;
+            if (!Number.isSafeInteger(request.max_bytes) || request.max_bytes < 1024) throw new Error('Choose a whole-byte allowance of at least 1 KiB.');
+        }
         if (mode.input.value === 'whole') request.whole = true;
         if (mode.input.value === 'planned') request.planned = true;
         if (compare.input.checked) request.trial = extra.read();
@@ -3717,7 +3722,7 @@ function stagingRetentionDialog(build) {
         const args = { build_id: build.id, action: action.input.value };
         if (args.action !== 'undo') {
             const count = Number(minimum.input.value), replicas = ids.input.value.trim().split(/[\s,]+/).filter(Boolean);
-            if (!Number.isSafeInteger(count) || count < 1) throw new Error('Choose a positive minimum number of qualifying copies.');
+            if (!Number.isSafeInteger(count) || count < 1) throw new Error('Choose an explicit minimum of at least one qualifying copy.');
             if (!replicas.length || new Set(replicas).size !== replicas.length) throw new Error('Choose distinct recorded replica IDs.');
             Object.assign(args, { minimum_copies: count, replica_ids: replicas });
         }

@@ -143,6 +143,26 @@ class AutomaticBudgets(Fixture):
         with self.assertRaises(sqlite3.ProgrammingError):
             store.db.execute("SELECT 1")
 
+    def test_automatic_and_explicit_measurement_bind_exact_source_regions(self):
+        self.file("sample", b"x" * 2048)
+        plan = self.plan()
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True)
+        with patch.object(resources, "headroom", return_value=64_000_000):
+            first = self.app.call("preflight_sample", args)
+        with patch.object(resources, "headroom", return_value=4 * 10**15):
+            second = self.app.call("preflight_sample", args)
+            self.assertEqual(first["approval"], second["approval"])
+            self.assertGreater(second["read_allowance_bytes"], first["read_allowance_bytes"])
+            self.assertEqual(second["read_bytes"], 2048)
+            changed = self.app.call("preflight_sample", dict(args, max_bytes=1024))
+            self.assertNotEqual(changed["approval"], second["approval"])
+            explicit = self.app.call("preflight_sample", dict(args, max_bytes=128 << 20))
+            self.assertEqual(explicit["read_bytes"], 2048)
+            self.assertEqual(
+                self.app.call("sample", dict(args, approval=first["approval"]))["sample_bytes"],
+                2048,
+            )
+
 
 class SelectionTotals(unittest.TestCase):
     def test_checked_receipts_can_exceed_a_single_object_and_signed_sum(self):

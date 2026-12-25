@@ -1466,7 +1466,7 @@ def main():
                         expect(page.locator("#sample-panel")).to_contain_text("No source read")
                         page.locator("#sample-panel summary").first.click()
                         measurement.select_option("sample")
-                        page.get_by_label("Maximum original read", exact=True).select_option("1")
+                        page.get_by_label("Maximum original read", exact=True).fill("1")
                         page.get_by_label(
                             "Try another setting on the same bytes", exact=True
                         ).check()
