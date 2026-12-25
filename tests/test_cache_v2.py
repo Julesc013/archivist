@@ -108,7 +108,7 @@ class PathCacheBehaviorTests(Fixture):
         with ExitStack() as contexts:
             contexts.enter_context(mock.patch("archivist.store.PathCache", dict))
             contexts.enter_context(mock.patch("archivist.inventory.PathCache", dict))
-            reference = self.scan()
+            reference = self.scan(queue_bytes=1024**2)
             reference_plan = self.plan(reference["snapshot_id"])
 
         def tiny_cache():
@@ -117,7 +117,7 @@ class PathCacheBehaviorTests(Fixture):
         with ExitStack() as contexts:
             contexts.enter_context(mock.patch("archivist.store.PathCache", tiny_cache))
             contexts.enter_context(mock.patch("archivist.inventory.PathCache", tiny_cache))
-            evicting = self.scan()
+            evicting = self.scan(queue_bytes=1024**2)
             evicting_plan = self.plan(reference["snapshot_id"])
             with Store(self.workspace) as store:
                 observed = {
