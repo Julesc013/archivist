@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import math
 import os
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -123,6 +125,57 @@ def headroom():
     return min([ADDRESSABLE] + readings) if readings else None
 
 
+class Capacity:
+    """Process-local promises against observed free space, grouped by pool.
+
+    Only the check and adjustment run under the lock. Never call a progress
+    observer, probe the host or perform the actual allocation while holding it.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._totals = {}
+
+    def pending(self, pool):
+        with self._lock:
+            return self._totals.get(pool, 0)
+
+    @contextmanager
+    def claim(self, pool):
+        ticket = _Claim(self, pool)
+        try:
+            yield ticket
+        finally:
+            ticket.resize(0, None)
+
+
+class _Claim:
+    """One operation's remaining demand. A refused resize leaves it intact."""
+
+    def __init__(self, capacity, pool):
+        self.capacity = capacity
+        self.pool = pool
+        self.amount = 0
+
+    def resize(self, amount, available):
+        if type(amount) is not int or amount < 0:
+            raise ValueError("Expected nonnegative byte count")
+        with self.capacity._lock:
+            totals = self.capacity._totals
+            total = totals.get(self.pool, 0) - self.amount + amount
+            if available is not None and total > available:
+                return False
+            if total:
+                totals[self.pool] = total
+            else:
+                totals.pop(self.pool, None)
+            self.amount = amount
+            return True
+
+
+image_claims = Capacity()
+
+
 @dataclass(frozen=True)
 class Window:
     available: int | None
@@ -155,8 +208,11 @@ class Window:
 
     @property
     def image(self):
+        return self.image_limit(image_claims.pending("ram"))
+
+    def image_limit(self, pending):
         # Serialization and the returned Python bytes may coexist.
-        return self.working // 2 if self.available is not None else 0
+        return max(0, self.working - pending) // 2 if self.available is not None else 0
 
 
 _last = None
@@ -220,6 +276,7 @@ def report():
     import sqlite3
 
     budget = window(fresh=True)
+    pending = image_claims.pending("ram")
     serialize = callable(getattr(sqlite3.Connection, "serialize", None))
     return {
         "headroom_bytes": budget.available,
@@ -228,7 +285,8 @@ def report():
         "private_queue_bytes": budget.queue,
         "cache_hint_bytes": budget.cache,
         "transfer_hint_bytes": max(8192, budget.cache // 4),
-        "automatic_image_bytes": min(ADDRESSABLE, budget.image) if serialize else 0,
+        "pending_image_bytes": pending,
+        "automatic_image_bytes": budget.image_limit(pending) if serialize else 0,
         "can_serialize": serialize,
         "can_reopen_private": callable(getattr(sqlite3.Connection, "deserialize", None)),
         "basis": "Live headroom"
