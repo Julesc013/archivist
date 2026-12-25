@@ -86,6 +86,29 @@ class AutomaticBudgets(Fixture):
             self.assertGreater(value["limit_per_database"], 8 << 30)
             self.assertLess(value["database_bytes"], 1 << 20)
 
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "serialize"), "needs SQLite serialize")
+    def test_strict_export_stops_on_known_shortfall_and_keeps_project(self):
+        from archivist import evidence
+
+        self.file("item")
+        result = self.app.call("ram_plan", dict(root=str(self.source), retain=True))
+        project = result["project"]
+        path = self.base / "small.ap2"
+        args = dict(project=project, output=str(path), no_disk_scratch=True)
+        needed = 2 * result["database_bytes"]
+        with patch.object(resources, "headroom", return_value=needed):
+            review = self.app.call("preflight_export", args)
+        with patch.object(resources, "headroom", return_value=needed - 1), patch.object(
+            evidence, "_try_image", side_effect=AssertionError
+        ), patch.object(evidence.tempfile, "TemporaryDirectory", side_effect=AssertionError):
+            self.assert_problem("RAM_IMAGE", "export", dict(args, approval=review["approval"]))
+        self.assertFalse(path.exists())
+        self.assertEqual(self.app.call("ram_current")["project"], project)
+        with patch.object(resources, "headroom", return_value=None):
+            self.assertTrue(
+                self.app.call("export", dict(args, approval=review["approval"]))["readback"]
+            )
+
     def test_large_overrides_are_lazy(self):
         self.file("leaf")
         value = self.app.call(

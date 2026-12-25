@@ -427,6 +427,17 @@ def _read(stream, length, expected, progress, image=None):
     _verify(not stream.read(1) and h.hexdigest() == expected)
 
 
+def _image_room(length, copies):
+    room = resources.window(fresh=True)
+    require(
+        room.fits_copies(length, copies),
+        "RAM_LIMIT",
+        "Insufficient room to reopen this project. Free memory or import it on disk.",
+        needed=length * copies,
+        available=room.available,
+    )
+
+
 def open_saved(receipt, limit, progress):
     """Check both byte streams against local evidence before SQLite sees the image."""
     length = receipt["database_bytes"]
@@ -451,13 +462,14 @@ def open_saved(receipt, limit, progress):
             progress.phase("Verify saved project", info.st_size, "bytes")
             _read(stream, info.st_size, receipt["sha256"], progress)
             progress.phase("Load database into RAM", length, "bytes")
-            with zipfile.ZipFile(stream) as archive:
+            with evidence._project_zip(stream) as archive:
                 header = evidence.project_header(archive)
                 _verify(
                     header["format"] == receipt["format"]
                     and header["bytes"] == length
                     and header.get("sha256") == receipt["database_sha256"]
                 )
+                _image_room(length, 2)
                 image = bytearray(length)
                 with archive.open("workspace.sqlite") as saved:
                     _read(saved, length, receipt["database_sha256"], progress, image)
@@ -470,6 +482,8 @@ def open_saved(receipt, limit, progress):
         progress.check()
         # SQLite user_version is big endian at byte 60. Compare the saved
         # schema before opening a private copy can migrate schema 9 to 10.
+        evidence._check_pages(image, length)
+        _image_room(length, 1)
         _verify(int.from_bytes(image[60:64], "big") == evidence.PROJECT_SCHEMAS[header["format"]])
         return Store.in_memory(limit, serialised=True, image=image, progress=progress)
     except (MemoryError, OverflowError) as exc:

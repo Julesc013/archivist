@@ -221,9 +221,19 @@ def _check_export_size(length):
 
 
 def _use_ram_image(db, length, memory_only):
-    return callable(getattr(db, "serialize", None)) and (
-        memory_only or length <= min(AUTO_RAM_IMAGE_BYTES, resources.window(fresh=True).image)
-    )
+    if not callable(getattr(db, "serialize", None)):
+        return False
+    room = resources.window(fresh=True)
+    if memory_only:
+        require(
+            room.fits_copies(length, 2),
+            "RAM_IMAGE",
+            "Insufficient room for two image copies. Free memory or allow approved scratch.",
+            needed=2 * length,
+            available=room.available,
+        )
+        return True
+    return length <= min(AUTO_RAM_IMAGE_BYTES, room.image)
 
 
 def save_space(db, length, memory_only, *, disk_workspace=False):
@@ -436,11 +446,10 @@ def _check_export(stream, metadata, progress):
     progress.phase("Check compressed project", length, "bytes")
     actual = hashlib.sha256()
     reader = _ProjectReader(stream, "EXPORT_CHANGED")
-    with zipfile.ZipFile(reader) as archive:
+    with _project_zip(reader) as archive:
         require(
-            sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"]
-            and archive.read("FORMAT.json") == canonical(metadata) + b"\n"
-            and archive.getinfo("workspace.sqlite").file_size == length,
+            _directory(archive) == length
+            and archive.read("FORMAT.json") == canonical(metadata) + b"\n",
             "EXPORT_READBACK",
             "Project descriptor or length differs",
         )

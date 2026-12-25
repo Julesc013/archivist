@@ -869,6 +869,10 @@ class Checkpoints(Fixture):
         self.assert_problem("RAM_SAVE_CHANGED", "ram_plan", params)
         self.save.write_bytes(data)
         self.assert_problem("RAM_LIMIT", "ram_plan", dict(params, ram_budget=1024))
+        with mock.patch.object(
+            ram_recovery.resources, "headroom", return_value=0
+        ), mock.patch.object(ram_recovery, "bytearray", side_effect=AssertionError, create=True):
+            self.assert_problem("RAM_LIMIT", "ram_plan", dict(params, ram_budget=1 << 30))
         with mock.patch.object(ram_recovery, "bytearray", side_effect=MemoryError(), create=True):
             self.assert_problem("RAM_LIMIT", "ram_plan", params)
         p = Progress()
