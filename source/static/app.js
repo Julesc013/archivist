@@ -1075,7 +1075,8 @@ function renderSettings() {
         let control;
         if (definition.kind === 'choice') control = select(title, definition.choices.map(choice => [choice, definition.key === 'defaults.plan.codec' && choice === 'auto' ? 'Automatic compression heuristic' : labels[choice] || choice]), value);
         else if (definition.kind === 'boolean') control = checkbox(title, value);
-        else control = field(title, value, definition.kind === 'string' ? 'text' : 'number');
+        else control = field(title, value === null ? '' : value, definition.kind === 'string' ? 'text' : 'number');
+        if (value === null) control.input.placeholder = 'Automatic';
         control.input.setAttribute('aria-label', title);
         control.input.setAttribute('data-setting-key', definition.key);
         if (definition.kind === 'integer') control.input.step = '1';
@@ -1707,6 +1708,10 @@ function showRetainedPartials(out, retained) {
 }
 function reviewSpaces(action, review) {
     const panels = el('div', undefined, 'review-spaces'), capacity = review.capacity_breakdown || {};
+    if (action === 'plan' && review.arguments && review.arguments.policy) {
+        const p = review.arguments.policy;
+        panels.append(el('p', 'Minimum goal ' + size(p.minimum) + ' · Target ' + size(p.target) + ' · Maximum ' + size(p.maximum) + '. This plan keeps these sizes when reopened.'));
+    }
     if (action === 'scan' && review.arguments && review.arguments.workspace_reserve) {
         panels.append(el('p', 'Stop scanning at ' + size(review.arguments.workspace_reserve) + ' free on the control volume. Free space is sampled during work.', 'review-note'));
     } else if (action === 'destination') {
@@ -2434,7 +2439,13 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
     if (held) Object.assign(policyDefaults, {group_depth: 0}, held.plan.policy);
     const label = field('Plan name', held ? held.plan.label : 'Archive plan');
-    const min = field('Minimum goal · GB', policyDefaults.minimum / 1e9, 'number'), target = field('Target · GB', policyDefaults.target / 1e9, 'number'), max = field('Maximum · GB', policyDefaults.maximum / 1e9, 'number');
+    function sizeInput(label, key) {
+        const value = policyDefaults[key];
+        const control = field(label, value === null ? '' : value / 1e9, 'number');
+        control.input.placeholder = 'Automatic';
+        return control;
+    }
+    const min = sizeInput('Minimum goal · GB', 'minimum'), target = sizeInput('Target · GB', 'target'), max = sizeInput('Maximum · GB', 'maximum');
     const encoding = encodingControls(policyDefaults.codec, policyDefaults.level, 'plan');
     const headers = select('TAR file headers', [['pax', 'PAX · full timestamps'], ['ustar', 'USTAR · strict names and sizes'], ['gnu', 'GNU TAR · long names']], held && held.plan.policy.tar_format || 'pax');
     const headerHelp = el('p', 'Applies to all TAR file groups in this plan. ZIP and 7z use their own headers. Directory metadata stays PAX. GNU and USTAR require ordinary files and store whole seconds. Use RESTORE.py to recover the full timestamps.', 'muted');
@@ -2444,11 +2455,9 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number', 'Zero uses the flexible minimum. To combine 10 GB groups, choose a value above 10. This can join separate folders.');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
     depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
-    const presets = S.status.sizing_presets || {};
-    const standard = !held && presets.auto && ['minimum', 'target', 'maximum'].every(key => policyDefaults[key] === presets.auto[key]);
-    const sizing = select('Archive sizes', [...Object.keys(presets).map(key => [key, presets[key].label]), ['custom', 'Custom']], standard ? 'auto' : 'custom');
+    const automatic = () => [min, target, max].some(item => !String(item.input.value).trim());
     const priorSlack = held && held.plan.policy.target_slack;
-    const slack = field('Flexibility · %', standard ? presets.auto.target_slack : held && priorSlack !== undefined ? priorSlack : '', 'number');
+    const slack = field('Flexibility · %', !held && automatic() ? S.status.default_flexibility : held && priorSlack !== undefined ? priorSlack : '', 'number');
     slack.input.min = '0'; slack.input.max = '100'; slack.input.step = '1'; slack.input.placeholder = 'Whole folders';
     let keepPrior = !!held;
     function lowerSlack() {
@@ -2466,6 +2475,10 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     fit.setAttribute('role', 'status');
     function describeFit() {
         const value = String(slack.input.value).trim(), percent = Number(value);
+        if (automatic()) {
+            setText(fit, 'Blank sizes use the selected inventories. File count and archive overhead determine the target. Review the resolved sizes before saving. Set a maximum to constrain each package for your destination.');
+            return;
+        }
         const [goal, wanted, hard] = [min, target, max].map(item => Math.round(Number(item.input.value) * 1e9));
         if (!Number.isInteger(percent) || percent < 0 || percent > 100 || !(0 <= goal && goal <= wanted && wanted <= hard && hard >= 16384)) {
             setText(fit, 'Check minimum ≤ target ≤ maximum and flexibility from 0 to 100%.');
@@ -2477,23 +2490,12 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         setText(fit, (threshold ? 'Try to merge below ' + byteLabel(threshold) + ' of data. ' : 'Automatic merging is off. ') +
             'Keep folders together up to ' + byteLabel(intact) + '. Larger folders can split. Hard maximum ' + byteLabel(hard) + ' including overhead.');
     }
-    sizing.input.addEventListener('change', () => {
-        const preset = presets[sizing.input.value];
-        if (!preset) return;
-        min.input.value = String(preset.minimum / 1e9);
-        target.input.value = String(preset.target / 1e9);
-        max.input.value = String(preset.maximum / 1e9);
-        slack.input.value = String(preset.target_slack);
-        keepPrior = false;
-        describeFit();
-    });
     for (const item of [min, slack, max, target, whole, merge]) item.input.addEventListener('input', () => {
         if (item === slack) keepPrior = false;
-        if (item !== whole && item !== merge) sizing.input.value = 'custom';
         describeFit();
     });
     describeFit();
-    const identity = el('div', undefined, 'plan-identity'); identity.append(label.label, sizing.label);
+    const identity = el('div', undefined, 'plan-identity'); identity.append(label.label);
     const row = el('div', undefined, 'plan-limits'); row.append(min.label, target.label, max.label, slack.label);
     const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), headers.label, headerHelp, match.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Flexibility allows smaller payloads and larger groups around the minimum and target. Leave it blank to favour whole folders up to the hard maximum. A manual merge threshold takes priority.', 'muted'));
     const heuristic = el('p', undefined, 'muted');
@@ -2517,7 +2519,12 @@ function planControls(suggestion = null, held = null, inMemory = false) {
             extra.cache_mix = mix.input.checked;
             if (!String(slack.input.value).trim()) extra.target_slack = null;
         } else if (!mix.input.checked) extra.cache_mix = false;
-        return Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, minimum: bytes(min, 'Minimum'), target: bytes(target, 'Target'), maximum: bytes(max, 'Maximum'), outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+        const policy = Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
+        for (const [key, item] of [['minimum', min], ['target', target], ['maximum', max]]) {
+            if (!held && !String(item.input.value).trim() && !(item.input.validity && item.input.validity.badInput)) delete policy[key];
+            else policy[key] = bytes(item, key);
+        }
+        return policy;
     }
     advanced.append(heuristic, mix.label, el('small', 'Off saves space. Forecasts can rebuild type totals from the saved names without opening source files.', 'muted'));
     function read() {
@@ -2525,10 +2532,10 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > 524288) throw new Error('Grouping depth must be a whole number from 0 to 524288.');
         if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
-        if (policy.minimum > policy.target || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
+        if (policy.minimum > policy.target || policy.minimum > policy.maximum || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
         return {label: label.input.value, policy};
     }
-    const fields = [identity, row, fit, groupBox, encoding.panel, advanced, el('p', 'Tape presets use native capacity. Drive compression adds no guaranteed space.', 'muted')];
+    const fields = [identity, row, fit, groupBox, encoding.panel, advanced];
     return {fields, read};
 }
 
@@ -5171,6 +5178,7 @@ function settingsDraftArguments() {
     for (const [key, control] of settingsInputs) {
         let value = control.definition.kind === 'boolean' ? control.input.checked : control.input.value;
         if (control.definition.kind === 'integer' || control.definition.kind === 'number') {
+            if (!String(value).trim() && settingsRecord.values[key] === null && !(control.input.validity && control.input.validity.badInput)) continue;
             if (!String(value).trim()) throw new Error(control.definition.label + ' requires a numeric value.');
             value = Number(value);
             if (!Number.isFinite(value) || control.definition.kind === 'integer' && !Number.isSafeInteger(value)) throw new Error(control.definition.label + ' requires a finite ' + (control.definition.kind === 'integer' ? 'whole number' : 'number') + '.');

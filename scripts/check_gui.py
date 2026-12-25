@@ -531,6 +531,7 @@ def main():
                     saved = app.call("settings")
                     assert saved["values"]["defaults.scan.timeout"] == 31
                     hash_setting.check()
+                    page.locator('[data-setting-key="defaults.plan.minimum"]').fill("1")
                     page.locator('[data-setting-key="defaults.plan.target"]').fill("0")
                     page.locator("#settings-save").click()
                     expect(page.locator("#settings-state")).to_contain_text("POLICY_LIMIT")
@@ -1327,16 +1328,11 @@ def main():
                     for checkbox in page.locator("#dialog-body .object-checks input").all():
                         text = checkbox.locator("..").inner_text()
                         checkbox.set_checked(first_scan in text or second_scan in text)
-                    sizes = page.get_by_label("Archive sizes", exact=True)
-                    expect(sizes).to_have_value("auto")
+                    expect(page.get_by_label("Archive sizes", exact=True)).to_have_count(0)
                     expect(page.get_by_label("Flexibility · %", exact=True)).to_have_value("10")
-                    sizes.select_option("lto7")
-                    expect(page.get_by_label("Target · GB", exact=True)).to_have_value("50")
-                    expect(page.locator("#dialog-body")).to_contain_text("55 GB")
-                    sizes.select_option("auto")
-                    expect(page.get_by_label("Maximum · GB", exact=True)).to_have_value("200")
+                    expect(page.get_by_label("Target · GB", exact=True)).to_have_value("")
+                    expect(page.get_by_label("Maximum · GB", exact=True)).to_have_value("")
                     page.get_by_label("Minimum goal · GB", exact=True).fill("0")
-                    expect(sizes).to_have_value("custom")
                     page.get_by_label("Target · GB", exact=True).fill("0.001")
                     page.get_by_label("Maximum · GB", exact=True).fill("0.005")
                     # Exercise the actual browser range control and its keyboard boundaries.

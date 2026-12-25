@@ -1039,23 +1039,22 @@ async function check(name, fn) {
         await submit(h); assert.equal(posted(h,'plan').length,0); assert.equal(h.node('dialog-title').textContent,'Review plan'); await submit(h); assert.equal(posted(h,'plan')[0].args.approval, 'fixture-plan-approval'); const policy = posted(h,'plan')[0].args.policy;
         assert.equal(policy.target_slack,20); assert.equal(policy.minimum_slack,20); assert.equal(policy.tar_format, 'gnu'); assert.equal(policy.outer_depth,0); assert.equal(policy.group_depth,16); assert.equal(policy.keep_whole,2000000000); assert.equal(policy.merge_below,0); assert.equal(policy.text_fraction,0); assert.equal(policy.text_minimum,0); assert.equal(JSON.stringify(h.api.S.status.operational_settings.values),defaults); assert.equal(posted(h,'settings_update').length,0);
     });
-    await check('Native presets and manual changes show both preferences before review', async () => {
+    await check('Automatic sizing leaves empty fields for the selected inventory and accepts individual constraints', async () => {
         const h = harness();
         h.api.S.scans = [{id:'scan-one', state:'COMPLETE', label:'Source', root:'/source', counts:{eligible_bytes:1}}];
-        h.api.S.status.sizing_presets = {
-            auto: {label:'Automatic', minimum:1e10, target:1e11, maximum:2e11, target_slack:10},
-            lto7: {label:'LTO-7', minimum:5e9, target:5e10, maximum:1e11, target_slack:10}
-        };
+        h.api.S.status.default_flexibility = 10;
+        for (const key of ['minimum', 'target', 'maximum']) h.api.S.status.operational_settings.values['defaults.plan.' + key] = null;
         h.api.newPlan();
-        const choice = input(h,'Archive sizes'), body = h.node('dialog-body');
-        assert.equal(choice.value, 'auto');
-        assert(body.textContent.includes('9 GB of data') && body.textContent.includes('110 GB'));
-        choice.value='lto7'; choice.listeners.change[0]();
-        assert.equal(input(h,'Maximum · GB').value,'100');
+        const body = h.node('dialog-body');
+        assert(!body.textContent.includes('Archive sizes'));
+        assert(body.textContent.includes('Blank sizes use the selected inventories'));
+        assert.equal(input(h,'Target · GB').value,'');
+        for (const [key, value] of [['Minimum goal · GB','5'],['Target · GB','50'],['Maximum · GB','100']]) {
+            const box = input(h,key); box.value = value; box.listeners.input[0]();
+        }
         assert(body.textContent.includes('4.5 GB of data') && body.textContent.includes('55 GB'));
         const flexibility = input(h,'Flexibility · %');
         flexibility.value='0'; flexibility.listeners.input[0]();
-        assert.equal(choice.value,'custom');
         assert(body.textContent.includes('5 GB of data') && body.textContent.includes('50 GB'));
     });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
