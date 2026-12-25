@@ -294,8 +294,8 @@ class Session:
             "RAM_OPTIONS",
             "Select one recorded job and an optional RAM allowance",
         )
-        base, receipt, changes = ram_recovery.history(control, args["recover_job"])
-        tip = changes[-1][0] if changes else base
+        base, receipt, changes = ram_recovery.history(control, args["recover_job"], p)
+        tip = changes.tip
         limit = args.get("ram_budget", resources.window(fresh=True).database)
         with _capacity(limit), ExitStack() as lifetime:
             store = lifetime.enter_context(ram_recovery.open_saved(receipt, limit, p))

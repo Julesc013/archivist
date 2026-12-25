@@ -489,6 +489,7 @@ class Checkpoints(Fixture):
         )
         self.assertEqual(self.app.call("ram_current"), {"retained": False})
 
+    @mock.patch.object(ram_recovery, "MAX_CHANGES", 64)
     def test_interleaved_samples_and_changes_at_recovery_limit(self):
         value = self.run_job("export", **self.request, policy=dict(codec="gzip"))
 
@@ -730,6 +731,20 @@ class Checkpoints(Fixture):
         if entries["available"]:
             self.reopen()
             self.assertEqual(self.recover(fresh)["proposals"], 3)
+
+    def test_restore_more_than_sixty_four_changes_offline(self):
+        result = self.run_job("export", **self.request)
+        for i in range(66):
+            result = self.run_job(
+                "ram_plan", project=result["project"], policy={"group_depth": i % 2 + 1}
+            )
+        self.assertEqual(result["checkpoint"]["changes"], 66)
+        self.source.rename(self.base / "offline")
+        if self.restart_for_replay(result):
+            replayed = self.recover(result)
+            self.assertEqual(replayed["plan"]["fingerprint"], result["plan"]["fingerprint"])
+            self.assertEqual(replayed["proposals"], 67)
+            self.assertIsNone(self.app.trials.store.replay_frames)
 
     def test_shell_single_operation_saves_once_and_stops_at_change_bound(self):
         first = self.shell(

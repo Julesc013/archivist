@@ -7,6 +7,7 @@ Never replay a command, a source read or an approval.
 
 from __future__ import annotations
 
+from array import array
 from contextlib import contextmanager
 import hashlib
 import json
@@ -23,7 +24,7 @@ from . import evidence, resources
 from .store import Store
 from .util import Problem, digest, no_links, require
 
-MAX_CHANGES = 64
+MAX_CHANGES = (1 << 63) - 1  # One local SQLite job row per change.
 PAGE = 32
 # Bound both the number of history rows visited per page and the size of each
 # job result brought into Python. No file probes during discovery.
@@ -34,8 +35,8 @@ _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
 
 
 # Slots and records share one allowance. Never allocate by a raw database ID.
-FRAME_LIMIT = 32 * 1024**2
-FRAME_ENTRIES = 262_144
+FRAME_LIMIT = resources.ADDRESSABLE
+FRAME_ENTRIES = resources.ADDRESSABLE // struct.calcsize("P")
 # Private size, TAR cost, mtime, missing time, shared path, path and category widths.
 # A record ends in [optional path][category][unchanged digest input].
 _FACT = struct.Struct("<qqq??II")
@@ -46,7 +47,9 @@ class _ReplayFiles:
 
     def __init__(self, store, snapshot, eligible):
         self.snapshot = snapshot
-        self.remaining = min(FRAME_LIMIT, store.memory_limit // 8)
+        self.remaining = min(
+            FRAME_LIMIT, store.memory_limit // 8, resources.window(fresh=True).working // 8
+        )
         self.files = None
         self.ready = False
         self.count = 0
@@ -60,6 +63,7 @@ class _ReplayFiles:
         # for sparse identifiers, small allowances and obviously oversized scans.
         if (
             slots > FRAME_ENTRIES
+            or slots * struct.calcsize("P") > eligible * _FACT.size
             or slots * struct.calcsize("P") + eligible * _FACT.size > self.remaining
         ):
             return
@@ -125,7 +129,7 @@ def replay_frames(store, scan, changes):
         "Expected a private project",
     )
     eligible = scan["counts"]["eligible_files"] or 0
-    if 0 < eligible <= FRAME_ENTRIES and sum("measurement" not in mark for mark, _ in changes) >= 2:
+    if 0 < eligible <= FRAME_ENTRIES and changes.plans >= 2:
         store.replay_frames = _ReplayFiles(store, scan["snapshot_id"], eligible)
     try:
         yield
@@ -346,14 +350,43 @@ def discover(control, args):
     )
 
 
-def history(control, job):
-    """Follow one branch backwards, retaining only data needed for replay."""
+class _Changes:
+    """Replay one checked job at a time. Keep only eight bytes per job in the index."""
+
+    def __init__(self, control, progress):
+        self.control = control
+        self.progress = progress
+        self.rows = array("q")
+        self.plans = 0
+        self.tip = None
+        self.base = None
+
+    def __bool__(self):
+        return bool(self.rows)
+
+    def __iter__(self):
+        parent = self.base
+        for rowid in reversed(self.rows):
+            self.progress.check()
+            mark, data = _entry(self.control.one(_LOCAL + " AND rowid=?", (rowid,)))
+            _check(mark.get("parent") == digest(parent) and mark.get("previous") == parent["job"])
+            yield mark, data
+            parent = mark
+        _check(parent == self.tip)
+
+
+def history(control, job, progress):
+    """Validate a branch before opening its saved image, then recheck links during replay."""
     _check(isinstance(job, str) and 1 <= len(job) <= 128)
-    changes = []
+    changes = _Changes(control, progress)
+    child = None
     while True:
-        mark, data = _entry(control.one(_LOCAL + " AND id=?", (job,)))
-        if changes:
-            child = changes[-1][0]
+        progress.check()
+        row = control.one(_LOCAL + " AND id=?", (job,))
+        mark, data = _entry(row)
+        if child is None:
+            changes.tip = mark
+        else:
             measured = "measurement" in child
             _check(
                 digest(mark) == child.get("parent")
@@ -364,9 +397,11 @@ def history(control, job):
                 and (not measured or mark["fingerprint"] == child["fingerprint"])
             )
         if not mark["changes"]:
-            return mark, data, list(reversed(changes))
-        _check(len(changes) < MAX_CHANGES)
-        changes.append((mark, data))
+            changes.base = mark
+            return mark, data, changes
+        changes.rows.append(row["cursor"])
+        changes.plans += int("measurement" not in mark)
+        child = mark
         job = mark["previous"]
 
 
