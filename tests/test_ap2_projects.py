@@ -50,6 +50,16 @@ class ProjectFormats(Fixture):
             usage.return_value.free = 2 * length
             evidence._workspace_space(self.base, length, length)
 
+    def test_legacy_zip_directory_seek_rejected_before_os_call(self):
+        stream = io.BytesIO(b"footer")
+        reader = evidence._DirectoryReader(stream)
+        self.assertEqual(reader.seek(-2, io.SEEK_END), 4)
+        with self.assertRaises(Problem) as caught:
+            reader.seek(-1, io.SEEK_SET)
+        self.assertEqual(caught.exception.code, "BUNDLE_MEMBERS")
+        self.assertEqual(stream.tell(), 4)
+        self.assertEqual(reader.read(2), b"er")
+
     def test_directory_size_and_changed_expansion_are_refused_before_payload(self):
         path = self.base / "directory.ap2"
         data = bytearray(self.path.read_bytes())

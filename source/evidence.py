@@ -528,9 +528,18 @@ class _DirectoryReader:
     def __init__(self, stream):
         self.stream = stream
         self.tell = stream.tell
-        self.seek = stream.seek
         self.seekable = stream.seekable
         self.directory = True
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        # Older zipfile versions seek to a computed directory start before
+        # checking it. Relative seeks from the end are normal for ZIP footers.
+        require(
+            whence != os.SEEK_SET or offset >= 0,
+            "BUNDLE_MEMBERS",
+            "A project ZIP offset points before the start of the file",
+        )
+        return self.stream.seek(offset, whence)
 
     def read(self, size=-1):
         if not self.directory:
