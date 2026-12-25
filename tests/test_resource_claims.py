@@ -26,6 +26,17 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(capacity.pending("disk"), 0)
         self.assertFalse(capacity._totals)
 
+    def test_delayed_progress_cannot_reopen_a_released_claim(self):
+        capacity = resources.Capacity()
+        with capacity.claim("pool") as prior:
+            prior.resize(9, 10)
+        with capacity.claim("pool") as current:
+            current.resize(5, 10)
+            with self.assertRaisesRegex(RuntimeError, "closed"):
+                prior.resize(1, 10)
+            self.assertEqual(capacity.pending("pool"), 5)
+        self.assertEqual(capacity.pending("pool"), 0)
+
     def test_resize_accounts_only_outstanding_bytes_and_failed_growth_keeps_claim(self):
         capacity = resources.Capacity()
         with capacity.claim("A") as first, capacity.claim("A") as second:

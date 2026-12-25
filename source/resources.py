@@ -146,7 +146,7 @@ class Capacity:
         try:
             yield ticket
         finally:
-            ticket.resize(0, None)
+            ticket.close()
 
 
 class _Claim:
@@ -157,20 +157,31 @@ class _Claim:
         self.pool = pool
         self.amount = 0
 
+    def close(self):
+        with self.capacity._lock:
+            if self.amount is not None:
+                self._replace(0, None)
+                self.amount = None
+
     def resize(self, amount, available):
         if type(amount) is not int or amount < 0:
             raise ValueError("Expected nonnegative byte count")
         with self.capacity._lock:
-            totals = self.capacity._totals
-            total = totals.get(self.pool, 0) - self.amount + amount
-            if available is not None and total > available:
-                return False
-            if total:
-                totals[self.pool] = total
-            else:
-                totals.pop(self.pool, None)
-            self.amount = amount
-            return True
+            if self.amount is None:
+                raise RuntimeError("Capacity claim is closed")
+            return self._replace(amount, available)
+
+    def _replace(self, amount, available):
+        totals = self.capacity._totals
+        total = totals.get(self.pool, 0) - self.amount + amount
+        if available is not None and total > available:
+            return False
+        if total:
+            totals[self.pool] = total
+        else:
+            totals.pop(self.pool, None)
+        self.amount = amount
+        return True
 
 
 image_claims = Capacity()
