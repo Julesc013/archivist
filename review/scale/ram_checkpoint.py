@@ -73,9 +73,7 @@ def limited_save(base):
     assert not app.call("ram_current", {"recoveries": True})["recoveries"]
     assert not list(base.glob(".Limited.ap2.partial-*"))
     source.rename(base / "Unavailable")
-    retry = approved_arguments(
-        app, "export", dict(project=project, output=str(base / "Retry.ap2"))
-    )
+    retry = approved_arguments(app, "export", dict(project=project, output=str(base / "Retry.ap2")))
     with patch.object(inventory, "scan_filesystem", side_effect=AssertionError):
         saved = journal.run_session(app, "export", retry, Progress())
     assert not list(base.glob(".Limited.ap2.partial-*")) and not output.exists()
@@ -91,7 +89,7 @@ def limited_save(base):
                 partial_bytes=0,
                 private_draft_removed=True,
                 retry_bytes=saved["bytes"],
-                recovered_files=1000,
+                recovered_plan_files=restored["plan"]["counts"]["files"],
                 status="PASS",
             ),
             indent=2,

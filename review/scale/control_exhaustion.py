@@ -241,7 +241,12 @@ def export_failure(root):
     assert restored["plan"]["counts"]["files"] == 1000
     assert other.read_bytes() == b"unrelated"
     app.trials.close()
-    return dict(error=failure, partials=0, unrelated_unchanged=True, recovered_files=1000)
+    return dict(
+        error=failure,
+        partials=0,
+        unrelated_unchanged=True,
+        recovered_plan_files=restored["plan"]["counts"]["files"],
+    )
 
 
 def isolated(script):
