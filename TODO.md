@@ -6,21 +6,26 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
-- [Automatic sizing and cleanup](docs/guides/resources.md) now cover
-  working allowances, package grouping, measurement and AP2 transfer.
-  [Qualification](docs/validation/3.0-alpha-resources.md) separates process
-  tests from simulated capacity and physical hardware. Still needed are
-  aggregate accounting across simultaneous jobs, larger-than-signed
-  observations, paged catalogues and measured restore costs per device.
+- [AP2/11](docs/plans/3.0/AP2.md) is the current editable project. The
+  [Linux checks](docs/validation/3.0-alpha-ap2-11.md) cover a schema 10
+  handoff, exact counts above 8 EiB, offline plan changes and recovery.
+  Older software needs an older copy. Keep the [AP2/10 baseline](docs/validation/3.0-alpha-ap2-10.md)
+  for comparisons.
 
-- [AP2/10](docs/plans/3.0/AP2.md) is the current editable project. The [matched recovery and storage results](docs/validation/3.0-alpha-ap2-10.md) cover offline edits, image pressure, disk scratch and the limits of index rebuilds. Keep temporary inventory an explicit choice and automatic scratch the save default.
+- [Automatic sizing and cleanup](docs/guides/resources.md) cover working
+  allowances, grouping, measurement and shared AP2 transfer claims within
+  one process. Preserve the operator's choice of temporary inventory and
+  approved scratch. The next steps are cross-process accounting, paged
+  recovery catalogues, large individual records and measured restore costs
+  on each device. Keep existing reader safeguards until replacements pass
+  independent recovery and compatibility tests.
 
 - Earlier [AP2 projects](docs/plans/3.0/AP2.md) remain readable. [Measured Linux results](docs/validation/3.0-alpha-ap2.md) cover a million-file collection, 64 offline changes, independent recovery across six media orders, inventory report checks, large ZIP/7z splits and 216 forecast trials. Repeat on Windows, then macOS. Keep previous transfer and recovery fixtures.
 
 - [Staging reservations](docs/guides/multiple-staging-disks.md#when-a-smaller-selection-still-does-not-fit) remain charged across partial retries and filesystem aliases. Keep the [interruption and exact-capacity cases](tests/test_staging_v23.py) in qualification. Extend to mixed removable sets and native shared allocation pools.
 - [Recovery, working storage and forecast checks](docs/validation/3.0-alpha-recovery-and-sampling.md) records the 89b1f57e kit results, including both Intel macOS failures. The CLI now selects the shared jobs parser directly and resolves build identity on demand. Recheck cancellation during exclusive SQL under contention. Keep approval drift diagnostics and the [mixed and repeating sample controls](review/scale/README.md#how-much-of-a-mixed-file-is-represented) in subsequent trials.
 
-- [Collection recovery](docs/guides/collection-recovery.md#interruption-and-publication) reports retained partial files at the last capacity check. [Repeat six interruptions](review/scale/README.md#rotate-three-sets-and-interrupt-the-same-restore-six-times) with three different encodings, one attached set at a time, before extending recovery across native storage types. Matching names give no authority to delete files.
+- [Collection recovery](docs/guides/collection-recovery.md#interruption-and-publication) reports retained partial files at the last capacity check. Repeat the [six attachment orders](review/scale/README.md#rotate-three-sets-and-interrupt-the-same-restore-six-times) on Windows and macOS, including independent restore from each set before full recovery. Matching names give no authority to delete files.
 
 - [What a million files cost](docs/validation/3.0-alpha-million-files.md) compares summaries, in-memory planning, persistent SQLite, report depths, scratch space, checked saves and process recovery on Linux.
 
@@ -68,7 +73,7 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 
 | Area | Finish and demonstrate |
 | --- | --- |
-| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Repeat the isolated Linux ENOSPC and restart tests across native filesystem and delayed flush boundaries. Measure simultaneous image copies at the live headroom boundary for save and reopen. Exercise pressure changes between review and execution. Include scratch and output on shared devices. Rehearse compact copies on disposable workspaces before choosing a rewrite policy. Keep the current narrow reclamation rule for private unpublished drafts. Define recovery or safe retirement of hard-stop leftovers without deleting uncertain data. |
+| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Repeat the isolated Linux ENOSPC and restart tests across native filesystem and delayed flush boundaries. Measure competing processes at the live headroom boundary. Repeat the single-process pressure and shared-pool checks against real native storage. Rehearse compact copies on disposable workspaces before choosing a rewrite policy. Keep the current narrow reclamation rule for private unpublished drafts. Define recovery or safe retirement of hard-stop leftovers without deleting uncertain data. |
 | Inventory and resources | Repeat the written, sparse and mixed million-file trials across native hosts, retaining optional indexes and mixed-size subtrees. Compare repeated runs and peak process memory during save and reopen. Measure transient cost of packing drafts and the remaining full-walk overhead. Extend the [hybrid observation trials](review/scale/observations.md) to deep mixed shapes and reverse filename lookup. Compare a bounded decoded cache against the indexed store and an independent expanded list. Budget journal, scratch, concurrent projects, reserve and recovery from full storage. |
 | Scan and source lifetime | Reproduce the reported terabyte failure with software controls. Extend the Linux long-path enumeration and restore trials across native hosts and mount transitions. Report gaps, read budgets, cancellation latency, actual last source access and when disconnection is possible. Keep source disposal outside this decision. |
 | Planner and layout | Extend [262,144 files across two offline sources and 131,072-file replay](docs/validation/3.0-alpha-ap2.md#large-revisions-and-restart-costs) to deeper sources, long names and spans above the compact cache limit. Complete inheritance and exceptions for whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Keep [complete measurements](docs/validation/3.0-alpha-workspace.md) exact and reduce error when concentrated data falls outside the read budget. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |

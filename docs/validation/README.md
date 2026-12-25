@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [AP2/11 limits and recovery](3.0-alpha-ap2-11.md) covers exact totals, shared transfer budgets, migration, standalone recovery and interrupted restores in all six volume orders.
+
 - [Automatic resource use](3.0-alpha-resources.md) covers the 64 MB Linux process exercise, exact media inputs, AP2 growth, interrupted saves and offline restoration.
 - [AP2/10 storage and recovery](3.0-alpha-ap2-10.md) records the canonical ID, paired edit replay, page costs, failed allocations, process exits and the new million-file saves.
 - [AP2, large projects and offline restore](3.0-alpha-ap2.md) covers one million files, 64 scattered edits, full storage, six attachment orders, Windows listings and 216 paired forecasts.
