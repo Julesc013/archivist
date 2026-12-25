@@ -105,7 +105,7 @@ class WorkspaceDraftTests(TestCase):
             draft = self.base / kind
             other = self.base / (kind + ".other")
             with self.subTest(kind=kind), self.assertRaises(Problem) as refused:
-                with evidence._export_draft(draft) as stream:
+                with evidence.draft_file(draft, changed="EXPORT_CHANGED") as stream:
                     stream.write(b"original")
                     if kind == "replaced":
                         draft.rename(other)
@@ -129,7 +129,7 @@ class WorkspaceDraftTests(TestCase):
         wrapper.close.side_effect = close
         with mock.patch.object(Path, "open", return_value=wrapper):
             with self.assertRaisesRegex(OSError, "primary"):
-                with evidence._export_draft(path):
+                with evidence.draft_file(path, changed="EXPORT_CHANGED"):
                     raise OSError("primary")
         self.assertTrue(stream.closed)
         self.assertFalse(path.exists())
@@ -137,7 +137,7 @@ class WorkspaceDraftTests(TestCase):
     def test_uncertain_export_and_cleanup_failures_preserve_the_primary_outcome(self):
         with mock.patch.object(Path, "unlink", side_effect=OSError("secondary")):
             with self.assertRaisesRegex(OSError, "primary"):
-                with evidence._export_draft(self.base / "failed"):
+                with evidence.draft_file(self.base / "failed", changed="EXPORT_CHANGED"):
                     raise OSError("primary")
         self.assertTrue((self.base / "failed").exists())
 

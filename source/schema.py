@@ -15,7 +15,18 @@ import sqlite3
 from . import issue_schema, node_schema, owner_schema, quantities
 from .job_schema import JOB_SCHEMA
 from .workspace_budget import bookkeeping, copy_pages, pending_write
-from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
+from .util import (
+    APP_ID,
+    atomic_json,
+    draft_file,
+    fsync_dir,
+    hash_file,
+    json_read,
+    no_links,
+    now,
+    require,
+    uid,
+)
 
 SCHEMA_VERSION = 11
 
@@ -310,15 +321,10 @@ def backup_v1(db, root, version=1):
             partial = folder / ("." + stem + "-" + uid("backup") + ".partial")
             # A crash leaves an explicitly named partial. Never adopt or
             # delete a file from a previous attempt.
-            with partial.open("xb"):
-                pass
-            copy_pages(db, partial, check)
-        # Windows CRT commit requires a writable descriptor. Opening our owned
-        # backup read/write does not alter its bytes and keeps the fsync barrier
-        # effective on every supported platform.
-        with partial.open("r+b") as stream:
-            os.fsync(stream.fileno())
-        _check_backup(partial, fingerprint, version)
+            with draft_file(partial, changed="MIGRATION_CHANGED") as stream:
+                copy_pages(db, partial, check)
+                os.fsync(stream.fileno())
+                _check_backup(partial, fingerprint, version)
         from .recovery import publish_new
 
         publish_new(partial, backup)

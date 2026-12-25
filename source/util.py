@@ -243,6 +243,46 @@ def collision_key(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
 
 
+@contextlib.contextmanager
+def draft_file(temp, *, changed):
+    """Exclusively create this attempt's output. Never sweep by name."""
+    stream = temp.open("x+b")
+    try:
+        created = os.fstat(stream.fileno())
+
+        def owned():
+            item = no_links(temp).lstat()
+            return (
+                created.st_ino
+                and stat.S_ISREG(item.st_mode)
+                and item.st_nlink == 1
+                and os.path.samestat(item, created)
+            )
+
+        try:
+            yield stream
+            stream.close()  # required before publishing on Windows
+            require(owned(), changed, "The temporary file changed before publication")
+        except BaseException as error:
+            if isinstance(error, Problem) and error.code == changed:
+                raise
+            # On uncertainty retain the file. A cleanup failure must not hide
+            # the original I/O, readback or cancellation error.
+            with contextlib.suppress(Exception):
+                if owned():
+                    # A full filesystem can fail again flushing buffered data
+                    # on close, even though the descriptor was released.
+                    with contextlib.suppress(OSError):
+                        stream.close()
+                    if stream.closed and owned():
+                        temp.unlink()
+                        fsync_dir(temp.parent)
+            raise
+    finally:
+        with contextlib.suppress(Exception):
+            stream.close()
+
+
 def regular_identity(st, code, message):
     """Portable review fields using path stat on both sides of approval."""
     require(stat.S_ISREG(st.st_mode) and not is_link(st), code, message)

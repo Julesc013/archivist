@@ -33,6 +33,7 @@ from .util import (
     APP_ID,
     DigestReader,
     regular_identity,
+    draft_file,
     Problem,
     canonical,
     disjoint,
@@ -384,46 +385,6 @@ def _compress_image(store, stream, progress, memory_only):
         return metadata, storage
 
 
-@contextmanager
-def _export_draft(temp):
-    """Exclusively create this attempt's output. Never sweep by name."""
-    stream = temp.open("x+b")
-    try:
-        created = os.fstat(stream.fileno())
-
-        def owned():
-            item = no_links(temp).lstat()
-            return (
-                created.st_ino
-                and stat.S_ISREG(item.st_mode)
-                and item.st_nlink == 1
-                and os.path.samestat(item, created)
-            )
-
-        try:
-            yield stream
-            stream.close()  # required before publishing on Windows
-            require(owned(), "EXPORT_CHANGED", "The temporary file changed before publication")
-        except BaseException as error:
-            if isinstance(error, Problem) and error.code == "EXPORT_CHANGED":
-                raise
-            # On uncertainty retain the file. A cleanup failure must not hide
-            # the original I/O, readback or cancellation error.
-            with suppress(Exception):
-                if owned():
-                    # A full filesystem can fail again flushing buffered data
-                    # on close, even though the descriptor was released.
-                    with suppress(OSError):
-                        stream.close()
-                    if stream.closed and owned():
-                        temp.unlink()
-                        fsync_dir(temp.parent)
-            raise
-    finally:
-        with suppress(Exception):
-            stream.close()
-
-
 class _ProjectReader:
     """Track the longest continuous prefix seen while ZIP seeks between members.
 
@@ -536,7 +497,7 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     output.parent.mkdir(parents=True, exist_ok=True)
     progress.phase("Export evidence", None, "pages")
     temp = output.with_name("." + output.name + ".partial-" + uid("export"))
-    with _export_draft(temp) as stream:
+    with draft_file(temp, changed="EXPORT_CHANGED") as stream:
         with pending_write(output.parent, role="destination", code="EXPORT_SPACE") as check:
             metadata, image_storage = _compress_image(
                 store, _ProjectOutput(stream, check), progress, memory_only
@@ -955,7 +916,7 @@ def export_report(output, progress, generate, *, summary=False, before_publish=N
     code = "SUMMARY_OUTPUT" if summary else "INVENTORY_OUTPUT"
     temp = output.with_name("." + output.name + ".partial-" + uid(name))
     expected = hashlib.sha256()
-    with _export_draft(temp) as stream:
+    with draft_file(temp, changed="EXPORT_CHANGED") as stream:
         with gzip.GzipFile(
             filename="", fileobj=stream, mode="wb", compresslevel=3 if summary else 9, mtime=0
         ) as archive:

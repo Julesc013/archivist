@@ -68,6 +68,22 @@ class ProjectUpgrade(Fixture):
         self.assertTrue((folder / "workspace-v10.sqlite").is_file())
         self.assertFalse(workspace_budget.disk_claims._totals)
 
+    def test_failed_upgrade_discards_only_its_own_unverified_copy(self):
+        with Store(self.workspace) as store:
+            store.db.execute("PRAGMA user_version=10")
+            store.commit()
+        folder = self.workspace / "migrations"
+        folder.mkdir(exist_ok=True)
+        retained = folder / ".workspace-v10-previous.partial"
+        retained.write_bytes(b"retain")
+        with patch.object(schema, "_check_backup", side_effect=OSError("readback failed")):
+            with self.assertRaisesRegex(OSError, "readback failed"):
+                Store(self.workspace, migrate=True)
+        self.assertEqual(list(folder.iterdir()), [retained])
+        self.assertEqual(retained.read_bytes(), b"retain")
+        with Store(self.workspace, migrate=True) as store:
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 11)
+
     def test_older_layout_refuses_wide_values_and_new_layout_refuses_rounding(self):
         self.file("file")
         self.scan()
