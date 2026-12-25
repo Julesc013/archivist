@@ -538,13 +538,13 @@ async function check(name, fn) {
         await h.node('sample-codec').onclick();
         const mode = input(h, 'Measurement', 'sample-panel'), limit = input(h, 'Maximum original read', 'sample-panel');
         mode.value = 'whole'; mode.listeners.change[0]();
-        limit.value = '1'; limit.listeners.change[0]();
+        limit.value = '1'; limit.listeners.input[0]();
         assert.match(h.node('sample-panel').textContent, /Select at least 2 MiB/);
         assert.equal(limit.value, '1');
         await clickIn(h, 'sample-panel', 'Review sample');
         assert.match(h.node('sample-panel').textContent, /Limit too small/);
         assert.equal(h.node('notice').textContent, 'Unrelated service warning');
-        limit.value = '4'; limit.listeners.change[0]();
+        limit.value = '4'; limit.listeners.input[0]();
         await clickIn(h, 'sample-panel', 'Review sample');
         assert.doesNotMatch(h.node('sample-panel').textContent, /Limit too small|Select at least/);
         assert.equal(h.node('notice').textContent, 'Unrelated service warning');

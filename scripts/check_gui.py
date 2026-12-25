@@ -1466,7 +1466,12 @@ def main():
                         expect(page.locator("#sample-panel")).to_contain_text("No source read")
                         page.locator("#sample-panel summary").first.click()
                         measurement.select_option("sample")
-                        page.get_by_label("Maximum original read", exact=True).fill("1")
+                        read_limit = page.get_by_label("Maximum original read", exact=True)
+                        read_limit.fill("1")
+                        expect(page.locator("#sample-panel summary").first).to_contain_text(
+                            "up to 1 MiB"
+                        )
+                        expect(read_limit).to_be_focused()
                         page.get_by_label(
                             "Try another setting on the same bytes", exact=True
                         ).check()

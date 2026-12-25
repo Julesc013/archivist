@@ -2924,7 +2924,8 @@ $('sample-codec').onclick = safe(async () => {
     }
     help.setAttribute('role', 'status');
     mode.input.addEventListener('change', explainMode);
-    limit.input.addEventListener('change', explainMode);
+    // Update the wrapping summary before a pointer press can move focus to the next control.
+    limit.input.addEventListener('input', explainMode);
     explainMode();
     compare.input.setAttribute('aria-label', 'Try another setting on the same bytes');
     const extra = encodingControls('gzip', S.status.compression_profiles.gzip.default, 'one');
