@@ -384,13 +384,26 @@ function newSurvey(source, held = null) {
     refresh();
 }
 
+function memoryLimitControl() {
+    const control = field('RAM per database · MiB', '', 'number', 'Leave blank for automatic sizing on this computer. Queues, copies and sorting need additional memory.');
+    control.input.placeholder = 'Automatic';
+    control.input.min = '0'; control.input.step = 'any';
+    control.options = () => {
+        const text = String(control.input.value).trim();
+        if (!text) return {};
+        const bytes = Number(text) * 1048576;
+        if (!Number.isSafeInteger(bytes) || bytes < 512) throw new Error('Enter an exact positive byte allowance in MiB, or leave the field blank.');
+        return {ram_budget: bytes};
+    };
+    return control;
+}
+
 function trialControls(panel, root, mounts) {
     const plan = planControls(null, null, true);
     const grouping = el('details');
     grouping.append(el('summary', 'Archive settings'), ...plan.fields);
-    const allowance = field('RAM per database · MiB', 256, 'number', '1–8192 MiB per database. Sorting, the queue and other process memory are additional.');
+    const allowance = memoryLimitControl();
     const output = field('New project file', projectOutput(), 'text', 'Enter a new AP2 project filename (.ap2) outside the source and workspace.');
-    allowance.input.min = '1'; allowance.input.max = '8192'; allowance.input.step = '1';
     const finish = select('After planning', [['keep', 'Keep in RAM'], ['checkpoint', 'Save to disk and keep in RAM'], ['save', 'Save to disk and close'], ['preview', 'Preview once and discard']], 'keep');
     const memoryOnly = checkbox('Use extra RAM to avoid an uncompressed scratch database');
     const saving = () => ['save', 'checkpoint'].includes(finish.input.value);
@@ -399,9 +412,7 @@ function trialControls(panel, root, mounts) {
     options.append(el('summary', 'Memory and save options'), allowance.label, finish.label, output.label, memoryOnly.label);
     panel.append(el('p', 'One folder tree, metadata only. The first plan is automatic. Labels, scan hashes and optional index caches require a saved scan.', 'scan-mode'), note, grouping, options);
     function args() {
-        const n = Number(allowance.input.value);
-        if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
-        const value = Object.assign({root: root.input.value.trim(), ram_budget: n * 1048576, cross_mounts: mounts.input.checked}, plan.read());
+        const value = Object.assign({root: root.input.value.trim(), cross_mounts: mounts.input.checked}, allowance.options(), plan.read());
         if (!value.root) throw new Error('Choose a folder to plan.');
         if (['keep', 'checkpoint'].includes(finish.input.value)) value.retain = true;
         if (saving()) {
@@ -561,11 +572,10 @@ async function recoverRam(cursors = []) {
     const detail = el('section', undefined, 'ram-summary');
     detail.setAttribute('role', 'status');
     const selected = () => rows.find(row => row.job === choice.input.value);
-    const memory = field('RAM per database · MiB', 256, 'number', 'Allow extra memory for a second copy of the saved database while opening it.');
-    memory.input.min = '1'; memory.input.max = '8192'; memory.input.step = '1';
+    const memory = memoryLimitControl();
     function update() {
         const row = selected();
-        memory.input.value = Math.ceil(row.limit / 1048576);
+        memory.input.value = '';
         clear(detail).append(el('strong', operationVisible(row.label), 'path'), el('p', localDate(row.completed), 'muted'), el('p', operationVisible(row.path), 'path'),
             el('p', byteLabel(row.database_bytes) + ' database · ' + row.proposals + (row.proposals === 1 ? ' proposal' : ' proposals') +
                 (row.samples ? ' · ' + row.samples + (row.samples === 1 ? ' later measurement' : ' later measurements') : '')),
@@ -580,9 +590,7 @@ async function recoverRam(cursors = []) {
     }
     function args() {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen the recovery list.');
-        const n = Number(memory.input.value);
-        if (!Number.isInteger(n) || n < 1 || n > 8192) throw new Error('Allow 1 to 8192 whole MiB per database.');
-        return {recover_job: selected().job, retain: true, ram_budget: n * 1048576};
+        return Object.assign({recover_job: selected().job, retain: true}, memory.options());
     }
     taskPage(title, [choice.label, detail, navigation, memory.label,
         el('p', 'Keep the original save at the path shown. Source files can stay offline. No archive will be written.', 'muted')],

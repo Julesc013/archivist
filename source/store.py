@@ -11,7 +11,7 @@ from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
-from . import issue_schema, node_schema, owner_schema, recovery, workspace_access
+from . import issue_schema, node_schema, owner_schema, recovery, resources, workspace_access
 from .schema import (
     EXTRA_SCHEMA,
     MEMBERS_VIEW,
@@ -115,9 +115,9 @@ class Store:
         """Private project for one exact planning run. Never acquire a disk role."""
         require_runtime()
         require(
-            type(limit) is int and 1024**2 <= limit <= 8 * 1024**3,
+            resources.fits_database(limit),
             "RAM_LIMIT",
-            "Allow 1 MiB to 8 GiB per SQLite database",
+            "Specify an addressable SQLite page allowance in bytes",
         )
         store = cls.__new__(cls)
         store.root = None
@@ -160,13 +160,16 @@ class Store:
 
     def _bound_memory(self, db):
         page = db.execute("PRAGMA page_size").fetchone()[0]
-        limit = self.memory_limit // page
+        pages = min(self.memory_limit // page, (1 << 32) - 2)
+        require(pages > 0, "RAM_LIMIT", "The RAM allowance is smaller than one SQLite page")
+        limit = db.execute("PRAGMA max_page_count=" + str(pages)).fetchone()[0]
         require(
-            db.execute("PRAGMA max_page_count=" + str(limit)).fetchone()[0] == limit
-            and not db.execute("PRAGMA database_list").fetchone()[2],
+            0 < limit <= pages and not db.execute("PRAGMA database_list").fetchone()[2],
             "RAM_LIMIT",
             "SQLite could not confirm the private page bound",
         )
+        if db is self.db:
+            self.memory_limit = limit * page
 
     @contextmanager
     def temporary_database(self, prefix):

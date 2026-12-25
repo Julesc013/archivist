@@ -64,3 +64,32 @@ class ResourceWindow(unittest.TestCase):
             self.assertEqual(resources.headroom(), 3000)
             files["/sys/fs/cgroup/group/memory.high"] = "8000"
             self.assertEqual(resources.headroom(), 0)
+
+
+from test_core import Fixture
+from archivist import resources
+from unittest.mock import patch
+
+
+class AutomaticBudgets(Fixture):
+    def test_scan_and_export_reprice_without_approval_drift(self):
+        self.file("doc/sample")
+        args = dict(root=str(self.source), output=str(self.base / "save.ap2"))
+        with patch.object(resources, "headroom", return_value=64_000_000):
+            review = self.app.call("preflight_export", args)
+        with patch.object(resources, "headroom", return_value=4 * 10**15):
+            newer = self.app.call("preflight_export", args)
+            self.assertEqual(review["approval"], newer["approval"])
+            self.assertGreater(newer["limit_per_database"], review["limit_per_database"])
+            value = self.app.call("export", dict(args, approval=review["approval"]))
+            self.assertTrue(value["export"]["readback"])
+            self.assertGreater(value["limit_per_database"], 8 << 30)
+            self.assertLess(value["database_bytes"], 1 << 20)
+
+    def test_large_overrides_are_lazy(self):
+        self.file("leaf")
+        value = self.app.call(
+            "ram_plan", dict(root=str(self.source), ram_budget=9 << 30, queue_bytes=2 << 30)
+        )
+        self.assertEqual(value["limit_per_database"], 9 << 30)
+        self.assertEqual(value["queue_bytes"], 2 << 30)

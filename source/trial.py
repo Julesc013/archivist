@@ -9,14 +9,12 @@ import json
 import threading
 import sqlite3
 
-from . import evidence, inventory, planning, ram_recovery, survey
+from . import evidence, inventory, planning, ram_recovery, resources, survey
 from .operations import PLAN_PREFIX, temporary_ref as temporary_ref
 from .schema import database_bytes
 from .store import Store
-from .survey import DEFAULT_QUEUE, HEAD_BYTES
+from .survey import HEAD_BYTES
 from .util import Problem, canonical, disjoint, no_links, require, root_identity, uid
-
-DEFAULT_LIMIT = 256 * 1024**2
 
 
 def _label(args):
@@ -41,17 +39,18 @@ def options(control, args):
         "Choose one mounted folder and valid planning options",
     )
     _label(args)
-    limit = args.get("ram_budget", DEFAULT_LIMIT)
-    queue = args.get("queue_bytes", DEFAULT_QUEUE)
+    budget = resources.window(fresh=True)
+    limit = args.get("ram_budget", budget.database)
+    queue = args.get("queue_bytes", budget.queue)
     require(
-        type(limit) is int and 1024**2 <= limit <= 8 * 1024**3,
+        resources.fits_database(limit),
         "RAM_LIMIT",
-        "Allow 1 MiB to 8 GiB per SQLite database",
+        "Specify an addressable SQLite page allowance in bytes",
     )
     require(
-        type(queue) is int and 1024 <= queue <= 1024**3,
+        resources.fits_queue(queue),
         "RAM_LIMIT",
-        "Allow 1 KiB to 1 GiB for queued paths",
+        "Specify a positive, addressable path queue size",
     )
     policy = planning.resolve_policy(args.get("policy"), fresh=True)
     root = no_links(Path(args["root"]))
@@ -287,13 +286,13 @@ class Session:
     def _recover(self, control, args, p):
         require(
             set(args) <= {"recover_job", "retain", "ram_budget"}
-            and type(args.get("ram_budget", DEFAULT_LIMIT)) is int,
+            and type(args.get("ram_budget", 0)) is int,
             "RAM_OPTIONS",
             "Select one recorded job and an optional RAM allowance",
         )
         base, receipt, changes = ram_recovery.history(control, args["recover_job"])
         tip = changes[-1][0] if changes else base
-        limit = args.get("ram_budget", tip["limit"])
+        limit = args.get("ram_budget", resources.window(fresh=True).database)
         with _capacity(limit), ExitStack() as lifetime:
             store = lifetime.enter_context(ram_recovery.open_saved(receipt, limit, p))
             with p.sqlite(store.db), ExitStack() as replay:

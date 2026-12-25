@@ -218,8 +218,9 @@ def output_review(store, action, arguments, progress, *, retained=None):
         )
         value.update(
             source_identity=root_identity(root),
-            limit_per_database=limit,
-            queue_bytes=queue,
+            # Live estimates are advisory, never part of an approval digest.
+            limit_per_database=arguments.get("ram_budget", "auto"),
+            queue_bytes=arguments.get("queue_bytes", "auto"),
             policy=policy.record(),
             effect="Scan live metadata and save this RAM project using additional memory for the database image. No uncompressed scratch database will be created."
             if memory_only
@@ -279,7 +280,10 @@ def output_review(store, action, arguments, progress, *, retained=None):
                 "execution_approved": False,
             }
         )
-    return {**value, "approval": digest(value)}
+    approved = digest(value)
+    if action == "export" and "root" in arguments:
+        value.update(limit_per_database=limit, queue_bytes=queue)
+    return {**value, "approval": approved}
 
 
 def access_review(store, action, arguments, raw):

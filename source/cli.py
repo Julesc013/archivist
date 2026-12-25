@@ -493,13 +493,13 @@ def parser(*, jobs_only=False):
         "--ram-budget",
         type=bytes_value,
         default=argparse.SUPPRESS,
-        help="Per database page budget, default 256 MiB. Other process memory is additional.",
+        help="Optional page ceiling for each RAM database. Defaults to current host headroom.",
     )
     s.add_argument(
         "--queue-bytes",
         type=bytes_value,
         default=argparse.SUPPRESS,
-        help="Path queue budget, default 16 MiB",
+        help="Optional path queue ceiling. Automatically sized by default.",
     )
     s.add_argument("--cross-mounts", action="store_true")
     s.add_argument(

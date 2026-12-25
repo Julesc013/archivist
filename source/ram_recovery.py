@@ -19,7 +19,7 @@ import sys
 import zipfile
 import zlib
 
-from . import evidence
+from . import evidence, resources
 from .store import Store
 from .util import Problem, digest, no_links, require
 
@@ -196,10 +196,8 @@ def _entry(row):
             and type(mark.get("samples", 0)) is int
             and 0 <= mark.get("samples", 0) <= n
             and mark["proposals"] > n - mark.get("samples", 0)
-            and type(mark["limit"]) is int
-            and 1024**2 <= mark["limit"] <= 8 * 1024**3
-            and type(mark["queue"]) is int
-            and 1024 <= mark["queue"] <= 1024**3
+            and resources.fits_database(mark["limit"])
+            and resources.fits_queue(mark["queue"])
             and all(
                 isinstance(mark[k], str) and mark[k]
                 for k in ("base", "plan", "snapshot", "inventory", "fingerprint", "label")
@@ -394,9 +392,9 @@ def open_saved(receipt, limit, progress):
     """Check both byte streams against local evidence before SQLite sees the image."""
     length = receipt["database_bytes"]
     require(
-        1024**2 <= limit <= 8 * 1024**3 and length <= limit,
+        resources.fits_database(limit) and length <= limit,
         "RAM_LIMIT",
-        "Allow at least the saved database size and at most 8 GiB per database.",
+        "Allow room for the saved database on this host or import it on disk.",
         database_bytes=length,
     )
     require(

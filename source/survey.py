@@ -9,6 +9,7 @@ from pathlib import Path
 from . import composition, inventory
 from .planning import MAX_GROUP_DEPTH
 from .evidence import export_report
+from . import resources
 from .traversal import DirectoryFrontier, MAX_PATH_BYTES
 from .util import (
     canonical,
@@ -21,7 +22,6 @@ from .util import (
 
 FORMAT = "ArchivistSummary/1"
 HEAD_BYTES = 128 * 1024
-DEFAULT_QUEUE = 16 * 1024**2
 
 
 def options(args):
@@ -46,7 +46,7 @@ def options(args):
         f"Use all or a depth from 0 to {MAX_GROUP_DEPTH}",
     )
     mix = args.get("mix", True)
-    queue = args.get("queue_bytes", DEFAULT_QUEUE)
+    queue = args.get("queue_bytes", resources.window().queue)
     require(
         type(mix) is bool
         and type(args.get("cross_mounts", False)) is bool
@@ -55,9 +55,9 @@ def options(args):
         "Invalid classification or mount policy",
     )
     require(
-        type(queue) is int and 1024 <= queue <= 1024**3,
+        resources.fits_queue(queue),
         "SUMMARY_LIMIT",
-        "Queue budget must be 1 KiB to 1 GiB",
+        "Specify a positive, addressable path queue size",
     )
     return depth, mix, queue
 

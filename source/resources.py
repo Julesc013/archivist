@@ -158,3 +158,12 @@ def window(*, fresh=False):
         _last = Window(headroom())
         _sampled = now
     return _last
+
+
+def fits_database(value):
+    # Actual page size and minimum schema footprint are checked on open.
+    return type(value) is int and 512 <= value <= ADDRESSABLE
+
+
+def fits_queue(value):
+    return type(value) is int and 1 <= value <= ADDRESSABLE

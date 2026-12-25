@@ -141,7 +141,7 @@ class RamPlanTests(Fixture):
 
     def test_limits_and_cancellation_never_spill(self):
         args = self.request()
-        for limit in (True, 999, 9 * 1024**3, None):
+        for limit in (True, 0, 1 << 64, None):
             self.assert_problem("RAM_LIMIT", "ram_plan", dict(args, ram_budget=limit))
         self.assert_problem("RAM_OPTIONS", "ram_plan", dict(args, hash_files=True))
         self.assert_problem("POLICY_OPTIONS", "ram_plan", dict(args, policy={"bad": 1}))
