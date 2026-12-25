@@ -25,6 +25,18 @@ from archivist.util import Problem
 
 
 class TapeTransportTests(Fixture):
+    def test_volume_count_negotiates_reader_sequence_limit_before_inspection(self):
+        marker = RuntimeError("accepted media count")
+        with mock.patch.object(recovery, "inspect", side_effect=marker):
+            for count in (1001, transport_reader.MAX_FILES):
+                with self.assertRaisesRegex(RuntimeError, "accepted media count"):
+                    tape_transport.preflight(None, ["staged"], [None] * count)
+            with self.assertRaises(Problem) as caught:
+                tape_transport.preflight(
+                    None, ["staged"], [None] * (transport_reader.MAX_FILES + 1)
+                )
+            self.assertEqual(caught.exception.code, "TAPE_MEDIA")
+
     def portable_roundtrip(self, parity_percent=0):
         expected = {
             "Small App 日本語/data.txt": b"portable anchored package " * 1000,

@@ -318,7 +318,7 @@ async function check(name, fn) {
     await check('Build description preserves every selected package and does not freeze a selection or run preflight', async () => {
         const h = harness(); h.api.S.plan = 'plan-one'; h.respond(() => explanation('build')); h.api.buildDialog();
         input(h, 'Staging output directory').value = '/stage/new'; input(h, 'Build scope').value = 'packages';
-        const ids = Array.from({length: 1001}, (_, i) => 'P' + String(i + 1).padStart(6, '0')); input(h, 'Build package IDs').value = ids.join(',');
+        const ids = Array.from({length: 10001}, (_, i) => 'P' + String(i + 1).padStart(6, '0')); input(h, 'Build package IDs').value = ids.join(',');
         await h.node('dialog-operation-details').onclick(); const body = JSON.parse(h.requests[0].options.body);
         assert.deepEqual(body.arguments.packages, ids); assert.equal(body.arguments.parity_percent, 0); assert.equal(body.arguments.accept_exclusions, false); assert.equal(body.arguments.preservation, 'logical-files-v1');
         assert.equal(h.requests.length, 1); assert.equal(posted(h, 'package_selection').length, 0); assert.equal(posted(h, 'preflight_build').length, 0);

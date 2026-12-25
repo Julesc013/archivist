@@ -449,15 +449,17 @@ def preflight(store, bundles, media, progress=None):
     progress = progress or Progress()
     require(
         isinstance(bundles, list)
-        and 1 <= len(bundles) <= 1000
+        and bundles
+        and all(isinstance(path, (str, Path)) for path in bundles)
         and len(set(bundles)) == len(bundles),
         "TAPE_INPUT",
         "Choose distinct staged archive-set paths",
     )
     require(
-        isinstance(media, list) and 1 <= len(media) <= 1000,
+        isinstance(media, list) and 1 <= len(media) <= transport_reader.MAX_FILES,
         "TAPE_MEDIA",
-        "Choose explicit transport image destinations",
+        "Choose explicit transport image destinations within the reader sequence range",
+        maximum=transport_reader.MAX_FILES,
     )
     groups = []
     roots = []
@@ -479,6 +481,7 @@ def preflight(store, bundles, media, progress=None):
     set_id = digest([item["group_id"] for item in groups])[:32]
     volumes = []
     for number, item in enumerate(media, 1):
+        progress.check()
         require(
             isinstance(item, dict)
             and set(item) <= {"id", "path", "capacity", "reserve", "volume_id"},
@@ -564,6 +567,7 @@ def preflight(store, bundles, media, progress=None):
     )
     filesystem_budgets, filesystem_available = {}, {}
     for volume in volumes:
+        progress.check()
         volume["required_bytes"] = (
             _volume_length(volume, volume["groups"], set_id, volume["sequence"])
             if volume["groups"]

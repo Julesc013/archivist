@@ -19,6 +19,17 @@ from archivist.util import Problem, hash_file
 
 
 class CollectionRestoreTests(Fixture):
+    def test_review_accounts_for_more_than_a_thousand_offline_roots(self):
+        self.prepare_sets()
+        absent = [str(self.base / f"absent-{i}") for i in range(1001)]
+        review = self.app.call(
+            "preflight_collection_restore",
+            {"bundles": absent + [str(self.sets[0])], "output": str(self.output)},
+        )
+        self.assertEqual(review["offline_roots"], absent)
+        self.assertFalse(review["can_complete"])
+        self.assertFalse(self.output.exists())
+
     def test_zero_space_preflight_refuses_before_session_creation(self):
         self.prepare_sets()
         usage = shutil.disk_usage(self.base)

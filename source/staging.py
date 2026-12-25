@@ -728,7 +728,8 @@ def reservations(store, pool_id=None, *, limit=100, offset=0):
 def release_reservations(store, reservation_ids):
     require(
         isinstance(reservation_ids, list)
-        and 1 <= len(reservation_ids) <= 1000
+        and reservation_ids
+        and all(isinstance(ident, str) for ident in reservation_ids)
         and len(set(reservation_ids)) == len(reservation_ids),
         "STAGING_RESERVATION",
         "Choose distinct reservation IDs",

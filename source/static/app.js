@@ -266,10 +266,9 @@ function contextTask(id, title, fields, submitText, action, argumentsNow, comple
     panel.content.insertBefore(toolbar, status);
     return panel;
 }
-function packageIds(value, limit = 1000) {
+function packageIds(value) {
     const ids = value.trim().split(/[\s,]+/).filter(Boolean);
     if (ids.some(id => !/^P\d{6,}$/.test(id))) throw new Error('Package IDs must look like P000001, separated by commas or spaces.');
-    if (ids.length > limit) throw new Error('Choose at most ' + limit.toLocaleString() + ' package IDs in one request.');
     return Array.from(new Set(ids));
 }
 function optionalBytes(value, label) {
@@ -3281,7 +3280,6 @@ $('fit-media').onclick = safe(async () => {
     if (r.metadata_dependencies_complete === false) out.append(el('p', 'Some media still need directory metadata copies for complete metadata-preserving recovery. Review the missing package IDs above.', 'error'));
     out.append(el('p', `Size basis: ${(r.measurement && r.measurement.basis) || 'estimated'}. ${r.basis}`, 'muted'));
 });
-const BUILD_SELECTION_LIMIT = 10000;
 async function frozenPackageSelection(planId, criteria, isCurrent) {
     if (!isCurrent()) throw new Error('The package selection review changed. Reopen it before freezing scope.');
     const receipt = await work('package_selection', { plan_id: planId, criteria });
@@ -3388,7 +3386,7 @@ function buildDialog(options = {}) {
         if (!output.input.value.trim()) throw new Error('Enter the staging output directory.');
         const args = buildArguments(percent);
         if (scope.input.value === 'packages') {
-            args.packages = packageIds(ids.input.value, BUILD_SELECTION_LIMIT);
+            args.packages = packageIds(ids.input.value);
             if (!args.packages.length) throw new Error('Enter at least one package ID, or explicitly choose all sources.');
         } else if (scope.input.value === 'sources') {
             await loadSources();
@@ -3407,7 +3405,7 @@ function buildDialog(options = {}) {
     opened = activeFormContext; showScope();
     setDialogOperation('build', () => {
         const args = buildArguments(Number(parity.input.value));
-        if (scope.input.value === 'packages') args.packages = packageIds(ids.input.value, BUILD_SELECTION_LIMIT);
+        if (scope.input.value === 'packages') args.packages = packageIds(ids.input.value);
         return args;
     }, { current, draft: () => scope.input.value === 'sources' ? { selection_scope: 'sources', source_snapshot_ids: (sourceChecks || []).filter(item => item[1].input.checked).map(item => item[0]) } : scope.input.value === 'packages' && !ids.input.value.trim() ? { selection_scope: 'unresolved_packages' } : {} });
 }
@@ -3862,7 +3860,7 @@ function stagingBuildDialog(pool) {
     sourcePanel.append(el('summary', 'Choose source observations for this pool build'), el('p', 'Load this plan’s recorded sources and check the observations to build now. Recorded paths do not prove availability. Clear package IDs when choosing sources.', 'muted'), load, sourceChoices);
     const args = async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the pool build.');
-        const amount = Number(parity.input.value), ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT), snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]), chosenKey = choiceKey();
+        const amount = Number(parity.input.value), ids = packageIds(selected.input.value), snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]), chosenKey = choiceKey();
         if (!Number.isInteger(amount) || amount < 0 || amount > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
         if (ids.length && snapshots.length) throw new Error('Choose package IDs or source observations, not both.');
         if (snapshots.length && sourcePlan !== plan.input.value) throw new Error('Reload source observations for the selected plan.');
@@ -3882,7 +3880,7 @@ function stagingBuildDialog(pool) {
         view('archive'); const out = clear($('staging-result')); out.append(el('h3', 'Staging build: ' + result.state), el('p', (result.sets || []).length + ' archive sets retained. Create and verify separate destination copies next.'), exactRecord(result));
     })); opened = activeFormContext;
     setDialogOperation('staging_build', () => {
-        const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: Number(parity.input.value), accept_exclusions: accept.input.checked }, ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT);
+        const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: Number(parity.input.value), accept_exclusions: accept.input.checked }, ids = packageIds(selected.input.value);
         if (ids.length) value.packages = ids; return value;
     }, { draft: () => { const snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]); return snapshots.length ? { selection_scope: 'sources', source_snapshot_ids: snapshots } : {}; } });
 }
@@ -3914,10 +3912,10 @@ function registerArtifactsDialog(bundle = '') {
     taskPage('Register existing archive set', [root.label, selected.label, el('p', 'Fully reads and decodes the selected contents before recording their staging locations. The matching immutable plan must already exist in this workspace. Registration does not copy, modify, or adopt payloads by filename alone.', 'muted')], 'Verify and register', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive registration.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
-        const args = { bundle: root.input.value.trim() }, ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
+        const args = { bundle: root.input.value.trim() }, ids = packageIds(selected.input.value); if (ids.length) args.packages = ids;
         closeDialog(); await work('register_artifacts', args, result => { const out = clear($('artifact-registration-result')); out.append(el('h3', 'Archive locations recorded after verification'), el('p', (result.registered_packages || []).length + ' packages read back and registered.'), el('p', result.root, 'path'), exactRecord(result)); });
     });
-    setDialogOperation('register_artifacts', () => { const args = { bundle: root.input.value.trim() }, ids = packageIds(selected.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids; return args; });
+    setDialogOperation('register_artifacts', () => { const args = { bundle: root.input.value.trim() }, ids = packageIds(selected.input.value); if (ids.length) args.packages = ids; return args; });
 }
 $('new-staging-pool').onclick = safe(() => stagingPoolDialog());
 $('refresh-staging-pools').onclick = safe(() => loadStagingPools(0));
@@ -4039,7 +4037,7 @@ async function batchDialog(seed = {}) {
         const value = source.input.value.trim(), target = destination.input.value || otherDestination.input.value.trim();
         if (!value || !target) throw new Error('Enter the source and choose a registered destination before adding a target.');
         const item = { destination: target }; item[sourceKind.input.value] = value;
-        if (scope.input.value === 'ids') { item.packages = packageIds(packages.input.value, 10000); if (!item.packages.length) throw new Error('Enter at least one package ID, or choose all packages explicitly.'); }
+        if (scope.input.value === 'ids') { item.packages = packageIds(packages.input.value); if (!item.packages.length) throw new Error('Enter at least one package ID, or choose all packages explicitly.'); }
         if (scope.input.value === 'receipt') {
             if (sourceKind.input.value === 'catalogue_id') throw new Error('Frozen workspace-selection receipts require an attached archive-set path. For a recorded catalogue, choose all packages or explicit package IDs. Your selection has not been changed.');
             if (selection.input.value.length > 65536) throw new Error('The frozen selection receipt exceeds its 64 KiB bound.');
@@ -4319,7 +4317,7 @@ function copyDialog(bundle, selection = null) {
         || binding.plan_id !== selection.plan_id || binding.plan_fingerprint !== receipt.plan_fingerprint
         || binding.selection_digest !== receipt.selection_digest || binding.measurement_basis !== 'measured'
         || binding.medium_label !== selection.medium || binding.payload_verified !== false || binding.execution_approved !== false
-        : !selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.length > BUILD_SELECTION_LIMIT || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
+        : !selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
     if (!S.destinations.length) { destDialog(() => copyDialog(bundle, selection)); return; }
     const count = selection ? receipt ? receipt.package_count : selection.packages.length : null;
     const workspace = workspaceVersion, dest = select('Destination', S.destinations.map(d => [d.id, `${d.label} · ${d.kind} · ${d.path}${d.enabled ? '' : ' (unbound)'}`]), S.destinations[0].id),
@@ -4341,14 +4339,14 @@ function copyDialog(bundle, selection = null) {
         if (!source.input.value.trim()) throw new Error('Enter the archive-set directory.');
         const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
         if (receipt) args.selection = receipt;
-        else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids; }
+        else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value); if (ids.length) args.packages = ids; }
         if (selection) args.expected_plan_id = selection.plan_id;
         return reviewAndRun('copy', args, async () => { view('archive'); await archiveView(); });
     });
     setDialogOperation('copy', () => {
         const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
         if (receipt) args.selection = receipt;
-        else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids; }
+        else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value); if (ids.length) args.packages = ids; }
         if (selection) args.expected_plan_id = selection.plan_id;
         return args;
     }, { current: () => workspace === workspaceVersion && (!selection || S.plan === selection.plan_id) });
@@ -4475,7 +4473,6 @@ function collectionMode() {
 }
 function collectionRestoreArgs() {
     const roots = Array.from(new Set($('collection-roots').value.split(/\r?\n/).map(value => value.trim()).filter(Boolean)));
-    if (roots.length > 1000) throw new Error('Choose at most 1000 archive-set directories.');
     const args = { bundles: roots };
     if ($('collection-mode').value === 'continue') {
         const session = $('collection-session').value.trim(); if (!session) throw new Error('Enter the owned restore session directory from the earlier attempt.');
@@ -4484,7 +4481,7 @@ function collectionRestoreArgs() {
         if (!roots.length) throw new Error('Enter at least one currently available archive set.');
         const output = $('collection-output').value.trim(); if (!output) throw new Error('Enter a new collection restore directory.');
         Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('collection-native-metadata') });
-        const ids = packageIds($('collection-packages').value, BUILD_SELECTION_LIMIT); if (ids.length) args.packages = ids;
+        const ids = packageIds($('collection-packages').value); if (ids.length) args.packages = ids;
     }
     return args;
 }

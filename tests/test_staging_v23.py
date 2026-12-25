@@ -37,6 +37,22 @@ class StagingPoolTests(Fixture):
             result = review.plan_review(store, plan["id"], media=media)
         self.assertEqual(len(result["media"]), 300)
 
+    def test_release_checks_all_claims_before_changing_any(self):
+        ids = [str(i) for i in range(1001)]
+        store = mock.Mock()
+        store.one.side_effect = lambda sql, args: {
+            "state": "BUILDING" if args[0] == ids[-1] else "FAILED"
+        }
+        with self.assertRaises(Problem):
+            staging.release_reservations(store, ids)
+        store.db.execute.assert_not_called()
+        store.one.side_effect = None
+        store.one.return_value = {"state": "FAILED"}
+        result = staging.release_reservations(store, ids)
+        self.assertEqual(result["released"], ids)
+        self.assertFalse(result["files_deleted"])
+        self.assertEqual(store.db.execute.call_count, len(ids))
+
     def completed_single_disk_pool(self):
         plan, pool, disks = self.plan_and_pool()
         approved_call(self.app, "destination", {"path": disks[0]["path"], "label": "Single stage"})

@@ -364,9 +364,9 @@ def _inspect(
     bundles, output, session, packages, permissions, discard_xattrs, progress, native_metadata=None
 ):
     require(
-        isinstance(bundles, (list, tuple)) and len(bundles) <= 1000,
+        isinstance(bundles, (list, tuple)),
         "COLLECTION_ROOTS",
-        "Provide up to 1000 explicit archive-set roots",
+        "Provide a list of explicit archive-set roots",
     )
     require(
         packages is None
@@ -411,6 +411,7 @@ def _inspect(
     callback = progress.recovery_callback()
     seen_roots = set()
     for supplied in bundles:
+        progress.check()
         root = no_links(Path(supplied), missing_ok=True)
         if str(root) in seen_roots:
             continue
