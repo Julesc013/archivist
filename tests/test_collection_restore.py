@@ -89,6 +89,32 @@ class CollectionRestoreTests(Fixture):
         self.assertEqual(error.exception.code, "RESTORE_MEMBER_CHANGED")
         self.assertEqual(file.read_bytes(), b"corrupted!")
 
+    def test_collection_estimates_follow_volume_and_database_geometry(self):
+        self.prepare_sets()
+        args = {"bundles": [str(path) for path in self.sets], "output": str(self.output)}
+        costs = []
+        for unit in (512, 65536):
+            with mock.patch.object(recovery, "allocation_unit", return_value=(unit, "fixture")):
+                review = self.app.call("preflight_collection_restore", args)
+            cost = review["capacity"]
+            costs.append(cost)
+            self.assertEqual(cost["allocation_unit_bytes"], unit)
+            self.assertGreater(cost["session_page_bytes"], 0)
+            self.assertEqual(cost["expanded_allocation_bytes"], 2 * unit)
+            for field in (
+                "required_now_bytes",
+                "manifest_cache_bytes",
+                "directory_allowance_bytes",
+                "session_state_allowance_bytes",
+                "reserve_bytes",
+            ):
+                self.assertGreater(cost[field], 0)
+                self.assertEqual(cost[field] % unit, 0)
+            self.assertFalse(self.output.exists())
+            self.assertFalse(Path(review["session"]).exists())
+        self.assertLess(costs[0]["required_now_bytes"], costs[1]["required_now_bytes"])
+        self.assertLess(costs[1]["required_now_bytes"], 16 * 1024**2)
+
     def test_capacity_uses_expanded_bytes_and_refuses_one_byte_below_review_requirement(self):
         content = b"z" * (4 * 1024 * 1024)
         self.file("compressed.bin", content)

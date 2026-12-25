@@ -675,23 +675,37 @@ def _retained_partials(state, progress):
     return {"files": count, "logical_bytes": total, "complete": complete}
 
 
+def _session_layout(state):
+    """Get actual SQLite page geometry without creating a destination file."""
+    if state["marker"] is None:
+        with contextlib.closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(SESSION_SCHEMA)
+            page = db.execute("PRAGMA page_size").fetchone()[0]
+            return page, page * db.execute("PRAGMA page_count").fetchone()[0]
+    # Existing database pages already reduce free space on this volume.
+    with _session_db(state["session"], read_only=True) as db:
+        return db.execute("PRAGMA page_size").fetchone()[0], 0
+
+
 def _capacity_review(state, paths, progress):
     """Budget present work; only fresh byte checks earn payload reuse credit."""
     data = state["output"] if state["output"].exists() else state["session"] / "data"
     if state["marker"] is not None:
         _check_destination(state, data)
-    try:
-        block_size = max(512, os.statvfs(state["output"].parent).f_frsize)
-        allocation_basis = "Observed filesystem allocation unit"
-    except (AttributeError, OSError):
-        block_size = 4096
-        allocation_basis = "4096-byte allowance; native allocation unit unavailable"
+    block_size, allocation_basis = recovery.allocation_unit(state["output"].parent)
+    page_size, state_bytes = _session_layout(state)
     total = reused = remaining = available_remaining = allocation = uncertain_reuse = 0
     native_total = native_reused = native_remaining = native_allocation = 0
-    cache_bytes = state_bytes = 0
+    cache_bytes = name_bytes = 0
     for row in state["rows"].values():
         progress.check()
-        state_bytes += len(canonical(row["receipt"])) + len(canonical(row["reference"])) + 4096
+        # Include one SQLite page per package for the result and row overhead.
+        state_bytes += (
+            len(canonical(row["receipt"]))
+            + len(canonical(row["reference"]))
+            + len(os.fsencode(row["root"]))
+            + page_size
+        )
         cached = state["session"] / "manifests" / (row["id"] + ".jsonl.gz")
         if state["marker"] is not None and cached.exists():
             require(
@@ -700,7 +714,7 @@ def _capacity_review(state, paths, progress):
                 "Existing cached manifest has different contents",
             )
         else:
-            cache_bytes += row["receipt"]["manifest_bytes"]
+            cache_bytes += recovery.allocated_bytes(row["receipt"]["manifest_bytes"], block_size)
         for member in recovery.manifest_rows(row["manifest"]):
             progress.check()
             target = data.joinpath(*recovery.parts(member["name"]))
@@ -772,7 +786,8 @@ def _capacity_review(state, paths, progress):
                 remaining += size
                 if row["available"]:
                     available_remaining += size
-                    allocation += ((size + block_size - 1) // block_size) * block_size
+                    allocation += recovery.allocated_bytes(size, block_size)
+                    name_bytes += len(member["name"].rsplit("/", 1)[-1].encode("utf-8"))
     missing_directories = 4 if state["marker"] is None else 0
     for (path,) in paths.execute("SELECT path FROM paths WHERE kind='directory'"):
         progress.check()
@@ -782,12 +797,18 @@ def _capacity_review(state, paths, progress):
             present = False
         if not present:
             missing_directories += 1
+            name_bytes += len(path.rsplit("/", 1)[-1].encode("utf-8"))
     state_bytes += sum(len(canonical(item["index"])) for item in state["available"])
-    # Session metadata may be written both to its database and rollback/WAL
-    # journal; directory allocation and a working reserve are explicit estimates.
-    state_allowance = state_bytes * 2
-    directory_allowance = missing_directories * block_size
-    reserve = 16 * 1024 * 1024
+    # Round the session and its rollback journal separately. Allow for
+    # journal framing, marker and publication, including long selections.
+    database = recovery.allocated_bytes(state_bytes, page_size)
+    state_allowance = 2 * recovery.allocated_bytes(database, block_size)
+    directory_allowance = missing_directories * block_size + recovery.allocated_bytes(
+        name_bytes, block_size
+    )
+    reserve = recovery.allocated_bytes(page_size, block_size) + block_size
+    if state["marker"] is None:
+        reserve += recovery.allocated_bytes(len(canonical(state["intent"])) + page_size, block_size)
     required = (
         allocation
         + native_allocation
@@ -814,6 +835,7 @@ def _capacity_review(state, paths, progress):
         "allocation_unit_bytes": block_size,
         "allocation_basis": allocation_basis,
         "manifest_cache_bytes": cache_bytes,
+        "session_page_bytes": page_size,
         "session_state_allowance_bytes": state_allowance,
         "directory_allowance_bytes": directory_allowance,
         "reserve_bytes": reserve,
