@@ -10,11 +10,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import sqlite3
 
 from . import issue_schema, node_schema, owner_schema, quantities
 from .job_schema import JOB_SCHEMA
+from .workspace_budget import bookkeeping, copy_pages, pending_write
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
 SCHEMA_VERSION = 11
@@ -302,23 +302,17 @@ def backup_v1(db, root, version=1):
             return backup
     else:
         required = database_bytes(db)
-        require(
-            shutil.disk_usage(root).free >= required * 2 + 32 * 1024 * 1024,
-            "MIGRATION_SPACE",
-            "Insufficient space for a verified schema backup and transactional upgrade",
-            required_bytes=required * 2 + 32 * 1024 * 1024,
-        )
-        partial = folder / ("." + stem + "-" + uid("backup") + ".partial")
-        # A crash leaves an explicitly named partial. It is never adopted or
-        # deleted automatically; a new attempt preserves the original workspace.
-        with partial.open("xb"):
-            pass
-        target = sqlite3.connect(partial)
-        try:
-            db.backup(target, pages=256)
-            target.execute("PRAGMA journal_mode=DELETE")
-        finally:
-            target.close()
+        # Schema ten needs a checked backup and a version change. Older
+        # migrations also rebuild tables, so allow another image for them.
+        reserve = bookkeeping(required) + (required if version < 10 else 0)
+        with pending_write(root, reserve=reserve, code="MIGRATION_SPACE") as check:
+            check(required)
+            partial = folder / ("." + stem + "-" + uid("backup") + ".partial")
+            # A crash leaves an explicitly named partial. Never adopt or
+            # delete a file from a previous attempt.
+            with partial.open("xb"):
+                pass
+            copy_pages(db, partial, check)
         # Windows CRT commit requires a writable descriptor. Opening our owned
         # backup read/write does not alter its bytes and keeps the fsync barrier
         # effective on every supported platform.

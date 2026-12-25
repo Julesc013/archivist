@@ -46,7 +46,7 @@ class ProjectFormats(Fixture):
         ) as free, mock.patch.object(
             workspace_budget.storage_capabilities, "inspect_path", return_value={}
         ), workspace_budget.pending_write(
-            self.base, reserve=evidence._workspace_reserve(length)
+            self.base, reserve=workspace_budget.bookkeeping(length)
         ) as check:
             with self.assertRaises(Problem):
                 check(length)

@@ -5,7 +5,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-from archivist import quantities, schema
+from archivist import quantities, schema, workspace_budget
 from archivist.store import Store
 from archivist.util import MAX_AGGREGATE, Problem
 from test_core import Fixture
@@ -46,6 +46,27 @@ class ProjectUpgrade(Fixture):
             self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 11)
         with closing(sqlite3.connect(old)) as database:
             self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 10)
+
+    def test_schema_ten_charges_one_image_and_bookkeeping_alongside_other_writers(self):
+        with Store(self.workspace) as store:
+            store.db.execute("PRAGMA user_version=10")
+            store.commit()
+            length = schema.database_bytes(store.db)
+        needed = length + workspace_budget.bookkeeping(length)
+        folder = self.workspace / "migrations"
+        with patch.object(
+            workspace_budget, "available", return_value=needed
+        ), workspace_budget.pending_write(self.workspace) as other:
+            other(1)
+            with self.assertRaises(Problem) as failure:
+                Store(self.workspace, migrate=True)
+            self.assertEqual(failure.exception.code, "MIGRATION_SPACE")
+            self.assertEqual(list(folder.iterdir()), [])
+            other(0)
+            with Store(self.workspace, migrate=True) as upgraded:
+                self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 11)
+        self.assertTrue((folder / "workspace-v10.sqlite").is_file())
+        self.assertFalse(workspace_budget.disk_claims._totals)
 
     def test_older_layout_refuses_wide_values_and_new_layout_refuses_rounding(self):
         self.file("file")

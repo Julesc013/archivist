@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+import math
+import sqlite3
 import shutil
 import stat
 import time
 
 from . import storage_capabilities
-from .resources import Capacity
+from .compat import configure_sqlite
+from .resources import Capacity, SQLITE_PAGE_SIZE
 from .util import Problem
 
 CATALOGUE_FILES = (
@@ -59,6 +62,36 @@ def pending_write(root, *, role="workspace", reserve=0, code="IMPORT_SPACE"):
                 )
 
         yield update
+
+
+def bookkeeping(length):
+    """Growing headroom for journal pages and receipts, never a preallocation."""
+    return math.isqrt(length * SQLITE_PAGE_SIZE) + SQLITE_PAGE_SIZE
+
+
+def copy_pages(db, dbpath, check, progress=None):
+    """Populate an owned, empty SQLite image and update its outstanding demand."""
+    page = db.execute("PRAGMA page_size").fetchone()[0]
+
+    def copied(status, left, total):
+        if progress is not None:
+            progress.update(total - left, "SQLite snapshot")
+        # The source can grow or restart during backup. SQLite can also
+        # buffer dirty pages, so account for the actual file extent.
+        check(max(0, total * page - dbpath.stat().st_size))
+
+    target = sqlite3.connect(dbpath)
+    try:
+        configure_sqlite(target)
+        # No existing pages to preserve in this private, unpublished copy.
+        # A disk journal can outlive a failed backup on a full volume.
+        target.execute("PRAGMA journal_mode=MEMORY")
+        db.backup(target, pages=256, progress=copied)
+        target.execute("PRAGMA journal_mode=DELETE")
+        target.close()
+    finally:
+        with suppress(sqlite3.Error):
+            target.close()
 
 
 class WorkspaceBudget:
