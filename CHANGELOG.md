@@ -13,7 +13,14 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 - [Automatic resource use](docs/guides/resources.md) sizes queues, caches,
   scans, measurements and AP2 saves. Reopened projects can grow beyond the
   old image limit. Long amendment chains replay one result at a time.
-- Share pending RAM and space among concurrent AP2 transfers in a process.
+- Estimate [restore space](docs/guides/resources.md#restore-space) from the
+  selected files and target volume. Include native metadata, directory
+  entries and collection session costs. Recheck after the storage probe.
+- Check large recovery kits without rebuilding the filename set for each
+  checksum. Decode the same bytes that passed verification. Stream control
+  copies and checksum lists during publication.
+- Share pending AP2 RAM and storage claims among transfers within a process
+  and, where supported, between Linux processes for the same user.
   Reclaim owned drafts after handled errors. Retain verified backups, old
   attempts and unrelated files. Schema 10 upgrades avoid a table rebuild.
 - Keep directory totals, duplicate savings, destination capacities and

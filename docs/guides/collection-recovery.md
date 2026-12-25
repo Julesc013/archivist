@@ -26,12 +26,13 @@ An archive requiring user attributes needs a capable destination, or the explici
 
 The review separates `coverage_complete` from `capacity_ready`. Its `capacity`
 record budgets available expanded file bytes, filesystem allocation rounding,
-missing directories, cached manifests, session database/journal allowance and a
-16 MiB working reserve. The stated allowances are estimates, not a guarantee
-against every filesystem's metadata allocation or a later loss of free space.
-Only freshly read and checksum-matched existing files receive reuse credit;
-restrictive unreadable files receive no speculative credit during read-only
-review. Unknown manifests on missing media remain unknown, and do not produce
+missing directories, entry names, native streams and cached manifests.
+The session estimate uses the SQLite page size, schema, package records and
+catalogues. It allows a second copy for rollback and space for the session
+marker, journal framing and publication. The [allocation basis](resources.md#restore-space)
+is visible at review. Quotas, actual metadata overhead and later writes can
+still exhaust a volume. Only freshly read and checksum-matched existing files
+earn reuse credit. Unreadable files receive no credit during read-only review. Unknown manifests on missing media remain unknown, and do not produce
 a claim that the complete future collection fits.
 
 Insufficient current space refuses before session creation. Execution repeats

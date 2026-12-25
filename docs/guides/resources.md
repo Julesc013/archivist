@@ -67,10 +67,46 @@ directory. Staging reviews count pending AP2 writes as well as outstanding
 staging reservations. When pool identity is unresolved, ordinary transfers
 share a conservative fallback account.
 
-These checks coordinate participating operations within one process.
-Other processes, changed quotas, buffered writes and external applications
-can still exhaust the machine. Keep the last good save until readback
-succeeds. The job releases temporary claims when it exits.
+### Concurrent jobs
+
+`doctor` reports the coordination scope and last error under
+`resources.claim_coordination`. Every process accounts for its own AP2
+transfers. On Linux, processes under the same effective user can also share
+pending counts when they see the same POSIX shared memory and allocation
+pool. The shared object holds a version header, a digest of each pool key
+and a byte count. It contains no project paths or archive contents.
+
+A process owns a slot by holding a kernel lock. Process exit releases
+the lock even after a hard stop. The next job ignores abandoned counts.
+Active jobs reuse slots and the last normal release removes the object.
+If every participant dies abruptly, the small object may remain until a
+later job releases it or the shared memory namespace disappears.
+
+A busy coordinator can refuse a new claim after a quarter second. A host
+without usable shared memory or the optional Python interface falls back to
+process-local accounting. Counts from other users, isolated containers,
+unrelated software and unobserved writes may still compete for space.
+Keep the last good save until readback succeeds.
+
+### Restore space
+
+The desktop and `preflight_restore` show logical contents separately from
+the destination estimate in `capacity.required_now_bytes`. Each nonempty
+file rounds up individually to the reported filesystem fragment size.
+When unavailable, the estimate uses 4,096 bytes and reports that choice.
+The review also includes one unit per directory (including the new root),
+the rounded total length of the entry names in UTF-8, a publication unit
+and applicable native streams or portable metadata. The standalone reader
+checks space again after probing the destination.
+
+[Collection restore](collection-recovery.md) also charges for cached
+manifests, session state and its rollback journal. It counts a file as
+reusable only after verification. Both reviews estimate destination costs.
+Actual directory layout, attributes, quotas, delayed allocation and changes
+in free space can affect the result. Keep room for the path database in
+approved scratch, including when scratch shares the destination volume.
+
+### Cleanup
 
 Private sessions drop derived paths and request SQLite cache release on
 return to idle. Closing or discarding the session closes its database.
