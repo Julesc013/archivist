@@ -46,6 +46,23 @@ class ReplayStorage(unittest.TestCase):
         for key in (end - 1, end - 5, end + 1):
             self.assertIsNone(cache.get(key))
 
+    def test_exact_path_bytes_share_the_frame_and_escaped_names_stay_lossless(self):
+        from archivist.util import canonical
+
+        for path in ("photos/2025/pic.jpg", 'quote"/file', "b\\a", "a\nb", "字/🍂", "e\u0301"):
+            frame = canonical([path, "d" * 64])
+            exact = frame.startswith(path.encode(), 2)
+            sizes = []
+            for body in (frame, b"!" + frame[1:]):
+                with self.subTest(path=path, frame=body):
+                    cache = self.frames((7,))
+                    entry = (path, body, 42, 1024, 0, "text/small")
+                    cache.remember(7, entry)
+                    cache.seal(1)
+                    self.assertEqual(cache.get(7), entry)
+                    sizes.append(cache.remaining)
+            self.assertEqual(sizes[0] - sizes[1], len(path.encode()) if exact else 0)
+
     def test_size_limit_counts_slots_and_records_and_abandons_partial_work(self):
         ids = (3, 7)
         entry = ("file", b"payload", 0, 0, None, "text/small")

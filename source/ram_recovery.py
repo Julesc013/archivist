@@ -36,9 +36,9 @@ _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
 # Slots and records share one allowance. Never allocate by a raw database ID.
 FRAME_LIMIT = 32 * 1024**2
 FRAME_ENTRIES = 262_144
-# Private size, TAR cost, mtime, missing-time flag, path and category widths.
-# The rest of each buffer contains the path, category and original digest input.
-_FACT = struct.Struct("<qqq?II")
+# Private size, TAR cost, mtime, missing time, shared path, path and category widths.
+# A record ends in [optional path][category][unchanged digest input].
+_FACT = struct.Struct("<qqq??II")
 
 
 class _ReplayFiles:
@@ -81,8 +81,11 @@ class _ReplayFiles:
         try:
             name = path.encode("utf-8")
             key = band.encode("ascii")
-            fields = _FACT.pack(size, cost, mtime or 0, mtime is None, len(name), len(key))
-            record = fields + name + key + frame
+            # The canonical frame often already holds the exact UTF-8 path.
+            # Compare bytes once. Escaping or a different layout takes the literal path.
+            shared = frame.startswith(b'["') and frame.startswith(name, 2)
+            fields = _FACT.pack(size, cost, mtime or 0, mtime is None, shared, len(name), len(key))
+            record = fields + (b"" if shared else name) + key + frame
             self.remaining -= sys.getsizeof(record)
         except (MemoryError, struct.error):
             self.files = None
@@ -105,11 +108,12 @@ class _ReplayFiles:
         record = self.files[i]
         if record is None:
             return None
-        size, cost, mtime, missing, length, width = _FACT.unpack_from(record)
-        stop = _FACT.size + length
-        path = record[_FACT.size : stop].decode("utf-8")
+        size, cost, mtime, missing, shared, length, width = _FACT.unpack_from(record)
+        stop = _FACT.size if shared else _FACT.size + length
         band = record[stop : stop + width].decode("ascii")
-        return path, record[stop + width :], size, cost, None if missing else mtime, band
+        frame = record[stop + width :]
+        name = frame[2 : 2 + length] if shared else record[_FACT.size : stop]
+        return name.decode("utf-8"), frame, size, cost, None if missing else mtime, band
 
 
 @contextmanager
