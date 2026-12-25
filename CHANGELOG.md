@@ -6,6 +6,15 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
+- [Automatic resource use](docs/guides/resources.md) sizes queues, caches,
+  scans, measurements and AP2 saves. Reopened projects can grow beyond the
+  old image limit. Long amendment chains replay one result at a time.
+- New plans use inventory costs. Replace the old plan --media shortcut with
+  optional minimum, target and maximum sizes. Existing plans retain their
+  decisions. Allocation still accepts media descriptions.
+- Restore totals can span multiple large objects. The current recovery
+  helper can represent large partial plans. Older helpers remain sealed.
+
 Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable data for development builds.
 
 ### 3.0 development

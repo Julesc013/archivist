@@ -17,6 +17,7 @@ in the [validation index](validation/README.md), not in a feature description.
 | Prepare storage, approve writes and work through the four stages | [Operator workflow](guides/operator.md) |
 | Inspect effective arguments, effects, commands and job evidence | [Operation details](guides/operation-details.md) |
 | Choose Python, SQLite, browser, OS and media | [Compatibility](guides/compatibility.md), [filesystem support](guides/filesystem-support.md) |
+| Size jobs, limit memory and understand cleanup | [Automatic resource use](guides/resources.md) |
 | Configure acquisition and defaults | [Settings](guides/settings.md), [Everything on Windows](guides/everything-windows.md) |
 | Review grouping, capacity, compression estimates and duplicate evidence | [Review and calibration](guides/review-and-calibration.md) |
 | Control long work and reconnect safely | [Durable jobs](guides/durable-jobs.md), [Jobs page](guides/jobs.md), [GUI recovery](guides/gui-recovery.md) |

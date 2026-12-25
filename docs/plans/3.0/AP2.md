@@ -15,7 +15,7 @@
 
 An older alpha may refuse a new file even though both use schema 10. Keep the previous copy and use a reader that recognises `AP2/10`. Renaming a file cannot change its descriptor.
 
-A project is a ZIP with exactly two members. The writer streams a consistent `workspace.sqlite` snapshot, then `FORMAT.json` with the format, integer schema, length and SHA-256 of that image. The existing uncompressed limit is 16 GiB. Reject unknown combinations, wrong lengths, duplicated members and disagreement with the database. Check the complete compressed result before publishing a new name. The digest detects accidental damage. It does not identify a trusted author.
+A project is a ZIP with exactly two members. The writer streams a consistent `workspace.sqlite` snapshot, then `FORMAT.json` with the format, integer schema, length and SHA-256 of that image. Check the declared image size against the SQLite page layout, reader capabilities and available space. Reject unknown combinations, wrong lengths, duplicated members and disagreement with the database. Check the complete compressed result before publishing a new name. The digest detects accidental damage. It does not identify a trusted author.
 
 The project contains the records of the selected database. A retained RAM scan carries its proposals and recorded measurements. A disk workspace can include multiple scans, plans and historical operations. Original file contents, staged archives and authorisation to write to previous locations stay outside the transfer. The disk control log for replay is local. Save a fresh project after edits before travelling. Never promise an unsaved session can survive process loss.
 
@@ -72,17 +72,17 @@ with those earlier bytes.
 Let `D` be page count times page size, `Z` the final compressed project and
 `M` the configured private database limit. Both the RAM and disk writers
 use ZIP Deflate level 3 with ZIP64 available. The reader permits descriptors up to
-64 KiB. The expanded image must fit 16 GiB. `D` includes reusable pages.
+64 KiB. The [SQLite page layout](https://www.sqlite.org/fileformat.html) sets the representable image length. `D` includes reusable pages.
 The disk review reports them separately. Their space is already counted.
 
 | Operation | Automatic policy today | Budget beyond the current project |
 | --- | --- | --- |
 | Disk scan | Local SQLite plus bounded directory frontier and path caches | Include journals, temporary data, caches, logs and growth of the inventory and indexes. |
-| RAM scan | 256 MiB per database by default, configurable from 1 MiB to 8 GiB. No silent inventory spill. | Count each simultaneous database, work queues, sort buffers, interpreter, browser and OS paging separately. |
+| RAM scan | [Live headroom](../../guides/resources.md) sizes each database and queue. No silent inventory spill. | Count each simultaneous database, work queues, sort buffers, interpreter, browser and OS paging separately. |
 | Disk save | Always take a consistent scratch snapshot, even when small. | About `D` on approved scratch plus `Z` on the output volume. The live database may grow between review and backup. |
-| RAM save, automatic | With SQLite serialization and `D` at most 64 MiB, try memory first. Otherwise, or on allocation failure, use approved scratch. | Budget up to roughly `2D` for simultaneous image copies on the memory path. Keep `D` scratch available for fallback and allow `Z` for output. |
+| RAM save, automatic | When serialization is available and two copies fit the working allowance, try RAM first. Otherwise, or on allocation failure, use approved scratch. | Budget up to roughly `2D` for simultaneous image copies on the memory path. Keep `D` scratch available for fallback and allow `Z` for output. |
 | RAM save, Use extra RAM | Require serialization. Stop on allocation failure and keep an existing retained project. | About `2D` additional image memory and `Z` on disk. The option excludes the uncompressed scratch database only. |
-| Import or direct continuation | Require space for `D` plus 32 MiB before expansion or copy. Validate and unbind before publication. | Include growth during upgrade, journals and any previous-schema migration backup. The initial check cannot reserve free space. |
+| Import or direct continuation | Check expanded length and growing headroom before copying. Recheck space during expansion. Validate and unbind before publication. | Include growth during upgrade, journals and any previous-schema migration backup. The initial check cannot reserve free space. |
 | Reopen from local receipts | Verify the complete compressed file and the expanded image. Check against `M` before opening. | Allow for the byte buffer and SQLite copy to coexist, then replay state. On a runtime without deserialization, use disk import. |
 
 The [SQLite page-cache request](https://www.sqlite.org/pragma.html#pragma_cache_size)
@@ -115,13 +115,14 @@ filesystem latency and codec work when measuring elapsed time.
 | Save or open | The current format processes the full image. Expect `Ω(D + Z)` byte work including verification, even for one edit. | Save at an explicit checkpoint. Continue directly on disk when a portable file adds no value. Keep verification independent of the original source. |
 | Build and restore | At least all selected entries, emitted path/header bytes and payload processed. | Stream exact frozen members, hash during staging, verify the new copy and test the independent reader. Never replace an approved subtree with a fresh recursive glob. |
 
-[Replay](../../../source/ram_recovery.py) uses one verified base and up to
-64 subsequent completed changes from local history. With two or more
-non-measurement changes it may build a private cache. The allowance is
-`min(32 MiB, M/8)` for slot list and packed records, including holes and
-directories in the ID span. More than 262,144 slots, incomplete coverage,
-sparse IDs exceeding the budget or failed allocation leave the SQL reader
-in use. The temporary cache ends with that replay.
+[Replay](../../../source/ram_recovery.py) uses one verified base. It stores
+one 64-bit row reference per subsequent change and reads the corresponding
+result again when replaying that link. Every link must agree with the
+checked branch. A replay with at least two non-measurement changes can
+cache facts using at most one eighth of both the project allowance and
+the current working allowance. Sparse IDs, insufficient room or incomplete
+coverage leave the SQL reader in use. The replay releases its cache on
+completion or failure.
 
 Each cached file holds size, TAR cost, mtime and absence flag, a sharing
 flag, two lengths, optional UTF-8 path, category and the original digest

@@ -41,9 +41,9 @@ python archivist.py --workspace /control export-inventory SCAN_ID /reports/tree1
 ```
 
 The first command requires no project. Use `--json` for machine-readable
-totals. Use `--queue-bytes 64MiB` for a wider tree. The default queue budget
-is 16 MiB. It covers queued paths with a separate count limit for identities.
-It is not a process memory limit. Exceeding it stops the survey without
+totals. Use `--queue-bytes 64MiB` for a wider tree. Automatic sizing uses
+current memory headroom. The queue covers encoded paths and imposes a
+separate count allowance for identities. Exceeding it stops the survey without
 spilling a path list to disk. The OS may cache metadata or page memory.
 Summary exports require review and a new file outside the source and control
 workspace. An interrupted output may leave a partial file. A summary has no
@@ -191,19 +191,19 @@ uses that codec's default level. Replanning stores an additional proposal, so
 it can eventually reach the configured limit. A rejected replan leaves the
 prior proposal available. All saved proposals use the same original observation.
 
-The default 256 MiB allowance applies to the main SQLite database and separately
-to each temporary index. The directory queue allows 16 MiB by default.
-Process memory also includes caches, sorting, journals and runtime overhead.
-Request a larger allowance or switch to a disk scan if a limit stops the run.
-No automatic switch to a disk catalogue takes place. Operation details
-can describe the current RAM project. A command copied to another process
-cannot access it. Use the desktop or shell where you started that project. For databases up to 64 MiB, automatic saving tries RAM first when SQLite
-serialization is available. The SQLite and Python copies may coexist. Budget
-about twice the database size in extra memory for those images. Larger
-databases, unsupported runtimes and failed initial allocations use an approved
-temporary disk image instead. The save review for an open RAM project shows
-the choice and the size of the temporary image. Allow separate space for
-the compressed file and operation history.
+Leave **RAM per database · MiB** blank for automatic sizing. The service checks
+memory and process limits before starting. Each private SQLite database has
+its own page allowance. Caches, journals, sorting, queues and interpreter
+memory are additional. Use `--ram-budget` or `--queue-bytes` to override
+the relevant estimate. A RAM scan will stop if it cannot fit. Creating a
+persistent catalogue needs a separate choice.
+
+Keep the desktop or shell that holds the project open. When saving,
+Archivist checks whether SQLite can serialize it and whether two image
+copies should fit in the available memory. Automatic saving can use approved
+temporary disk space if necessary. Allow separate space for compressed
+output and history. See [automatic resource use](resources.md) for the
+calculations, cleanup behaviour and failure cases.
 
 The writer releases the image and verifies the compressed file before
 publication. A failed write or readback stops the operation. Handled failures
@@ -273,10 +273,11 @@ If the record failed, free space and save to a new file to include all
 proposals. A checked copy that was already written can still be imported.
 Earlier confirmed saves stay available.
 
-Up to 64 completed changes follow each save. Measuring counts as one
-change and leaves the proposal count unchanged. Another checked save starts a
-new history. A forced stop before the job records completion can lose that
-change. You can reopen an earlier entry if later history is incomplete.
+Recovery follows the completed local changes since the selected save.
+A measurement adds a history entry without adding a proposal. Recovery
+checks the chain and replays one recorded result at a time. A new checked
+save shortens the next replay. A forced stop before completion can lose
+the last change. An earlier complete entry can still be used.
 Closing a project or choosing **Discard** leaves existing history and
 checked copies on disk. Neither action is a privacy erasure.
 
@@ -407,9 +408,10 @@ The CLI review provides the same `save_space` figures. Include free database
 pages in this estimate and allow separate room for the compressed output.
 The review shows reusable pages separately when present. They can hold future
 workspace changes but still count towards this copy. The
-database may grow before the save starts. The current `AP2/10` reader and
-writer allow at most 16 GiB per expanded image. Readers which only accept
-`AP2Workspace/10` need updating. Earlier files still open in this build.
+database may grow before the save starts. The expanded image must fit
+its SQLite page layout, the receiving runtime and the chosen volume.
+Older builds may refuse images larger than 16 GiB. Use a current reader.
+Earlier compatible saves still open in this build.
 
 **Export selected scan…** produces a compressed report. Use the workspace
 export to resume editing or [export a complete portable plan](portable-handoff.md)
@@ -446,36 +448,28 @@ outer layout. Outer layout permits up to 32 levels. Restored paths stay intact.
 
 ### Size a plan for a cartridge
 
-**Archive sizes → Automatic** starts at 10 GB minimum, 100 GB target,
-200 GB hard maximum and 10% flexibility. One percentage lowers the minimum
-acceptable file data to 9 GB and raises the preferred grouping limit to
-110 GB including overhead. The hard maximum stays at 200 GB. The sizes
-are decimal. These defaults aim to keep individual restores manageable.
+Leave **Minimum goal**, **Target** and **Maximum** blank to use the
+selected scans. Archivist derives a preferred package size from the
+recorded costs and eligible file count. Omitted preferences use 10%
+flexibility by default. Review the resolved numbers before saving. The
+plan keeps its decisions when opened elsewhere.
 
-| Preset | Minimum | Target | Hard maximum |
-| --- | ---: | ---: | ---: |
-| LTO-7 | 5 GB | 50 GB | 100 GB |
-| LTO-7 Type M | 7.5 GB | 75 GB | 150 GB |
-| LTO-8 | 10 GB | 100 GB | 200 GB |
-| LTO-9 or either LTO-10 profile | 15 GB | 150 GB | 200 GB |
-
-A preset takes about one 120th of nominal native capacity as the target,
-capped at 150 GB. Its minimum is one tenth of the target. The maximum is
-twice the target up to 200 GB. You can edit each number. The choice sets
-archive sizes only. It neither selects a drive nor reserves a cartridge.
-Use custom sizes for other media. [Drive scenarios](review-and-calibration.md#estimate-tape-usage-without-granting-extra-capacity)
-never increase the accepted capacity.
+Enter any individual constraint to override the calculation. The upper
+bound on one archive is separate from the usable capacity of a cartridge.
+Allow for metadata, other files, reserves, individual filesystem limits
+and the recovery kit. Review allocation against the actual destinations.
+Drive compression cannot guarantee extra space.
 
 ```sh
-python archivist.py plan SCAN_ID --media lto9
-python archivist.py plan SCAN_ID --media lto8 --flexibility 15 --maximum 125GB
+python archivist.py plan SCAN_ID
+python archivist.py plan SCAN_ID --flexibility 15 --maximum 125GB
 ```
 
-`--flexibility auto` uses 10%. Numeric values from 0 through 100 apply to
-both preferences. `--target-slack` remains available for the upper side only.
-Explicit size flags override a preset. Existing saved decisions keep their
-original limits. Custom CLI sizes without a tolerance or preset retain
-whole-folder grouping up to the maximum.
+Use `--flexibility auto` for 10% or a percentage from 0 through 100 for
+both preferences. Use `--target-slack` for the upper side alone. Supplying
+all three sizes without a tolerance preserves whole-folder grouping up
+to the maximum. The former `plan --media` size shortcut has been removed.
+Media files used for allocation and placement still work.
 
 For an existing scan, this example prefers four levels, permits an intact
 branch up to 110 GB and leaves a hard maximum of 150 GB.

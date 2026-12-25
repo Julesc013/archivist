@@ -63,7 +63,7 @@ of minimum payload multiplied by (100 − flexibility) / 100. An explicit
 merge threshold takes precedence for pooling. Saved upper-only decisions
 retain their original minimum. For new standard sizes use 10% on both sides.
 Zero aims for target. The [guide](../../guides/scan-options.md#size-a-plan-for-a-cartridge)
-lists native-capacity presets and manual overrides.
+explains how archive sizes follow the inventory and how to override them.
 
 At each requested boundary descend into the oversized subtree, even if its
 first four levels have a single 8 TB child. Split direct files locally and

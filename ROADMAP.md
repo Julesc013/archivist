@@ -1,8 +1,12 @@
 # Archivist release roadmap
 
-**23 December 2026 · Next target 3.0.0-beta.1 · No release published by this plan**
+**25 December 2026 · Next target 3.0.0-beta.1 · No release published by this plan**
 
 Use [TODO](TODO.md) for the next tasks and [the 3.0 plan](docs/plans/3.0/README.md) for implementation. The stable download remains [2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). Keep [2.5.0-rc.1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) and its independent reader available. No new 2.x train is scheduled.
+
+Use [one resource policy](docs/guides/resources.md) across workloads.
+Qualify low-memory recovery, large catalogues and mixed media separately.
+A successful arithmetic test cannot qualify the corresponding hardware.
 
 ## One cumulative beta campaign
 

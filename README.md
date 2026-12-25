@@ -127,6 +127,9 @@ plan, local operation files and receiving-host reconciliation, see the
 
 ## Storage safety
 
+See [automatic resource use](docs/guides/resources.md) for working memory,
+package sizing, temporary space and the choices that require review.
+
 - **Writes start denied.** The development desktop may initialize its validated,
   private default control workspace automatically; other locations need approval. Staging,
   registration, copying, restore and other writable roles need current,

@@ -210,8 +210,8 @@ incompatibility. Repeat the test with a manually edited plan and a recovered job
 
 **100 TB has two meanings.** A logical collection should use independently
 recoverable parts by default. Choose the group ceiling from measured restore
-and retry costs, limits and target capacity. Retain the 10/100/200 GB defaults
-until comparative data justify a different default. A single 100 TB standard
+and retry costs, limits and target capacity. Measure the [inventory-based target](../../guides/resources.md)
+against retry time and retrieval cost on real media. A single 100 TB standard
 archive is a distinct opt-in profile needing an end-to-end test with real
 storage and external readers. Keep a member that cannot fit one legal package
 blocked until an approved independent segmentation profile exists. Media

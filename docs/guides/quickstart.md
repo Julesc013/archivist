@@ -496,7 +496,7 @@ operation only changes a new plan revision.
 
 Choose **Estimate size** on a payload archive for an offline projection.
 Use **Review sample** only when you want a measurement. The default checks
-the planned setting, with a 32 MiB read limit. **Measurement options** lets
+the planned setting with a read allowance based on available memory. **Measurement options** lets
 you adjust this limit, choose a wider comparison or try one other setting.
 The equivalent CLI preview for XZ level 4 is
 `sample PLAN_ID PACKAGE_ID --max-bytes 4MiB --try-codec xz --try-level 4 --review-only`.

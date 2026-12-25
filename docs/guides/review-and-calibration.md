@@ -150,7 +150,8 @@ Other partial samples use the size and type populations. ZIP and non-solid
 
 In development builds **Review sample** and `sample` use the planned
 recipe by default. The explicit `--planned` spelling remains valid.
-**Measurement options** starts with a 32 MiB limit. The preflight chooses a
+**Measurement options** uses available memory unless you enter a read
+allowance. The preflight chooses a
 whole measurement when the file count, byte limit, names and recorded times
 allow it. Otherwise it shows a partial sample of up to 48 files. Check
 the actual file and byte counts before confirming. This can open more files
@@ -171,11 +172,12 @@ python archivist.py --workspace ./evidence sample PLAN_ID PACKAGE_ID --whole --m
 python archivist.py --workspace ./evidence sample PLAN_ID PACKAGE_ID --whole --max-bytes 32MiB
 ```
 
-The package must contain data and fit the selected read limit (32 MiB
-by default, up to 64 MiB). If a higher limit would work, the desktop
-shows the smallest suitable choice in its list. Only you can raise the
-limit. A larger package is refused. Use the ordinary sample to read fewer
-files. The whole trial reads every nonempty file
+The package must contain data and fit the reviewed read allowance.
+Set `--max-bytes` or enter a precise MiB value to override automatic sizing.
+The input allowance must represent at least 1 KiB. The reader checks the
+selected bytes against current memory before opening originals. If the
+reviewed regions change, review them again. For a smaller read choose a
+sample. The whole trial reads every nonempty file
 once and checks one encoding. Add `--try-codec gzip --try-level 4` to
 compare a second setting on the same input. A single result carries
 no recommendation. A two-setting comparison shows the archive lengths

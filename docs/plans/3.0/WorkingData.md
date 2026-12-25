@@ -183,7 +183,7 @@ to the previous one. A replan carries its resolved policy. A group revision
 carries the declarative edit. A measurement carries a digest of the completed
 report. Reinstall only the compact projection for the same logical package.
 A fresh owner checks the base before deserialization, rebuilds the selected
-branch and checks each result before exposing it. Cap replay at 64 changes.
+branch and checks each result before exposing it. Read one checked result per replay step. Keep only the row index between passes.
 A new save starts a new branch. No source reads, approvals or interrupted
 execution transfer through this path. Keep disk import available when SQLite
 cannot load the image. [Restart costs](../../validation/3.0-alpha-checkpoints.md)
@@ -242,8 +242,8 @@ sources or unknown files as workspace cleanup.
    6 GB of JPEG gives 7.4 GB before framing. An archive with many tiny
    files can be dominated by per-member overhead.
 4. [Sampling](../../../source/sampling.py) is optional and reviewed separately.
-   The CLI permits 1 KiB–64 MiB per package. The desktop offers 1, 4, 16, 32
-   and 64 MiB, initially 32. The selector covers nonempty bands, apportions
+   Use the [live measurement allowance](../../guides/resources.md) or an explicit
+   input size of at least 1 KiB. The selector covers nonempty bands, apportions
    by bytes, isolates large contributors where possible and draws the rest
    deterministically using node IDs. At most 48 files are selected. A partial
    read can use start, middle and end or the two edges and four interior

@@ -58,7 +58,7 @@ failure domains.
    explicit package selection is refused.
 5. Select **Add copy target** for each intended source/target pair. The draft
    lists every accepted pair and its selection. Remove an unwanted row before
-   proceeding. One manifest has at most 256 copy items.
+   proceeding. The encoded batch manifest must fit 768 KiB. Long paths and explicit package lists use more of this space.
 6. Select **Plan and review batch**. Review the exact sources, package counts,
    additional bytes and each target's `READY`, `WAITING` or `FAILED` condition.
    The current review also explains whether a previous target will be reread.
