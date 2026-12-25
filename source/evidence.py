@@ -337,6 +337,28 @@ def _export_image(store, progress, memory_only=False):
             )
 
 
+class _ProjectOutput:
+    """Charge actual ZIP growth, including buffered data and the final directory."""
+
+    def __init__(self, stream, check):
+        self.stream = stream
+        self.check = check
+        self.seek = stream.seek
+        self.tell = stream.tell
+        self.flush = stream.flush
+        self.seekable = stream.seekable
+        self.extent = 0
+
+    def write(self, block):
+        end = self.tell() + len(block)
+        # zipfile seeks back to fill headers. Those bytes are already paid for.
+        if end > self.extent:
+            allocated = os.fstat(self.stream.fileno()).st_size
+            self.check(max(0, end - allocated))
+            self.extent = end
+        return self.stream.write(block)
+
+
 def _compress_image(store, stream, progress, memory_only):
     # Keep the final memoryview and all scratch handles local to this pass.
     # Write the descriptor last so the database is read and hashed just once.
@@ -524,7 +546,11 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     progress.phase("Export evidence", None, "pages")
     temp = output.with_name("." + output.name + ".partial-" + uid("export"))
     with _export_draft(temp) as stream:
-        metadata, image_storage = _compress_image(store, stream, progress, memory_only)
+        with pending_write(output.parent, role="destination", code="EXPORT_SPACE") as check:
+            metadata, image_storage = _compress_image(
+                store, _ProjectOutput(stream, check), progress, memory_only
+            )
+            stream.flush()
         checked, project_hash = _check_export(stream, metadata, progress)
         require(not output.exists(), "EXPORT_EXISTS", "Export destination appeared")
     return {

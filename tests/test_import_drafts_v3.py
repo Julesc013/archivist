@@ -176,6 +176,25 @@ class WorkspaceDraftTests(TestCase):
                 ]
             )
 
+    def test_output_exhaustion_after_snapshot_preserves_prior_files_and_frees_claims(self):
+        old = self.base / "old.ap2"
+        old.write_bytes(b"keep")
+        original = workspace_budget.available
+
+        def free(root):
+            return 10 if root == self.base else original(root)
+
+        with Store.in_memory(8 << 20) as store, mock.patch.object(
+            evidence, "AUTO_RAM_IMAGE_BYTES", 0
+        ), mock.patch.object(workspace_budget, "available", free), self.assertRaises(
+            Problem
+        ) as caught:
+            evidence.export_workspace(store, self.target, Progress(), control_root=self.base)
+        self.assertEqual(caught.exception.code, "EXPORT_SPACE")
+        self.assertFalse(workspace_budget.disk_claims._totals)
+        self.assertEqual(list(self.base.iterdir()), [old])
+        self.assertEqual(old.read_bytes(), b"keep")
+
     def test_no_space_or_cancel_after_backup_leaves_no_expanded_copy(self):
         with Store.in_memory(8 * 1024**2) as store:
             with mock.patch("archivist.workspace_budget.available", return_value=0):
