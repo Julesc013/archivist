@@ -18,6 +18,8 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
   decisions. Allocation still accepts media descriptions.
 - Restore totals can span multiple large objects. The current recovery
   helper can represent large partial plans. Older helpers remain sealed.
+- Scale Zstandard workers with input size, CPU and available memory.
+  Use the synchronous encoder for small streams or limited memory.
 - Enter exact capacity in decimal GB for a fit calculation. The desktop
   no longer assumes a 6 TB cartridge or stops after 50 media. Large results
   appear in pages. Actual writes still check the selected destination.

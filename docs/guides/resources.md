@@ -37,9 +37,18 @@ have different meanings.
 | Cache estimate `C` | Smaller of `W / 16` and `sqrt(W × 16384)`, in whole bytes | A per-cache hint. Each automatic path cache also bounds entry count and checks pressure every 1,024 inserts. Container overhead is additional. |
 | Saved scan queue | `C` with a 1 KiB minimum, unless explicitly set | Spill only to the approved workspace. Pop truncates the spool. Closing traversal releases it. |
 | Sequential reads | Begin with at most 64 KiB. Grow after fast full blocks and shrink after slow ones. | Some paths use live memory hints. Standalone decoders retain their own request bounds. Device record sizes and format boundaries stay intact. |
+| Zstandard compression | Check visible CPUs, process affinity where available and readable Linux cgroup v2 CPU quotas. Choose workers for the incoming stream and available memory. | One choice per encoder invocation. Builds use the package estimate. Trials use actual input length. More workers require more buffers. |
 | Measurement | Round `C` down to a power of two, with a 1 KiB minimum, or enter an override | Review exact regions before reading. A changed selection requires new approval. Check selected bytes against current memory before encoding. Codec working memory remains additional. |
 | Save from RAM | Try serialization if the runtime supports it and two copies fit `W` | Use approved scratch if necessary. `--no-disk-scratch` forbids an uncompressed disk image. Output and history still use space. |
 | Reopen and replay | Check both digests, load a new private database and check history links in both directions | Allow two simultaneous images plus working memory. The replay index uses eight bytes per change plus array overhead. File facts are disposable. |
+
+Zstandard levels 1–19 request the smallest of available CPUs, one worker
+per 16 MiB of input and one per `(128 + 16 × level) MiB` of `W`. Fewer than
+two workers, unknown input length or levels 20–22 use `--single-thread`.
+These are scheduling estimates. Even one encoder can exceed a process
+limit. Existing codec and level choices remain binding. Output size and
+compressed bytes can change with encoder settings. Keep the original
+receipts and use the measured size for placement once a build exists.
 
 For an explicit RAM-only save or reopen, a known shortfall stops the
 operation before allocating the next full image. An unknown reading leaves
