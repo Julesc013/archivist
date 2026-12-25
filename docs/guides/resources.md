@@ -39,7 +39,7 @@ have different meanings.
 | Sequential reads | Begin with at most 64 KiB. Grow after fast full blocks and shrink after slow ones. | Some paths use live memory hints. Standalone decoders retain their own request bounds. Device record sizes and format boundaries stay intact. |
 | Zstandard compression | Check visible CPUs, process affinity where available and readable Linux cgroup v2 CPU quotas. Choose workers for the incoming stream and available memory. | One choice per encoder invocation. Builds use the package estimate. Trials use actual input length. More workers require more buffers. |
 | Measurement | Round `C` down to a power of two, with a 1 KiB minimum, or enter an override | Review exact regions before reading. A changed selection requires new approval. Check selected bytes against current memory before encoding. Codec working memory remains additional. |
-| Save from RAM | Try serialization if the runtime supports it and two copies fit `W` | Use approved scratch if necessary. `--no-disk-scratch` forbids an uncompressed disk image. Output and history still use space. |
+| Save from RAM | Try serialization if supported and two copies fit `W` after outstanding AP2 claims | Use approved scratch if necessary. `--no-disk-scratch` forbids an uncompressed disk image. Output and history still use space. |
 | Reopen and replay | Check both digests, load a new private database and check history links in both directions | Allow two simultaneous images plus working memory. The replay index uses eight bytes per change plus array overhead. File facts are disposable. |
 
 Zstandard levels 1–19 request the smallest of available CPUs, one worker
@@ -52,8 +52,25 @@ receipts and use the measured size for placement once a build exists.
 
 For an explicit RAM-only save or reopen, a known shortfall stops the
 operation before allocating the next full image. An unknown reading leaves
-the explicit request in effect. Other work can claim the same memory
-between checks. Avoid simultaneous large jobs on a constrained machine.
+the explicit request in effect. `doctor` reports `pending_image_bytes`.
+The automatic image allowance is `max(0, W − pending_image_bytes) // 2`
+when headroom and serialization are available. A save or reopen charges
+the copies it still needs and releases its claim on success, cancellation
+or error. An automatic save releases a failed RAM claim before using
+approved disk scratch.
+
+AP2 transfers and migration backups check remaining bytes against free
+space on their allocation pool. Writes to the same pool compete even
+through different paths. Completed bytes become part of actual disk use.
+The writer checks compressed output as it grows, including the final ZIP
+directory. Staging reviews count pending AP2 writes as well as outstanding
+staging reservations. When pool identity is unresolved, ordinary transfers
+share a conservative fallback account.
+
+These checks coordinate participating operations within one process.
+Other processes, changed quotas, buffered writes and external applications
+can still exhaust the machine. Keep the last good save until readback
+succeeds. A failed job does not reserve an idle pool forever.
 
 Private sessions drop derived paths and request SQLite cache release on
 return to idle. Closing or discarding the session closes its database.
@@ -105,8 +122,10 @@ capacity never establishes that a drive can write that format.
 
 - Forecasts and folder summaries can total quantities beyond a signed
   64-bit integer. The desktop transports large integers as decimal strings.
-  Each AP2/10 observation still needs signed 64-bit logical and padded totals.
-  Registered capacity, file and reserve values also use signed 64-bit fields.
+  [AP2/11](../specs/13-workspace-evolution.md#exact-byte-counts) also stores
+  wide directory totals, registered media capacities, file limits and reserves.
+  The CLI and desktop accept exact byte counts. Individual file records,
+  padded member costs and package records still need signed 64-bit storage.
   An unknown capacity can be left unset for a current filesystem space check.
   The [SQLite file layout](https://www.sqlite.org/fileformat.html) also
   bounds each project by page size and page count. Available disk, runtime
@@ -116,10 +135,14 @@ capacity never establishes that a drive can write that format.
   local JSON catalogue must still fit 16 MiB. The standalone reader keeps
   the 256 TiB per-object check, decoder and path limits. Older helpers
   may need smaller independent sets. Preserve their matching recovery kits.
+  When continuation requires a capability the retained reader lacks, use a
+  fresh stage for the additional packages. A newly advertised optional
+  capability never substitutes for a required decoder.
 - A protected source, read-only mount, uncertain volume identity, unsupported
   preservation requirement or unavailable decoder can prevent an operation.
   Do not infer write permission from a drive label. A runtime without SQLite
   deserialization can still open a checked project as a new disk workspace.
 - No test here certifies a particular controller, drive or operating system.
-  See the [qualification record](../validation/3.0-alpha-resources.md) for
+  See the [AP2/11 results](../validation/3.0-alpha-ap2-11.md) and
+  [resource trials](../validation/3.0-alpha-resources.md) for
   process-limit measurements, simulations and remaining coverage.

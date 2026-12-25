@@ -8,20 +8,23 @@ choose a fresh workspace and save to a new file. Keep the original if you
 need to use the older software. Renaming a project does not convert it.
 
 Use fresh control storage for testing. The development workspace is at
-**schema 10**. Published older versions cannot open it. If a recognised
+**schema 11**. Published older versions cannot open it. If a recognised
 older default is offered for review, choose a separate folder to preserve
 the original. Automatic desktop startup never upgrades it. An explicitly
 approved upgrade retains a checked database backup under `migrations/`.
 Do not share one control directory between development and published builds.
 Keep an independent copy of the original before trying the upgrade.
-Allow for both the backup and the replacement tables. Conversion checks
+A schema 10 upgrade needs room for a checked backup and bookkeeping.
+It checks existing quantities before changing the version. Earlier upgrades
+also need room for replacement tables. Allow at least the reported space
+and keep room for journal growth. Conversion checks
 older SHA-256 encodings and ownership keys where applicable. Schema 7
 assignments become one-entry ranges, preserving each existing plan.
 Schema 8 ranges remain unchanged under schema 9. New drafts may use
 checksummed bitmaps when many small runs share a page. A new
 plan can coalesce consecutive assignments without rescanning the original.
 An upgrade alone will not deliver the measured savings for existing plans.
-Schema 10 stores repeated diagnostic text once for matching entries in a
+Schema 10 introduced shared diagnostic text once for matching entries in a
 folder. It compares every diagnostic in ID order before accepting the change.
 Allow room for both representations during conversion. Upgrades of schema 9
 keep the original node table and archived data. To reopen an older RAM save

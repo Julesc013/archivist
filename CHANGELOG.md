@@ -13,6 +13,15 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 - [Automatic resource use](docs/guides/resources.md) sizes queues, caches,
   scans, measurements and AP2 saves. Reopened projects can grow beyond the
   old image limit. Long amendment chains replay one result at a time.
+- Share pending RAM and space among concurrent AP2 transfers in a process.
+  Reclaim owned drafts after handled errors. Retain verified backups, old
+  attempts and unrelated files. Schema 10 upgrades avoid a table rebuild.
+- Keep directory totals, duplicate savings, destination capacities and
+  reserves exact beyond signed 64-bit sums. Each reader still enforces
+  its own object and metadata limits.
+- Check the retained recovery reader during review before extending a
+  partial set. Recognise an explicit command interface even when a reader
+  advertises additional optional capabilities.
 - New plans use inventory costs. Replace the old `plan --media` shortcut with
   optional minimum, target and maximum sizes. Existing plans retain their
   decisions. Allocation still accepts media descriptions.
@@ -24,7 +33,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
   no longer assumes a 6 TB cartridge or stops after 50 media. Large results
   appear in pages. Actual writes still check the selected destination.
 - Save editable projects as [AP2](docs/plans/3.0/AP2.md) (`.ap2`) from
-  schema 10. Write `AP2/10` and read both `AP2Workspace/10` and earlier
+  schema 10. Write `AP2/11` and read `AP2/10`, `AP2Workspace/10` and earlier
   `.ap20` copies. Older alphas need a current reader for new saves.
   Suggest a new path beside the workspace. Existing archive and restore
   formats stay unchanged.
