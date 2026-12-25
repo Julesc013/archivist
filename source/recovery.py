@@ -1114,6 +1114,27 @@ def native_policy_check(policy, profiles, *, output=False, filesystem=None):
                 )
 
 
+def allocation_unit(parent):
+    """Report the volume's fragment size where available, never a write probe."""
+    try:
+        unit = os.statvfs(parent).f_frsize
+        if type(unit) is int and unit > 0:
+            return unit, "Reported filesystem fragment size"
+    except (AttributeError, OSError):
+        pass
+    return 4096, "4096-byte estimate, filesystem fragment size unavailable"
+
+
+def allocated_bytes(size, unit):
+    return ((size + unit - 1) // unit) * unit
+
+
+def room_for_member(parent, size):
+    # One additional unit for the new directory entry during publication.
+    unit, _ = allocation_unit(parent)
+    return shutil.disk_usage(parent).free >= allocated_bytes(size, unit) + unit
+
+
 def native_member_requirements(row, policy, block_size=4096):
     """Conservative expanded allocations for one bounded metadata declaration."""
     result = {
@@ -1145,9 +1166,7 @@ def native_member_requirements(row, policy, block_size=4096):
             result["allocation_bytes"] += block_size
         if row["kind"] == "directory" and (attributes or sizes):
             result["allocation_bytes"] += 2 * block_size
-    result["allocation_bytes"] += sum(
-        ((size + block_size - 1) // block_size) * block_size for size in sizes
-    )
+    result["allocation_bytes"] += sum(allocated_bytes(size, block_size) for size in sizes)
     result["largest_file_bytes"] = max(sizes, default=0)
     return result
 
@@ -1341,7 +1360,7 @@ def _portable_native_member(path, row, root, reader, progress, work):
         stream_record = record["streams"][position]
         target = temporary / stream_record["file"]
         check(
-            shutil.disk_usage(temporary).free >= descriptor["size"] + 16 * 1024 * 1024,
+            room_for_member(temporary, descriptor["size"]),
             "Insufficient space for the next portable native stream",
         )
         with target.open("xb") as sink:
@@ -1457,7 +1476,7 @@ def _native_member(path, row, root, reader, progress, work, existing_file=False)
             check(not present or continuing, "Native stream appeared before exclusive creation")
             size = current_sizes.get(descriptor["name"], 0)
             check(
-                shutil.disk_usage(path.parent).free >= descriptor["size"] - size + 16 * 1024 * 1024,
+                room_for_member(path.parent, descriptor["size"] - size),
                 "Insufficient space for the next native stream",
             )
             flags = (
@@ -3287,6 +3306,52 @@ def prepare_paths(root, refs, db, progress=None):
     return receipts, total, count
 
 
+def restore_budget(db, output, receipts, policy, progress=None):
+    """Estimate a fresh tree from its unique paths, including implicit parents.
+
+    Sum in Python to keep exact totals beyond a signed SQLite aggregate.
+    Payloads, directory blocks and native objects have different costs.
+    The path database is in the separately approved scratch location.
+    """
+    unit, basis = allocation_unit(output.parent)
+    native = native_restore_requirements(receipts, policy, progress, unit)
+    largest = native["largest_file_bytes"]
+    data = logical = files = names = 0
+    directories = 1  # New output root, also the working tree before publication.
+    for count, (path, kind, size) in enumerate(db.execute("SELECT path,kind,size FROM paths"), 1):
+        if count % 256 == 0:
+            pulse(progress, "Estimate restore allocation", count, None, path)
+        names += len(path.rsplit("/", 1)[-1].encode("utf-8"))
+        if kind == "directory":
+            directories += 1
+        else:
+            files += 1
+            logical += size
+            data += allocated_bytes(size, unit)
+            largest = max(largest, size)
+    directory_bytes = directories * unit + allocated_bytes(names, unit)
+    required = data + directory_bytes + native["allocation_bytes"] + unit
+    return native, {
+        "allocation_unit_bytes": unit,
+        "allocation_basis": basis,
+        "files": files,
+        "directories": directories,
+        "known_logical_bytes": logical,
+        "largest_file_bytes": largest,
+        "expanded_allocation_bytes": data,
+        "directory_allowance_bytes": directory_bytes,
+        "native_metadata_allocation_bytes": native["allocation_bytes"],
+        "reserve_bytes": unit,
+        "required_now_bytes": required,
+        "basis": "Rounded file data, directory and name estimates, native objects and one publication unit. Scratch is separate.",
+    }
+
+
+def restore_space(budget, parent):
+    free = shutil.disk_usage(parent).free
+    return dict(budget, free_bytes=free, capacity_ready=free >= budget["required_now_bytes"])
+
+
 def check_destination_paths(
     db,
     filesystem,
@@ -4161,8 +4226,7 @@ def verify_package(
                         )
                     elif _transactional_work is not None:
                         check(
-                            shutil.disk_usage(_transactional_work).free
-                            >= row["size"] + 16 * 1024 * 1024,
+                            room_for_member(_transactional_work, row["size"]),
                             "Insufficient space for the next expanded file",
                         )
                         temporary = _transactional_work / (
@@ -4394,7 +4458,7 @@ def run(
     storage_check = None
     metadata_application = MetadataApplication(permissions) if output is not None else None
     destination_readback = {"state": "NOT_REQUESTED"}
-    destination_names = None
+    destination_names = capacity = None
     relative = None
 
     def destination_identity(path):
@@ -4456,10 +4520,11 @@ def run(
         db.execute("PRAGMA temp_store=MEMORY")
         try:
             receipts, total, members = prepare_paths(root, refs, db, progress)
-            native_requirements = (
-                native_restore_requirements(receipts, native_metadata, progress) if output else None
-            )
+            native_requirements = None
             if output:
+                native_requirements, budget = restore_budget(
+                    db, output, receipts, native_metadata, progress
+                )
                 destination_names = check_destination_paths(
                     db,
                     destination_filesystem,
@@ -4480,17 +4545,14 @@ def run(
                     "CREATE TABLE restored_native(path TEXT PRIMARY KEY,row_json TEXT NOT NULL)"
                 )
                 check_parent()
-                largest = (
-                    db.execute("SELECT MAX(size) FROM paths WHERE kind='file'").fetchone()[0] or 0
-                )
-                largest = max(largest, native_requirements["largest_file_bytes"])
+                largest = budget["largest_file_bytes"]
                 check(
                     maximum_file is None or largest <= maximum_file,
                     "An expanded file exceeds the restore filesystem's per-file limit; choose a capable destination",
                 )
+                capacity = restore_space(budget, output.parent)
                 check(
-                    shutil.disk_usage(output.parent).free
-                    >= total + native_requirements["allocation_bytes"] + 16 * 1024 * 1024,
+                    capacity["capacity_ready"],
                     "Insufficient restore space for expanded logical and native metadata bytes",
                 )
                 storage_check = probe_storage(
@@ -4501,6 +4563,8 @@ def run(
                     native_policy=native_metadata,
                 )
                 check_parent()
+                capacity = restore_space(budget, output.parent)
+                check(capacity["capacity_ready"], "Insufficient restore space after storage checks")
                 partial = output.with_name("." + output.name + ".partial-" + uuid.uuid4().hex[:8])
                 partial.mkdir(mode=0o700)
                 partial_identity = destination_identity(partial)
@@ -4625,6 +4689,7 @@ def run(
                 "storage_check": storage_check,
                 "destination_readback": destination_readback,
                 "destination_names": destination_names,
+                "capacity": capacity,
                 "native_metadata_requirements": native_requirements,
                 "metadata_application": metadata_application.result()
                 if metadata_application

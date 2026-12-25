@@ -189,10 +189,16 @@ class NativeRestoreTests(Fixture):
                 root, self.base / "limited", native_metadata="portable", _max_file_bytes=9999
             )
         self.assertFalse(list(self.base.glob(".limited.partial-*")))
+        budget = self.app.call(
+            "preflight_restore",
+            {"bundle": str(root), "output": str(self.base / "full"), "native_metadata": "portable"},
+        )["capacity"]
+        self.assertGreaterEqual(budget["native_metadata_allocation_bytes"], 10000)
+        free = budget["required_now_bytes"] - budget["native_metadata_allocation_bytes"]
         with mock.patch.object(
             recovery.shutil,
             "disk_usage",
-            return_value=shutil._ntuple_diskusage(20 * 1024 * 1024, 0, 16 * 1024 * 1024 + 100),
+            return_value=shutil.disk_usage(self.base)._replace(free=free),
         ):
             with self.assertRaisesRegex(recovery.RecoveryError, "Insufficient restore space"):
                 reviewed_restore(root, self.base / "full", native_metadata="portable")

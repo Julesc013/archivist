@@ -1800,11 +1800,8 @@ class Application:
         with recovery.temporary_database() as paths, progress.sqlite(paths):
             paths.execute("PRAGMA cache_size=-4096")
             receipts, total, members = recovery.prepare_paths(root, refs, paths, callback)
-            largest_member = paths.execute(
-                "SELECT COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
-            ).fetchone()[0]
-            native_requirements = recovery.native_restore_requirements(
-                receipts, native_metadata, callback
+            native_requirements, budget = recovery.restore_budget(
+                paths, output, receipts, native_metadata, callback
             )
             destination_names = recovery.check_destination_paths(
                 paths,
@@ -1818,7 +1815,7 @@ class Application:
                 portable_native=native_metadata == "portable"
                 and native_requirements["members"] > 0,
             )
-            largest_member = max(largest_member, native_requirements["largest_file_bytes"])
+            largest_member = budget["largest_file_bytes"]
         require(
             total <= recovery.MAX_SELECTION_BYTES,
             "RESTORE_SIZE",
@@ -1831,11 +1828,12 @@ class Application:
             largest_member_bytes=largest_member,
             max_file_bytes=storage["max_file_bytes"],
         )
+        capacity = recovery.restore_space(budget, output.parent)
         require(
-            shutil.disk_usage(output.parent).free
-            >= total + native_requirements["allocation_bytes"] + 16 * 1024 * 1024,
+            capacity["capacity_ready"],
             "RESTORE_SPACE",
             "Insufficient expanded restore space",
+            capacity=capacity,
         )
         value = {
             "operation": "restore",
@@ -1860,4 +1858,5 @@ class Application:
         # Changing free space or the time of an observation does not authorize a
         # different output. Fresh review/execution still recheck both constraints.
         value["storage_inspection"] = storage
+        value["capacity"] = capacity
         return value
