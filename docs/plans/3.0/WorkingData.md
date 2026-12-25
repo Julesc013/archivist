@@ -2,7 +2,7 @@
 
 **Design review · 25 December 2026 · 3.0.0 alpha toward Beta 1**
 
-Use [AP2/10](AP2.md) for current storage behaviour, complexity and version
+Use [AP2/11](AP2.md) for current storage behaviour, complexity and version
 boundaries. This document covers acquisition detail and future experiments.
 
 Keep an exact inventory for an editable project. Make a small estimate possible
@@ -71,8 +71,8 @@ chance to verify the result before closing the old session. No silent spill
 to disk. The disk control log is separate from a temporary inventory.
 
 The [AP2 decision of 25 December](AP2.md) supersedes the earlier suffix.
-New editable project copies use `.ap2` and `AP2/10`. Import also
-accepts `AP2Workspace/10` and AP20 projects through schema 10. Retain the SQLite application ID
+New editable project copies use `.ap2` and `AP2/11`. Import also
+accepts `AP2/10`, `AP2Workspace/10` and AP20 projects through schema 10. Retain the SQLite application ID
 and independent archive reader contracts. [Archive Planner provenance](../../architecture/v20-transition.md)
 explains the old name.
 

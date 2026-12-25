@@ -2,8 +2,8 @@
 
 **25 December 2026 · Implementation in progress on dev**
 
-Save [schema 10](../../specs/13-workspace-evolution.md) projects as
-[AP2/10](AP2.md) (`.ap2`). Keep automatic cache and scratch choices
+Save [schema 11](../../specs/13-workspace-evolution.md) projects as
+[AP2/11](AP2.md) (`.ap2`). Keep automatic cache and scratch choices
 independent of the operator's persistence choice. Use the
 [measured cost and version boundaries](AP2.md#cost-of-an-edit-and-a-save)
 for the next access or storage change.

@@ -6,7 +6,7 @@ Resume from [the current integration decisions](ScaleQualification.md) and the [
 
 | Question | Authoritative document |
 | --- | --- |
-| What gets saved, cached, replayed and reclaimed? | [AP2/10, the editable project and its resource limits](AP2.md) |
+| What gets saved, cached, replayed and reclaimed? | [AP2/11, the editable project and its resource limits](AP2.md) |
 | How much detail should a project retain and how reliable is a tape estimate? | [Inventory, RAM, save and import, compression and filesystems](WorkingData.md) |
 | Which catalogue and verification changes come next? | [Implementation order, source reads and calculator](IndexExecution.md) |
 | How should scans, revisions and large archives scale? | [Catalogue design, algorithm choices and limits](ScaleArchitecture.md) |

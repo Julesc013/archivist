@@ -30,12 +30,40 @@ import records `AP2Import/1` and the original `project_format`. Neither receipt 
 or the archive reader. A later workspace switch and source binding require
 their own reviews.
 
-## Schema 10 on dev
+## Exact byte counts
 
-The 3.0 development workspace uses `user_version=10` and exports
-`AP2/10` (`.ap2`). New versions keep the AP2 name with their
+Schema 11 extends quantities in the existing tables. A schema 10 upgrade
+checks the old representation and the references, then changes the version
+in a transaction. Valid schema 10 rows need no rewrite. Disk upgrades keep
+a verified backup. Replay upgrades only the private copy.
+
+| Table | Fields that accept wide byte counts |
+| --- | --- |
+| `nodes`, directory rows only | `total_bytes`, `total_cost`, `text_bytes` |
+| `destinations` | `capacity`, `max_file`, `reserve` |
+| `staging_members` | `reserve` |
+
+Let `M = 2^63 − 1`. Store 0 through M as SQLite INTEGER. Store M + 1
+through M² as an unsigned 16-byte big-endian BLOB. The bound covers M
+signed-size records. Preserve NULL only for optional capacity and file
+limits. Reject negative values, floats, text, noncanonical lengths, small
+BLOB-encoded values and values outside this domain. Schema 10 never
+accepts a wide count.
+
+Use [the quantity codec](../../source/quantities.py) at storage boundaries.
+An ascending sort puts the compact integers first, followed by wide values
+in byte order. Decode before arithmetic. Use `ap2_sum` on mixed values or
+stream exact integers. Ordinary SQLite SUM can overflow or coerce a BLOB.
+Keep identifiers, individual file lengths, package records and offsets in
+their original domains. Desktop clients transmit large counts as decimal
+strings to avoid rounding.
+
+## Schema 11 on dev
+
+The 3.0 development workspace uses `user_version=11` and exports
+`AP2/11` (`.ap2`). New versions keep the AP2 name with their
 actual schema number. The current reader accepts earlier `AP20Workspace/1`
-through `/10` projects and the alpha spelling `AP2Workspace/10`. Detect the
+through `/10` projects, `AP2/10` and the alpha spelling `AP2Workspace/10`. Detect the
 format from the descriptor and check it against the SQLite snapshot. Save
 to a new path. Readers limited to the earlier spellings cannot open new saves. Migration leaves archive
 payloads intact. See [AP2 project files](../plans/3.0/AP2.md).

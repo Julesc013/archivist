@@ -7,7 +7,7 @@ The V2 product version does not rename stored formats: `AP20Archive/1`,
 remain recognizable. The internal journal identifier
 `ArchivePlannerKitTransaction/1` also remains unchanged. `.ap20` identifies earlier evidence transfers. SQLite retains application ID `0x41503230`. The published
 2.5 candidate uses `user_version=4`. Development workspaces use
-`user_version=10` and save editable projects as `AP2/10` (`.ap2`).
+`user_version=11` and save editable projects as `AP2/11` (`.ap2`).
 The [AP2 contract](../plans/3.0/AP2.md) defines the transition and legacy imports. See [spec 13](13-workspace-evolution.md)
 for verified migration, package ownership and import.
 Software versions, archive format identifiers and workspace schemas are distinct.
@@ -193,13 +193,21 @@ The validator must inspect parser-buffered bytes as well as the underlying
 decoder. Concatenated nonzero TAR data is rejected even when another reader
 could optionally continue beyond the first ending.
 
-**FMT-06.** Limits in the standalone reader are defensive boundaries, not size
-promises: 16 MiB JSON/individual kit file (SHA256SUMS allows 64 MiB), 128 KiB
-manifest line, 20 million members per package, 100,000 package references and
-256 TiB recorded byte limits. Builders
-MUST fail rather than advertise a set the supplied reader cannot inspect.
-Validate all actual generated outputs; these are upper limits, not recommended
-package sizes or evidence of qualification at those scales.
+**FMT-06.** The standalone reader checks 16 MiB per JSON or ordinary kit
+file, 64 MiB for SHA256SUMS, 128 KiB per manifest line, 20 million members
+per package and 256 TiB per recorded object. Each codec can impose tighter
+bounds. The local catalogue must fit the JSON budget. A planned count
+above 100,000 requires `large-plan-count-v1` and fits a positive signed
+64-bit integer. Count only the references actually present for coverage.
+Never allocate space for the missing entries based on the count.
+
+Optional helper capabilities are unique lowercase ASCII letters, digits
+or hyphens in tokens of 1 to 80 characters within the same document budget.
+Extra tokens do not disable a positively declared `explicit-write-approval-v1`
+interface. If the interface is uncertain, withhold command suggestions.
+Reject unsupported required features. Check retained helper support before
+extending a partial set and at publication. Preserve a usable sealed set if
+the extension needs a newer helper.
 
 ## Verification and recovery selection
 
