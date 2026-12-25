@@ -11,6 +11,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import claim_ledger
+
 KIB = 1024
 MIB = KIB**2
 # Avoid accidental wrap in OS buffer lengths and SQLite integer bindings.
@@ -126,19 +128,32 @@ def headroom():
 
 
 class Capacity:
-    """Process-local promises against observed free space, grouped by pool.
+    """Promises against observed free space, grouped by pool.
 
     Only the check and adjustment run under the lock. Never call a progress
     observer, probe the host or perform the actual allocation while holding it.
     """
 
-    def __init__(self):
+    def __init__(self, kind=None):
+        self.kind = kind
+        self._reset()
+        if kind and hasattr(os, "register_at_fork"):
+            os.register_at_fork(after_in_child=self._reset)
+
+    def _reset(self):
         self._lock = threading.Lock()
         self._totals = {}
 
+    def _key(self, pool):
+        if self.kind and claim_ledger.host is not None:
+            return claim_ledger.identity(self.kind, pool)
+        return None
+
     def pending(self, pool):
         with self._lock:
-            return self._totals.get(pool, 0)
+            key = self._key(pool)
+            peers = claim_ledger.host.peers(key) if key is not None else 0
+            return self._totals.get(pool, 0) + peers
 
     @contextmanager
     def claim(self, pool):
@@ -155,11 +170,13 @@ class _Claim:
     def __init__(self, capacity, pool):
         self.capacity = capacity
         self.pool = pool
+        self.key = capacity._key(pool)
+        self.owner = os.getpid()
         self.amount = 0
 
     def close(self):
         with self.capacity._lock:
-            if self.amount is not None:
+            if self.amount is not None and self.owner == os.getpid():
                 self._replace(0, None)
                 self.amount = None
 
@@ -167,7 +184,7 @@ class _Claim:
         if type(amount) is not int or amount < 0:
             raise ValueError("Expected nonnegative byte count")
         with self.capacity._lock:
-            if self.amount is None:
+            if self.amount is None or self.owner != os.getpid():
                 raise RuntimeError("Capacity claim is closed")
             return self._replace(amount, available)
 
@@ -176,6 +193,11 @@ class _Claim:
         total = totals.get(self.pool, 0) - self.amount + amount
         if available is not None and total > available:
             return False
+        if self.key is not None and not claim_ledger.host.replace(self.key, total, available):
+            # An unavailable peer gate may delay publishing a decrease.
+            # Always retire our local share and let the next update reconcile.
+            if available is not None or amount > self.amount:
+                return False
         if total:
             totals[self.pool] = total
         else:
@@ -184,7 +206,7 @@ class _Claim:
         return True
 
 
-image_claims = Capacity()
+image_claims = Capacity("image")
 
 
 @dataclass(frozen=True)

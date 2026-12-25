@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 import uuid
@@ -52,9 +53,9 @@ class SharedCapacity(unittest.TestCase):
             fd = ledger.shm.shm_open(self.name, os.O_RDONLY)
             os.close(fd)
 
-    def worker(self, size, limit):
+    def worker(self, size, limit, *, script=CHILD):
         child = subprocess.Popen(
-            [sys.executable, "-B", "-c", CHILD, self.name, "pool", str(size), str(limit)],
+            [sys.executable, "-B", "-c", script, self.name, "pool", str(size), str(limit)],
             cwd=ROOT,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -78,6 +79,65 @@ class SharedCapacity(unittest.TestCase):
         result = child.stdout.readline().strip()
         self.assertIn(result, ("yes", "no"))
         return result == "yes"
+
+    def test_simultaneous_ap2_save_and_snapshot_across_independent_workspaces(self):
+        from archivist import evidence, resources, recovery, workspace_budget
+        from archivist.progress import Progress
+        from archivist.store import Store
+        from archivist.util import Problem
+
+        script = """
+import sys
+from pathlib import Path
+from archivist import claim_ledger, resources, workspace_budget
+claim_ledger.host = claim_ledger.Ledger(sys.argv[1])
+with resources.image_claims.claim("ram") as image, workspace_budget.pending_write(
+    Path(sys.argv[3]), role="scratch"
+) as scratch:
+    assert image.resize(1, 10)
+    scratch(100)
+    assert not claim_ledger.host.error
+    print("ready",flush=True)
+    sys.stdin.readline()
+    scratch(0)
+    print("yes",flush=True)
+    sys.stdin.readline()
+"""
+        with tempfile.TemporaryDirectory() as base, patch.object(ledger, "host", self.account):
+            first = Path(base) / "first"
+            second = Path(base) / "second"
+            first.mkdir()
+            second.mkdir()
+            child = self.worker(first, 0, script=script)
+            self.assertEqual(resources.image_claims.pending("ram"), 1)
+            with patch.object(workspace_budget, "available", return_value=109):
+                with workspace_budget.pending_write(second, role="destination") as check:
+                    check(9)
+                    with self.assertRaises(Problem):
+                        check(10)
+                    self.assertTrue(self.start(child))
+                    check(109)
+            with Store.in_memory(8 << 20) as store, recovery.scratch_scope(second):
+                length = evidence.database_bytes(store.db)
+                with patch.object(resources, "headroom", return_value=4 * length):
+                    with evidence._export_image(store, Progress()) as (_, _, kind):
+                        self.assertEqual(kind, "scratch")
+                with patch.object(resources, "headroom", return_value=2 * length):
+                    with self.assertRaises(Problem), evidence._export_image(
+                        store, Progress(), memory_only=True
+                    ):
+                        self.fail("Strict image creation overcommitted memory")
+                self.assertEqual(list(second.iterdir()), [])
+                child.stdin.write("\n")
+                child.stdin.flush()
+                self.assertEqual(child.wait(timeout=10), 0)
+                self.assertEqual(resources.image_claims.pending("ram"), 0)
+                if hasattr(store.db, "serialize"):
+                    with patch.object(resources, "headroom", return_value=4 * length):
+                        with evidence._export_image(store, Progress()) as (_, _, kind):
+                            self.assertEqual(kind, "memory")
+            resources.window(fresh=True)
+            self.assert_retired()
 
     def test_competing_processes_and_abrupt_exit(self):
         workers = [self.worker(4, 10) for _ in range(4)]

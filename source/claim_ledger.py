@@ -207,3 +207,8 @@ def current_user():
     if shm is None:
         return None
     return Ledger("/archivist-capacity-v1-" + str(os.geteuid()))
+
+
+host = current_user()
+if host is not None:
+    os.register_at_fork(after_in_child=host.after_fork)

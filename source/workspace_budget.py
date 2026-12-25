@@ -26,7 +26,7 @@ def available(root):
     return shutil.disk_usage(root).free
 
 
-disk_claims = Capacity()
+disk_claims = Capacity("storage")
 
 
 def _accounting_pool(report):
