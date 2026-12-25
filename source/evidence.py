@@ -10,7 +10,6 @@ import io
 import json
 import math
 import os
-import shutil
 import sqlite3
 import stat
 import tempfile
@@ -18,6 +17,7 @@ import zipfile
 import zlib
 from pathlib import Path
 from . import issue_schema, owner_schema, recovery, resources, source_media, write_access
+from .workspace_budget import pending_write
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder, classify, node_digest
 from .recovery import publish_new
@@ -181,7 +181,7 @@ def _try_image(db):
         return None
 
 
-def _snapshot(db, dbpath, progress):
+def _snapshot(db, dbpath, progress, *, scratch=False):
     """Take one SQLite backup for a portable export or a new local workspace."""
     progress.check()
     require(
@@ -189,25 +189,34 @@ def _snapshot(db, dbpath, progress):
         "IMPORT_CHANGED",
         "SQLite backup requires a new empty destination",
     )
-    target = sqlite3.connect(dbpath)
-    try:
-        configure_sqlite(target)
-        # No existing pages to preserve in this private, unpublished copy. A
-        # filesystem journal can outlive a failed backup when the volume fills.
-        # Never adopt or remove sidecars by name to clean up a failed attempt.
-        target.execute("PRAGMA journal_mode=MEMORY")
-        db.backup(
-            target,
-            pages=256,
-            progress=lambda status, left, total: progress.update(total - left, "SQLite snapshot"),
-        )
-        target.execute("PRAGMA journal_mode=DELETE")
-        target.close()
-    finally:
+    length = database_bytes(db)
+    page = db.execute("PRAGMA page_size").fetchone()[0]
+    with pending_write(
+        dbpath.parent,
+        role="scratch" if scratch else "workspace",
+        reserve=0 if scratch else _workspace_reserve(length),
+        code="EXPORT_SPACE" if scratch else "IMPORT_SPACE",
+    ) as check:
+        check(length)
+
+        def copied(status, left, total):
+            progress.update(total - left, "SQLite snapshot")
+            # The source can grow or restart during backup. SQLite can also
+            # buffer dirty pages, so account for the actual file extent.
+            check(max(0, total * page - dbpath.stat().st_size))
+
+        target = sqlite3.connect(dbpath)
         try:
+            configure_sqlite(target)
+            # No existing pages to preserve in this private, unpublished copy.
+            # A disk journal can outlive a failed backup on a full volume.
+            target.execute("PRAGMA journal_mode=MEMORY")
+            db.backup(target, pages=256, progress=copied)
+            target.execute("PRAGMA journal_mode=DELETE")
             target.close()
-        except sqlite3.Error:
-            pass
+        finally:
+            with suppress(sqlite3.Error):
+                target.close()
 
 
 def _check_export_size(length):
@@ -309,7 +318,7 @@ def _export_image(store, progress, memory_only=False):
         prefix=".ap20-export-", dir=recovery.scratch_directory()
     ) as td:
         dbpath = Path(td) / "workspace.sqlite"
-        _snapshot(store.db, dbpath, progress)
+        _snapshot(store.db, dbpath, progress, scratch=True)
         with dbpath.open("rb") as source:
             before = os.fstat(source.fileno())
             _check_export_size(before.st_size)
@@ -647,18 +656,11 @@ def _check_pages(block, length):
     )
 
 
-def _workspace_space(temp, remaining, length):
+def _workspace_reserve(length):
     _check_export_size(length)
-    # Leave growing headroom for bookkeeping. Recheck free space during
-    # expansion. A later journal or competing writer can still exhaust it.
-    reserve = math.isqrt(length * resources.SQLITE_PAGE_SIZE) + resources.SQLITE_PAGE_SIZE
-    require(
-        shutil.disk_usage(temp).free >= remaining + reserve,
-        "IMPORT_SPACE",
-        "Insufficient space for the expanded workspace",
-        remaining=remaining,
-        reserve=reserve,
-    )
+    # Allow growing headroom for bookkeeping. A later migration or
+    # competing writer can still exhaust space after expansion.
+    return math.isqrt(length * resources.SQLITE_PAGE_SIZE) + resources.SQLITE_PAGE_SIZE
 
 
 def _unpack_project(source, temp, out, progress, *, reviewed_bytes=None):
@@ -669,18 +671,20 @@ def _unpack_project(source, temp, out, progress, *, reviewed_bytes=None):
             "IMPORT_CHANGED",
             "Expanded size changed after review",
         )
-        _workspace_space(temp, m["bytes"], m["bytes"])
         progress.phase("Import evidence", m["bytes"], "bytes")
         h = hashlib.sha256()
         n = 0
-        with z.open("workspace.sqlite") as inp:
+        with pending_write(temp, reserve=_workspace_reserve(m["bytes"])) as check, z.open(
+            "workspace.sqlite"
+        ) as inp:
+            check(m["bytes"])
             checkpoint = 16 * 1024**2
             for block in recovery.transfer_blocks(inp, resources.transfer_bytes):
                 progress.check()
                 if n == 0:
                     _check_pages(block, m["bytes"])
                 elif n >= checkpoint:
-                    _workspace_space(temp, m["bytes"] - n, m["bytes"])
+                    check(m["bytes"] - n)
                     checkpoint = n + 16 * 1024**2
                 n += len(block)
                 require(
@@ -693,6 +697,7 @@ def _unpack_project(source, temp, out, progress, *, reviewed_bytes=None):
                 progress.advance(len(block))
             out.flush()
             os.fsync(out.fileno())
+            check(0)
         require(
             n == m["bytes"] and h.hexdigest() == m.get("sha256"),
             "BUNDLE_HASH",
@@ -708,7 +713,6 @@ def _copy_project(store, temp, progress):
         "Choose a completed in-memory project",
     )
     length = database_bytes(store.db)
-    _workspace_space(temp, length, length)
     target = temp / "workspace.sqlite"
     progress.phase("Copy project", store.db.execute("PRAGMA page_count").fetchone()[0], "pages")
     _snapshot(store.db, target, progress)

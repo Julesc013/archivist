@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import shutil
 import stat
 import time
 
+from . import storage_capabilities
+from .resources import Capacity
 from .util import Problem
 
 CATALOGUE_FILES = (
@@ -18,6 +21,44 @@ CATALOGUE_FILES = (
 
 def available(root):
     return shutil.disk_usage(root).free
+
+
+disk_claims = Capacity()
+
+
+def _accounting_pool(report):
+    try:
+        return storage_capabilities.capacity_domain(report)
+    except Problem as exc:
+        if exc.code != "STORAGE_POOL_UNKNOWN":
+            raise
+        # An ordinary single-path operation remains usable without native
+        # pool inspection. Never treat two unknown pools as independent.
+        return "unresolved"
+
+
+@contextmanager
+def pending_write(root, *, role="workspace", reserve=0, code="IMPORT_SPACE"):
+    """Budget future growth only. The filesystem already charges written bytes."""
+    report = storage_capabilities.inspect_path(root, role)
+    pool = report.get("allocation_pool") or {}
+    with disk_claims.claim(_accounting_pool(report)) as claim:
+
+        def update(remaining):
+            free = available(root)
+            if pool.get("available_bytes") is not None:
+                free = min(free, pool["available_bytes"])
+            if not claim.resize(remaining + reserve, free):
+                raise Problem(
+                    code,
+                    "Insufficient space for concurrent writes on this volume",
+                    remaining=remaining,
+                    reserve=reserve,
+                    free_bytes=free,
+                    path=str(root),
+                )
+
+        yield update
 
 
 class WorkspaceBudget:

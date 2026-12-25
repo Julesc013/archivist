@@ -118,3 +118,32 @@ class ImageTests(unittest.TestCase):
                 store, Progress()
             ):
                 self.fail("No image was available")
+
+
+class DiskClaims(unittest.TestCase):
+    def test_aliases_compete_until_bytes_reach_disk_and_other_pools_remain_free(self):
+        from archivist import workspace_budget as budget
+        from archivist.util import Problem
+
+        def inspect(root, role):
+            return {"filesystem": {"volume_id": root[0]}, "free_bytes": 1000}
+
+        with patch.object(budget.storage_capabilities, "inspect_path", inspect), patch.object(
+            budget, "available", return_value=1000
+        ) as free:
+            with budget.pending_write("A/first") as first:
+                first(600)
+                with budget.pending_write("A/alias", reserve=20) as alias:
+                    alias(380)
+                    with self.assertRaises(Problem):
+                        alias(381)
+                    with budget.pending_write("B/other") as other:
+                        other(1000)
+                free.return_value = 500
+                first(100)
+                with budget.pending_write("A/alias") as alias:
+                    alias(400)
+                    free.return_value = 499
+                    with self.assertRaises(Problem):
+                        first(100)
+            self.assertFalse(budget.disk_claims._totals)

@@ -6,7 +6,7 @@ import stat
 import tempfile
 from unittest import TestCase, mock, skipIf
 
-from archivist import evidence, recovery
+from archivist import evidence, recovery, workspace_budget
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
@@ -132,10 +132,31 @@ class WorkspaceDraftTests(TestCase):
             self.assertEqual(evidence.project_header(archive)["format"], "AP2/10")
         self.assertEqual(self.pending(), [])
 
+    def test_scratch_and_workspace_share_capacity_before_sqlite_backup(self):
+        with Store.in_memory(8 << 20) as store, mock.patch.object(
+            evidence, "AUTO_RAM_IMAGE_BYTES", 0
+        ):
+            size = evidence.database_bytes(store.db)
+            with mock.patch.object(
+                workspace_budget, "available", return_value=2 * size - 1
+            ), workspace_budget.pending_write(self.base) as competing:
+                competing(size)
+                with self.assertRaises(Problem) as caught:
+                    evidence.export_workspace(
+                        store, self.target, Progress(), control_root=self.base
+                    )
+                self.assertEqual(caught.exception.code, "EXPORT_SPACE")
+                self.assertFalse(list(self.base.iterdir()))
+            self.assertFalse(workspace_budget.disk_claims._totals)
+            self.assertTrue(
+                evidence.export_workspace(store, self.target, Progress(), control_root=self.base)[
+                    "readback"
+                ]
+            )
+
     def test_no_space_or_cancel_after_backup_leaves_no_expanded_copy(self):
         with Store.in_memory(8 * 1024**2) as store:
-            with mock.patch.object(evidence.shutil, "disk_usage") as usage:
-                usage.return_value.free = 0
+            with mock.patch("archivist.workspace_budget.available", return_value=0):
                 with self.assertRaises(Problem) as raised:
                     evidence.import_workspace(None, self.target, Progress(), retained=store)
                 self.assertEqual(raised.exception.code, "IMPORT_SPACE")

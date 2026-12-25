@@ -11,7 +11,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call, external_change, reviewed_app
-from archivist import evidence, ram_recovery, resources
+from archivist import evidence, ram_recovery, resources, workspace_budget
 from archivist.progress import Progress
 from archivist.util import Problem, hash_file
 
@@ -41,12 +41,17 @@ class ProjectFormats(Fixture):
             evidence._check_pages(header, (resources.SQLITE_PAGES + 1) * 4096)
         header[16:18] = b"\0\1"
         evidence._check_pages(header, evidence.MAX_DATABASE)
-        with mock.patch.object(evidence.shutil, "disk_usage") as usage:
-            usage.return_value.free = length
+        with mock.patch.object(
+            workspace_budget, "available", return_value=length
+        ) as free, mock.patch.object(
+            workspace_budget.storage_capabilities, "inspect_path", return_value={}
+        ), workspace_budget.pending_write(
+            self.base, reserve=evidence._workspace_reserve(length)
+        ) as check:
             with self.assertRaises(Problem):
-                evidence._workspace_space(self.base, length, length)
-            usage.return_value.free = 2 * length
-            evidence._workspace_space(self.base, length, length)
+                check(length)
+            free.return_value = 2 * length
+            check(length)
 
     def test_legacy_zip_directory_seek_rejected_before_os_call(self):
         stream = io.BytesIO(b"footer")
