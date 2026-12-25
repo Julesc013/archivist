@@ -8,13 +8,13 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from archivist import __commit__
+from archivist import __commit__, resources
 from archivist.store import Store
 
 if not __debug__ or sys.argv[1:] != ["--exercise-gib"]:
     raise SystemExit("Use --exercise-gib on a disposable Linux host with 4 GiB available")
 GIB = 1 << 30
-if int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 4 * 1024**2:
+if (resources.headroom() or 0) < 4 * GIB:
     raise SystemExit("Insufficient host headroom")
 with Store.in_memory(2 * GIB) as src:
     image = bytearray(src.db.serialize())
