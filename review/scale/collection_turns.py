@@ -94,6 +94,40 @@ def child():
     )
 
 
+def restore_selected(root, kit, packages, expected, empty):
+    """Check an isolated reader with only the current medium attached."""
+    with TemporaryDirectory(dir=root) as temp:
+        scratch = Path(temp) / "scratch"
+        scratch.mkdir()
+        output = Path(temp) / "selected"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                "RESTORE.py",
+                ".",
+                "--scratch",
+                str(scratch),
+                "--to",
+                str(output),
+                "--yes",
+                *(arg for package in packages for arg in ("--package", package)),
+            ],
+            cwd=kit,
+            text=True,
+            capture_output=True,
+            timeout=90,
+        )
+        assert result.returncode == 0, (result.stderr[-900:], result.stdout[-600:])
+        assert json.loads(result.stdout)["state"] == "RESTORED_VERIFIED"
+        assert {
+            str(p.relative_to(output)): check(p) for p in output.rglob("*") if p.is_file()
+        } == expected
+        assert (output / empty).is_dir() and not list((output / empty).iterdir())
+
+
 def exercise(root, bases, turn):
     output = root / "Restored"
     expected, media, ids, audits, history = {}, {}, {}, {}, []
@@ -104,8 +138,8 @@ def exercise(root, bases, turn):
         origin = Path(writer.enter_context(TemporaryDirectory(dir=root)))
         stages = [Path(writer.enter_context(TemporaryDirectory(dir=b))) / "Stage" for b in bases]
         os.environ["ARCHIVIST_CONFIG_HOME"] = str(origin / "write-settings")
-        app = reviewed_app(origin / "Workspace")
-        snaps = []
+        app = reviewed_app(origin / "Planning")
+        snaps, sources, paths, empty = [], [], {}, {}
         for n in range(3):
             src = origin / f"source{n}"
             bucket = src / "Δ data"
@@ -120,9 +154,9 @@ def exercise(root, bases, turn):
                 p = bucket / name
                 p.write_bytes(data)
                 expected[name] = check(p)
-            snaps.append(
-                approved_call(app, "scan", dict(root=str(src), backend="filesystem"))["snapshot_id"]
-            )
+            scan = approved_call(app, "scan", dict(root=str(src), backend="filesystem"))
+            snaps.append(scan["snapshot_id"])
+            sources.append((scan["source_id"], src, origin / f"offline{n}"))
         plan = approved_call(
             app,
             "plan",
@@ -134,8 +168,33 @@ def exercise(root, bases, turn):
             for r in groups
             if r["kind"] == "data"
         }
+        for _, src, offline in sources:
+            src.rename(offline)
         revised = approved_call(app, "revise", dict(plan_id=plan["id"], codec_changes=changes))
-        groups = app.call("packages", dict(plan_id=revised["id"]))["packages"]
+        saved = origin / "offline.ap2"
+        receipt = approved_call(app, "export", dict(output=str(saved)))
+        assert receipt["readback"]
+        copy = origin / "Workspace"
+        imported = approved_call(app, "import", dict(input=str(saved), output=str(copy)))
+        assert imported["state"] == "IMPORTED_UNBOUND"
+        app = reviewed_app(copy)
+        plans = {row["id"]: row["fingerprint"] for row in app.call("plans")}
+        assert plans == {row["id"]: row["fingerprint"] for row in (plan, revised)}
+        for source_id, src, offline in sources:
+            offline.rename(src)
+            approved_call(app, "bind", dict(source_id=source_id, root=str(src)))
+        listing = app.call("packages", dict(plan_id=revised["id"]))
+        groups = listing["packages"]
+        for n, (_, src, _) in enumerate(sources):
+            namespace = next(
+                x["namespace"] for x in listing["sources"] if x["snapshot_id"] == snaps[n]
+            )
+            paths[n] = {
+                str(Path(namespace) / p.relative_to(src)): expected[p.name]
+                for p in src.rglob("*")
+                if p.is_file()
+            }
+            empty[n] = Path(namespace) / f"empty{n}"
         if stages:
             from staging_turns import stage
 
@@ -193,6 +252,7 @@ def exercise(root, bases, turn):
         (parent / f"Offline-{n}").rename(bay)
         missing.difference_update(ids[n])
         kit = bay / relative
+        restore_selected(root, kit, ids[n], paths[n], empty[n])
         for step in steps:
             args = dict(bundles=[str(kit)], output=str(output))
             if session:
@@ -262,7 +322,12 @@ def exercise(root, bases, turn):
     assert not list(output.rglob("*.partial"))
     assert len(list(p for p in output.rglob("*") if p.is_file())) == len(expected) == 9
     assert {p.name: check(p) for p in output.rglob("*") if p.is_file()} == expected
-    assert all(len([p for p in output.rglob(f"empty{n}") if p.is_dir()]) == 1 for n in range(3))
+    assert {str(p.relative_to(output)): check(p) for p in output.rglob("*") if p.is_file()} == {
+        name: value for group in paths.values() for name, value in group.items()
+    }
+    assert all(
+        (output / path).is_dir() and not list((output / path).iterdir()) for path in empty.values()
+    )
     return dict(
         commit=__commit__,
         version=__version__,
@@ -270,6 +335,8 @@ def exercise(root, bases, turn):
         encodings=codecs,
         steps=history,
         media_unchanged=True,
+        offline_project=receipt["format"],
+        standalone_restores=len(media),
         sha256=expected,
         volumes=3,
         order=order,
