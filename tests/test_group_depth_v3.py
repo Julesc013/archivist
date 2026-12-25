@@ -177,11 +177,34 @@ class GroupingTests(Fixture):
         for row in (disk, ram["plan"]):
             self.assertEqual(row["policy"]["target_slack"], 10)
             self.assertEqual(row["policy"]["minimum_slack"], 10)
-        self.assertEqual(ram["grouping"]["minimum_payload_bytes"], 9_000_000_000)
-        self.assertEqual(ram["grouping"]["preferred_bytes"], 110_000_000_000)
+        self.assertEqual(disk["policy"], ram["plan"]["policy"])
+        policy = planning.Policy(**disk["policy"])
+        self.assertEqual(ram["grouping"]["minimum_payload_bytes"], policy.preferred_minimum())
+        self.assertEqual(ram["grouping"]["preferred_bytes"], policy.preferred_limit())
+        self.assertLess(policy.target, 1024**2)
         self.assertEqual(planning.resolve_policy(planning.Policy().record()).minimum_slack, 0)
-        self.assertEqual(planning.new_sizes({"minimum": 0}), {"minimum": 0})
+        self.assertEqual(planning.new_sizes({"minimum": 0})["minimum"], 0)
         self.assertIsNone(planning.new_sizes({"target_slack": None})["target_slack"])
+
+    def test_auto_is_resolved_from_frozen_roots_across_sizes_and_overrides(self):
+        self.file("leaf", b"x" * 4096)
+        sid = self.scan()["snapshot_id"]
+        small = self.app.call("preflight_plan", dict(snapshots=[sid]))["arguments"]
+        self.file("large", b"y" * 1000000)
+        second = self.scan()["snapshot_id"]
+        self.source.rename(self.base / "offline")
+        larger = self.app.call("preflight_plan", dict(snapshots=[sid, second]))["arguments"]
+        self.assertGreater(larger["policy"]["target"], small["policy"]["target"])
+        self.assertEqual(self.app.resolve_arguments("plan", small), small)
+        frozen = approved_call(self.app, "plan", small)
+        self.assertEqual(frozen["policy"]["target"], small["policy"]["target"])
+        constrained = self.app.resolve_arguments(
+            "plan", dict(snapshots=[second], policy=dict(maximum=20000))
+        )
+        self.assertEqual(constrained["policy"]["target"], 20000)
+        near = planning.package_sizes({}, 200 * 10**12, 100)
+        self.assertGreater(near["target"], 200 * 10**9)
+        self.assertEqual(near["maximum"], planning.recovery.MAX_BYTES)
 
     def test_skip_mix_cache_preserves_members_and_recalculates_offline(self):
         from archivist import composition

@@ -88,11 +88,6 @@ def index_options(parser):
 def plan_options(s):
     from . import planning
 
-    s.add_argument(
-        "--media",
-        choices=list(planning.sizing_presets()),
-        help="Suggest archive sizes using nominal native capacity. Auto uses 10 / 100 / 200 GB and 10%% flexibility. Explicit sizes take precedence.",
-    )
     s.add_argument("--minimum", type=bytes_value)
     s.add_argument("--target", type=bytes_value)
     s.add_argument("--maximum", type=bytes_value)
@@ -1908,8 +1903,6 @@ def execute(argv, *, session_app=None):
             "Use these RAM project options inside the interactive shell",
         )
     if command in ("plan", "ram-plan", "ram-replan"):
-        from . import planning
-
         names = (
             "minimum",
             "target",
@@ -1924,9 +1917,8 @@ def execute(argv, *, session_app=None):
             "keep_whole",
             "merge_below",
         )
-        media, flex = args.pop("media"), args.pop("flexibility")
-        policy = dict(planning.sizing_presets()[media]) if media else {}
-        policy.pop("label", None)
+        flex = args.pop("flexibility")
+        policy = {}
         policy.update(
             (key, value) for key, value in ((k, args.pop(k)) for k in names) if value is not None
         )

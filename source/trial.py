@@ -52,7 +52,10 @@ def options(control, args):
         "RAM_LIMIT",
         "Specify a positive, addressable path queue size",
     )
-    policy = planning.resolve_policy(args.get("policy"), fresh=True)
+    policy = planning.resolve_policy(args.get("policy"), fresh=True).record()
+    for name in planning.SIZE_FIELDS:
+        if name not in (args.get("policy") or {}):
+            policy.pop(name, None)
     root = no_links(Path(args["root"]))
     require(root.is_dir(), "SOURCE_DIR", "Source must be a directory")
     require(
@@ -165,7 +168,10 @@ def run(control, args, progress, *, output=None, checked_source=None, retain=Non
                 "Source changed during the scan",
             )
             with store.db:
-                result = _plan(store, args, scan, queue, policy, progress)
+                resolved = planning.size_for_inventory(store, [scan["snapshot_id"]], policy)
+                result = _plan(
+                    store, args, scan, queue, planning.resolve_policy(resolved), progress
+                )
                 progress.check()
             if output is not None:
                 require(

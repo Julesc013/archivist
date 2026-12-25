@@ -13,7 +13,14 @@ from dataclasses import asdict, dataclass
 from typing import Any, Optional, Tuple
 
 from . import compression, preservation
-from .planning import MAX_GROUP_DEPTH, Policy, new_sizes
+from .planning import (
+    MAX_GROUP_DEPTH,
+    SIZE_FIELDS,
+    Policy,
+    new_sizes,
+    package_sizes,
+    size_for_inventory,
+)
 from .util import canonical, digest, now, require, root_identity
 
 DOCUMENT_KEY = "operational_settings_v1"
@@ -162,7 +169,7 @@ FIELDS = (
         "defaults.plan.minimum",
         "Minimum package size",
         "integer",
-        Policy.minimum,
+        None,
         "Planning",
         "Directory-first grouping threshold; the final remainder may be smaller.",
         minimum=0,
@@ -173,7 +180,7 @@ FIELDS = (
         "defaults.plan.target",
         "Target package size",
         "integer",
-        Policy.target,
+        None,
         "Planning",
         "Preferred logical package size; capacity checks also account for archive overhead.",
         minimum=0,
@@ -184,7 +191,7 @@ FIELDS = (
         "defaults.plan.maximum",
         "Maximum package size",
         "integer",
-        Policy.maximum,
+        None,
         "Planning",
         "Upper policy bound. Oversized individual files require explicit handling.",
         minimum=16384,
@@ -335,11 +342,13 @@ def _validate(overrides):
         values["defaults.plan.codec"], overrides.get("defaults.plan.level")
     )
     Policy(
-        **{
-            key.rsplit(".", 1)[1]: value
-            for key, value in values.items()
-            if key.startswith("defaults.plan.")
-        }
+        **package_sizes(
+            {
+                key.rsplit(".", 1)[1]: value
+                for key, value in values.items()
+                if key.startswith("defaults.plan.") and value is not None
+            }
+        )
     ).validate()
     return values
 
@@ -468,7 +477,11 @@ def update(store, changes, expected_revision, reset=(), commit=True):
 
 def resolve(store, action, arguments):
     """Resolve once; callers may persist this complete argument snapshot for a job."""
-    return resolve_document(read(store), action, arguments)
+    result = resolve_document(read(store), action, arguments)
+    args = result["arguments"]
+    if action in ("plan", "preflight_plan") and args.get("snapshots"):
+        args["policy"] = size_for_inventory(store, args["snapshots"], args["policy"])
+    return result
 
 
 def resolve_document(settings, action, arguments):
@@ -487,6 +500,9 @@ def resolve_document(settings, action, arguments):
         else:
             target[key] = copy.deepcopy(settings["values"][setting])
             origins[setting] = settings["origins"][setting]
+        if target[key] is None and key in SIZE_FIELDS:
+            del target[key]
+            return
         BY_KEY[setting].validate(target[key])
 
     if action in ("scan", "preflight_scan", "plan", "preflight_plan"):
@@ -515,7 +531,7 @@ def resolve_document(settings, action, arguments):
             set(policy) <= set(Policy.__dataclass_fields__), "POLICY", "Unknown plan policy field"
         )
         policy["codec"], policy["level"] = compression.recipe(policy["codec"], policy["level"])
-        Policy(**new_sizes(policy)).validate()
+        Policy(**package_sizes(new_sizes(policy))).validate()
     elif action in (
         "build",
         "preflight_build",

@@ -3,12 +3,13 @@
 from __future__ import annotations
 import hashlib
 import json
+import math
 import re
 import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import composition, compression, group_edits, membership
-from . import capacity, media_profiles, packing, recovery
+from . import capacity, packing, recovery
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
 from .util import canonical, digest, now, require, root_identity, uid
@@ -20,9 +21,9 @@ AUTO_FLEXIBILITY = 10
 
 @dataclass(frozen=True)
 class Policy:
-    minimum: int = 10_000_000_000
-    target: int = 100_000_000_000
-    maximum: int = 200_000_000_000
+    minimum: int = 0
+    target: int = recovery.MAX_BYTES
+    maximum: int = recovery.MAX_BYTES
     keep_whole: int = 0
     merge_below: int = 0
     codec: str = compression.DEFAULT
@@ -152,7 +153,7 @@ class Policy:
         )
         require(
             0 <= self.minimum <= self.target <= self.maximum
-            and 16384 <= self.maximum <= 256 * 1024**4,
+            and 16384 <= self.maximum <= recovery.MAX_BYTES,
             "POLICY_LIMIT",
             "Require minimum <= target <= maximum; maximum must be 16 KiB to 256 TiB",
         )
@@ -179,38 +180,54 @@ class Policy:
         return self
 
 
-def sizing_presets():
-    """One table for all front ends. Freeze the resulting numbers in each plan."""
-    presets = {"auto": dict(label="Automatic", target=Policy.target)}
-    for medium in media_profiles.profiles()["profiles"]:
-        # Roughly 120 payloads per nominal cartridge. Bound the restore unit on
-        # large media. No compression, reserve or drive assumptions enter this hint.
-        presets[medium["id"]] = dict(
-            label=medium["label"], target=min(150_000_000_000, medium["capacity"] // 120)
-        )
-    for preset in presets.values():
-        target = preset["target"]
-        preset.update(
-            minimum=target // 10,
-            maximum=min(Policy.maximum, 2 * target),
-            target_slack=AUTO_FLEXIBILITY,
-            minimum_slack=AUTO_FLEXIBILITY,
-        )
-    return presets
+SIZE_FIELDS = ("minimum", "target", "maximum")
 
 
 def new_sizes(values):
-    """Apply automatic flexibility to fresh standard sizes only, never to a saved decision."""
+    """Leave omitted sizes open until the selected inventory is known."""
     if (
         "target_slack" not in values
         and "minimum_slack" not in values
-        and all(
-            values.get(k, getattr(Policy, k)) == getattr(Policy, k)
-            for k in ("minimum", "target", "maximum")
-        )
+        and any(key not in values for key in SIZE_FIELDS)
     ):
         values.update(target_slack=AUTO_FLEXIBILITY, minimum_slack=AUTO_FLEXIBILITY)
     return values
+
+
+def package_sizes(values, cost=0, files=0):
+    """Balance package count against files per restore unit using only immutable facts."""
+    result = dict(values)
+    require(
+        all(type(result[k]) is int for k in SIZE_FIELDS if k in result),
+        "POLICY_SIZE",
+        "Use integer byte amounts for package sizes",
+    )
+    hard = result.setdefault("maximum", recovery.MAX_BYTES)
+    # A small workload should not spend more bytes on tails than on entries.
+    # Larger inventories can afford more independent recovery units.
+    groups = max(1, math.isqrt(min(files, cost // PACKAGE_OVERHEAD)))
+    target = (cost + groups - 1) // groups + PACKAGE_OVERHEAD
+    target = min(hard, max(target, result.get("minimum", 0)))
+    target = result.setdefault("target", target)
+    result.setdefault("minimum", max(0, target - PACKAGE_OVERHEAD) // 2)
+    return result
+
+
+def size_for_inventory(store, snapshots, policy):
+    if all(key in policy for key in SIZE_FIELDS):
+        return policy
+    files = cost = 0
+    for observation in _observations(store, snapshots):
+        root = store.one(
+            "SELECT total_cost,total_files FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL",
+            (observation["id"],),
+        )
+        if root:
+            cost += root["total_cost"] or 0
+            files += root["total_files"] or 0
+    result = package_sizes(policy, cost, files)
+    Policy(**result).validate()
+    return result
 
 
 def package_path(namespace, package, outer_depth):
@@ -1032,7 +1049,7 @@ def resolve_policy(policy, *, fresh=False):
     )
     values = dict(policy or {})
     if fresh:
-        new_sizes(values)
+        values = package_sizes(new_sizes(values))
     values["codec"], values["level"] = compression.recipe(
         values.get("codec", Policy.codec), values.get("level")
     )

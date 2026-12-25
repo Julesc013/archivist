@@ -139,13 +139,15 @@ class OperationalSettingsTests(Fixture):
 
     def test_resolved_plan_is_detached_and_does_not_follow_later_defaults(self):
         self.save({"defaults.plan.codec": "gzip"})
-        args = {"snapshots": ["scan_example"], "policy": {"minimum": 0}}
+        self.file("sample")
+        sid = self.scan()["snapshot_id"]
+        args = {"snapshots": [sid], "policy": {"minimum": 0}}
         frozen = self.app.resolve_arguments("plan", args)
         self.save({"defaults.plan.codec": "none"})
         self.assertEqual(frozen["policy"]["codec"], "gzip")
         self.assertEqual(self.app.resolve_arguments("plan", frozen), frozen)
         frozen["snapshots"].append("another")
-        self.assertEqual(args["snapshots"], ["scan_example"])
+        self.assertEqual(args["snapshots"], [sid])
         self.assertEqual(args["policy"], {"minimum": 0})
 
     def test_unknown_and_wrong_type_settings_are_rejected(self):

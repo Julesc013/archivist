@@ -227,7 +227,7 @@ def output_review(store, action, arguments, progress, *, retained=None):
             # Live estimates are advisory, never part of an approval digest.
             limit_per_database=arguments.get("ram_budget", "auto"),
             queue_bytes=arguments.get("queue_bytes", "auto"),
-            policy=policy.record(),
+            policy=policy,
             effect="Scan live metadata and save this RAM project using additional memory for the database image. No uncompressed scratch database will be created."
             if memory_only
             else "Scan live metadata and save just this RAM scan and plan in a new compressed project. A temporary database may be needed on approved scratch storage. The control project keeps job history.",

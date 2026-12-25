@@ -878,8 +878,8 @@ class Application:
                 "storage_bytes": sum(f.stat().st_size for f in s.root.iterdir() if f.is_file()),
                 "preferences": configuration.preferences(s),
                 "operational_settings": configuration.read(s),
+                "default_flexibility": planning.AUTO_FLEXIBILITY,
                 "compression_profiles": compression.PROFILES,
-                "sizing_presets": planning.sizing_presets(),
                 "preservation": "logical-files-v1",
                 "hardware_qualified": False,
             }
