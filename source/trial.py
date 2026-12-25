@@ -11,6 +11,7 @@ import sqlite3
 
 from . import evidence, inventory, planning, ram_recovery, survey
 from .operations import PLAN_PREFIX, temporary_ref as temporary_ref
+from .schema import database_bytes
 from .store import Store
 from .survey import DEFAULT_QUEUE, HEAD_BYTES
 from .util import Problem, canonical, disjoint, no_links, require, root_identity, uid
@@ -110,8 +111,7 @@ def _result(store, scan, plan, queue, policy):
         "plan": plan,
         "state": plan["state"],
         "saved": False,
-        "database_bytes": store.db.execute("PRAGMA page_size").fetchone()[0]
-        * store.db.execute("PRAGMA page_count").fetchone()[0],
+        "database_bytes": database_bytes(store.db),
         "limit_per_database": store.memory_limit,
         "queue_bytes": queue,
         "payload_bytes_read": 0,
@@ -432,8 +432,7 @@ class Session:
                     self.latest,
                     project=uid("ram"),
                     saved=False,
-                    database_bytes=store.db.execute("PRAGMA page_count").fetchone()[0]
-                    * store.db.execute("PRAGMA page_size").fetchone()[0],
+                    database_bytes=database_bytes(store.db),
                 )
                 for field in ("export", "recovered", "revision"):
                     value.pop(field, None)

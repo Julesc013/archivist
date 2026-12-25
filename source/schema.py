@@ -273,6 +273,13 @@ def _check_backup(path, expected, version=1):
         db.close()
 
 
+def database_bytes(db):
+    """Include free pages. A consistent backup carries the whole logical image."""
+    return (
+        db.execute("PRAGMA page_size").fetchone()[0] * db.execute("PRAGMA page_count").fetchone()[0]
+    )
+
+
 def backup_v1(db, root, version=1):
     """Publish a checked backup once; a retry must match its original evidence."""
     folder = no_links(root / "migrations", missing_ok=True)
@@ -294,10 +301,7 @@ def backup_v1(db, root, version=1):
             )
             return backup
     else:
-        required = (
-            db.execute("PRAGMA page_count").fetchone()[0]
-            * db.execute("PRAGMA page_size").fetchone()[0]
-        )
+        required = database_bytes(db)
         require(
             shutil.disk_usage(root).free >= required * 2 + 32 * 1024 * 1024,
             "MIGRATION_SPACE",

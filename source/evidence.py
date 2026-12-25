@@ -21,7 +21,7 @@ from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder, classify, node_digest
 from .recovery import publish_new
 from .planning import Planner, Policy
-from .schema import SCHEMA_VERSION
+from .schema import SCHEMA_VERSION, database_bytes
 from .util import (
     APP_ID,
     DigestReader,
@@ -209,13 +209,6 @@ def _snapshot(db, dbpath, progress):
             pass
 
 
-def database_bytes(db):
-    """Include free pages. A consistent backup carries the whole logical image."""
-    return (
-        db.execute("PRAGMA page_size").fetchone()[0] * db.execute("PRAGMA page_count").fetchone()[0]
-    )
-
-
 def _check_export_size(length):
     require(
         0 < length <= MAX_DATABASE,
@@ -239,8 +232,17 @@ def save_space(db, length, memory_only, *, disk_workspace=False):
     require(in_memory or not memory_only, "RAM_IMAGE", "This runtime requires temporary storage")
     # SQLite serialization and the Python bytes may coexist during the copy.
     extra = length * 2 if in_memory else 0
+    reusable = None
     if disk_workspace:
+        # The RAM review runs on the control connection. Only report free
+        # pages when this handle actually owns the image being saved.
+        reusable = (
+            db.execute("PRAGMA freelist_count").fetchone()[0]
+            * db.execute("PRAGMA page_size").fetchone()[0]
+        )
         note = f"Allow about {sizes(length)} for a temporary copy of the disk workspace. The database can grow before saving."
+        if reusable:
+            note += f" This includes {sizes(reusable)} that SQLite can reuse inside the workspace."
     elif not in_memory:
         note = f"Allow {sizes(length)} for a temporary database on disk."
     elif memory_only:
@@ -251,6 +253,7 @@ def save_space(db, length, memory_only, *, disk_workspace=False):
         initial_image="memory" if in_memory else "scratch",
         maximum_database_bytes=MAX_DATABASE,
         database_bytes=length,
+        reusable_page_bytes=reusable,
         scratch_image_bytes=0 if memory_only else length,
         extra_image_ram_estimate_bytes=extra,
         note=note + " The compressed project needs separate space.",

@@ -404,7 +404,9 @@ is open, use its **Save project…** action to include its proposals instead.
 
 **Review save** shows the temporary space for a snapshot of the disk workspace.
 The CLI review provides the same `save_space` figures. Include free database
-pages in this estimate and allow separate room for the compressed output. The
+pages in this estimate and allow separate room for the compressed output.
+The review shows reusable pages separately when present. They can hold future
+workspace changes but still count towards this copy. The
 database may grow before the save starts. The current `AP2/10` reader and
 writer allow at most 16 GiB per expanded image. Readers which only accept
 `AP2Workspace/10` need updating. Earlier files still open in this build.

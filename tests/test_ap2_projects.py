@@ -114,6 +114,23 @@ class ProjectFormats(Fixture):
             self.assert_problem("BUNDLE_SIZE", "preflight_export", dict(output=str(target)))
         self.assertFalse(target.exists())
 
+    def test_reusable_pages_still_count_toward_scratch_and_belong_to_the_right_store(self):
+        from contextlib import closing
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("PRAGMA auto_vacuum=NONE")
+            db.execute("CREATE TABLE fixture(data BLOB)")
+            db.execute("INSERT INTO fixture VALUES(zeroblob(131072))")
+            length = evidence.database_bytes(db)
+            db.execute("DELETE FROM fixture")
+            self.assertEqual(evidence.database_bytes(db), length)
+            space = evidence.save_space(db, length, False, disk_workspace=True)
+            self.assertGreater(space["reusable_page_bytes"], 0)
+            self.assertIn("reuse inside the workspace", space["note"])
+            self.assertEqual(space["scratch_image_bytes"], length)
+            retained = evidence.save_space(db, 8192, False)
+            self.assertIsNone(retained["reusable_page_bytes"])
+
     def test_live_space_estimate_can_change_without_changing_the_authorised_path(self):
         args = dict(output=str(self.base / "only.ap2"))
         review = self.app.call("preflight_export", args)
