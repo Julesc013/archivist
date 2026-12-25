@@ -166,7 +166,8 @@ execution paths keep the existing reader. A cache never owns a selection.
 
 ## Implementation order
 
-1. Keep the [earlier Linux and native controls](../../validation/3.0-alpha-ap2.md).
+1. Start with [AP2/10 measurements](../../validation/3.0-alpha-ap2-10.md).
+   Keep the [earlier Linux and native controls](../../validation/3.0-alpha-ap2.md).
    Repeat the paired reader, memory-pressure and forced-exit comparisons
    whenever changing a cache, checkpoint or stored field.
 2. On Linux, measure the transition just outside cache and image limits,
