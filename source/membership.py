@@ -419,21 +419,44 @@ def _stream(store, sql, args):
     return _cursor(store.db.execute(sql, args))
 
 
+_SPANS = (
+    "SELECT node_id,span,mask FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id"
+)
+
+
+def _positions(spans):
+    previous = 0
+    for first, span, mask in spans:
+        require(
+            1 <= span <= MAX_SPAN and previous < first <= 2**63 - span,
+            "MEMBERSHIP",
+            "Invalid ownership order",
+        )
+        if mask is None:
+            yield from range(first, first + span)
+        else:
+            bits = int.from_bytes(mask[:-8], "little")
+            require(bits & 1 and bits.bit_length() == span, "MEMBERSHIP", "Invalid ownership mask")
+            for offset in _bits(bits):
+                yield first + offset
+        previous = first + span - 1
+
+
+@contextmanager
+def replay_ids(store, plan_id, package_id):
+    """Only the sealed, private replay checks each ID against cached eligible files."""
+    require(
+        store.root is None and store.replay_frames is not None and store.replay_frames.ready,
+        "RAM_REPLAY",
+        "Expected a checked file cache",
+    )
+    with _stream(store, _SPANS, (plan_id, package_id)) as spans, _cursor(_positions(spans)) as ids:
+        yield ids
+
+
 def _batched_rows(store, spans, fields):
     """Seek each owned ID once, avoiding one Python predicate per other owner's file."""
-
-    def positions():
-        previous = 0
-        for first, span, mask in spans:
-            require(
-                1 <= span <= MAX_SPAN and first > previous, "MEMBERSHIP", "Invalid ownership order"
-            )
-            offsets = range(span) if mask is None else _bits(int.from_bytes(mask[:-8], "little"))
-            for offset in offsets:
-                previous = first + offset
-                yield previous
-
-    ids = positions()
+    ids = _positions(spans)
     while True:
         batch = list(islice(ids, PAGE_SIZE))
         if not batch:
@@ -458,7 +481,7 @@ def _walk(store, plan_id, package_id, fields):
     args = (plan_id, package_id)
     # A bounded prefix selects a query strategy only. Both paths can read any
     # mixture of ranges and pages. Never scan all singleton runs to choose.
-    query = "SELECT node_id,span,mask FROM plan_ranges WHERE plan_id=? AND package_id=? ORDER BY node_id"
+    query = _SPANS
     probe = store.one(
         "SELECT span,mask FROM (" + query + " LIMIT 16) WHERE mask IS NOT NULL LIMIT 1", args
     )

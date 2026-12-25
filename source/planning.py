@@ -774,21 +774,25 @@ def _measure_group(
     if not data or (frames is not None and frames.snapshot != package["snapshot_id"]):
         frames = None
     warm = frames is not None and frames.ready
-    read = membership.identities if warm else membership.ordered
+    read = membership.replay_ids if warm else membership.ordered
     with read(store, plan_id, package["id"]) as member_rows:
         for r in member_rows:
             progress.check()
-            require(
-                (data and r["kind"] == "file")
-                or (package["kind"] == "directories" and r["kind"] == "directory"),
-                "PACKAGE_KIND",
-                "Mixed payload/directory metadata membership",
-            )
             if warm:
-                entry = frames.get(r["id"])
+                # Only eligible files from this exact observation entered the
+                # sealed cache. Read the current ordered assignments every time.
+                node_id = r
+                entry = frames.get(node_id)
                 require(entry is not None, "MEMBERSHIP", "Foreign/excluded member in package")
                 path, frame, length, cost, mtime, band = entry
             else:
+                node_id = r["id"]
+                require(
+                    (data and r["kind"] == "file")
+                    or (package["kind"] == "directories" and r["kind"] == "directory"),
+                    "PACKAGE_KIND",
+                    "Mixed payload/directory metadata membership",
+                )
                 require(
                     r["eligible"] == 1 and r["snapshot_id"] == package["snapshot_id"],
                     "MEMBERSHIP",
@@ -801,7 +805,7 @@ def _measure_group(
                 if data and (collect or (frames is not None and frames.files is not None)):
                     band = composition.population_key(length, r["class"], r["extension"], r["name"])
                     if frames is not None:
-                        frames.remember(r["id"], (path, frame, length, cost, mtime, band))
+                        frames.remember(node_id, (path, frame, length, cost, mtime, band))
             # Up to four UTF-8 bytes per code point. Account for the final
             # namespaced path even if the source-relative name itself fits.
             if prefix_size + 1 + 4 * len(path) > recovery.MAX_MEMBER_PATH_BYTES:
@@ -811,7 +815,7 @@ def _measure_group(
                     "MEMBER_PATH_LIMIT",
                     "The recorded path including its source namespace exceeds the archive reader limit. "
                     "The inventory is retained. Select a shallower source or a different scope.",
-                    node_id=r["id"],
+                    node_id=node_id,
                     encoded_bytes=total,
                     maximum=recovery.MAX_MEMBER_PATH_BYTES,
                 )

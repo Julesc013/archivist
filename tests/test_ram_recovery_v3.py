@@ -139,17 +139,28 @@ class Checkpoints(Fixture):
             return
 
         # Even an equal-count change in the original package order must fail.
-        identities = planning.membership.identities
+        replay_ids = planning.membership.replay_ids
 
         @contextmanager
         def reverse(*args):
-            with identities(*args) as rows:
+            with replay_ids(*args) as rows:
                 yield reversed(list(rows))
 
-        with mock.patch.object(planning.membership, "identities", reverse):
+        with mock.patch.object(planning.membership, "replay_ids", reverse):
             with self.assertRaises(Problem) as changed:
                 self.recover(latest)
             self.assertEqual(changed.exception.code, "PLAN_CHANGED")
+        self.assertFalse(self.app.call("ram_current")["retained"])
+
+        @contextmanager
+        def substitute_directory(*args):
+            with replay_ids(*args) as rows:
+                yield [1, *list(rows)[1:]]
+
+        with mock.patch.object(planning.membership, "replay_ids", substitute_directory):
+            with self.assertRaises(Problem) as changed:
+                self.recover(latest)
+            self.assertEqual(changed.exception.code, "MEMBERSHIP")
         self.assertFalse(self.app.call("ram_current")["retained"])
 
         for limit, entries, cached in [(0, 100, False), (65536, 1, False), (65536, 100, True)]:
@@ -170,6 +181,43 @@ class Checkpoints(Fixture):
                 with self.app.trials.access_plan(restored["plan_ref"], Progress()) as (store, _):
                     self.assertIsNone(store.replay_frames)
                 self.reopen()
+
+    def test_replay_expands_only_the_current_selected_ids_in_order(self):
+        for i in range(1024):
+            self.file(f"group/source-{i:04}.txt", b"x")
+        first = self.run_job("export", **self.request)
+        with self.app.trials.access_plan(first["plan_ref"], Progress()) as (store, plan):
+            ids = [
+                r[0]
+                for r in store.db.execute(
+                    "SELECT id FROM nodes WHERE name LIKE 'source-%' ORDER BY id"
+                )
+            ]
+            with self.assertRaisesRegex(Problem, "checked file cache"):
+                with planning.membership.replay_ids(store, plan["id"], "P000001"):
+                    self.fail("ordinary plans must read the inventory")
+        split = self.run_job("revise", plan_id=first["plan_ref"], move=dict(node_ids=ids[::2]))
+        latest = self.run_job("revise", plan_id=split["plan_ref"], move=dict(node_ids=ids[1::8]))
+        self.source.rename(self.base / "offline")
+        if not self.restart_for_replay(latest):
+            return
+        replay_ids = planning.membership.replay_ids
+        visits = []
+
+        @contextmanager
+        def compare(store, plan_id, pid):
+            with planning.membership.identities(store, plan_id, pid) as rows:
+                expected = [r["id"] for r in rows]
+            with replay_ids(store, plan_id, pid) as ordered:
+                actual = list(ordered)
+            self.assertEqual(actual, expected)
+            visits.append(len(actual))
+            yield iter(actual)
+
+        with mock.patch.object(planning.membership, "replay_ids", compare):
+            restored = self.recover(latest)
+        self.assertIn(512, visits)
+        self.assertEqual(restored["plan"]["fingerprint"], latest["plan"]["fingerprint"])
 
     def test_sample_replay_survives_edits_without_reopening_originals(self):
         saved = self.run_job("export", **self.request, policy=dict(codec="gzip"))
