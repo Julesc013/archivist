@@ -111,7 +111,7 @@ class Store:
     replay_frames = None
 
     @classmethod
-    def in_memory(cls, limit, *, serialised=False, image=None):
+    def in_memory(cls, limit, *, serialised=False, image=None, progress=None):
         """Private project for one exact planning run. Never acquire a disk role."""
         require_runtime()
         require(
@@ -128,13 +128,30 @@ class Store:
                 require(
                     len(image) <= limit, "RAM_LIMIT", "The saved database exceeds the RAM allowance"
                 )
-                load = getattr(store.db, "deserialize", None)
-                require(
-                    callable(load),
-                    "RAM_READER",
-                    "This SQLite runtime cannot reopen a project in memory. Import the saved file into a new disk workspace.",
-                )
-                load(image)
+                # The deserializing VFS has its own growth limit, independent
+                # of max_page_count. Edit a normal private database instead.
+                with closing(sqlite3.connect(":memory:")) as reader:
+                    load = getattr(reader, "deserialize", None)
+                    require(
+                        callable(load),
+                        "RAM_READER",
+                        "This SQLite runtime cannot reopen a project in memory. Import the saved file into a new disk workspace.",
+                    )
+                    load(image)
+                    # A mutable buffer transfers ownership from the loader.
+                    # Release its pages before allocating the editable copy.
+                    if isinstance(image, bytearray):
+                        image.clear()
+                    configure_sqlite(reader, read_only=True)
+                    page = reader.execute("PRAGMA page_size").fetchone()[0]
+                    store.db.execute("PRAGMA page_size=" + str(page))
+                    store._bound_memory(store.db)
+
+                    def check(status, remaining, total):
+                        if progress is not None:
+                            progress.check()
+
+                    reader.backup(store.db, pages=256, progress=check)
             except BaseException:
                 store.close()
                 raise

@@ -434,7 +434,7 @@ def open_saved(receipt, limit, progress):
         # SQLite user_version is big endian at byte 60. Compare the saved
         # schema before opening a private copy can migrate schema 9 to 10.
         _verify(int.from_bytes(image[60:64], "big") == evidence.PROJECT_SCHEMAS[header["format"]])
-        return Store.in_memory(limit, serialised=True, image=image)
+        return Store.in_memory(limit, serialised=True, image=image, progress=progress)
     except (MemoryError, OverflowError) as exc:
         raise Problem(
             "RAM_LIMIT",
