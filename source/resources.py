@@ -200,12 +200,6 @@ class Window:
         # retain a fixed fraction of all free memory for each path cache.
         return min(self.working // 16, math.isqrt(self.working * 16384))
 
-    def fits_copies(self, length, copies):
-        """Reject known shortfalls even for an explicit RAM-only operation."""
-        return length <= ADDRESSABLE and (
-            self.available is None or length * copies <= self.available
-        )
-
     @property
     def image(self):
         return self.image_limit(image_claims.pending("ram"))

@@ -11,7 +11,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call, external_change, reviewed_app
-from archivist import evidence, ram_recovery
+from archivist import evidence, ram_recovery, resources
 from archivist.progress import Progress
 from archivist.util import Problem, hash_file
 
@@ -30,8 +30,6 @@ class ProjectFormats(Fixture):
             self.database = z.read("workspace.sqlite")
 
     def test_page_layout_and_free_space_replace_a_fixed_transfer_ceiling(self):
-        from archivist import resources
-
         header = bytearray(self.database[:100])
         header[16:18] = (4096).to_bytes(2, "big")
         length = 17 * 1024**3
@@ -293,6 +291,33 @@ class ProjectFormats(Fixture):
         del meta["workspace_schema"]
         with zipfile.ZipFile(self.rewrite(meta)) as z:
             self.assertEqual(evidence.project_header(z), meta)
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "SQLite RAM reader")
+    def test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion(self):
+        length = self.receipt["database_bytes"]
+        with mock.patch.object(resources, "headroom", return_value=2 * length):
+            with resources.image_claims.claim("ram") as other:
+                self.assertTrue(other.resize(1, length))
+                with self.assertRaises(Problem) as caught:
+                    ram_recovery.open_saved(self.receipt, length, Progress())
+                self.assertEqual(caught.exception.code, "RAM_LIMIT")
+                self.assertEqual(resources.image_claims.pending("ram"), 1)
+
+            read = ram_recovery._read
+
+            def pressure(*args):
+                read(*args)
+                if len(args) == 5:
+                    self.assertEqual(resources.image_claims.pending("ram"), length)
+                    resources.headroom.return_value = length - 1
+
+            with mock.patch.object(ram_recovery, "_read", pressure), self.assertRaises(
+                Problem
+            ) as caught:
+                ram_recovery.open_saved(self.receipt, length, Progress())
+            self.assertEqual(caught.exception.code, "RAM_LIMIT")
+            self.assertEqual(resources.image_claims.pending("ram"), 0)
+        resources.window(fresh=True)
 
     @unittest.skipUnless(
         callable(getattr(sqlite3.Connection, "deserialize", None)), "SQLite RAM reader required"

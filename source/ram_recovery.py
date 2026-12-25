@@ -427,10 +427,10 @@ def _read(stream, length, expected, progress, image=None):
     _verify(not stream.read(1) and h.hexdigest() == expected)
 
 
-def _image_room(length, copies):
+def _image_room(claim, length, copies):
     room = resources.window(fresh=True)
     require(
-        room.fits_copies(length, copies),
+        claim.resize(length * copies, room.available),
         "RAM_LIMIT",
         "Insufficient room to reopen this project. Free memory or import it on disk.",
         needed=length * copies,
@@ -453,6 +453,12 @@ def open_saved(receipt, limit, progress):
         "This runtime cannot load a RAM image. Import the saved file into a new disk workspace.",
     )
     progress.check()
+    with resources.image_claims.claim("ram") as claim:
+        return _load_saved(receipt, limit, progress, claim)
+
+
+def _load_saved(receipt, limit, progress, claim):
+    length = receipt["database_bytes"]
     try:
         path = no_links(Path(receipt["path"]))
         info = path.lstat()
@@ -469,8 +475,11 @@ def open_saved(receipt, limit, progress):
                     and header["bytes"] == length
                     and header.get("sha256") == receipt["database_sha256"]
                 )
-                _image_room(length, 2)
+                _image_room(claim, length, 2)
                 image = bytearray(length)
+                # Only the SQLite copy remains to be allocated. Recheck
+                # fresh headroom after decompression, immediately before it.
+                claim.resize(length, None)
                 with archive.open("workspace.sqlite") as saved:
                     _read(saved, length, receipt["database_sha256"], progress, image)
             current = os.fstat(stream.fileno())
@@ -483,7 +492,7 @@ def open_saved(receipt, limit, progress):
         # SQLite user_version is big endian at byte 60. Compare the saved
         # schema before opening a private copy can migrate schema 9 to 10.
         evidence._check_pages(image, length)
-        _image_room(length, 1)
+        _image_room(claim, length, 1)
         _verify(int.from_bytes(image[60:64], "big") == evidence.PROJECT_SCHEMAS[header["format"]])
         return Store.in_memory(limit, serialised=True, image=image, progress=progress)
     except (MemoryError, OverflowError) as exc:

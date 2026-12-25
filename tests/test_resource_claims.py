@@ -55,3 +55,66 @@ class CapacityTests(unittest.TestCase):
                     raise RuntimeError("cancelled")
             self.assertEqual(resources.report()["pending_image_bytes"], 0)
         resources.window(fresh=True)
+
+
+class ImageTests(unittest.TestCase):
+    def tearDown(self):
+        self.assertEqual(resources.image_claims.pending("ram"), 0)
+        resources.window(fresh=True)
+
+    def test_strict_and_automatic_save_compete_for_temporary_copies(self):
+        import sqlite3
+        import tempfile
+        from archivist import evidence, recovery
+        from archivist.progress import Progress
+        from archivist.store import Store
+        from archivist.util import Problem
+
+        if not hasattr(sqlite3.Connection, "serialize"):
+            self.skipTest("Needs SQLite serialize")
+        with Store.in_memory(8 << 20) as store, tempfile.TemporaryDirectory() as scratch:
+            length = evidence.database_bytes(store.db)
+            original = evidence._try_image
+
+            def delayed(db):
+                self.assertEqual(resources.image_claims.pending("ram"), length * 2)
+                with recovery.scratch_scope(scratch), evidence._export_image(store, Progress()) as (
+                    _,
+                    _,
+                    kind,
+                ):
+                    self.assertEqual(kind, "scratch")
+                with patch.object(
+                    resources, "headroom", return_value=length * 3
+                ), self.assertRaises(Problem) as caught, evidence._export_image(
+                    store, Progress(), memory_only=True
+                ):
+                    self.fail("A strict save cannot borrow promised memory")
+                self.assertEqual(caught.exception.code, "RAM_IMAGE")
+                return original(db)
+
+            with patch.object(resources, "headroom", return_value=length * 4), patch.object(
+                evidence, "_try_image", delayed
+            ), evidence._export_image(store, Progress(), memory_only=True) as (_, _, kind):
+                self.assertEqual(kind, "memory")
+
+    def test_failure_releases_promise_before_scratch_fallback(self):
+        from unittest.mock import Mock
+        from archivist import evidence
+        from archivist.progress import Progress
+        from archivist.store import Store
+
+        with Store.in_memory(8 << 20) as store:
+            store.db = Mock(wraps=store.db)
+            store.db.serialize.side_effect = MemoryError()
+
+            def scratch():
+                self.assertEqual(resources.image_claims.pending("ram"), 0)
+                raise OSError("scratch unavailable")
+
+            with patch.object(resources, "headroom", return_value=128 << 20), patch.object(
+                evidence.recovery, "scratch_directory", scratch
+            ), self.assertRaisesRegex(OSError, "scratch unavailable"), evidence._export_image(
+                store, Progress()
+            ):
+                self.fail("No image was available")

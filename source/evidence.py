@@ -220,20 +220,27 @@ def _check_export_size(length):
     )
 
 
-def _use_ram_image(db, length, memory_only):
+def _use_ram_image(db, length, memory_only, claim=None):
+    """Preview a route or atomically claim both copies for execution."""
     if not callable(getattr(db, "serialize", None)):
         return False
     room = resources.window(fresh=True)
+    if not memory_only and (room.available is None or length > AUTO_RAM_IMAGE_BYTES):
+        return False
+    limit = room.available if memory_only else room.working
+    if claim is None:
+        fits = limit is None or length * 2 + resources.image_claims.pending("ram") <= limit
+    else:
+        fits = claim.resize(length * 2, limit)
     if memory_only:
         require(
-            room.fits_copies(length, 2),
+            fits and length <= resources.ADDRESSABLE,
             "RAM_IMAGE",
             "Insufficient room for two image copies. Free memory or allow approved scratch.",
             needed=2 * length,
             available=room.available,
         )
-        return True
-    return length <= min(AUTO_RAM_IMAGE_BYTES, room.image)
+    return fits
 
 
 def save_space(db, length, memory_only, *, disk_workspace=False):
@@ -276,9 +283,13 @@ def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
     length = database_bytes(store.db)
     _check_export_size(length)
-    if store.root is None and _use_ram_image(store.db, length, memory_only):
+    if store.root is None:
         progress.check()
-        image = _try_image(store.db)
+        with resources.image_claims.claim("ram") as claim:
+            use_ram = _use_ram_image(store.db, length, memory_only, claim)
+            image = _try_image(store.db) if use_ram else None
+        # The OS now accounts for the returned bytes. The SQLite
+        # serialization buffer has gone away, even when allocation failed.
         if image is not None:
             with image:
                 require(len(image) == length, "EXPORT_IMAGE", "Unexpected database image size")
@@ -289,15 +300,10 @@ def _export_image(store, progress, memory_only=False):
                 )
             return
         progress.check()
-        require(
-            not memory_only,
-            "RAM_IMAGE",
-            "Cannot allocate a RAM image. Free memory or allow approved scratch and retry.",
-        )
     require(
         not memory_only,
         "RAM_IMAGE",
-        "This runtime cannot save from RAM without an uncompressed scratch image",
+        "Cannot allocate a RAM image. Free memory or allow approved scratch and retry.",
     )
     with tempfile.TemporaryDirectory(
         prefix=".ap20-export-", dir=recovery.scratch_directory()
