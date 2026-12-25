@@ -30,10 +30,10 @@ LIMIT = 48 * MIB
 SCRIPT = [sys.executable, "-B", str(Path(__file__).resolve())]
 
 
-def volume(root):
+def volume(root, limit=LIMIT):
     path = root / "limited"
     assert path.resolve() == path and path.is_mount() and root.is_mount()
-    assert shutil.disk_usage(path).total == LIMIT
+    assert shutil.disk_usage(path).total == limit
     assert any(
         line.split()[4] == str(path) and " - tmpfs " in line
         for line in Path("/proc/self/mountinfo").read_text().splitlines()
@@ -249,7 +249,7 @@ def export_failure(root):
     )
 
 
-def isolated(script):
+def isolated(script, limit=LIMIT):
     """Run a qualification driver with one disposable, independently limited mount."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td).resolve()
@@ -271,7 +271,7 @@ def isolated(script):
                 "--dir",
                 str(root / "limited"),
                 "--size",
-                str(LIMIT),
+                str(limit),
                 "--tmpfs",
                 str(root / "limited"),
                 "--",
