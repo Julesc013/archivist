@@ -15,8 +15,8 @@ import shutil
 import uuid
 from pathlib import Path
 
-from . import archive_html, recovery
-from .util import atomic_json, canonical, fsync_dir, hash_file, json_read, require
+from . import archive_html, recovery, resources
+from .util import atomic_json, canonical, draft_file, fsync_dir, hash_file, json_read, require
 
 
 # These persisted identifiers predate the product rename and remain readable.
@@ -27,30 +27,42 @@ FILES = ("RESTORE.py", "README.txt", "ARCHIVE.html", "ARCHIVE.json", "SHA256SUMS
 MANDATORY = {"RESTORE.py", "README.txt", "ARCHIVE.json", "SHA256SUMS"}
 
 
-def _digest(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def _limit(name):
-    return 4 * recovery.MAX_JSON if name == "SHA256SUMS" else recovery.MAX_JSON
-
-
-def _read(path, expected=None):
+def _transfer(path, expected=None, output=None):
+    """Check a control and optionally stage the exact same bytes."""
     path = recovery.no_links(Path(path))
+    size = path.stat().st_size
+    limit = (4 if path.name == "SHA256SUMS" else 1) * recovery.MAX_JSON
     require(
-        path.is_file() and path.stat().st_size <= _limit(path.name),
+        path.is_file() and size <= limit,
         "KIT_TRANSACTION_FILE",
         "Missing or oversized publication file",
         path=str(path),
     )
-    data = path.read_bytes()
+    digest = hashlib.sha256()
+    count = 0
+    with path.open("rb") as source:
+        for block in recovery.transfer_blocks(source, resources.transfer_bytes):
+            count += len(block)
+            if count > size:
+                break
+            digest.update(block)
+            if output is not None:
+                output.write(block)
+    checksum = digest.hexdigest()
     require(
-        expected is None or _digest(data) == expected,
+        count == size and (expected is None or checksum == expected),
         "KIT_TRANSACTION_CONFLICT",
-        "Publication file changed; no automatic recovery",
+        "Publication file changed during transfer",
         path=str(path),
     )
-    return data
+    return checksum
+
+
+def _stage(source, destination, expected=None):
+    with draft_file(destination, changed="KIT_DRAFT_CHANGED") as output:
+        _transfer(source, expected, output)
+        output.flush()
+        os.fsync(output.fileno())
 
 
 def _write_new(path, data):
@@ -62,9 +74,8 @@ def _write_new(path, data):
 
 def replace_file(source, destination, expected):
     """Keep the staged copy intact so an interrupted replacement can be replayed."""
-    data = _read(source, expected)
     temporary = destination.with_name(destination.name + ".kit-" + uuid.uuid4().hex)
-    _write_new(temporary, data)
+    _stage(source, temporary, expected)
     os.replace(temporary, destination)
     fsync_dir(destination.parent)
 
@@ -74,7 +85,7 @@ def _file_state(root, name):
     recovery.no_links(path, missing=True)
     if not path.exists():
         return None
-    return _digest(_read(path))
+    return _transfer(path)
 
 
 def _check_current(root, journal):
@@ -129,7 +140,7 @@ def _load(root, progress=None):
             "Publication snapshot inventory differs from journal",
         )
         for name, checksum in entries.items():
-            _read(snapshot / name, checksum)
+            _transfer(snapshot / name, checksum)
     require(
         MANDATORY <= set(journal["new_files"]),
         "KIT_TRANSACTION",
@@ -287,11 +298,6 @@ def publish(root, index, readme, progress=None):
                 "Previously verified metadata changed before staging",
                 file=name,
             )
-    helper = (
-        _read(root / "RESTORE.py", old_files["RESTORE.py"])
-        if "RESTORE.py" in old_files
-        else _read(Path(recovery.__file__))
-    )
     prepared = root / (TRANSACTION + "-prepared-" + uuid.uuid4().hex)
     prepared.mkdir(mode=0o700)
     try:
@@ -299,8 +305,9 @@ def publish(root, index, readme, progress=None):
         old.mkdir()
         new.mkdir()
         for name, checksum in old_files.items():
-            _write_new(old / name, _read(root / name, checksum))
-        _write_new(new / "RESTORE.py", helper)
+            _stage(root / name, old / name, checksum)
+        reader = old / "RESTORE.py" if "RESTORE.py" in old_files else Path(recovery.__file__)
+        _stage(reader, new / "RESTORE.py", old_files.get("RESTORE.py"))
         _write_new(new / "README.txt", readme)
         _write_new(new / "ARCHIVE.json", canonical(index) + b"\n")
         archive_html.write_catalogue(root, index, output_root=new)

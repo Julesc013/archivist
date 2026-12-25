@@ -1,0 +1,45 @@
+"""Control transfers must stay bounded and leave the public generation intact."""
+
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from archivist import kit_publication as publication
+from archivist.util import Problem, hash_file
+
+
+class PublicationTransfers(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.source = self.root / "SHA256SUMS"
+        self.target = self.root / "public"
+        self.source.write_bytes(b"a" * (1024 * 1024 + 3))
+        self.target.write_bytes(b"original")
+
+    def test_replacement_keeps_snapshot_and_uses_bounded_blocks(self):
+        expected = hash_file(self.source)
+        with patch.object(
+            Path, "read_bytes", side_effect=AssertionError("whole-file read")
+        ), patch.object(publication.resources, "transfer_bytes", return_value=8192) as allowance:
+            publication.replace_file(self.source, self.target, expected)
+            self.assertGreater(allowance.call_count, 128)
+            self.assertEqual(publication._file_state(self.root, self.target.name), expected)
+        self.assertEqual(hash_file(self.source), expected)
+        self.assertEqual(hash_file(self.target), expected)
+
+    def test_changed_snapshot_or_full_disk_removes_only_our_draft(self):
+        sibling = self.root / "public.kit-unknown"
+        sibling.write_bytes(b"unrelated")
+        with self.assertRaises(Problem) as changed:
+            publication.replace_file(self.source, self.target, "0" * 64)
+        self.assertEqual(changed.exception.code, "KIT_TRANSACTION_CONFLICT")
+        with patch.object(
+            publication.os, "fsync", side_effect=OSError("disk full")
+        ), self.assertRaisesRegex(OSError, "disk full"):
+            publication.replace_file(self.source, self.target, hash_file(self.source))
+        self.assertEqual(self.target.read_bytes(), b"original")
+        self.assertEqual(sibling.read_bytes(), b"unrelated")
+        self.assertCountEqual(self.root.iterdir(), [self.source, self.target, sibling])
