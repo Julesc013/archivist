@@ -274,3 +274,25 @@ os.close(fd)
             self.assertEqual(os.waitpid(pid, 0)[1], 0)
             self.assertEqual(resources.image_claims.pending("ram"), 7)
         self.assert_retired()
+
+    def test_release_and_slot_reuse_inside_approved_workspace(self):
+        from archivist import write_access
+
+        second = ledger.identity("test", "second")
+        with tempfile.TemporaryDirectory() as folder:
+            review = write_access.review_targets(
+                [{"path": str(Path(folder).resolve()), "role": "destination"}]
+            )
+            with write_access.authorized_scope(review, review["approval"]):
+                self.assertTrue(self.account.replace(self.key, 1, 2))
+                self.assertTrue(self.account.replace(second, 1, 2))
+                length = os.fstat(self.account.fd).st_size
+                for i in range(5):
+                    self.assertTrue(self.account.replace(second, 0, None))
+                    second = ledger.identity("test", str(i))
+                    self.assertTrue(self.account.replace(second, 1, 2))
+                    self.assertEqual(os.fstat(self.account.fd).st_size, length)
+                self.account.replace(second, 0, None)
+                self.account.replace(self.key, 0, None)
+            self.assert_retired()
+            self.assertEqual(list(Path(folder).iterdir()), [])

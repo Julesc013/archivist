@@ -153,13 +153,13 @@ class Ledger:
         """Ignore abandoned records. Remember a vacant slot for the next write."""
         end = os.fstat(fd).st_size
         vacant = end
-        live_end = len(MAGIC)
+        other_live = False
         others = 0
         own = set(self.slots.values())
         for offset in range(len(MAGIC), end, SIZE):
             if offset in own:
                 if offset != self.slots.get(key):
-                    live_end = offset + SIZE
+                    other_live = True
             elif _take(fd, offset):
                 _release(fd, offset)
                 vacant = min(vacant, offset)
@@ -167,10 +167,10 @@ class Ledger:
                 data = os.pread(fd, SIZE, offset)
                 if len(data) != SIZE:
                     raise OSError("Incomplete capacity record")
-                live_end = offset + SIZE
+                other_live = True
                 if data[:32] == key:
                     others += int.from_bytes(data[32:], "big")
-        return others, vacant, live_end
+        return others, vacant, other_live
 
     def peers(self, key):
         """A read never creates a shared object or changes its records."""
@@ -191,13 +191,14 @@ class Ledger:
                 return True
             try:
                 with self._transaction(True) as fd:
-                    others, vacant, live_end = self._scan(fd, key)
+                    others, vacant, other_live = self._scan(fd, key)
                     if not total:
                         _release(fd, self.slots.pop(key))
-                        if live_end == len(MAGIC):
+                        # Reuse idle slots up to peak concurrency. Resizing a
+                        # shared object mid-operation needs separate file-write
+                        # authority and must never prevent release of a claim.
+                        if not other_live:
                             shm.shm_unlink(self.name)
-                        elif live_end < os.fstat(fd).st_size:
-                            os.ftruncate(fd, live_end)
                     elif available is not None and others + total > available:
                         return False
                     else:
