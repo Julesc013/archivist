@@ -105,8 +105,7 @@ class ImageTests(unittest.TestCase):
         from archivist.store import Store
 
         with Store.in_memory(8 << 20) as store:
-            store.db = Mock(wraps=store.db)
-            store.db.serialize.side_effect = MemoryError()
+            store.db = Mock(wraps=store.db, serialize=Mock(side_effect=MemoryError()))
 
             def scratch():
                 self.assertEqual(resources.image_claims.pending("ram"), 0)
