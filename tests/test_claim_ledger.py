@@ -184,6 +184,12 @@ with resources.image_claims.claim("ram") as image, workspace_budget.pending_writ
             self.assertTrue(self.account.replace(self.key, 10, 10))
             self.assertIsNone(self.account.fd)
             self.assertEqual(self.account.error, "PermissionError")
+        from archivist import resources
+
+        with patch.object(ledger, "host", self.account):
+            diagnostic = resources.report()["claim_coordination"]
+            self.assertIn("same-user", diagnostic["scope"])
+            self.assertEqual(diagnostic["last_error"], "PermissionError")
         self.assert_retired()
 
     def test_unrecognised_objects_survive(self):

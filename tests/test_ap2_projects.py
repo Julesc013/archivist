@@ -311,6 +311,7 @@ class ProjectFormats(Fixture):
             self.assertEqual(evidence.project_header(z), meta)
 
     @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "SQLite RAM reader")
+    @mock.patch.object(resources.claim_ledger, "host", None)
     def test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion(self):
         length = self.receipt["database_bytes"]
         with mock.patch.object(resources, "headroom", return_value=2 * length):

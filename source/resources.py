@@ -304,6 +304,7 @@ def report():
 
     budget = window(fresh=True)
     pending = image_claims.pending("ram")
+    ledger = claim_ledger.host
     serialize = callable(getattr(sqlite3.Connection, "serialize", None))
     return {
         "headroom_bytes": budget.available,
@@ -313,6 +314,10 @@ def report():
         "cache_hint_bytes": budget.cache,
         "transfer_hint_bytes": max(8192, budget.cache // 4),
         "pending_image_bytes": pending,
+        "claim_coordination": {
+            "scope": "same-user Linux shared memory, when available" if ledger else "process",
+            "last_error": ledger.error if ledger else None,
+        },
         "automatic_image_bytes": budget.image_limit(pending) if serialize else 0,
         "can_serialize": serialize,
         "can_reopen_private": callable(getattr(sqlite3.Connection, "deserialize", None)),

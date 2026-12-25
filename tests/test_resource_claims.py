@@ -5,7 +5,7 @@ from threading import Barrier
 import unittest
 from unittest.mock import patch
 
-from archivist import resources
+from archivist import resources, claim_ledger
 
 
 class CapacityTests(unittest.TestCase):
@@ -54,6 +54,7 @@ class CapacityTests(unittest.TestCase):
                 first.resize(-1, 0)
         self.assertEqual(capacity.pending("A"), 0)
 
+    @patch.object(claim_ledger, "host", None)
     def test_image_allowance_and_diagnostics_recover_after_cancellation(self):
         with patch.object(resources, "headroom", return_value=4000):
             with self.assertRaisesRegex(RuntimeError, "cancelled"):
@@ -61,6 +62,8 @@ class CapacityTests(unittest.TestCase):
                     self.assertTrue(claim.resize(1600, 2000))
                     report = resources.report()
                     self.assertEqual(report["pending_image_bytes"], 1600)
+                    self.assertEqual(report["claim_coordination"]["scope"], "process")
+                    self.assertIsNone(report["claim_coordination"]["last_error"])
                     if report["can_serialize"]:
                         self.assertEqual(report["automatic_image_bytes"], 200)
                     raise RuntimeError("cancelled")
@@ -69,6 +72,12 @@ class CapacityTests(unittest.TestCase):
 
 
 class ImageTests(unittest.TestCase):
+    def setUp(self):
+        # Simulated headroom must be independent of unrelated test workers.
+        local = patch.object(claim_ledger, "host", None)
+        local.start()
+        self.addCleanup(local.stop)
+
     def tearDown(self):
         self.assertEqual(resources.image_claims.pending("ram"), 0)
         resources.window(fresh=True)
