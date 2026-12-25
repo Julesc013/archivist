@@ -80,6 +80,27 @@ class RecoveryCommandTests(Fixture):
         self.exercise(self.report(plan, bundle)["recovery_commands"], bundle, current=False)
         self.assertEqual((bundle / "RESTORE.py").read_bytes(), frozen)
 
+    def test_additional_promises_do_not_hide_a_known_reader_or_grant_new_features(self):
+        extra = [f"optional-{n}" for n in range(64)]
+        caps = [recovery.WRITE_APPROVAL_CAPABILITY, *extra]
+        index = dict(format="AP20Archive/1", helper_capabilities=caps)
+        recovery.format_features(index, "Archive")
+        commands = recovery_commands.commands(index)
+        self.assertTrue(commands["available"])
+        self.assertFalse(commands["runnable"])
+        self.assertIn("--scratch", commands["restore_argv"])
+        self.assertNotIn("--yes", commands["restore_argv"])
+        self.assertFalse(
+            recovery_commands.commands(dict(index, helper_capabilities=extra))["available"]
+        )
+        for invalid in (caps + [caps[0]], caps + ["bad token"], caps + [None], "abc"):
+            broken = dict(index, helper_capabilities=invalid)
+            with self.subTest(invalid=invalid), self.assertRaises(recovery.RecoveryError):
+                recovery.format_features(broken, "Archive")
+            self.assertFalse(recovery_commands.commands(broken)["available"])
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.format_features(dict(index, required_features=[extra[0]]), "Archive")
+
     def test_unknown_or_incomplete_interface_never_claims_runnable(self):
         for index, packages, complete in (
             (None, ["P000001"], True),

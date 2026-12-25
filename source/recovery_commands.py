@@ -41,10 +41,11 @@ def commands(
         }
     known = isinstance(index, dict)
     capabilities = index.get("helper_capabilities", []) if known else []
-    valid = (
-        isinstance(capabilities, list)
-        and all(isinstance(item, str) and item in KNOWN_CAPABILITIES for item in capabilities)
-        and len(capabilities) == len(set(capabilities))
+    # A positive interface declaration survives unrelated future capabilities.
+    # Infer the legacy interface only for declarations we understand completely.
+    valid = recovery.valid_helper_capabilities(capabilities) and (
+        recovery.WRITE_APPROVAL_CAPABILITY in capabilities
+        or all(item in KNOWN_CAPABILITIES for item in capabilities)
     )
     if known and not valid:
         return {

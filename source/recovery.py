@@ -304,6 +304,15 @@ def sha_text(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
 
 
+def valid_helper_capabilities(items):
+    """Optional promises share the enclosing document's byte budget."""
+    return (
+        isinstance(items, list)
+        and all(isinstance(item, str) and re.fullmatch(r"[a-z0-9-]{1,80}", item) for item in items)
+        and len(items) == len(set(items))
+    )
+
+
 def format_features(document, kind):
     """Negotiate extensions without silently downgrading preservation guarantees."""
     profile = document.get("preservation", BASE_PROFILE)
@@ -366,16 +375,7 @@ def format_features(document, kind):
     else:
         check("copy_approval" not in document, "Undeclared copy publication identity")
     capabilities = document.get("helper_capabilities", [])
-    check(
-        isinstance(capabilities, list)
-        and len(capabilities) <= 16
-        and all(
-            isinstance(item, str) and re.fullmatch(r"[a-z0-9-]{1,80}", item) is not None
-            for item in capabilities
-        )
-        and len(capabilities) == len(set(capabilities)),
-        "Invalid helper capability declaration",
-    )
+    check(valid_helper_capabilities(capabilities), "Invalid helper capability declaration")
     if publication:
         check(
             "exclusive-copy-v1" in capabilities,
