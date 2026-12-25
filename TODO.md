@@ -24,7 +24,7 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 - [What a million files cost](docs/validation/3.0-alpha-million-files.md) compares summaries, in-memory planning, persistent SQLite, report depths, scratch space, checked saves and process recovery on Linux.
 
-- [Editing and measuring temporary projects](docs/validation/3.0-alpha-shared-planning.md) covers the shared Plan screen, offline replay, full control storage and 207 verified payloads. A partial forecast can still miss the actual size by more than 100%. The local workspace accepts up to 64 completed changes per save for replay. Wider archive merges can use reviewed [decoded scratch](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev).
+- [Editing and measuring temporary projects](docs/validation/3.0-alpha-shared-planning.md) covers the shared Plan screen, offline replay, full control storage and 207 verified payloads. A partial forecast can still miss the actual size by more than 100%. Local replay now checks a linked history with an eight-byte row index per change. [Regression coverage](tests/test_ram_recovery_v3.py) includes 66 changes. Wider archive merges can use reviewed [decoded scratch](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev).
 
 - [One scan workflow](docs/validation/3.0-alpha-scan-workflow.md) covers a shared planning form, the direct workspace copy, offline summary and forecast parity and 72 measured builds. Preserve the direct path through large-project and interruption trials.
 
@@ -53,13 +53,22 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 - [Schema 8, mixed sets and original comparison](docs/validation/3.0-beta.1-range-workflow.md) cover streaming membership, integer keys, binary digests, directory indexing, range ownership, preference depth, shared revisions, PAX and ZIP payloads and explicit original comparison. [Read budgeting and continuation](docs/guides/scan-options.md#compare-current-originals-on-dev).
 - [Acquisition and delivery](docs/validation/3.0-beta.1-workflow.md) cover the operating desktop, sidebar, scan options, staging, copies and independent restore. Each recorded result applies only to its tested tree and environment.
 
+## Qualification status
+
+[Development run 277](https://github.com/Julesc013/archivist/actions/runs/51761947380)
+on `c702c08` did not complete qualification on its first attempt. Neither
+macOS 3.12 job acquired a hosted runner. GitHub skipped release rehearsal.
+Keep that infrastructure result separate from the [local software checks](docs/validation/3.0-alpha-resources.md).
+For the candidate, record the [software gates](docs/plans/3.0/Delivery.md#decision-gates)
+against the exact revision, including skips and the same-run release receipt.
+
 ## Remaining Beta 1 software
 
 Bring later work into this beta when it is ready. Review changes against the [cumulative roadmap](ROADMAP.md), including deferred verification, repeated media turns, snapshots, segmentation and recovery without a workspace. Physical testing follows the complete beta series.
 
 | Area | Finish and demonstrate |
 | --- | --- |
-| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Repeat the isolated Linux ENOSPC and restart tests across native filesystem and delayed flush boundaries. Measure and bound simultaneous image copies during reopen, especially just above the 64 MiB save threshold. Include scratch and output on shared devices. Rehearse compact copies on disposable workspaces before choosing a rewrite policy. Keep the current narrow reclamation rule for private unpublished drafts. Define recovery or safe retirement of hard-stop leftovers without deleting uncertain data. |
+| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Repeat the isolated Linux ENOSPC and restart tests across native filesystem and delayed flush boundaries. Measure simultaneous image copies at the live headroom boundary for save and reopen. Exercise pressure changes between review and execution. Include scratch and output on shared devices. Rehearse compact copies on disposable workspaces before choosing a rewrite policy. Keep the current narrow reclamation rule for private unpublished drafts. Define recovery or safe retirement of hard-stop leftovers without deleting uncertain data. |
 | Inventory and resources | Repeat the written, sparse and mixed million-file trials across native hosts, retaining optional indexes and mixed-size subtrees. Compare repeated runs and peak process memory during save and reopen. Measure transient cost of packing drafts and the remaining full-walk overhead. Extend the [hybrid observation trials](review/scale/observations.md) to deep mixed shapes and reverse filename lookup. Compare a bounded decoded cache against the indexed store and an independent expanded list. Budget journal, scratch, concurrent projects, reserve and recovery from full storage. |
 | Scan and source lifetime | Reproduce the reported terabyte failure with software controls. Extend the Linux long-path enumeration and restore trials across native hosts and mount transitions. Report gaps, read budgets, cancellation latency, actual last source access and when disconnection is possible. Keep source disposal outside this decision. |
 | Planner and layout | Extend [262,144 files across two offline sources and 131,072-file replay](docs/validation/3.0-alpha-ap2.md#large-revisions-and-restart-costs) to deeper sources, long names and spans above the compact cache limit. Complete inheritance and exceptions for whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Keep [complete measurements](docs/validation/3.0-alpha-workspace.md) exact and reduce error when concentrated data falls outside the read budget. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |
