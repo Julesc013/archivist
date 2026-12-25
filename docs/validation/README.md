@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Restore allocation and concurrent AP2 transfers](3.0-alpha-restore-allocation.md) covers two restores on one 8 MiB destination, Linux process coordination, receipt timings, interruptions and application checks.
+
 - [AP2/11 limits and recovery](3.0-alpha-ap2-11.md) covers exact totals, shared transfer budgets, migration, standalone recovery and interrupted restores in all six volume orders.
 
 - [Automatic resource use](3.0-alpha-resources.md) covers the 64 MB Linux process exercise, exact media inputs, AP2 growth, interrupted saves and offline restoration.

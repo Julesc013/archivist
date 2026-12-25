@@ -1,6 +1,6 @@
 # Archivist development queue
 
-**3.0 Beta 1 · 25 December 2026** · [Campaign through RC 1](ROADMAP.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
+**3.0 Beta 1 · 26 December 2026** · [Campaign through RC 1](ROADMAP.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
 Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. Development builds use [3.0.0 alpha with the Git revision](docs/guides/installation.md#identify-a-development-build).
 
@@ -12,13 +12,14 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
   Older software needs an older copy. Keep the [AP2/10 baseline](docs/validation/3.0-alpha-ap2-10.md)
   for comparisons.
 
-- [Automatic sizing and cleanup](docs/guides/resources.md) cover working
-  allowances, grouping, measurement and shared AP2 transfer claims within
-  one process. Preserve the operator's choice of temporary inventory and
-  approved scratch. The next steps are cross-process accounting, paged
-  recovery catalogues, large individual records and measured restore costs
-  on each device. Keep existing reader safeguards until replacements pass
-  independent recovery and compatibility tests.
+- [Automatic sizing and cleanup](docs/guides/resources.md) include AP2
+  claims across participating Linux processes and destination-specific
+  restore estimates. [Linux trials](docs/validation/3.0-alpha-restore-allocation.md)
+  cover two restores on one 8 MiB target, all six attachment orders, shared
+  claims and large receipt sets. Repeat measurements on other filesystems
+  and native hosts. Extend process coordination where supported. Keep the
+  current reader safeguards while qualifying paged recovery catalogues and
+  larger individual records with independent readers.
 
 - Earlier [AP2 projects](docs/plans/3.0/AP2.md) remain readable. [Measured Linux results](docs/validation/3.0-alpha-ap2.md) cover a million-file collection, 64 offline changes, independent recovery across six media orders, inventory report checks, large ZIP/7z splits and 216 forecast trials. Repeat on Windows, then macOS. Keep previous transfer and recovery fixtures.
 
@@ -60,11 +61,10 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## Qualification status
 
-[Development run 277](https://github.com/Julesc013/archivist/actions/runs/51761947380)
-on `c702c08` missed both macOS 3.12 runners on its first attempt. Both
-started on retry. That revision predates the AP2/11 changes. The
-[local application results](docs/validation/3.0-alpha-ap2-11.md#application-and-distribution-checks)
-cover Linux. Follow the [current dev workflow](https://github.com/Julesc013/archivist/actions?query=branch%3Adev)
+[Development run 278](https://github.com/Julesc013/archivist/actions/runs/51786952841)
+on `57b0fcc` had two cancelled macOS jobs on retry. Neither reported a
+runner or any steps. The [local results](docs/validation/3.0-alpha-restore-allocation.md#application-and-distribution-checks)
+cover `5b3fb68` on Linux. Follow the [current dev workflow](https://github.com/Julesc013/archivist/actions?query=branch%3Adev)
 for the native matrix and release rehearsal.
 For the candidate, record the [software gates](docs/plans/3.0/Delivery.md#decision-gates)
 against the exact revision, including skips and the same-run release receipt.
@@ -75,7 +75,7 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 
 | Area | Finish and demonstrate |
 | --- | --- |
-| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Repeat the isolated Linux ENOSPC and restart tests across native filesystem and delayed flush boundaries. Measure competing processes at the live headroom boundary. Repeat the single-process pressure and shared-pool checks against real native storage. Rehearse compact copies on disposable workspaces before choosing a rewrite policy. Keep the current narrow reclamation rule for private unpublished drafts. Define recovery or safe retirement of hard-stop leftovers without deleting uncertain data. |
+| Working data and save options | [Detail and size decisions](docs/plans/3.0/RetentionAndFit.md) · [Retention design and next experiments](docs/plans/3.0/WorkingData.md#implementation-order). The desktop and shell can retain a private scan for offline replanning, export or direct continuation in a new workspace. Repeat the isolated Linux ENOSPC and restart tests across native filesystem and delayed flush boundaries. Repeat the Linux process competition trials at live headroom boundaries and on native shared pools. Rehearse compact copies on disposable workspaces before choosing a rewrite policy. Keep the current narrow reclamation rule for private unpublished drafts. Define recovery or safe retirement of hard-stop leftovers without deleting uncertain data. |
 | Inventory and resources | Repeat the written, sparse and mixed million-file trials across native hosts, retaining optional indexes and mixed-size subtrees. Compare repeated runs and peak process memory during save and reopen. Measure transient cost of packing drafts and the remaining full-walk overhead. Extend the [hybrid observation trials](review/scale/observations.md) to deep mixed shapes and reverse filename lookup. Compare a bounded decoded cache against the indexed store and an independent expanded list. Budget journal, scratch, concurrent projects, reserve and recovery from full storage. |
 | Scan and source lifetime | Reproduce the reported terabyte failure with software controls. Extend the Linux long-path enumeration and restore trials across native hosts and mount transitions. Report gaps, read budgets, cancellation latency, actual last source access and when disconnection is possible. Keep source disposal outside this decision. |
 | Planner and layout | Extend [262,144 files across two offline sources and 131,072-file replay](docs/validation/3.0-alpha-ap2.md#large-revisions-and-restart-costs) to deeper sources, long names and spans above the compact cache limit. Complete inheritance and exceptions for whole-subtree and residual placement. Keep exact membership through fragmented edits. Extend projection tests to more real workloads, non-default levels and archive orders. Keep [complete measurements](docs/validation/3.0-alpha-workspace.md) exact and reduce error when concentrated data falls outside the read budget. Keep placement on conservative allowances or actual measured objects. Test recovery costs alongside storage and time. |
