@@ -181,6 +181,52 @@ class StagingPoolTests(Fixture):
         self.assertTrue(report["unallocated"])
         self.assertEqual(len(report["remaining_by_capacity_domain"]), 1)
 
+    def test_staging_prices_inflight_project_writes_once_across_aliases(self):
+        from archivist import workspace_budget
+
+        plan, pool, _ = self.plan_and_pool()
+        args = dict(pool_id=pool["id"], plan_id=plan["id"])
+        selection = self.app.call("staging_allocate", args)["placements"][0]["packages"]
+        args["packages"] = selection
+        initial = self.app.call("preflight_staging_build", args)
+        needed = initial["placements"][0]["used"]
+        domain = initial["placements"][0]["capacity_domain"]
+        inspect = staging.storage_capabilities.inspect_path
+
+        def report(*args, **kwargs):
+            return dict(inspect(*args, **kwargs), free_bytes=needed + 1000)
+
+        with mock.patch.object(
+            staging.storage_capabilities, "inspect_path", report
+        ), workspace_budget.disk_claims.claim(domain) as pending:
+            self.assertTrue(pending.resize(1001, needed + 1000))
+            self.assert_problem("STAGING_CAPACITY", "preflight_staging_build", args)
+            self.assertTrue(pending.resize(1000, needed + 1000))
+            result = self.app.call("staging_allocate", args)
+            self.assertEqual(result["remaining_by_capacity_domain"], {domain: 0})
+            self.assertFalse(result["unallocated"])
+        self.assertEqual(
+            self.app.call("preflight_staging_build", args)["approval"], initial["approval"]
+        )
+
+    def test_other_plan_reservations_do_not_overflow_sqlite_sum(self):
+        plan, pool, _ = self.plan_and_pool()
+        args = dict(pool_id=pool["id"], plan_id=plan["id"])
+        selected = self.app.call("staging_allocate", args)["placements"][0]["packages"]
+        with mock.patch.object(build_service, "build", side_effect=Problem("CANCELLED", "stop")):
+            self.assert_approved_problem(
+                "CANCELLED", "staging_build", dict(args, packages=selected)
+            )
+        with Store(self.workspace) as store:
+            count = store.db.execute("UPDATE staging_reservations SET bytes=?", (2**62,)).rowcount
+            self.assertGreaterEqual(count, 2)
+            store.commit()
+            from archivist.progress import Progress
+
+            available, _, remaining = staging._members(store, pool, "other", Progress())
+            self.assertEqual(list(remaining.values()), [0])
+            self.assertEqual(available[0]["other_reservations"], count * 2**62)
+
     def test_interrupted_subset_keeps_its_space_across_same_filesystem_aliases(self):
         plan, pool, _ = self.plan_and_pool()
         first, other = [

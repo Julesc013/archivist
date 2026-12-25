@@ -19,6 +19,7 @@ from . import (
     preservation as preservation_profiles,
     recovery,
     storage_capabilities,
+    workspace_budget,
 )
 from .util import (
     Problem,
@@ -194,6 +195,18 @@ def pools(store, limit=100, offset=0):
 
 def _members(store, pool, plan_id, progress):
     available, offline, domains = [], [], {}
+    # Scan outstanding rows once, even for hundreds of paths in the same
+    # pool. Each row fits SQLite, but their sum may require a wider integer.
+    outstanding = dict.fromkeys((m["capacity_domain"] for m in pool["members"]), 0)
+    for domain, amount in store.db.execute(
+        "SELECT m.capacity_domain,r.bytes FROM staging_reservations r "
+        "JOIN staging_members m ON m.pool_id=r.pool_id AND m.volume_id=r.volume_id "
+        "WHERE r.state IN ('RESERVED','BUILDING','FAILED') AND (r.pool_id!=? OR r.plan_id!=?)",
+        (pool["id"], plan_id),
+    ):
+        progress.check()
+        if domain in outstanding:
+            outstanding[domain] += amount
     for member in pool["members"]:
         progress.check()
         try:
@@ -220,18 +233,12 @@ def _members(store, pool, plan_id, progress):
                 report["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only"
             )
             reserve = dest["reserve"] + member["reserve"]
-            free = max(0, report["free_bytes"] - reserve)
+            # Temporary writes compete for physical bytes, outside any
+            # smaller quota the operator set on this staging directory.
+            inflight = workspace_budget.disk_claims.pending(domain)
+            free = max(0, report["free_bytes"] - reserve - inflight)
             if dest["capacity"] is not None:
                 free = min(free, max(0, dest["capacity"] - destinations.tree_size(root) - reserve))
-            # Reserve other plans before promising this plan space. Actual free
-            # bytes still account for outputs already physically present.
-            outstanding = store.one(
-                "SELECT COALESCE(SUM(r.bytes),0) AS bytes FROM staging_reservations r "
-                "JOIN staging_members m ON m.pool_id=r.pool_id AND m.volume_id=r.volume_id "
-                "WHERE m.capacity_domain=? AND r.state IN ('RESERVED','BUILDING','FAILED') "
-                "AND (r.pool_id!=? OR r.plan_id!=?)",
-                (domain, pool["id"], plan_id),
-            )["bytes"]
             domains[domain] = min(domains.get(domain, free), free)
             available.append(
                 {
@@ -240,7 +247,8 @@ def _members(store, pool, plan_id, progress):
                     "binding": report["binding"],
                     "destination_identity": json.loads(dest["identity"]),
                     "max_file": storage_capabilities.effective_file_limit(dest["max_file"], report),
-                    "other_reservations": outstanding,
+                    "other_reservations": outstanding[domain],
+                    "pending_write_bytes": inflight,
                     "packages": set(),
                     "used": 0,
                 }
@@ -253,15 +261,8 @@ def _members(store, pool, plan_id, progress):
                     "error": exc.record() if isinstance(exc, Problem) else {"message": str(exc)},
                 }
             )
-    for member in available:
-        domain = member["capacity_domain"]
-        # Subtract once per domain, not once for each directory alias.
-        if not any(
-            m is not member and m.get("domain_reserved") and m["capacity_domain"] == domain
-            for m in available
-        ):
-            domains[domain] = max(0, domains[domain] - member["other_reservations"])
-            member["domain_reserved"] = True
+    for domain, free in domains.items():
+        domains[domain] = max(0, free - outstanding[domain])
     return available, offline, domains
 
 
