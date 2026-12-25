@@ -70,7 +70,7 @@ share a conservative fallback account.
 These checks coordinate participating operations within one process.
 Other processes, changed quotas, buffered writes and external applications
 can still exhaust the machine. Keep the last good save until readback
-succeeds. A failed job does not reserve an idle pool forever.
+succeeds. The job releases temporary claims when it exits.
 
 Private sessions drop derived paths and request SQLite cache release on
 return to idle. Closing or discarding the session closes its database.

@@ -153,18 +153,38 @@ Playwright, zstd and par2. See the [test conditions](../../docs/validation/3.0-b
 python review/scale/partial_sets.py "$portable_zip" "$chromium_executable"
 ```
 
+## Check exact planning above 8 EiB
+
+Run `python3 review/scale/wide_inventory.py` in the checkout. This creates
+an EFU listing with 32,769 fictional files, each 1 MiB below the reader's
+256 TiB object limit. It imports, plans, removes the listing, saves AP2,
+imports a fresh copy and verifies every file and assignment. It reads
+no payload. The script needs temporary space for the listing, project,
+SQLite workspaces and journals. Keep it separate from physical throughput
+or restore tests.
+
+For a small real backup, run `python3 review/scale/constrained.py` on Linux.
+The process limit applies separately to the application and the independent
+reader. A successful run does not establish the minimum physical RAM for
+an operating system, desktop browser or multiple simultaneous jobs.
+
 ## Rotate three sets and interrupt the same restore six times
 
 Use a trusted extracted kit with its tests, or set `kit` to the matching
 checkout. Run on a disposable Linux filesystem with zstd, zlib and LZMA.
-The driver makes its own inputs and directories under `TMPDIR`. It removes
-the original inputs, staging and writer workspace before recovery.
+The driver creates three sources, takes them offline and changes the
+codec of each data package. It saves both plan generations, imports them
+in a fresh workspace and checks both fingerprints before rebinding.
+The original files, staging and writer workspace disappear before recovery.
 
 ```sh
 PYTHONPATH="$kit:$kit/tests" python review/scale/collection_turns.py
 ```
 
-Only one set is presented at a time. A fresh child continues the same session
+Only one set is presented at a time. The shipped `RESTORE.py` runs with
+`-I -S -B` on each set and checks its selection independently. The driver
+compares exact relative paths, SHA-256 and the empty directory against
+the original source listing. A fresh child continues the same session
 on every turn. Two processes stop inside different members, two after package
 verification and two on either side of final directory publication. The
 driver checks exact missing package IDs, previously restored file identities,

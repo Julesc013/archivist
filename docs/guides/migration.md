@@ -24,8 +24,8 @@ Schema 8 ranges remain unchanged under schema 9. New drafts may use
 checksummed bitmaps when many small runs share a page. A new
 plan can coalesce consecutive assignments without rescanning the original.
 An upgrade alone will not deliver the measured savings for existing plans.
-Schema 10 introduced shared diagnostic text once for matching entries in a
-folder. It compares every diagnostic in ID order before accepting the change.
+Schema 10 stores repeated diagnostic text once for matching entries in a
+folder. Conversion compares every diagnostic in ID order before committing.
 Allow room for both representations during conversion. Upgrades of schema 9
 keep the original node table and archived data. To reopen an older RAM save
 that no longer fits, import its checked file into a new disk workspace.

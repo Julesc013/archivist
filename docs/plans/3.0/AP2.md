@@ -90,6 +90,11 @@ and per-database bounds do not cap process memory. At review time the current
 image is known for a retained or disk project. A combined scan-and-save has
 no image yet. Show the chosen limit and possible storage routes there.
 
+The writer coordinates pending image copies within the process. Database
+snapshots, compressed output, migration backups and project expansion
+charge outstanding growth to the allocation pool. See [automatic resource
+use](../../guides/resources.md) for the scope of these checks.
+
 For the next forecast, sum live allocations **per physical storage pool and
 phase**, then take each pool's maximum across phases. Combine scratch and
 output when they share capacity, even through aliases. Include retained data,
@@ -167,7 +172,8 @@ execution paths keep the existing reader. A cache never owns a selection.
 
 ## Implementation order
 
-1. Start with [AP2/10 measurements](../../validation/3.0-alpha-ap2-10.md).
+1. Start with [AP2/11 checks](../../validation/3.0-alpha-ap2-11.md) and
+   [AP2/10 measurements](../../validation/3.0-alpha-ap2-10.md).
    Keep the [earlier Linux and native controls](../../validation/3.0-alpha-ap2.md).
    Repeat the paired reader, memory-pressure and forced-exit comparisons
    whenever changing a cache, checkpoint or stored field.
