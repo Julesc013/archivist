@@ -127,7 +127,7 @@ _arguments("staging_reservations", "pool_id limit offset", limit=100, offset=0)
 _arguments("replica_history", "replica_id limit offset", "replica_id", limit=100, offset=0)
 _arguments(
     "scan",
-    "root label source_id backend es instance timeout index_policy hash_files cache_fingerprints cache_extensions cross_mounts filesystem_snapshot_id workspace_reserve",
+    "root label source_id backend es instance timeout index_policy hash_files cache_fingerprints cache_extensions cross_mounts filesystem_snapshot_id workspace_reserve queue_bytes",
 )
 _arguments("import_efu", "input root label", "input root")
 _arguments("plan", "snapshots label policy workspace_reserve", "snapshots", label="Archive plan")

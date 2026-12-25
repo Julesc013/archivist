@@ -15,15 +15,16 @@ import stat
 import sys
 from pathlib import Path
 
-from . import recovery
+from . import recovery, resources
 from .util import require
 
-MEMORY_BYTES = 1024 * 1024
 MAX_PATH_BYTES = 1024 * 1024
 
 
 class DirectoryFrontier:
-    def __init__(self, workspace, memory_bytes=MEMORY_BYTES):
+    def __init__(self, workspace, memory_bytes=None):
+        if memory_bytes is None:
+            memory_bytes = max(1024, resources.window().cache)
         require(
             type(memory_bytes) is int and memory_bytes > 0,
             "SCAN_FRONTIER",

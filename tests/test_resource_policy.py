@@ -93,3 +93,24 @@ class AutomaticBudgets(Fixture):
         )
         self.assertEqual(value["limit_per_database"], 9 << 30)
         self.assertEqual(value["queue_bytes"], 2 << 30)
+
+    def test_disk_spool_override_is_bounded_and_result_is_identical(self):
+        for i in range(40):
+            self.file("folder-%d/item" % i)
+        narrow = self.scan(queue_bytes=20)
+        large = self.scan(queue_bytes=1 << 30)
+        self.assertEqual(narrow["fingerprint"], large["fingerprint"])
+        self.assertEqual(narrow["counts"]["frontier_spilled"], 1)
+        self.assertEqual(large["counts"]["frontier_spilled"], 0)
+
+    def test_existing_cache_releases_entries_on_pressure(self):
+        from archivist.path_cache import PathCache
+
+        with patch.object(resources, "window", return_value=resources.Window(1 << 30)):
+            cache = PathCache()
+            for i in range(1023):
+                cache[i] = str(i)
+            self.assertGreater(len(cache), 0)
+        with patch.object(resources, "window", return_value=resources.Window(0)):
+            cache[1024] = "drop"
+            self.assertEqual(len(cache), 0)

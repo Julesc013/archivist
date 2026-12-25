@@ -399,6 +399,8 @@ def application_worker(spec):
                 "root": spec["input"],
                 "backend": "filesystem",
                 "label": spec["name"],
+                # Pin the spill boundary under test independently of host RAM.
+                "queue_bytes": 1024 * 1024,
                 "hash_files": spec.get("hash_files", False),
             },
             progress,

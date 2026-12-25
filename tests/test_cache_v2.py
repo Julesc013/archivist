@@ -43,7 +43,8 @@ class CacheBudgetTests(unittest.TestCase):
 
     def test_defaults_are_finite_and_cache_may_be_disabled(self):
         cache = PathCache()
-        self.assertEqual((cache.max_entries, cache.max_bytes), (8192, 8 * 1024 * 1024))
+        self.assertEqual(cache.max_entries, cache.max_bytes // 256)
+        self.assertGreaterEqual(cache.max_bytes, 0)
         disabled = PathCache(max_entries=0)
         disabled["path"] = 1
         self.assertEqual(len(disabled), 0)

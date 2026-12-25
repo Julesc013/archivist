@@ -228,7 +228,9 @@ class Store:
                 self.db.execute("PRAGMA secure_delete=ON")
             self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
             self.db.execute("PRAGMA temp_store=MEMORY")
-            self.db.execute("PRAGMA cache_size=-8192")
+            # SQLite takes a KiB hint per connection and grows on demand.
+            kib = max(1, min((1 << 31) - 1, resources.window().cache // 1024))
+            self.db.execute("PRAGMA cache_size=-" + str(kib))
             if new:
                 # Publish schema, version and identity in one durable transaction.
                 # executescript without BEGIN commits each DDL statement separately.

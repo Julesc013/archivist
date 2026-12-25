@@ -391,6 +391,12 @@ def parser(*, jobs_only=False):
         type=bytes_value,
         help="Stop at this much free control space, e.g. 25GB",
     )
+    s.add_argument(
+        "--queue-bytes",
+        type=bytes_value,
+        default=argparse.SUPPRESS,
+        help="Override automatic path memory before a filesystem scan spills into the workspace",
+    )
     s.add_argument("--index-policy", choices=["report", "require-complete", "reconcile"])
     index_options(s)
     mounts = s.add_mutually_exclusive_group()

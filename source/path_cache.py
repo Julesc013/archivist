@@ -11,8 +11,8 @@ import sys
 from collections import OrderedDict
 from typing import TypeVar, Generic, Iterator, MutableMapping
 
-DEFAULT_MAX_ENTRIES = 8192
-DEFAULT_MAX_BYTES = 8 * 1024 * 1024
+from . import resources
+
 K = TypeVar("K", int, str)
 V = TypeVar("V", int, str)
 
@@ -24,9 +24,15 @@ class PathCache(MutableMapping[K, V], Generic[K, V]):
     evict entries or decline an oversized entry. This is not an authoritative map.
     """
 
-    __slots__ = ("_data", "_max_entries", "_max_bytes", "_accounted_bytes")
+    __slots__ = ("_data", "_max_entries", "_max_bytes", "_accounted_bytes", "_auto", "_writes")
 
-    def __init__(self, max_entries: int = DEFAULT_MAX_ENTRIES, max_bytes: int = DEFAULT_MAX_BYTES):
+    def __init__(self, max_entries: int | None = None, max_bytes: int | None = None):
+        self._auto = max_bytes is None and max_entries is None
+        self._writes = 0
+        if max_bytes is None:
+            max_bytes = resources.window().cache
+        if max_entries is None and type(max_bytes) is int:
+            max_entries = max_bytes // 256 if self._auto else sys.maxsize
         if (
             type(max_entries) is not int
             or type(max_bytes) is not int
@@ -77,6 +83,16 @@ class PathCache(MutableMapping[K, V], Generic[K, V]):
             raise TypeError("Directory path cache keys and values must be int or str")
         if key in self._data:
             del self[key]
+        if self._auto:
+            self._writes += 1
+            if self._writes % 1024 == 0:
+                self._max_bytes = resources.window().cache
+                self._max_entries = self._max_bytes // 256
+                while (
+                    len(self._data) > self._max_entries or self._accounted_bytes > self._max_bytes
+                ):
+                    k, v = self._data.popitem(last=False)
+                    self._accounted_bytes -= sys.getsizeof(k) + sys.getsizeof(v)
         cost = sys.getsizeof(key) + sys.getsizeof(value)
         if self._max_entries == 0 or cost > self._max_bytes:
             return

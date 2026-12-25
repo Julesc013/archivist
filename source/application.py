@@ -56,6 +56,7 @@ from . import (
     sampling,
     sealed_copy,
     selections,
+    resources,
     settings as configuration,
     snapshots,
     source_media,
@@ -1297,10 +1298,17 @@ class Application:
                 *configuration.INDEX_OPTIONS,
                 "cross_mounts",
                 "workspace_reserve",
+                "queue_bytes",
             },
             "ARGUMENTS",
             "Unknown scan option",
         )
+        if "queue_bytes" in args:
+            require(
+                resources.fits_queue(args["queue_bytes"]),
+                "SCAN_FRONTIER",
+                "Specify a positive path queue allowance",
+            )
         root, frozen = self._scan_source(store, args, progress)
         source = store.need("sources", args["source_id"]) if args.get("source_id") else None
         if source:
@@ -1409,6 +1417,7 @@ class Application:
                         root,
                         label,
                         p,
+                        queue_bytes=a.get("queue_bytes"),
                         hash_files=bool(a.get("hash_files")),
                         source_id=source_id,
                         **caches,
@@ -1428,6 +1437,7 @@ class Application:
                 root,
                 label,
                 p,
+                queue_bytes=a.get("queue_bytes"),
                 hash_files=bool(a.get("hash_files")),
                 source_id=source_id,
                 cross_mounts=bool(a.get("cross_mounts")),

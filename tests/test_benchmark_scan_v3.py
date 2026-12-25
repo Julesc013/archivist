@@ -24,7 +24,7 @@ class BenchmarkScanTests(unittest.TestCase):
             name = next(root.iterdir()).name
             self.assertEqual(len(name.encode("ascii")), 64)
             self.assertEqual(benchmark.WIDE["groups"], 20000)
-            with DirectoryFrontier(base) as frontier:
+            with DirectoryFrontier(base, memory_bytes=1024**2) as frontier:
                 frontier.bind_root(root)
                 for index in range(benchmark.WIDE["groups"]):
                     frontier.append(root / (str(index).zfill(5) + name[5:]))
