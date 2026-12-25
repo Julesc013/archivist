@@ -44,8 +44,9 @@ def check(db, version):
             if field in ("capacity", "max_file"):
                 allowed.append(f"{field} IS NULL")
             if version >= 11:
+                scope = "kind='directory' AND " if table == "nodes" else ""
                 allowed.append(
-                    f"(typeof({field})='blob' AND length({field})=16 AND {field} BETWEEN ?1 AND ?2)"
+                    f"({scope}typeof({field})='blob' AND length({field})=16 AND {field} BETWEEN ?1 AND ?2)"
                 )
             conditions.append("(" + " OR ".join(allowed) + ")")
         limits = (encode(SIGNED_MAX + 1), encode(MAX_AGGREGATE)) if version >= 11 else ()
@@ -62,3 +63,16 @@ def media(row):
         if field in row and (field == "reserve" or row[field] is not None):
             row[field] = decode(row[field])
     return row
+
+
+class ByteSum:
+    """Exact SQL aggregate for inventories which can exceed native SUM."""
+
+    def __init__(self):
+        self.total = 0
+
+    def step(self, value):
+        self.total += decode(value)
+
+    def finalize(self):
+        return encode(self.total)

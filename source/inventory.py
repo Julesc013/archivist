@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .node_schema import HASH_VALUE, encode_hash
-from . import execution_evidence, node_schema, recovery
+from . import execution_evidence, node_schema, quantities, recovery
 import csv
 from contextlib import ExitStack
 from itertools import chain, groupby, islice
@@ -231,7 +231,8 @@ class InventoryBuilder:
 
         self.p.start_inventory()
         self.observed_bytes = 0
-        self.total_budget = PACKAGE_OVERHEAD
+        self.member_limit = quantities.SIGNED_MAX - PACKAGE_OVERHEAD
+        self.total_budget = 0
         self.pending = 0
         self.ensure_dir("")
         store.commit()
@@ -315,9 +316,9 @@ class InventoryBuilder:
         observed = size if kind == "file" else 0
         cost = tar_cost(size, len(path.encode("utf-8")) + 80) if eligible and kind == "file" else 0
         require(
-            self.observed_bytes + observed < 2**63 and self.total_budget + cost < 2**63,
+            cost <= self.member_limit,
             "INVENTORY_RANGE",
-            "Logical bytes or padded TAR cost exceed the inventory range",
+            "The individual padded member cost exceeds the package record range",
             path=path,
         )
         invalid_times = []
@@ -538,11 +539,20 @@ class InventoryBuilder:
             else "name,digest,"
             + ",".join(HASH_VALUE if key == "sha256" else key for key in FINGERPRINT_FIELDS[1:])
         )
+        # Retain native summation for ordinary trees. A wide subtree may
+        # contain both INTEGER and extended child counts in any order.
+        byte_sum = (
+            "ap2_sum"
+            if max(self.observed_bytes, self.total_budget) > quantities.SIGNED_MAX
+            else "SUM"
+        )
         for done, row in enumerate(
             self.s.ordered_nodes(self.id, descending=True, directories_only=True), 1
         ):
             totals = self.s.db.execute(
-                "SELECT COALESCE(SUM(total_bytes),0),COALESCE(SUM(total_files),0),COALESCE(SUM(total_cost),0),COALESCE(SUM(text_bytes),0) FROM nodes WHERE parent=? AND eligible=1",
+                f"SELECT COALESCE({byte_sum}(total_bytes),0), COALESCE(SUM(total_files),0), "
+                f"COALESCE({byte_sum}(total_cost),0), COALESCE({byte_sum}(text_bytes),0) "
+                "FROM nodes WHERE parent=? AND eligible=1",
                 (row["id"],),
             ).fetchone()
             h = metadata_hash(row)
@@ -562,9 +572,15 @@ class InventoryBuilder:
             )
             self.p.update(done)
         counts = self.s.one(
-            "SELECT COUNT(*) AS observations, SUM(kind='file') AS files, SUM(kind='directory') AS directories, COALESCE(SUM(CASE WHEN kind='file' THEN size ELSE 0 END),0) AS observed_bytes, COALESCE(SUM(CASE WHEN kind='file' AND eligible=1 THEN size ELSE 0 END),0) AS eligible_bytes, SUM(kind='file' AND eligible=1) AS eligible_files, SUM(eligible=0) AS excluded FROM observed_nodes WHERE snapshot_id=?",
+            "SELECT COUNT(*) AS observations, SUM(kind='file') AS files, SUM(kind='directory') AS directories, "
+            f"COALESCE({byte_sum}(CASE WHEN kind='file' THEN size ELSE 0 END),0) AS observed_bytes, "
+            f"COALESCE({byte_sum}(CASE WHEN kind='file' AND eligible=1 THEN size ELSE 0 END),0) AS eligible_bytes, "
+            "SUM(kind='file' AND eligible=1) AS eligible_files, SUM(eligible=0) AS excluded "
+            "FROM observed_nodes WHERE snapshot_id=?",
             (self.id,),
         )
+        for field in ("observed_bytes", "eligible_bytes"):
+            counts[field] = quantities.decode(counts[field])
         counts.update(self.counts)
         counts.update(
             file_name_bytes=self.file_name_bytes,

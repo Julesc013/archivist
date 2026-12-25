@@ -9,7 +9,7 @@ import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import composition, compression, group_edits, membership
-from . import capacity, packing, recovery
+from . import capacity, packing, quantities, recovery
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
 from .util import canonical, digest, now, require, root_identity, uid
@@ -223,7 +223,7 @@ def size_for_inventory(store, snapshots, policy):
             (observation["id"],),
         )
         if root:
-            cost += root["total_cost"] or 0
+            cost += quantities.decode(root["total_cost"])
             files += root["total_files"] or 0
     result = package_sizes(policy, cost, files)
     Policy(**result).validate()
@@ -515,8 +515,11 @@ class Planner:
     def direct(self, node, *, root):
         s = self.s
         policy = self.policy
+        byte_sum = "ap2_sum" if node["wide"] else "SUM"
         row = s.one(
-            "SELECT COALESCE(SUM(total_cost),0) cost,COALESCE(SUM(size),0) bytes,COALESCE(SUM(text_bytes),0) text,COUNT(*) count,MIN(id) first_id,MAX(id) last_id FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
+            f"SELECT COALESCE({byte_sum}(total_cost),0) cost, COALESCE({byte_sum}(size),0) bytes, "
+            f"COALESCE({byte_sum}(text_bytes),0) text, COUNT(*) count, MIN(id) first_id, MAX(id) last_id "
+            "FROM nodes WHERE parent=? AND kind='file' AND eligible=1",
             (node["id"],),
         )
         if not row["count"]:
@@ -528,7 +531,7 @@ class Planner:
         # whereas maximum/keep_whole is the cohesion boundary.
         split_limit = policy.target if policy.target_slack is None else policy.preferred_limit()
         together_limit = policy.whole_limit() if root else split_limit
-        if row["cost"] + PACKAGE_OVERHEAD <= together_limit:
+        if quantities.decode(row["cost"]) + PACKAGE_OVERHEAD <= together_limit:
             if row["count"] > self.file_limit:
                 self.split_by_count(node, anchor, row["count"])
                 return
@@ -595,12 +598,12 @@ class Planner:
         )
         require(root is not None, "SCAN_ROOT", "Inventory root is missing")
         # Only retain directory IDs and depths while descending wide groups.
-        todo = [(root["id"], 0)]
+        todo = [(root["id"], 0, isinstance(root["total_cost"], bytes))]
         visited = 0
         intact = policy.whole_limit()
         while todo:
-            node_id, depth = todo.pop()
-            node = {"id": node_id, "snapshot_id": snapshot}
+            node_id, depth, wide = todo.pop()
+            node = {"id": node_id, "snapshot_id": snapshot, "wide": wide}
             visited += 1
             self.p.check()
             self.direct(node, root=depth == 0)
@@ -613,10 +616,10 @@ class Planner:
                     continue
                 if (
                     depth + 1 < policy.group_depth
-                    or child["total_cost"] + PACKAGE_OVERHEAD > intact
+                    or quantities.decode(child["total_cost"]) + PACKAGE_OVERHEAD > intact
                     or child["total_files"] > self.file_limit
                 ):
-                    todo.append((child["id"], depth + 1))
+                    todo.append((child["id"], depth + 1, isinstance(child["total_cost"], bytes)))
                     continue
                 codec = codec_for(policy, child["total_bytes"], child["text_bytes"])
                 pid = self.new_package(
@@ -953,6 +956,12 @@ def finalize(
             )
             continue
         capacity.require_readable_count(files + dirs)
+        require(
+            max(size, budget) <= quantities.SIGNED_MAX,
+            "PACKAGE_LIMIT",
+            "This group is too large for one package record. Split it into independent groups.",
+            package=package["id"],
+        )
         status = (
             "BLOCKED"
             if budget > policy.maximum
@@ -1289,7 +1298,7 @@ def _move_request(store, plan_id, move, policy):
                     "A chosen folder already includes another selection",
                 )
     target = move.get("target")
-    size = sum(r["total_bytes"] for r in rows)
+    size = sum(quantities.decode(r["total_bytes"]) for r in rows)
     count = sum(r["total_files"] for r in rows)
     if target is not None:
         require(
@@ -1306,7 +1315,8 @@ def _move_request(store, plan_id, move, policy):
         codec, level = dest["codec"], dest["level"]
     else:
         codec, level = compression.recipe(
-            codec_for(policy, size, sum(r["text_bytes"] for r in rows)), policy.level
+            codec_for(policy, size, sum(quantities.decode(r["text_bytes"]) for r in rows)),
+            policy.level,
         )
     locked = set(policy.locked_packages)
     group_edits.editable(locked, [target])

@@ -947,7 +947,9 @@ class Application:
                 "SELECT id,parent,name,kind,size,mtime_ns,mode,eligible,extension,class,total_bytes,total_files,sha256 FROM observed_nodes WHERE parent=? ORDER BY CASE kind WHEN 'directory' THEN 0 ELSE 1 END,name LIMIT ? OFFSET ?",
                 (parent, limit, offset),
             )
+            node["total_bytes"] = quantities.decode(node["total_bytes"])
             for r in rows:
+                r["total_bytes"] = quantities.decode(r["total_bytes"])
                 r["path"] = s.path(r["id"])
                 r["extension"] = r["extension"] or inventory.classify(r["name"])[0]
             return {

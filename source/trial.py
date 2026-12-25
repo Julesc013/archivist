@@ -83,10 +83,12 @@ def preview(store, plan, policy):
         "grouping": policy.describe_groups(rows),
         "packages": rows,
         "truncated": plan["counts"]["packages"] > len(rows),
-        "planning_bytes": store.one(
-            "SELECT SUM(estimated_bytes) n FROM packages WHERE plan_id=?", (plan["id"],)
-        )["n"]
-        or 0,
+        "planning_bytes": sum(
+            row[0]
+            for row in store.db.execute(
+                "SELECT estimated_bytes FROM packages WHERE plan_id=?", (plan["id"],)
+            )
+        ),
     }
 
 

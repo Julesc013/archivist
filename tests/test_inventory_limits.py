@@ -75,16 +75,45 @@ class InventoryLimits(Fixture):
         self.assertEqual(result["counts"]["files"], 1)
         self.assertEqual(self.plan(result["snapshot_id"])["state"], "BLOCKED")
 
-    def test_cost_padding_and_aggregate_overflow_are_accounted_before_sql(self):
-        for sizes in ((2**63 - 1,), (2**62, 2**62), (2**62, 2**62 - 4096)):
-            with self.subTest(sizes=sizes):
-                rows = [
-                    ("D:\\file%d" % i, size, 132537600000000000, 32)
-                    for i, size in enumerate((*sizes, 1))
-                ]
-                result = self.import_rows(rows)
-                self.assertEqual(result["state"], "REVIEW")
-                self.assertEqual(result["counts"]["errors"], 1)
-                self.assertEqual(result["counts"]["invalid_rows"], 1)
-                self.assertEqual(result["counts"]["eligible_files"], len(sizes))
-                self.assertEqual(self.plan(result["snapshot_id"])["state"], "BLOCKED")
+    def test_unrepresentable_single_member_cost_is_still_an_explicit_gap(self):
+        result = self.import_rows(
+            [
+                (r"D:\too-large", 2**63 - 1, 132537600000000000, 32),
+                (r"D:\small", 1, 132537600000000000, 32),
+            ]
+        )
+        self.assertEqual(result["state"], "REVIEW")
+        self.assertEqual(result["counts"]["errors"], 1)
+        self.assertEqual(result["counts"]["invalid_rows"], 1)
+        self.assertEqual(result["counts"]["eligible_files"], 1)
+        self.assertEqual(self.plan(result["snapshot_id"])["state"], "BLOCKED")
+
+    def test_wide_subtrees_keep_every_row_even_when_only_padding_overflows(self):
+        from approval_helpers import approved_call, reviewed_app
+        from archivist import web
+
+        for suffix, sizes in enumerate(((2**62, 2**62), (2**62, 2**62 - 4096))):
+            rows = [
+                (r"D:\docs\file%d.txt" % i, size, 132537600000000000, 32)
+                for i, size in enumerate(sizes)
+            ]
+            rows.append((r"D:\tiny.txt", 1, 132537600000000000, 32))
+            scan = self.import_rows(rows)
+            self.assertEqual(scan["state"], "COMPLETE")
+            self.assertEqual(scan["counts"]["eligible_files"], 3)
+            self.assertEqual(scan["counts"]["observed_bytes"], sum(sizes) + 1)
+            sid = scan["snapshot_id"]
+            tree = self.app.call("browse", {"snapshot_id": sid})
+            self.assertEqual(tree["directory"]["total_bytes"], sum(sizes) + 1)
+            self.assertEqual(tree["rows"][0]["total_bytes"], sum(sizes))
+            self.assertEqual(web.desktop_values(tree)["rows"][0]["total_bytes"], str(sum(sizes)))
+            proposal = approved_call(self.app, "plan", dict(snapshots=[sid]))
+            self.assertEqual(proposal["state"], "BLOCKED")
+            self.assertTrue(proposal["counts"]["exact_once"])
+            path = str(self.base / f"wide-{suffix}.ap2")
+            approved_call(self.app, "export", {"output": path})
+            copied = self.base / f"copy-{suffix}"
+            approved_call(self.app, "import", dict(input=path, output=str(copied)))
+            other = reviewed_app(copied)
+            self.assertEqual(other.call("browse", {"snapshot_id": sid})["rows"], tree["rows"])
+            self.assertEqual(other.call("plans")[0]["fingerprint"], proposal["fingerprint"])

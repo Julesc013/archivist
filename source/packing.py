@@ -150,10 +150,11 @@ def _combine_pools(db, threshold, target, limit, progress, fill):
     remaining = {}
     if fill:
         for codec, level, size, cost, members in db.execute(
-            "SELECT codec,level,SUM(size),SUM(cost),SUM(members) FROM bins "
-            "WHERE kind='pending' GROUP BY codec,level"
+            "SELECT codec,level,size,cost,members FROM bins WHERE kind='pending'"
         ):
-            remaining[codec, level] = size, cost, members
+            progress.check()
+            a, b, n = remaining.get((codec, level), (0, 0, 0))
+            remaining[codec, level] = a + size, b + cost, n + members
     while True:
         progress.check()
         item = db.execute(

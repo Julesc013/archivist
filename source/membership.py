@@ -6,6 +6,7 @@ from contextlib import contextmanager, suppress
 from itertools import groupby, islice
 import sqlite3
 
+from . import quantities
 from .owner_schema import MAX_SPAN, PAGE_SIZE, check_spans, encode, unpack
 from .util import require
 
@@ -571,6 +572,8 @@ def page(store, plan_id, package_id, limit, offset, *, total=None):
         require(
             [r["id"] for r in rows] == batch, "MEMBERSHIP", "Missing or duplicate member in page"
         )
+        for row in rows:
+            row["total_bytes"] = quantities.decode(row["total_bytes"])
         result.extend(rows)
     return result
 

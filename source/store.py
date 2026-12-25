@@ -272,6 +272,7 @@ class Store:
                     "This workspace needs a backed-up upgrade; open it through Archivist first",
                 )
                 upgrade(self.db, self.root, version)
+            self.db.create_aggregate("ap2_sum", 1, quantities.ByteSum)
             owner_schema.register(self.db)
             self.db.execute(node_schema.VIEW)
             self.db.execute(issue_schema.VIEW)
