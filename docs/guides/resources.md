@@ -41,6 +41,11 @@ have different meanings.
 | Save from RAM | Try serialization if the runtime supports it and two copies fit `W` | Use approved scratch if necessary. `--no-disk-scratch` forbids an uncompressed disk image. Output and history still use space. |
 | Reopen and replay | Check both digests, load a new private database and check history links in both directions | Allow two simultaneous images plus working memory. The replay index uses eight bytes per change plus array overhead. File facts are disposable. |
 
+For an explicit RAM-only save or reopen, a known shortfall stops the
+operation before allocating the next full image. An unknown reading leaves
+the explicit request in effect. Other work can claim the same memory
+between checks. Avoid simultaneous large jobs on a constrained machine.
+
 Private sessions drop derived paths and request SQLite cache release on
 return to idle. Closing or discarding the session closes its database.
 An allocator can retain freed pages in the process. Lower live use need
@@ -68,11 +73,32 @@ It can produce fewer or more than `G` groups. Each saved plan records actual
 numbers. Speed, memory pressure and a different host do not rewrite the
 plan or switch encoders. Explicit workspace and job values take precedence.
 
+## What the destination needs
+
+For **Check fit on media**, give the actual capacity or available space
+in decimal GB. Enter up to nine decimal places for single-byte precision.
+When you use free space, leave occupied space at zero to avoid deducting
+it twice. A blank reserve adds no discretionary margin. Enter a percentage
+when you want one. The server rounds that share to the nearest byte.
+Every package, recovery kit and applicable publication allowance still
+counts. Inventory size alone cannot reveal what an unattached disk holds.
+
+Identical and mixed rows reach the same allocator. Results are paged by
+100 media. Paging keeps the display small. The request and result still
+grow with the submitted work. Desktop jobs accept 1 MiB of JSON per
+request, including the envelope. For a large list of packages, use a
+stored selection when supported. The standalone transport format limits
+file-backed image sequences to 100,000. A mounted directory, mounted LTFS
+and a file-backed tape image have distinct capabilities. Planning a
+capacity never establishes that a drive can write that format.
+
 ## Where automatic sizing ends
 
 - Forecasts and folder summaries can total quantities beyond a signed
   64-bit integer. The desktop transports large integers as decimal strings.
-  One AP2/10 observation still needs signed 64-bit logical and padded totals.
+  Each AP2/10 observation still needs signed 64-bit logical and padded totals.
+  Registered capacity, file and reserve values also use signed 64-bit fields.
+  An unknown capacity can be left unset for a current filesystem space check.
   The [SQLite file layout](https://www.sqlite.org/fileformat.html) also
   bounds each project by page size and page count. Available disk, runtime
   settings and free address space can impose smaller limits.

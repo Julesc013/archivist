@@ -6,19 +6,21 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
-- [Automatic resource use](docs/guides/resources.md) sizes queues, caches,
-  scans, measurements and AP2 saves. Reopened projects can grow beyond the
-  old image limit. Long amendment chains replay one result at a time.
-- New plans use inventory costs. Replace the old plan --media shortcut with
-  optional minimum, target and maximum sizes. Existing plans retain their
-  decisions. Allocation still accepts media descriptions.
-- Restore totals can span multiple large objects. The current recovery
-  helper can represent large partial plans. Older helpers remain sealed.
-
 Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable data for development builds.
 
 ### 3.0 development
 
+- [Automatic resource use](docs/guides/resources.md) sizes queues, caches,
+  scans, measurements and AP2 saves. Reopened projects can grow beyond the
+  old image limit. Long amendment chains replay one result at a time.
+- New plans use inventory costs. Replace the old `plan --media` shortcut with
+  optional minimum, target and maximum sizes. Existing plans retain their
+  decisions. Allocation still accepts media descriptions.
+- Restore totals can span multiple large objects. The current recovery
+  helper can represent large partial plans. Older helpers remain sealed.
+- Enter exact capacity in decimal GB for a fit calculation. The desktop
+  no longer assumes a 6 TB cartridge or stops after 50 media. Large results
+  appear in pages. Actual writes still check the selected destination.
 - Save editable projects as [AP2](docs/plans/3.0/AP2.md) (`.ap2`) from
   schema 10. Write `AP2/10` and read both `AP2Workspace/10` and earlier
   `.ap20` copies. Older alphas need a current reader for new saves.

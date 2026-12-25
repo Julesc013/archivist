@@ -201,7 +201,7 @@ review; it does not paste a partial display page as if it were a complete list.
 LTO-7's native capacity is **6 TB decimal**. Its advertised **15 TB** assumes
 2.5:1 compression and must not be budgeted for already-compressed archives.
 LTFS metadata, allocation, existing data and an operator reserve reduce useful
-capacity. The nominal preset is not a measured mount free-space report.
+capacity. Use observed free space for a mounted destination.
 See [Dell's drive specifications](https://www.delltechnologies.com/asset/en-us/products/storage/technical-support/powervault-tape-compare-sheet.pdf)
 and [media capacities](https://www.dell.com/en-us/shop/ipovw/dell-ultrium-lto-media).
 LTO-7 Type M/M8 media is not a 9 TB upgrade usable in an LTO-7 drive.

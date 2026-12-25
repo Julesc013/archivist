@@ -81,9 +81,9 @@ The disk review reports them separately. Their space is already counted.
 | RAM scan | [Live headroom](../../guides/resources.md) sizes each database and queue. No silent inventory spill. | Count each simultaneous database, work queues, sort buffers, interpreter, browser and OS paging separately. |
 | Disk save | Always take a consistent scratch snapshot, even when small. | About `D` on approved scratch plus `Z` on the output volume. The live database may grow between review and backup. |
 | RAM save, automatic | When serialization is available and two copies fit the working allowance, try RAM first. Otherwise, or on allocation failure, use approved scratch. | Budget up to roughly `2D` for simultaneous image copies on the memory path. Keep `D` scratch available for fallback and allow `Z` for output. |
-| RAM save, Use extra RAM | Require serialization. Stop on allocation failure and keep an existing retained project. | About `2D` additional image memory and `Z` on disk. The option excludes the uncompressed scratch database only. |
+| RAM save, Use extra RAM | Require serialization. Check known headroom for both copies. Keep the retained project on failure. | About `2D` additional image memory and `Z` on disk. The option excludes the uncompressed scratch database only. |
 | Import or direct continuation | Check expanded length and growing headroom before copying. Recheck space during expansion. Validate and unbind before publication. | Include growth during upgrade, journals and any previous-schema migration backup. The initial check cannot reserve free space. |
-| Reopen from local receipts | Verify the complete compressed file and the expanded image. Check against `M` before opening. | Allow for the byte buffer and SQLite copy to coexist, then replay state. On a runtime without deserialization, use disk import. |
+| Reopen from local receipts | Verify the complete compressed file and the expanded image. Check the allowance and sample current headroom before allocating the image and its copy. | Allow for the byte buffer and SQLite copy to coexist, then replay state. On a runtime without deserialization, use disk import. |
 
 The [SQLite page-cache request](https://www.sqlite.org/pragma.html#pragma_cache_size)
 and per-database bounds do not cap process memory. At review time the current
