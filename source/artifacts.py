@@ -303,6 +303,51 @@ def source_consistency(store, sources, progress, *, validate=True):
     return result
 
 
+def _archive_features(packages, policy, preservation, parity_percent):
+    """Describe the whole immutable plan, even for partial publication."""
+    features = preservation_profiles.features(preservation)
+    fields = {}
+    if parity_percent:
+        features.append("par2-sidecars-v1")
+    codecs = {package["codec"] for package in packages}
+    if codecs.intersection(recovery.SEVEN_METHODS):
+        fields["seven_payloads"] = True
+        features.append(recovery.SEVEN_FEATURE)
+    if codecs.intersection(recovery.ZIP_METHODS):
+        fields["zip_payloads"] = True
+        features.append(recovery.ZIP_FEATURE)
+    filters = sorted(codecs.intersection(recovery.TAR_FILTERS))
+    if filters:
+        fields["tar_filters"] = filters
+        features.append(recovery.TAR_FILTER_FEATURE)
+    if any(policy.headers(package) != "pax" for package in packages):
+        fields["tar_format"] = policy.tar_format
+        features.append(recovery.TAR_HEADER_FEATURE)
+    return features, fields
+
+
+def _require_reader(index, planned, features):
+    """Check retained reader promises before extending a set and again at publication."""
+    capabilities = index.get("helper_capabilities", [])
+    require(
+        planned <= recovery.LEGACY_PLAN_COUNT or recovery.LARGE_PLAN_CAPABILITY in capabilities,
+        "PLAN_HELPER",
+        "The existing helper cannot read this plan count. Build into a new stage.",
+    )
+    for feature, code, label in (
+        (recovery.SEVEN_FEATURE, "SEVEN_HELPER", "7z"),
+        (recovery.ZIP_FEATURE, "ZIP_HELPER", "ZIP"),
+        (recovery.TAR_FILTER_FEATURE, "TAR_HELPER", "bzip2/XZ"),
+        (recovery.TAR_HEADER_FEATURE, "TAR_HELPER", "the planned TAR headers"),
+        (recovery.NATIVE_FEATURE, "NATIVE_HELPER", "native streams"),
+    ):
+        require(
+            feature not in features or feature in capabilities,
+            code,
+            f"This recovery helper cannot read {label}. Build into a new stage.",
+        )
+
+
 def preflight_build(
     store,
     plan_id,
@@ -528,6 +573,9 @@ def preflight_build(
             )
         existing = {r["package_id"] for r in old.get("packages", [])}
         remaining = [package for package in selected if package["id"] not in existing]
+        if remaining:
+            features, _ = _archive_features(all_packages, policy, preservation, parity_percent)
+            _require_reader(old, len(all_packages), features)
     metadata_review = (
         preservation_profiles.estimate(
             store, plan_id, remaining, sources, progress, profile=preservation
@@ -1465,28 +1513,12 @@ def publish_bundle(
     )
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
     consistency = source_consistency(store, sources.values(), progress, validate=False)
-    features = preservation_profiles.features(preservation) + (
-        ["par2-sidecars-v1"] if parity_percent else []
+    features, fields = _archive_features(
+        all_packages, Policy(**json.loads(plan["policy"])), preservation, parity_percent
     )
-    has_seven = any(p["codec"] in recovery.SEVEN_METHODS for p in all_packages)
-    if has_seven:
-        features.append(recovery.SEVEN_FEATURE)
-    zipped = any(p["codec"] in recovery.ZIP_METHODS for p in all_packages)
-    if zipped:
-        features.append(recovery.ZIP_FEATURE)
-    filters = sorted({p["codec"] for p in all_packages if p["codec"] in recovery.TAR_FILTERS})
-    if filters:
-        features.append(recovery.TAR_FILTER_FEATURE)
-    policy = Policy(**json.loads(plan["policy"]))
-    legacy = any(policy.headers(p) != "pax" for p in all_packages)
-    if legacy:
-        features.append(recovery.TAR_HEADER_FEATURE)
     index = {
         **({"converted_from": converted_from} if converted_from else {}),
-        **({"tar_format": policy.tar_format} if legacy else {}),
-        **({"tar_filters": filters} if filters else {}),
-        **({"zip_payloads": True} if zipped else {}),
-        **({"seven_payloads": True} if has_seven else {}),
+        **fields,
         "format": "AP20Archive/2" if features else "AP20Archive/1",
         "producer": __version__,
         "collection_id": store.db.execute(
@@ -1529,32 +1561,7 @@ def publish_bundle(
         # Updating the application does not silently upgrade that helper's bytes.
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
-    require(
-        expected <= recovery.LEGACY_PLAN_COUNT
-        or recovery.LARGE_PLAN_CAPABILITY in index.get("helper_capabilities", []),
-        "PLAN_HELPER",
-        "The existing helper cannot read this plan count. Build into a new stage.",
-    )
-    require(
-        not has_seven or recovery.SEVEN_FEATURE in index.get("helper_capabilities", []),
-        "SEVEN_HELPER",
-        "This recovery helper cannot read 7z. Build into a new stage.",
-    )
-    require(
-        not zipped or recovery.ZIP_FEATURE in index.get("helper_capabilities", []),
-        "ZIP_HELPER",
-        "This recovery helper cannot read ZIP. Build into a new stage.",
-    )
-    require(
-        not filters or recovery.TAR_FILTER_FEATURE in index.get("helper_capabilities", []),
-        "TAR_HELPER",
-        "This recovery helper cannot read bzip2/XZ. Build into a new stage.",
-    )
-    require(
-        not legacy or recovery.TAR_HEADER_FEATURE in index.get("helper_capabilities", []),
-        "TAR_HELPER",
-        "This recovery helper cannot read the planned TAR headers. Build into a new stage.",
-    )
+    _require_reader(index, expected, features)
     commands, verify_command, restore_command = recovery_commands.guidance(index)
     if commands["available"]:
         recovery_steps = (

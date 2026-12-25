@@ -251,15 +251,18 @@ class HelperCapabilityTests(Fixture):
         self.assertNotIn("--yes", catalogue)
         self.assertEqual((bundle / "RESTORE.py").read_bytes(), helper)
 
-    def test_resumed_older_sealed_helper_is_not_promoted_to_new_capabilities(self):
-        self.file("payload.txt", b"payload")
-        plan = self.plan()
+    def _legacy_build(self, plan, **options):
         original_publish = artifacts.publish_bundle
 
         def earlier_producer(output, *args, **kwargs):
             original_publish(output, *args, **kwargs)
             index = json_read(output / "ARCHIVE.json")
             index.pop("helper_capabilities", None)
+            if index.pop("zip_payloads", None):
+                # This earlier set contains only the directory package.
+                index.pop("required_features")
+                index.pop("parity_percent")
+                index["format"] = "AP20Archive/1"
             (output / "ARCHIVE.json").write_bytes(canonical(index) + b"\n")
             helper = output / "RESTORE.py"
             suffix = b"\n# Frozen earlier sealed reader fixture.\n"
@@ -275,7 +278,27 @@ class HelperCapabilityTests(Fixture):
         # Construct the historical producer before its catalogue is recorded;
         # changing an already accepted generation is now correctly refused.
         with mock.patch.object(artifacts, "publish_bundle", earlier_producer):
-            bundle = Path(self.build(plan)["path"])
+            return Path(self.build(plan, **options)["path"])
+
+    def test_incompatible_legacy_extension_is_refused_at_review_before_package_writes(self):
+        self.file("payload.txt", b"payload")
+        plan = self.plan(codec="zip-deflate")
+        rows = self.app.call("packages", dict(plan_id=plan["id"]))["packages"]
+        directories = [row["id"] for row in rows if row["kind"] == "directories"]
+        self.assertTrue(directories)
+        bundle = self._legacy_build(plan, packages=directories)
+        previous = hash_file(bundle / "ARCHIVE.json")
+        args = dict(plan_id=plan["id"], output=str(bundle))
+        self.assert_problem("ZIP_HELPER", "preflight_build", args)
+        self.assertEqual(hash_file(bundle / "ARCHIVE.json"), previous)
+        # Reviewing the already sealed selection needs no new reader capabilities.
+        self.app.call("preflight_build", dict(args, packages=directories))
+        self.app.call("preflight_build", dict(args, output=str(self.base / "fresh")))
+
+    def test_resumed_older_sealed_helper_is_not_promoted_to_new_capabilities(self):
+        self.file("payload.txt", b"payload")
+        plan = self.plan()
+        bundle = self._legacy_build(plan)
         older_helper = (bundle / "RESTORE.py").read_bytes()
         recovery.validate_kit(bundle)
         self.build(plan)
