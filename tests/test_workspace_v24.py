@@ -173,7 +173,7 @@ class WorkspaceFourTests(Fixture):
             store.commit()
         bundle = self.base / "fleet.ap2"
         exported = approved_call(self.app, "export", {"output": str(bundle)})
-        self.assertEqual(exported["format"], "AP2Workspace/" + str(schema.SCHEMA_VERSION))
+        self.assertEqual(exported["format"], "AP2/" + str(schema.SCHEMA_VERSION))
         imported = self.base / "fleet-import"
         approved_call(self.app, "import", {"input": str(bundle), "output": str(imported)})
         with Store(

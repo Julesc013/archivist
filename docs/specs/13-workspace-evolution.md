@@ -33,11 +33,11 @@ their own reviews.
 ## Schema 10 on dev
 
 The 3.0 development workspace uses `user_version=10` and exports
-`AP2Workspace/10` (`.ap2`). New versions keep the AP2 name with their
+`AP2/10` (`.ap2`). New versions keep the AP2 name with their
 actual schema number. The current reader accepts earlier `AP20Workspace/1`
-through `/10` projects, including the previous schema 10 alpha. Detect the
+through `/10` projects and the alpha spelling `AP2Workspace/10`. Detect the
 format from the descriptor and check it against the SQLite snapshot. Save
-to a new path. Earlier programs cannot open AP2. Migration leaves archive
+to a new path. Readers limited to the earlier spellings cannot open new saves. Migration leaves archive
 payloads intact. See [AP2 project files](../plans/3.0/AP2.md).
 See [the separate archive contracts](03-bundle-format.md) for new builds. An explicitly approved upgrade
 retains a verified backup of the prior schema under `migrations/`. Versions

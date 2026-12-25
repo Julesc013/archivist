@@ -129,7 +129,7 @@ class WorkspaceDraftTests(TestCase):
             with self.assertRaisesRegex(OSError, "lost acknowledgement"):
                 evidence.export_workspace(store, self.target, Progress(), control_root=self.base)
         with evidence.zipfile.ZipFile(self.target) as archive:
-            self.assertEqual(evidence.project_header(archive)["format"], "AP2Workspace/10")
+            self.assertEqual(evidence.project_header(archive)["format"], "AP2/10")
         self.assertEqual(self.pending(), [])
 
     def test_no_space_or_cancel_after_backup_leaves_no_expanded_copy(self):

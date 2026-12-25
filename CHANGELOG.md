@@ -11,7 +11,8 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 ### 3.0 development
 
 - Save editable projects as [AP2](docs/plans/3.0/AP2.md) (`.ap2`) from
-  schema 10. Read earlier `.ap20` copies, including schema 10 alpha saves.
+  schema 10. Write `AP2/10` and read both `AP2Workspace/10` and earlier
+  `.ap20` copies. Older alphas need a current reader for new saves.
   Suggest a new path beside the workspace. Existing archive and restore
   formats stay unchanged.
 - Check the project and both compressed inventory reports before publishing.

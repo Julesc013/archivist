@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix="archivist-owned-") as d:
         )
         assert saved["readback"] and saved["proposals"] == 2
         with zipfile.ZipFile(root / "seed.ap2") as z:
-            assert evidence.project_header(z)["format"] == "AP2Workspace/10"
+            assert evidence.project_header(z)["format"] == "AP2/10"
         app.call("ram_discard", dict(project=proposal["project"]))
         seed = sha(root / "seed.ap2")
         out["seed_bytes"] = (root / "seed.ap2").stat().st_size

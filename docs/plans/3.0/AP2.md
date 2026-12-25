@@ -6,11 +6,14 @@
 
 | Object | Identity | Rule |
 | --- | --- | --- |
-| New project | `AP2Workspace/10`, `workspace_schema=10` | The numeric suffix tracks the supported SQLite schema. Later writers use AP2 and declare their actual version. |
+| New project | `AP2/10`, `workspace_schema=10` | The numeric suffix tracks the supported SQLite schema. Later writers use AP2 and declare their actual version. |
+| Previous alpha | `AP2Workspace/10` | Accept only at schema 10. Record the original ID in `AP2Import/1`. A new copy uses `AP2/10`. |
 | Earlier project | `AP20Workspace/1` through `AP20Workspace/10` | Import from a checked copy, including the previous schema 10 alpha. Keep the upper legacy limit fixed at 10. Only version 1 may omit the schema field. |
-| Local RAM recovery | Local completed job receipt and the exact saved file | Acknowledge both names at the transition, plus the existing schema 9 control. Validate the receipt, descriptor and original database before any private upgrade. Imported receipts carry no local authority. |
+| Local RAM recovery | Local completed job receipt and the exact saved file | Accept all three schema 10 spellings with an exact receipt match, plus the existing schema 9 control. Validate the receipt, descriptor and original database before any private upgrade. Imported receipts carry no local authority. |
 | Live workspace | SQLite application ID `0x41503230` and integer user version | Preserve the existing database identity. No page rewrite or schema bump just to rename the portable envelope. |
 | Independent recovery | Existing archive, manifest, package and destination records | The restore kit can read the data without opening a project. Keep its established signatures, locks and device markers. |
+
+An older alpha may refuse a new file even though both use schema 10. Keep the previous copy and use a reader that recognises `AP2/10`. Renaming a file cannot change its descriptor.
 
 A project is a ZIP with exactly two members. The writer streams a consistent `workspace.sqlite` snapshot, then `FORMAT.json` with the format, integer schema, length and SHA-256 of that image. The existing uncompressed limit is 16 GiB. Reject unknown combinations, wrong lengths, duplicated members and disagreement with the database. Check the complete compressed result before publishing a new name. The digest detects accidental damage. It does not identify a trusted author.
 

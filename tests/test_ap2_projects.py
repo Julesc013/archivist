@@ -99,7 +99,7 @@ class ProjectFormats(Fixture):
                 self.assertLess(stream.read_bytes, len(raw) + 128 * 1024)
 
     def test_review_save_import_and_resave_on_schema_ten(self):
-        self.assertEqual(self.metadata["format"], "AP2Workspace/10")
+        self.assertEqual(self.metadata["format"], "AP2/10")
         self.assertEqual(self.metadata["workspace_schema"], 10)
         self.assertEqual(self.receipt["format"], self.metadata["format"])
         self.assertEqual(self.review["project_format"], self.receipt["format"])
@@ -107,9 +107,17 @@ class ProjectFormats(Fixture):
         self.assertEqual(int.from_bytes(self.database[60:64], "big"), 10)
         self.assertFalse(self.metadata["contains_payload"])
         self.assertEqual(self.receipt["sha256"], hash_file(self.path))
-        old = self.rewrite(dict(self.metadata, format="AP20Workspace/10"))
+        copies = (
+            (self.path, "AP2/10"),
+            (self.rewrite(self.metadata, "no-extension"), "AP2/10"),
+            (self.rewrite(dict(self.metadata, format="AP20Workspace/10")), "AP20Workspace/10"),
+            (
+                self.rewrite(dict(self.metadata, format="AP2Workspace/10"), "alpha.ap2"),
+                "AP2Workspace/10",
+            ),
+        )
         self.source.rename(self.base / "disconnected")
-        for n, path in enumerate((old, self.path, self.rewrite(self.metadata, "no-extension"))):
+        for n, (path, original) in enumerate(copies):
             with self.subTest(path=path.name):
                 digest = hash_file(path)
                 dest = self.base / f"import-{n}"
@@ -118,9 +126,7 @@ class ProjectFormats(Fixture):
                 self.assertEqual(receipt["source_sha256"], digest)
                 marker = json.loads((dest / "IMPORT.json").read_bytes())
                 self.assertEqual(marker["format"], "AP2Import/1")
-                self.assertEqual(
-                    marker["project_format"], "AP20Workspace/10" if n == 0 else "AP2Workspace/10"
-                )
+                self.assertEqual(marker["project_format"], original)
                 other = reviewed_app(dest)
                 self.assertEqual(
                     other.call("plans")[0]["fingerprint"], self.plan_record["fingerprint"]
@@ -128,11 +134,20 @@ class ProjectFormats(Fixture):
                 new = approved_call(
                     other, "export", dict(output=str(self.base / f"resaved-{n}.ap2"))
                 )
-                self.assertEqual(new["format"], "AP2Workspace/10")
+                self.assertEqual(new["format"], "AP2/10")
+                with zipfile.ZipFile(new["path"]) as saved:
+                    self.assertEqual(evidence.project_header(saved)["format"], "AP2/10")
                 self.assertEqual(hash_file(path), digest)
 
     def test_invalid_combinations_cannot_publish_an_import(self):
         for fmt, version in (
+            ("AP2/9", 9),
+            ("AP2/10", 9),
+            ("AP2/10", 10.0),
+            ("AP2/10", None),
+            ("AP2/010", 10),
+            ("AP2/11", 11),
+            ("AP3/1", 1),
             ("AP2Workspace/9", 9),
             ("AP2Workspace/11", 11),
             ("AP20Workspace/11", 11),
@@ -184,8 +199,32 @@ class ProjectFormats(Fixture):
     @unittest.skipUnless(
         callable(getattr(sqlite3.Connection, "deserialize", None)), "SQLite RAM reader required"
     )
+    def test_ram_reader_accepts_exact_schema_ten_receipts_offline(self):
+        self.source.rename(self.base / "disconnected")
+        for fmt in ("AP2/10", "AP2Workspace/10", "AP20Workspace/10"):
+            with self.subTest(fmt=fmt):
+                path = self.rewrite(dict(self.metadata, format=fmt))
+                receipt = dict(
+                    self.receipt,
+                    format=fmt,
+                    path=str(path),
+                    bytes=path.stat().st_size,
+                    sha256=hash_file(path),
+                )
+                with ram_recovery.open_saved(receipt, 16 * 1024**2, Progress()) as store:
+                    self.assertEqual(
+                        store.one("SELECT fingerprint FROM plans")["fingerprint"],
+                        self.plan_record["fingerprint"],
+                    )
+
+    @unittest.skipUnless(
+        callable(getattr(sqlite3.Connection, "deserialize", None)), "SQLite RAM reader required"
+    )
     def test_ram_reader_checks_the_receipt_descriptor_and_original_image_together(self):
         for declared, receipt_format in (
+            ("AP2/10", "AP2Workspace/10"),
+            ("AP2Workspace/10", "AP2/10"),
+            ("AP20Workspace/10", "AP2/10"),
             ("AP20Workspace/10", "AP2Workspace/10"),
             ("AP20Workspace/9", "AP20Workspace/9"),
         ):

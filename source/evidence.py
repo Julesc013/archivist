@@ -45,12 +45,13 @@ from .util import (
 MAX_DATABASE = 16 * 1024**3
 AUTO_RAM_IMAGE_BYTES = 64 * 1024**2
 
-# AP20 ended at schema 10. The two names share that schema only. The
-# portable descriptor is independent of the live database and archive IDs.
-PROJECT_FORMAT = f"AP2Workspace/{SCHEMA_VERSION}"
+# Only the portable descriptor changes. Both earlier spellings stop at 10.
+# The database application ID and independent recovery contracts stay fixed.
+PROJECT_FORMAT = f"AP2/{SCHEMA_VERSION}"
 PROJECT_SCHEMAS = {
     **{f"AP20Workspace/{i}": i for i in range(1, 11)},
-    **{f"AP2Workspace/{i}": i for i in range(10, SCHEMA_VERSION + 1)},
+    "AP2Workspace/10": 10,
+    **{f"AP2/{i}": i for i in range(10, SCHEMA_VERSION + 1)},
 }
 
 
