@@ -438,7 +438,7 @@ def evaluate(store, arguments, progress=None):
                 "Using recorded name and suffix totals where available. Means are rounded up for display."
             )
         notes.append(
-            "Fresh schema 10 workspace and one plan. The space check assumes one ownership row per file. Grouping scenarios vary only the file membership. Alternating assignments assume complete aligned 512-ID pages at 70% occupancy and a sparse tail. Fixed pages, folder and package costs stay in the baseline. Extra revisions, backups and unusually many packages can need more space."
+            "Fresh schema 11 workspace and one plan. The space check assumes one ownership row per file. Grouping scenarios vary only the file membership. Alternating assignments assume complete aligned 512-ID pages at 70% occupancy and a sparse tail. Fixed pages, folder and package costs stay in the baseline. Extra revisions, backups and unusually many packages can need more space."
         )
         if values["files"] > 100000 or values["directories"] > 10001:
             notes.append(

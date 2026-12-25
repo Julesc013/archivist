@@ -13,11 +13,11 @@ import os
 import shutil
 import sqlite3
 
-from . import issue_schema, node_schema, owner_schema
+from . import issue_schema, node_schema, owner_schema, quantities
 from .job_schema import JOB_SCHEMA
 from .util import APP_ID, atomic_json, fsync_dir, hash_file, json_read, no_links, now, require, uid
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -347,7 +347,14 @@ def backup_v1(db, root, version=1):
 
 
 def _finish_upgrade(db):
-    issue_schema.compact(db, statements)
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version < 10:
+        issue_schema.compact(db, statements)
+    else:
+        # AP2/11 extends the representation of existing aggregate columns.
+        # Every valid schema-ten row is already canonical. No table rewrite.
+        issue_schema.check(db)
+        quantities.check(db, version)
     require(
         db.execute("PRAGMA foreign_key_check").fetchone() is None,
         "MIGRATION_REFERENCES",
@@ -357,8 +364,8 @@ def _finish_upgrade(db):
     db.commit()
 
 
-def upgrade_private_nine(db):
-    """Only touch the disposable copy of a verified schema-nine RAM save."""
+def upgrade_private(db):
+    """Only touch the disposable copy of a verified earlier RAM save."""
     from . import evidence
 
     evidence.check_schema(db)
@@ -501,7 +508,7 @@ def upgrade(db, root, version):
     # foreign_key_check inside the transaction before publishing its version.
     db.execute("PRAGMA foreign_keys=OFF")
     try:
-        if version in (5, 6, 7, 8, 9):
+        if version in (5, 6, 7, 8, 9, 10):
             _extend(db, root, version, "")
         else:
             {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](db, root)

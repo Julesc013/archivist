@@ -18,7 +18,7 @@ from .schema import (
     RANGES_VIEW,
     SCHEMA_VERSION,
     upgrade,
-    upgrade_private_nine,
+    upgrade_private,
     statements,
 )
 from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
@@ -255,8 +255,8 @@ class Store:
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
-            if version == 9 and self.memory_limit is not None:
-                upgrade_private_nine(self.db)
+            if version in (9, 10) and self.memory_limit is not None:
+                upgrade_private(self.db)
             elif version < SCHEMA_VERSION:
                 require(
                     migrate,

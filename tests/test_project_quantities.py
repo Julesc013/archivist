@@ -1,0 +1,59 @@
+"""Independent integer and storage checks at the AP2/10 to AP2/11 boundary."""
+
+import sqlite3
+import unittest
+from contextlib import closing
+from unittest.mock import patch
+
+from archivist import quantities, schema
+from archivist.store import Store
+from archivist.util import MAX_AGGREGATE, Problem
+from test_core import Fixture
+
+
+class ExactAmounts(unittest.TestCase):
+    def test_sql_affinity_preserves_integers_and_every_low_bit_at_zettabyte_scale(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE sample(amount INTEGER NOT NULL)")
+            for number in (0, 2**53 + 1, 2**63 - 1, 2**63, 8 * 10**21 + 1, MAX_AGGREGATE):
+                db.execute("INSERT INTO sample VALUES (?)", (quantities.encode(number),))
+                kind, raw = db.execute(
+                    "SELECT typeof(amount), amount FROM sample ORDER BY rowid DESC LIMIT 1"
+                ).fetchone()
+                self.assertEqual(kind, "integer" if number < 2**63 else "blob")
+                self.assertEqual(quantities.decode(raw), number)
+        for value in (True, -1, 1.5, str(2**63), MAX_AGGREGATE + 1):
+            with self.subTest(value=value), self.assertRaises(Problem):
+                quantities.encode(value)
+        for value in (None, True, 1.0, "1", -1, b"1", bytes(16), bytes([255]) * 16):
+            with self.subTest(value=value), self.assertRaises(Problem):
+                quantities.decode(value)
+
+
+class ProjectUpgrade(Fixture):
+    def test_prior_version_is_backed_up_and_unchanged_on_failure(self):
+        with Store(self.workspace) as store:
+            store.db.execute("PRAGMA user_version=10")
+            store.commit()
+        with patch.object(schema, "_finish_upgrade", side_effect=OSError("late error")):
+            with self.assertRaisesRegex(OSError, "late error"):
+                Store(self.workspace, migrate=True)
+        old = self.workspace / "migrations" / "workspace-v10.sqlite"
+        for path in (old, self.workspace / "workspace.sqlite"):
+            with closing(sqlite3.connect(path)) as database:
+                self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 10)
+        with Store(self.workspace, migrate=True) as store:
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 11)
+        with closing(sqlite3.connect(old)) as database:
+            self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 10)
+
+    def test_older_layout_refuses_wide_values_and_new_layout_refuses_rounding(self):
+        self.file("file")
+        self.scan()
+        with Store(self.workspace) as store:
+            for value, version in ((1.25, 11), (bytes(16), 11), (quantities.encode(2**64), 10)):
+                store.db.execute("UPDATE nodes SET total_cost=? WHERE parent IS NULL", (value,))
+                with self.subTest(value=value), self.assertRaises(Problem) as refused:
+                    quantities.check(store.db, version)
+                self.assertEqual(refused.exception.code, "QUANTITY")
+                store.db.rollback()

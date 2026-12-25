@@ -15,7 +15,15 @@ import stat
 import zipfile
 import zlib
 from pathlib import Path
-from . import issue_schema, owner_schema, recovery, resources, source_media, write_access
+from . import (
+    issue_schema,
+    owner_schema,
+    quantities,
+    recovery,
+    resources,
+    source_media,
+    write_access,
+)
 from .workspace_budget import pending_write
 from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder, classify, node_digest
@@ -45,7 +53,7 @@ from .util import (
 MAX_DATABASE = resources.SQLITE_PAGES * resources.SQLITE_PAGE_SIZE
 AUTO_RAM_IMAGE_BYTES = resources.ADDRESSABLE
 
-# Only the portable descriptor changes. Both earlier spellings stop at 10.
+# Both legacy spellings stop at 10. Wide totals require AP2/11.
 # The database application ID and independent recovery contracts stay fixed.
 PROJECT_FORMAT = f"AP2/{SCHEMA_VERSION}"
 PROJECT_SCHEMAS = {
@@ -109,6 +117,7 @@ def check_database(db):
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version >= 10:
         issue_schema.check(db)
+        quantities.check(db, version)
     compact = version >= 6
     owned = "members"
     if version >= 9:

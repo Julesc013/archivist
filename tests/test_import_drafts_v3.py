@@ -151,7 +151,7 @@ class WorkspaceDraftTests(TestCase):
             with self.assertRaisesRegex(OSError, "lost acknowledgement"):
                 evidence.export_workspace(store, self.target, Progress(), control_root=self.base)
         with evidence.zipfile.ZipFile(self.target) as archive:
-            self.assertEqual(evidence.project_header(archive)["format"], "AP2/10")
+            self.assertEqual(evidence.project_header(archive)["format"], "AP2/11")
         self.assertEqual(self.pending(), [])
 
     def test_scratch_and_workspace_share_capacity_before_sqlite_backup(self):

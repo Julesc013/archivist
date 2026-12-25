@@ -85,6 +85,19 @@ class ProjectFormats(Fixture):
             archive.writestr("FORMAT.json", json.dumps(header))
         return path
 
+    def prior_save(self, fmt, name="prior.ap2"):
+        # The fixture contains only native integers. Schema ten used the
+        # same tables and SQLite header apart from user_version.
+        image = self.database[:60] + (10).to_bytes(4, "big") + self.database[64:]
+        header = dict(
+            self.metadata, workspace_schema=10, format=fmt, sha256=hashlib.sha256(image).hexdigest()
+        )
+        path = self.base / name
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("workspace.sqlite", image)
+            archive.writestr("FORMAT.json", json.dumps(header))
+        return path
+
     def test_import_is_bound_to_the_reviewed_copy_before_and_during_extraction(self):
         for point in ("before", "dispatch", "read"):
             with self.subTest(point=point):
@@ -199,23 +212,21 @@ class ProjectFormats(Fixture):
             self.app.call("export", dict(args, approval=review["approval"]))["readback"]
         )
 
-    def test_review_save_import_and_resave_on_schema_ten(self):
-        self.assertEqual(self.metadata["format"], "AP2/10")
-        self.assertEqual(self.metadata["workspace_schema"], 10)
+    def test_review_save_import_and_resave_from_ten_and_eleven(self):
+        self.assertEqual(self.metadata["format"], "AP2/11")
+        self.assertEqual(self.metadata["workspace_schema"], 11)
         self.assertEqual(self.receipt["format"], self.metadata["format"])
         self.assertEqual(self.review["project_format"], self.receipt["format"])
         self.assertEqual(self.metadata["sha256"], hashlib.sha256(self.database).hexdigest())
-        self.assertEqual(int.from_bytes(self.database[60:64], "big"), 10)
+        self.assertEqual(int.from_bytes(self.database[60:64], "big"), 11)
         self.assertFalse(self.metadata["contains_payload"])
         self.assertEqual(self.receipt["sha256"], hash_file(self.path))
         copies = (
-            (self.path, "AP2/10"),
-            (self.rewrite(self.metadata, "no-extension"), "AP2/10"),
-            (self.rewrite(dict(self.metadata, format="AP20Workspace/10")), "AP20Workspace/10"),
-            (
-                self.rewrite(dict(self.metadata, format="AP2Workspace/10"), "alpha.ap2"),
-                "AP2Workspace/10",
-            ),
+            (self.path, "AP2/11"),
+            (self.rewrite(self.metadata, "no-extension"), "AP2/11"),
+            (self.prior_save("AP2/10"), "AP2/10"),
+            (self.prior_save("AP20Workspace/10", "legacy.ap20"), "AP20Workspace/10"),
+            (self.prior_save("AP2Workspace/10", "alpha.ap2"), "AP2Workspace/10"),
         )
         self.source.rename(self.base / "disconnected")
         for n, (path, original) in enumerate(copies):
@@ -235,9 +246,9 @@ class ProjectFormats(Fixture):
                 new = approved_call(
                     other, "export", dict(output=str(self.base / f"resaved-{n}.ap2"))
                 )
-                self.assertEqual(new["format"], "AP2/10")
+                self.assertEqual(new["format"], "AP2/11")
                 with zipfile.ZipFile(new["path"]) as saved:
-                    self.assertEqual(evidence.project_header(saved)["format"], "AP2/10")
+                    self.assertEqual(evidence.project_header(saved)["format"], "AP2/11")
                 self.assertEqual(hash_file(path), digest)
 
     def test_invalid_combinations_cannot_publish_an_import(self):
@@ -247,7 +258,9 @@ class ProjectFormats(Fixture):
             ("AP2/10", 10.0),
             ("AP2/10", None),
             ("AP2/010", 10),
-            ("AP2/11", 11),
+            ("AP2/12", 12),
+            ("AP2/11", 10),
+            ("AP2/10", 10),  # Current image cannot masquerade as schema ten.
             ("AP3/1", 1),
             ("AP2Workspace/9", 9),
             ("AP2Workspace/11", 11),
@@ -331,7 +344,7 @@ class ProjectFormats(Fixture):
         self.source.rename(self.base / "disconnected")
         for fmt in ("AP2/10", "AP2Workspace/10", "AP20Workspace/10"):
             with self.subTest(fmt=fmt):
-                path = self.rewrite(dict(self.metadata, format=fmt))
+                path = self.prior_save(fmt)
                 receipt = dict(
                     self.receipt,
                     format=fmt,
@@ -339,6 +352,8 @@ class ProjectFormats(Fixture):
                     bytes=path.stat().st_size,
                     sha256=hash_file(path),
                 )
+                with zipfile.ZipFile(path) as archive:
+                    receipt["database_sha256"] = evidence.project_header(archive)["sha256"]
                 with ram_recovery.open_saved(receipt, 16 * 1024**2, Progress()) as store:
                     self.assertEqual(
                         store.one("SELECT fingerprint FROM plans")["fingerprint"],

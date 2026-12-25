@@ -490,7 +490,7 @@ def _load_saved(receipt, limit, progress, claim):
             )
         progress.check()
         # SQLite user_version is big endian at byte 60. Compare the saved
-        # schema before opening a private copy can migrate schema 9 to 10.
+        # schema before opening a private copy can upgrade the layout.
         evidence._check_pages(image, length)
         _image_room(claim, length, 1)
         _verify(int.from_bytes(image[60:64], "big") == evidence.PROJECT_SCHEMAS[header["format"]])
