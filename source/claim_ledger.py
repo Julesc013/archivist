@@ -74,6 +74,45 @@ class Ledger:
             with suppress(OSError):
                 os.close(fd)
 
+    def _open(self, create):
+        try:
+            self.fd = shm.shm_open(self.name, os.O_RDWR)
+        except FileNotFoundError:
+            if not create:
+                return
+            # Only the exclusive creator can initialise a new object. Never
+            # adopt an unrelated empty name or write to a malformed header.
+            self.fd = shm.shm_open(self.name, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                _write(self.fd, MAGIC, 0)
+            except OSError:
+                with suppress(OSError):
+                    if os.fstat(self.fd).st_nlink == 1:
+                        shm.shm_unlink(self.name)
+                raise
+
+    def _ready(self, fd):
+        info = os.fstat(fd)
+        if not info.st_nlink and not self.slots:
+            # The last owner retired this object while we waited.
+            return False
+        if (
+            info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+            or not stat.S_ISREG(info.st_mode)
+            or info.st_mode & 0o077
+        ):
+            raise OSError("Unrecognised capacity object")
+        if not info.st_size:
+            return False  # A peer may still be initialising the header.
+        if (
+            os.pread(fd, len(MAGIC), 0) != MAGIC
+            or (info.st_size - len(MAGIC)) % SIZE
+            or info.st_size > info.st_blocks * 512
+        ):
+            raise OSError("Invalid capacity layout")
+        return True
+
     @contextmanager
     def _transaction(self, create):
         # Do not wait indefinitely for a suspended process or a replaced name.
@@ -83,40 +122,24 @@ class Ledger:
             while True:
                 if self.fd is None:
                     try:
-                        self.fd = shm.shm_open(
-                            self.name, os.O_RDWR | (os.O_CREAT if create else 0), 0o600
-                        )
-                    except FileNotFoundError:
-                        if create:
-                            raise
-                        yield None
-                        return
-                fd = self.fd
-                if _take(fd, 0):
-                    held = True
-                    info = os.fstat(fd)
-                    if not info.st_nlink and not self.slots:
-                        # The last owner retired this object while we waited.
-                        self._close()
-                        held = False
+                        self._open(create)
+                    except FileExistsError:
+                        pass  # Lost exclusive creation. Reopen the winner below.
                     else:
-                        if (
-                            info.st_uid != os.geteuid()
-                            or info.st_nlink != 1
-                            or not stat.S_ISREG(info.st_mode)
-                            or info.st_mode & 0o077
-                        ):
-                            raise OSError("Unrecognised capacity object")
-                        if not info.st_size and create:
-                            _write(fd, MAGIC, 0)
-                        elif (
-                            os.pread(fd, len(MAGIC), 0) != MAGIC
-                            or (info.st_size - len(MAGIC)) % SIZE
-                            or info.st_size > info.st_blocks * 512
-                        ):
-                            raise OSError("Invalid capacity layout")
-                        yield fd
+                        if self.fd is None:
+                            yield None
+                            return
+                if self.fd is not None and _take(self.fd, 0):
+                    held = True
+                    if self._ready(self.fd):
+                        yield self.fd
                         return
+                    if self.slots:
+                        raise OSError("Lost capacity records")
+                    self._close()
+                    held = False
+                    if time.monotonic() >= deadline:
+                        raise OSError("Unavailable capacity object")
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Capacity ledger is busy")
                 time.sleep(0.001)
@@ -162,6 +185,8 @@ class Ledger:
     def replace(self, key, total, available):
         """Replace the whole local promise for one pool in one transaction."""
         with self.lock:
+            if total.bit_length() > 128 or (available is not None and total > available):
+                return False
             if not total and key not in self.slots:
                 return True
             try:
@@ -209,6 +234,11 @@ def current_user():
     return Ledger("/archivist-capacity-v1-" + str(os.geteuid()))
 
 
+def _after_fork():
+    if host is not None:
+        host.after_fork()
+
+
 host = current_user()
-if host is not None:
-    os.register_at_fork(after_in_child=host.after_fork)
+if host is not None and hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)

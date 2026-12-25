@@ -196,3 +196,75 @@ with resources.image_claims.claim("ram") as image, workspace_budget.pending_writ
             self.assertEqual(os.fstat(fd).st_nlink, 1)
         finally:
             os.close(fd)
+
+    def test_foreign_empty_object_is_never_adopted(self):
+        fd = ledger.shm.shm_open(self.name, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            self.assertTrue(self.account.replace(self.key, 1, 10))
+            self.assertEqual(self.account.error, "OSError")
+            self.assertEqual(os.fstat(fd).st_size, 0)
+            self.assertEqual(os.fstat(fd).st_nlink, 1)
+            self.assertIsNone(self.account.fd)
+        finally:
+            os.close(fd)
+
+    def test_failed_initialization_does_not_strand_an_empty_object(self):
+        with patch.object(ledger, "_write", side_effect=OSError("full")):
+            self.assertTrue(self.account.replace(self.key, 1, 10))
+            self.assertEqual(self.account.error, "OSError")
+        self.assert_retired()
+        self.assertFalse(self.account.replace(self.key, 11, 10))
+        self.assertFalse(self.account.replace(self.key, 1 << 128, None))
+        self.assert_retired()
+
+    def test_busy_peer_cannot_be_bypassed_and_release_remains_possible(self):
+        self.assertTrue(self.account.replace(self.key, 3, 10))
+        child = self.worker(
+            0,
+            0,
+            script="""
+import os, sys
+from archivist import claim_ledger as ledger
+fd = ledger.shm.shm_open(sys.argv[1], os.O_RDWR)
+assert ledger._take(fd, 0)
+print("ready", flush=True)
+sys.stdin.readline()
+os.close(fd)
+""",
+        )
+        self.assertFalse(self.account.replace(self.key, 4, 10))
+        self.assertEqual(self.account.error, "TimeoutError")
+        self.assertTrue(self.account.replace(self.key, 0, None))
+        self.assertIsNone(self.account.fd)
+        child.stdin.write("\n")
+        child.stdin.flush()
+        self.assertEqual(child.wait(timeout=10), 0)
+        self.assertEqual(self.account.peers(self.key), 0)
+        self.assertTrue(self.account.replace(self.key, 10, 10))
+        self.account.replace(self.key, 0, None)
+        self.assert_retired()
+
+    def test_forked_child_sees_parent_only_as_peer(self):
+        from archivist import resources
+
+        with patch.object(ledger, "host", self.account), resources.image_claims.claim(
+            "ram"
+        ) as parent:
+            self.assertTrue(parent.resize(7, 8))
+            pid = os.fork()
+            if not pid:
+                result = 1
+                try:
+                    parent.close()
+                    with resources.image_claims.claim("ram") as child:
+                        if (
+                            resources.image_claims.pending("ram") == 7
+                            and not child.resize(2, 8)
+                            and child.resize(1, 8)
+                        ):
+                            result = 0
+                finally:
+                    os._exit(result)
+            self.assertEqual(os.waitpid(pid, 0)[1], 0)
+            self.assertEqual(resources.image_claims.pending("ram"), 7)
+        self.assert_retired()
