@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from . import native_storage, recovery
-from .util import Problem, digest, no_links, now, require, root_identity
+from .util import MAX_AGGREGATE, Problem, digest, no_links, now, require, root_identity
 
 
 READ_ROLES = frozenset(("source", "archive_source"))
@@ -86,7 +86,7 @@ def capacity_domain(report):
 def effective_file_limit(configured, report):
     """A user limit may tighten a known native constraint, never relax it."""
     require(
-        configured is None or (type(configured) is int and 0 <= configured < 2**63),
+        configured is None or (type(configured) is int and 0 <= configured <= MAX_AGGREGATE),
         "CAPACITY",
         "File-size limits must be nonnegative integer bytes",
     )

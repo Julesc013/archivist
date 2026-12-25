@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 
+from . import quantities
 from .util import Problem, hash_file, no_links, now, require, uid
 
 
@@ -108,7 +109,7 @@ def records(store, *, limit=100, offset=0, progress=None):
         except (OSError, Problem) as exc:
             row["availability"] = "OFFLINE_OR_CHANGED"
             row["error"] = exc.record() if isinstance(exc, Problem) else {"message": str(exc)}
-        result.append(row)
+        result.append(quantities.media(row))
     return result
 
 

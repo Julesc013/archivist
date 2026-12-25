@@ -11,7 +11,15 @@ from .compat import configure_sqlite, require_runtime, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
-from . import issue_schema, node_schema, owner_schema, recovery, resources, workspace_access
+from . import (
+    issue_schema,
+    node_schema,
+    owner_schema,
+    quantities,
+    recovery,
+    resources,
+    workspace_access,
+)
 from .schema import (
     EXTRA_SCHEMA,
     MEMBERS_VIEW,
@@ -335,7 +343,7 @@ class Store:
         )
         row = self.one(f"SELECT * FROM {table} WHERE id=?", (key,))
         require(row is not None, "NOT_FOUND", "Object not found", kind=table, id=key)
-        return row
+        return quantities.media(row) if table == "destinations" else row
 
     def ordered_nodes(self, snapshot_id, *, descending=False, directories_only=False):
         """Walk a snapshot without sorting full rows into SQLite temporary memory.

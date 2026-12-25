@@ -54,3 +54,11 @@ def check(db, version):
             limits,
         ).fetchone()
         require(row is None, "QUANTITY", "Invalid byte count in project", table=table)
+
+
+def media(row):
+    """Decode a destination, volume or staging member at the query boundary."""
+    for field in ("capacity", "max_file", "reserve"):
+        if field in row and (field == "reserve" or row[field] is not None):
+            row[field] = decode(row[field])
+    return row

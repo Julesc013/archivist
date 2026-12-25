@@ -57,3 +57,49 @@ class ProjectUpgrade(Fixture):
                     quantities.check(store.db, version)
                 self.assertEqual(refused.exception.code, "QUANTITY")
                 store.db.rollback()
+
+
+class LargeMedia(Fixture):
+    def test_register_edit_export_and_import_large_capacity_without_granting_authority(self):
+        from approval_helpers import approved_call, reviewed_app
+
+        cap = 8 * 10**21 + 1
+        amounts = dict(capacity=cap, max_file=cap - 2, reserve=10**20 + 3)
+        args = dict(path=str(self.base / "disk"), label="future", **amounts)
+        review = self.app.call("preflight_destination", args)
+        self.assert_problem(
+            "APPROVAL", "destination", dict(args, capacity=cap - 1, approval=review["approval"])
+        )
+        dest = approved_call(self.app, "destination", args)
+        pool = self.app.call(
+            "staging_pool_save",
+            dict(label="pool", members=[dict(destination_id=dest["id"], reserve=cap - 4)]),
+        )
+        self.assertEqual(pool["members"][0]["reserve"], cap - 4)
+        path = str(self.base / "large.ap2")
+        approved_call(self.app, "export", dict(output=path))
+        copied = self.base / "copied"
+        approved_call(self.app, "import", dict(input=path, output=str(copied)))
+        for app, enabled in ((self.app, 1), (reviewed_app(copied), 0)):
+            for op in ("destinations", "volumes"):
+                row = app.call(op)[0]
+                self.assertEqual(row["enabled"], enabled)
+                self.assertEqual({k: row[k] for k in amounts}, amounts)
+            self.assertEqual(app.call("staging_pools")[0]["members"][0]["reserve"], cap - 4)
+        with Store(self.workspace) as store:
+            row = store.need("destinations", dest["id"])
+            self.assertEqual({k: row[k] for k in amounts}, amounts)
+        # Reducing the configured limits puts compact integers back in the row.
+        approved_call(self.app, "destination", dict(args, capacity=1000, reserve=0, max_file=900))
+        self.assertEqual(self.app.call("destinations")[0]["capacity"], 1000)
+
+    def test_bad_or_absent_reserve_cannot_create_a_marker(self):
+        target = self.base / "absent"
+        for value in (True, None, -1, 1.5, MAX_AGGREGATE + 1):
+            with self.subTest(value=value):
+                self.assert_problem(
+                    "CAPACITY",
+                    "preflight_destination",
+                    dict(path=str(target), label="bad", reserve=value),
+                )
+                self.assertFalse(target.exists())

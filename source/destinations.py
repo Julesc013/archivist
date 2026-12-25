@@ -14,6 +14,7 @@ from . import (
     archive_html,
     capacity,
     ltfs_publication,
+    quantities,
     recovery,
     storage_capabilities,
     storage_probe,
@@ -308,9 +309,10 @@ def register(
         "MEDIA_ID",
         "Media identity must be a nonempty printable label of at most 256 characters",
     )
+    require(reserve is not None, "CAPACITY", "Specify a nonnegative reserve")
     for value in (capacity, max_file, reserve):
         require(
-            value is None or (type(value) is int and 0 <= value < 2**63),
+            value is None or (type(value) is int and 0 <= value <= quantities.MAX_AGGREGATE),
             "CAPACITY",
             "Invalid capacity value",
         )
@@ -375,7 +377,16 @@ def register(
     volumes.guard_duplicate_attachment(store, ident, path, identity["marker_sha256"])
     store.db.execute(
         "INSERT INTO destinations VALUES (?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET label=excluded.label,path=excluded.path,kind=excluded.kind,identity=excluded.identity,capacity=excluded.capacity,max_file=excluded.max_file,reserve=excluded.reserve,enabled=1",
-        (ident, label, str(path), kind, canonical(identity).decode(), capacity, max_file, reserve),
+        (
+            ident,
+            label,
+            str(path),
+            kind,
+            canonical(identity).decode(),
+            quantities.encode(capacity) if capacity is not None else None,
+            quantities.encode(max_file) if max_file is not None else None,
+            quantities.encode(reserve),
+        ),
     )
     volumes.attach(store, store.need("destinations", ident), record)
     store.commit()

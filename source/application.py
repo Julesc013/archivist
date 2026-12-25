@@ -26,6 +26,7 @@ from . import (
     collection_restore,
     destination_repair,
     destinations,
+    quantities,
     diagnostics,
     evidence,
     health,
@@ -1093,7 +1094,7 @@ class Application:
             }
         if action == "destinations":
             rows = [
-                decoded_record(r, ["identity"])
+                decoded_record(quantities.media(r), ["identity"])
                 for r in s.rows("SELECT * FROM destinations ORDER BY label")
             ]
             for row in rows:

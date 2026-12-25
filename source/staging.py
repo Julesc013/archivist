@@ -16,6 +16,7 @@ from . import (
     capacity,
     destinations,
     parity,
+    quantities,
     preservation as preservation_profiles,
     recovery,
     storage_capabilities,
@@ -104,7 +105,9 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
         destinations.destination_boundaries(store, target)
         reserve = member.get("reserve", 0)
         require(
-            type(reserve) is int and 0 <= reserve < 2**63, "CAPACITY", "Invalid staging reserve"
+            type(reserve) is int and 0 <= reserve <= quantities.MAX_AGGREGATE,
+            "CAPACITY",
+            "Invalid staging reserve",
         )
         report = storage_capabilities.inspect_path(target, "staging")
         require(
@@ -154,7 +157,16 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
     store.db.execute("DELETE FROM staging_members WHERE pool_id=?", (ident,))
     store.db.executemany(
         "INSERT INTO staging_members VALUES (?,?,?,?,?,1)",
-        [(ident, m["volume_id"], m["root"], m["capacity_domain"], m["reserve"]) for m in checked],
+        [
+            (
+                ident,
+                m["volume_id"],
+                m["root"],
+                m["capacity_domain"],
+                quantities.encode(m["reserve"]),
+            )
+            for m in checked
+        ],
     )
     store.commit()
     return get_pool(store, ident)
@@ -171,6 +183,7 @@ def get_pool(store, ident):
         (ident,),
     )
     for member in row["members"]:
+        quantities.media(member)
         # Keep platform path handling in the shared backend. A historical member
         # can outlive its old mount path; reading it never silently rebinds it.
         try:
