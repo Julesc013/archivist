@@ -171,6 +171,9 @@ def continuation(root):
 
         try:
             evidence.import_workspace(None, target, Flood(), retained=store)
+        except Problem as exc:
+            assert exc.code == "IMPORT_SPACE" and exc.detail["free_bytes"] == 0, exc
+            failure = exc.code
         except (OSError, sqlite3.Error) as exc:
             failure = full(exc)
         else:
@@ -216,7 +219,12 @@ def export_failure(root):
     try:
         journal.run_session(app, "export", args, Flood())
     except Problem as exc:
-        assert exc.detail.get("errno") == errno.ENOSPC, exc
+        if exc.code == "EXPORT_SPACE":
+            assert exc.detail["free_bytes"] == 0
+            failure = exc.code
+        else:
+            assert exc.detail.get("errno") == errno.ENOSPC, exc
+            failure = "ENOSPC"
         project = exc.detail["retained_project"]
     else:
         raise AssertionError("Expected the compressed output to run out of space")
@@ -233,7 +241,7 @@ def export_failure(root):
     assert restored["plan"]["counts"]["files"] == 1000
     assert other.read_bytes() == b"unrelated"
     app.trials.close()
-    return dict(error="ENOSPC", partials=0, unrelated_unchanged=True, recovered_files=1000)
+    return dict(error=failure, partials=0, unrelated_unchanged=True, recovered_files=1000)
 
 
 def isolated(script):
