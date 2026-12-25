@@ -98,6 +98,38 @@ class ProjectFormats(Fixture):
             if not prefix:
                 self.assertLess(stream.read_bytes, len(raw) + 128 * 1024)
 
+    def test_disk_preview_prices_the_full_backup_even_below_the_ram_threshold(self):
+        space = self.review["save_space"]
+        self.assertEqual(space["initial_image"], "scratch")
+        self.assertEqual(space["extra_image_ram_estimate_bytes"], 0)
+        self.assertGreater(space["database_bytes"], 0)
+        self.assertLess(space["database_bytes"], evidence.AUTO_RAM_IMAGE_BYTES)
+        self.assertEqual(space["scratch_image_bytes"], space["database_bytes"])
+        self.assertEqual(space["maximum_database_bytes"], evidence.MAX_DATABASE)
+        self.assertEqual(self.receipt["database_image"], "scratch")
+        target = self.base / "next.ap2"
+        with mock.patch.object(evidence, "MAX_DATABASE", 1), mock.patch.object(
+            evidence, "_snapshot", side_effect=AssertionError
+        ):
+            self.assert_problem("BUNDLE_SIZE", "preflight_export", dict(output=str(target)))
+        self.assertFalse(target.exists())
+
+    def test_live_space_estimate_can_change_without_changing_the_authorised_path(self):
+        args = dict(output=str(self.base / "only.ap2"))
+        review = self.app.call("preflight_export", args)
+        with mock.patch.object(evidence, "database_bytes", return_value=4 * 1024**2):
+            second = self.app.call("preflight_export", args)
+        self.assertNotEqual(review["save_space"], second["save_space"])
+        self.assertEqual(review["approval"], second["approval"])
+        self.assert_problem(
+            "APPROVAL",
+            "export",
+            dict(output=str(self.base / "other.ap2"), approval=review["approval"]),
+        )
+        self.assertTrue(
+            self.app.call("export", dict(args, approval=review["approval"]))["readback"]
+        )
+
     def test_review_save_import_and_resave_on_schema_ten(self):
         self.assertEqual(self.metadata["format"], "AP2/10")
         self.assertEqual(self.metadata["workspace_schema"], 10)

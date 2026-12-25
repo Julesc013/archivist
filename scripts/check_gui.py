@@ -3207,11 +3207,14 @@ def main():
                     suggested = Path(filename.input_value())
                     assert suggested.suffix == ".ap2" and suggested.parent == app.workspace.parent
                     filename.fill(str(base / "portable.ap2"))
-                    page.get_by_role("button", name="Export", exact=True).click()
-                    page.get_by_role(
-                        "button", name="Confirm workspace evidence export", exact=True
-                    ).click()
-                    expect(page.locator("#notice")).to_contain_text("Exported:", timeout=15000)
+                    page.get_by_role("button", name="Review save", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "temporary copy of the disk workspace"
+                    )
+                    page.get_by_role("button", name="Confirm workspace save", exact=True).click()
+                    expect(page.locator("#notice")).to_contain_text(
+                        "Project copy saved", timeout=15000
+                    )
                     assert (base / "portable.ap2").exists()
                     passed("Unified File export produces a real portable workspace bundle")
 

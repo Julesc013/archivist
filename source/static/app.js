@@ -1956,7 +1956,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
     const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
-    const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: args.project || args.root ? 'RAM project save' : 'workspace evidence export', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
+    const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: args.project || args.root ? 'RAM project save' : 'workspace save', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
@@ -1967,7 +1967,11 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (action === 'export' && (args.project || args.root)) {
         target.append(el('p', (args.project || args.retain ? 'The working project stays in RAM. ' : 'The RAM session ends after export. ') +
             'This compressed copy contains the scan and plans. Original files stay on the source.', 'review-note'));
-        if (r.save_space) target.append(el('p', r.save_space.note, 'review-note'));
+    } else if (action === 'export') {
+        target.append(el('p', 'This copy includes the disk workspace. Any separate RAM project stays in memory. Original files and archives stay where they are.', 'review-note'));
+    }
+    if (action === 'export' && r.save_space) {
+        target.append(el('p', r.save_space.note, 'review-note'));
     }
     if (action === 'build' && args.from_archive) {
         const input = r.conversion;
@@ -4746,9 +4750,17 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
 } if (action === 'export' || action === 'scan-export') {
     if (action === 'scan-export' && !S.scan)
         throw new Error('Select a recorded scan.');
-    const output = field('New output filename', projectOutput(action === 'export' ? '.ap2' : '-' + S.scan + '.jsonl.gz'));
-    taskPage(action === 'export' ? 'Save workspace copy' : 'Export full scan listing', [output.label, el('p', action === 'export' ? 'Save a compressed AP2 project (.ap2) with scans, plans and job records. Original files and archives stay where they are.' : 'Save a report of this scan. The workspace keeps the editable records.', 'muted')], 'Export', async () => { const args = action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value }; await reviewAndRun(action === 'export' ? 'export' : 'export_inventory', args, r => notice('Exported: ' + r.path)); });
-    setDialogOperation(action === 'export' ? 'export' : 'export_inventory', () => action === 'export' ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value });
+    const project = action === 'export';
+    const output = field('New output filename', projectOutput(project ? '.ap2' : '-' + S.scan + '.jsonl.gz'));
+    const operation = project ? 'export' : 'export_inventory';
+    const args = () => project ? { output: output.input.value } : { snapshot_id: S.scan, output: output.input.value };
+    const description = project ?
+        'Save scans, plans and job history from this disk workspace in a new .ap2 file. The workspace stays open. A separate RAM project has its own Save project action.' :
+        'Save a report of this scan. The workspace keeps the editable records.';
+    taskPage(project ? 'Save workspace copy' : 'Export full scan listing',
+        [output.label, el('p', description, 'muted')], project ? 'Review save' : 'Export',
+        () => reviewAndRun(operation, args(), r => notice((project ? 'Project copy saved · ' : 'Exported: ') + r.path)));
+    setDialogOperation(operation, args);
 } }
 document.querySelectorAll('[data-file]').forEach(b => b.onclick = safe(() => fileAction(b.dataset.file)));
 function renderEnvironment() {

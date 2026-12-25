@@ -399,7 +399,15 @@ Continue with [the first archive](quickstart.md). Stage directly from the select
 plans and history. **Open project copy…** expands a copy into a new local
 workspace. Rebind sources and check targets before use. A workspace export
 contains private paths. Keep your original or staged data and recovery kit
-separately. Exporting leaves the active working copy on disk.
+separately. The disk workspace stays open. If a separate temporary project
+is open, use its **Save project…** action to include its proposals instead.
+
+**Review save** shows the temporary space for a snapshot of the disk workspace.
+The CLI review provides the same `save_space` figures. Include free database
+pages in this estimate and allow separate room for the compressed output. The
+database may grow before the save starts. The current `AP2/10` reader and
+writer allow at most 16 GiB per expanded image. Readers which only accept
+`AP2Workspace/10` need updating. Earlier files still open in this build.
 
 **Export selected scan…** produces a compressed report. Use the workspace
 export to resume editing or [export a complete portable plan](portable-handoff.md)

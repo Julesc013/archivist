@@ -432,6 +432,14 @@ def approval(raw, access):
 
 def public_review(store, action, arguments, raw):
     access = access_review(store, action, arguments, raw)
+    # A queued export logs its own operation. Page growth is advisory, outside
+    # the stable permission for this exact workspace, output and scratch area.
+    # The writer rechecks the limit before backup and on the completed image.
+    if action == "export" and "root" not in arguments and "project" not in arguments:
+        from .evidence import database_bytes, save_space
+
+        space = save_space(store.db, database_bytes(store.db), False, disk_workspace=True)
+        raw = {**raw, "save_space": space}
     return {
         **raw,
         "approval": approval(raw, access),

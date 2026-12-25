@@ -209,6 +209,13 @@ def _snapshot(db, dbpath, progress):
             pass
 
 
+def database_bytes(db):
+    """Include free pages. A consistent backup carries the whole logical image."""
+    return (
+        db.execute("PRAGMA page_size").fetchone()[0] * db.execute("PRAGMA page_count").fetchone()[0]
+    )
+
+
 def _check_export_size(length):
     require(
         0 < length <= MAX_DATABASE,
@@ -225,14 +232,16 @@ def _use_ram_image(db, length, memory_only):
     )
 
 
-def save_space(db, length, memory_only):
+def save_space(db, length, memory_only, *, disk_workspace=False):
     """Plan one retained database. The compressed destination is always additional."""
     _check_export_size(length)
-    in_memory = _use_ram_image(db, length, memory_only)
+    in_memory = not disk_workspace and _use_ram_image(db, length, memory_only)
     require(in_memory or not memory_only, "RAM_IMAGE", "This runtime requires temporary storage")
     # SQLite serialization and the Python bytes may coexist during the copy.
     extra = length * 2 if in_memory else 0
-    if not in_memory:
+    if disk_workspace:
+        note = f"Allow about {sizes(length)} for a temporary copy of the disk workspace. The database can grow before saving."
+    elif not in_memory:
         note = f"Allow {sizes(length)} for a temporary database on disk."
     elif memory_only:
         note = f"Budget about {sizes(extra)} of extra RAM for image copies. If memory runs low, saving stops."
@@ -240,6 +249,7 @@ def save_space(db, length, memory_only):
         note = f"Try RAM first. If memory runs low, allow {sizes(length)} for a temporary database on disk."
     return dict(
         initial_image="memory" if in_memory else "scratch",
+        maximum_database_bytes=MAX_DATABASE,
         database_bytes=length,
         scratch_image_bytes=0 if memory_only else length,
         extra_image_ram_estimate_bytes=extra,
@@ -250,10 +260,7 @@ def save_space(db, length, memory_only):
 @contextmanager
 def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
-    length = (
-        store.db.execute("PRAGMA page_size").fetchone()[0]
-        * store.db.execute("PRAGMA page_count").fetchone()[0]
-    )
+    length = database_bytes(store.db)
     _check_export_size(length)
     if store.root is None and _use_ram_image(store.db, length, memory_only):
         progress.check()
@@ -583,10 +590,7 @@ def _copy_project(store, temp, progress):
         "RAM_OPTIONS",
         "Choose a completed in-memory project",
     )
-    length = (
-        store.db.execute("PRAGMA page_size").fetchone()[0]
-        * store.db.execute("PRAGMA page_count").fetchone()[0]
-    )
+    length = database_bytes(store.db)
     require(
         0 < length <= MAX_DATABASE and shutil.disk_usage(temp).free >= length + 32 * 1024**2,
         "IMPORT_SPACE",
