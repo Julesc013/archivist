@@ -1,5 +1,6 @@
 """Measured advice must retain its evidence basis and independent package copies."""
 
+from contextlib import nullcontext
 from dataclasses import asdict
 import base64
 import json
@@ -347,6 +348,26 @@ class AnalyticsTests(Fixture):
         )
         self.assertEqual(result["groups"], [])
         self.assertFalse(result["membership_changed"])
+
+    def test_duplicate_order_and_total_distinguish_two_bytes_above_signed_range(self):
+        for n in range(6):
+            self.file(str(n), b"data")
+        plan = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        with Store(self.workspace) as store:
+            with analytics.membership.recorded_hashes(store, plan["id"]) as rows:
+                observations = [
+                    dict(row, size=(1 << 62) + i // 3, sha256=str(i // 3) * 64)
+                    for i, row in enumerate(rows)
+                ]
+            with mock.patch.object(
+                analytics.membership, "recorded_hashes", return_value=nullcontext(observations)
+            ):
+                report = analytics.duplicates(store, plan["id"], limit=1)
+        self.assertEqual(report["total"], 2)
+        self.assertEqual(report["groups"][0]["sha256"], "1" * 64)
+        self.assertEqual(report["groups"][0]["redundant_logical_bytes"], (1 << 63) + 2)
+        self.assertEqual(report["redundant_logical_bytes"], (1 << 64) + 2)
+        self.assertIs(type(report["redundant_logical_bytes"]), int)
 
     def test_duplicate_report_uses_observations_after_source_changes(self):
         first = self.file("A/file.txt", b"duplicate")

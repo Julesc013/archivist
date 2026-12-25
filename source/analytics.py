@@ -13,7 +13,7 @@ import math
 import sqlite3
 from typing import Any
 
-from . import capacity, composition, membership
+from . import capacity, composition, membership, quantities
 from . import recovery
 from .contracts import CompressionMeasurement, Page
 from .progress import Progress
@@ -964,15 +964,25 @@ def duplicates(
         p.update(hashed)
         p.phase("Group equal content hashes", None, "groups")
         db.execute("CREATE INDEX content_hash ON content(sha,size,package,path)")
-        grouped = "SELECT sha,size,COUNT(*) copies,COUNT(DISTINCT package) packages FROM content GROUP BY sha,size HAVING COUNT(*)>1"
+        # SQLite promotes an overflowing product to REAL before SUM or ORDER BY.
+        # Native integers sort before the canonical big-endian wide byte counts.
+        db.create_function(
+            "redundancy", 2, lambda size, copies: quantities.encode(size * (copies - 1))
+        )
+        db.create_aggregate("ap2_sum", 1, quantities.ByteSum)
+        grouped = (
+            "SELECT sha,size,COUNT(*) copies,COUNT(DISTINCT package) packages,"
+            "redundancy(size,COUNT(*)) savings FROM content "
+            "GROUP BY sha,size HAVING COUNT(*)>1"
+        )
         summary = db.execute(
-            "SELECT COUNT(*),COALESCE(SUM(copies-1),0),COALESCE(SUM(size*(copies-1)),0) FROM ("
+            "SELECT COUNT(*),COALESCE(SUM(copies-1),0),COALESCE(ap2_sum(savings),0) FROM ("
             + grouped
             + ")"
         ).fetchone()
         groups = []
         for row in db.execute(
-            grouped + " ORDER BY size*(copies-1) DESC,sha LIMIT ? OFFSET ?",
+            grouped + " ORDER BY savings DESC,sha,size LIMIT ? OFFSET ?",
             (page.limit, page.offset),
         ):
             p.check()
@@ -989,7 +999,7 @@ def duplicates(
                     "size": row["size"],
                     "copies": row["copies"],
                     "package_count": row["packages"],
-                    "redundant_logical_bytes": row["size"] * (row["copies"] - 1),
+                    "redundant_logical_bytes": quantities.decode(row["savings"]),
                     "members": members,
                     "members_omitted": row["copies"] - len(members),
                 }
@@ -1003,7 +1013,7 @@ def duplicates(
             "limit": page.limit,
             "offset": page.offset,
             "redundant_files": summary[1],
-            "redundant_logical_bytes": summary[2],
+            "redundant_logical_bytes": quantities.decode(summary[2]),
             "coverage": {
                 "files": files,
                 "hashed_files": hashed,
