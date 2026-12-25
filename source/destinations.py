@@ -13,6 +13,7 @@ from pathlib import Path
 from . import (
     archive_html,
     capacity,
+    kit_publication,
     ltfs_publication,
     quantities,
     recovery,
@@ -107,8 +108,8 @@ def prepare_exclusive_kit(root, index, refs, kit, folder):
         "Sealed recovery helper changed after preflight",
     )
     hashes.update({ref["receipt"]: ref["receipt_sha256"] for ref in refs})
-    (folder / "SHA256SUMS").write_bytes(
-        "".join(hashes[name] + "  " + name + "\n" for name in sorted(hashes)).encode("utf-8")
+    kit_publication.write_seals(
+        folder / "SHA256SUMS", ((name, hashes[name]) for name in sorted(hashes))
     )
     paths["SHA256SUMS"] = folder / "SHA256SUMS"
     return {
@@ -983,16 +984,16 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
             new_index["human_manifest"] = "ARCHIVE.html"
             archive_html.write_catalogue(partial, new_index)
         atomic_json(partial / "ARCHIVE.json", new_index)
-        lines = []
-        metadata_names = ["ARCHIVE.json", "README.txt", "RESTORE.py"]
-        if new_index.get("human_manifest") == "ARCHIVE.html":
-            metadata_names.append("ARCHIVE.html")
-        for name in metadata_names + [r["receipt"] for r in refs]:
-            lines.append(hash_file(partial.joinpath(*name.split("/"))) + "  " + name + "\n")
-        with (partial / "SHA256SUMS").open("w", encoding="utf-8", newline="\n") as out:
-            out.write("".join(lines))
-            out.flush()
-            os.fsync(out.fileno())
+
+        def copied_seals():
+            for name in ("ARCHIVE.json", "README.txt", "RESTORE.py", "ARCHIVE.html"):
+                if name != "ARCHIVE.html" or new_index.get("human_manifest") == name:
+                    yield name, hash_file(partial / name)
+            for ref in refs:
+                name = ref["receipt"]
+                yield name, hash_file(recovery.located(partial, name))
+
+        kit_publication.write_seals(partial / "SHA256SUMS", copied_seals(), replace=True)
         check_copy_metadata(partial, dest, review)
         progress.event("INFO", "READBACK_BEGIN", destination=destination)
         progress.set_overall(0, None, "verified packages")

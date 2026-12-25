@@ -43,3 +43,19 @@ class PublicationTransfers(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), b"original")
         self.assertEqual(sibling.read_bytes(), b"unrelated")
         self.assertCountEqual(self.root.iterdir(), [self.source, self.target, sibling])
+
+    def test_streamed_seal_bytes_preserve_caller_order_and_stop_at_budget(self):
+        target = self.root / "checksums"
+        entries = [("β.json", "1" * 64), ("a.json", "2" * 64)]
+        publication.write_seals(target, iter(entries))
+        self.assertEqual(
+            target.read_bytes(), ("1" * 64 + "  β.json\n" + "2" * 64 + "  a.json\n").encode()
+        )
+        with self.assertRaises(FileExistsError):
+            publication.write_seals(target, entries)
+        with patch.object(publication.recovery, "MAX_JSON", 20), self.assertRaisesRegex(
+            publication.recovery.RecoveryError, "Oversized"
+        ):
+            publication.write_seals(target, entries, replace=True)
+        self.assertEqual(len(target.read_bytes().splitlines()), 2)
+        self.assertEqual(list(self.root.glob("checksums.kit-*")), [])

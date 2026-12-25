@@ -72,6 +72,40 @@ def _write_new(path, data):
         os.fsync(stream.fileno())
 
 
+def write_seals(path, entries, *, replace=False):
+    """Write ordered (name, digest) pairs without joining a second catalogue."""
+    draft = path.with_name(path.name + ".kit-" + uuid.uuid4().hex) if replace else path
+    with draft_file(draft, changed="KIT_DRAFT_CHANGED") as stream:
+        count = 0
+        for name, checksum in entries:
+            line = (checksum + "  " + name + "\n").encode("utf-8")
+            count += len(line)
+            recovery.check(
+                len(line) <= recovery.MAX_LINE and count <= 4 * recovery.MAX_JSON,
+                "Oversized recovery-kit seal list",
+            )
+            stream.write(line)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if replace:
+        os.replace(draft, path)
+        fsync_dir(path.parent)
+
+
+def _seal_entries(root, new, index):
+    for name in FILES[:-1]:
+        yield name, hash_file(new / name)
+    for ref in index["packages"]:
+        receipt = recovery.located(root, ref["receipt"])
+        require(
+            hash_file(receipt) == ref["receipt_sha256"],
+            "KIT_RECEIPT_CHANGED",
+            "Receipt changed before kit publication",
+            file=ref["receipt"],
+        )
+        yield ref["receipt"], ref["receipt_sha256"]
+
+
 def replace_file(source, destination, expected):
     """Keep the staged copy intact so an interrupted replacement can be replayed."""
     temporary = destination.with_name(destination.name + ".kit-" + uuid.uuid4().hex)
@@ -311,19 +345,7 @@ def publish(root, index, readme, progress=None):
         _write_new(new / "README.txt", readme)
         _write_new(new / "ARCHIVE.json", canonical(index) + b"\n")
         archive_html.write_catalogue(root, index, output_root=new)
-        checks = []
-        for name in FILES[:-1]:
-            checks.append(hash_file(new / name) + "  " + name + "\n")
-        for ref in index["packages"]:
-            receipt = recovery.located(root, ref["receipt"])
-            require(
-                hash_file(receipt) == ref["receipt_sha256"],
-                "KIT_RECEIPT_CHANGED",
-                "Receipt changed before kit publication",
-                file=ref["receipt"],
-            )
-            checks.append(ref["receipt_sha256"] + "  " + ref["receipt"] + "\n")
-        _write_new(new / "SHA256SUMS", "".join(checks).encode("utf-8"))
+        write_seals(new / "SHA256SUMS", _seal_entries(root, new, index))
         # Bound all generated files using the independent reader before any
         # public control file is replaced or a complete set is advertised.
         recovery.validate_kit(root, control_root=new, progress=progress)
