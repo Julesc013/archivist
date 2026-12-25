@@ -47,6 +47,7 @@ class ProjectUpgrade(Fixture):
         with closing(sqlite3.connect(old)) as database:
             self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 10)
 
+    @patch("archivist.claim_ledger.host", None)
     def test_schema_ten_charges_one_image_and_bookkeeping_alongside_other_writers(self):
         with Store(self.workspace) as store:
             store.db.execute("PRAGMA user_version=10")

@@ -154,6 +154,7 @@ class WorkspaceDraftTests(TestCase):
             self.assertEqual(evidence.project_header(archive)["format"], "AP2/11")
         self.assertEqual(self.pending(), [])
 
+    @mock.patch("archivist.claim_ledger.host", None)
     def test_scratch_and_workspace_share_capacity_before_sqlite_backup(self):
         with Store.in_memory(8 << 20) as store, mock.patch.object(
             evidence, "AUTO_RAM_IMAGE_BYTES", 0

@@ -29,6 +29,7 @@ class ProjectFormats(Fixture):
             self.metadata = json.loads(z.read("FORMAT.json"))
             self.database = z.read("workspace.sqlite")
 
+    @mock.patch("archivist.claim_ledger.host", None)
     def test_page_layout_and_free_space_replace_a_fixed_transfer_ceiling(self):
         header = bytearray(self.database[:100])
         header[16:18] = (4096).to_bytes(2, "big")
