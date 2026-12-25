@@ -1,0 +1,160 @@
+"""Live headroom and lazy working allowances. No host values are plan inputs."""
+
+from __future__ import annotations
+
+import math
+import os
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+KIB = 1024
+MIB = KIB**2
+# Avoid accidental wrap in OS buffer lengths and SQLite integer bindings.
+ADDRESSABLE = min(sys.maxsize, (1 << 63) - 1)
+
+
+def _read(path):
+    try:
+        with open(path, encoding="ascii", errors="replace") as stream:
+            return stream.read(65536)
+    except (OSError, ValueError):
+        return ""
+
+
+def _remaining(group):
+    current = _read(group / "memory.current").strip()
+    if current.isdecimal():
+        for field in ("memory.high", "memory.max"):
+            value = _read(group / field).strip()
+            if value.isdecimal():
+                yield max(0, int(value) - int(current))
+
+
+def _linux():
+    for line in _read("/proc/meminfo").splitlines():
+        if line.startswith("MemAvailable:"):
+            yield int(line.split()[1]) * KIB
+            break
+    root = Path("/sys/fs/cgroup")
+    # Check the namespace root as well as any more constrained descendants.
+    yield from _remaining(root)
+    for row in _read("/proc/self/cgroup").splitlines():
+        if row.startswith("0::/"):
+            parts = Path(row[4:]).parts
+            if ".." not in parts and not Path(row[4:]).is_absolute():
+                for part in parts:
+                    root /= part
+                    yield from _remaining(root)
+            break
+    import resource
+
+    limit = resource.getrlimit(resource.RLIMIT_AS)[0]
+    if 0 <= limit < ADDRESSABLE:
+        statm = _read("/proc/self/statm").split()
+        if statm:
+            yield max(0, limit - int(statm[0]) * os.sysconf("SC_PAGE_SIZE"))
+
+
+def _windows():
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [
+            ("length", ctypes.c_uint32),
+            ("load", ctypes.c_uint32),
+            ("physical", ctypes.c_uint64),
+            ("available", ctypes.c_uint64),
+            ("commit", ctypes.c_uint64),
+            ("uncommitted", ctypes.c_uint64),
+            ("virtual", ctypes.c_uint64),
+            ("addressable", ctypes.c_uint64),
+            ("reserved", ctypes.c_uint64),
+        ]
+
+    status = Status()
+    status.length = ctypes.sizeof(status)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        yield from (status.available, status.uncommitted, status.addressable)
+
+
+def _mac():
+    # The Mach port acquired for the sample belongs to this process.
+    import ctypes as c
+
+    system = c.CDLL("/usr/lib/libSystem.B.dylib")
+    task = c.c_uint.in_dll(system, "mach_task_self_").value
+    host = system.mach_host_self()
+    try:
+        words = (c.c_uint * 64)()
+        count = c.c_uint(len(words))
+        # HOST_VM_INFO returns 32-bit page counts. Exclude speculative
+        # reclamation of compressed or purgeable memory from this estimate.
+        if system.host_statistics(host, 2, words, c.byref(count)) == 0 and count.value >= 3:
+            yield (words[0] + words[2]) * os.sysconf("SC_PAGE_SIZE")
+    finally:
+        system.mach_port_deallocate(task, host)
+
+
+def headroom():
+    """Smallest observed remaining allowance. Unknown differs from zero."""
+    readings = []
+    try:
+        if sys.platform.startswith("linux"):
+            readings.extend(_linux())
+        elif sys.platform == "win32":
+            readings.extend(_windows())
+        elif sys.platform == "darwin":
+            readings.extend(_mac())
+        if not readings and hasattr(os, "sysconf"):
+            pages = os.sysconf("SC_AVPHYS_PAGES")
+            if pages >= 0:
+                readings.append(pages * os.sysconf("SC_PAGE_SIZE"))
+    except (ImportError, OSError, AttributeError, ValueError, IndexError, OverflowError):
+        pass
+    return min([ADDRESSABLE] + readings) if readings else None
+
+
+@dataclass(frozen=True)
+class Window:
+    available: int | None
+
+    @property
+    def working(self):
+        # Leave half of newly observed room for the host, concurrent work,
+        # transient objects and estimation error. Never allocate the allowance.
+        return self.available // 2 if self.available is not None else 16 * MIB
+
+    @property
+    def database(self):
+        return max(MIB, self.working // 2)
+
+    @property
+    def queue(self):
+        return max(KIB, self.working // 8)
+
+    @property
+    def cache(self):
+        # Grow sublinearly. A larger machine should not make a short scan
+        # retain a fixed fraction of all free memory for each path cache.
+        return min(self.working // 16, math.isqrt(self.working * 16384))
+
+    @property
+    def image(self):
+        # Serialization and the returned Python bytes may coexist.
+        return self.working // 2 if self.available is not None else 0
+
+
+_last = None
+_sampled = 0.0
+
+
+def window(*, fresh=False):
+    """Share short-lived observations across the caches of one operation."""
+    global _last, _sampled
+    now = time.monotonic()
+    if fresh or _last is None or not 0 <= now - _sampled < 0.25:
+        _last = Window(headroom())
+        _sampled = now
+    return _last
