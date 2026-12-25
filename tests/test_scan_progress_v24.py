@@ -57,14 +57,18 @@ class ScanProgressTests(Fixture):
                 p,
             )
         self.assertEqual(result["state"], "COMPLETE")
-        self.assertEqual(len(samples), 8)
+        self.assertGreater(len(samples), 1)
+        self.assertEqual(samples[-1][0], len(contents))
+        previous = 0
         for actual, state in samples:
+            self.assertGreater(actual, previous)
             self.assertEqual(
                 (state["phase"], state["unit"], state["path"]),
                 ("Hash source", "bytes", "large.bin"),
             )
             self.assertEqual(state["total"], len(contents))
-            self.assertEqual(state["done"], actual - 1024 * 1024)
+            self.assertEqual(state["done"], previous)
+            previous = actual
             self.assertEqual(state["overall"], {"done": 0, "total": None, "unit": "entries"})
         self.assertEqual(p.state()["overall"], {"done": 1, "total": 1, "unit": "entries"})
         with Store(self.workspace) as store:
@@ -91,7 +95,10 @@ class ScanProgressTests(Fixture):
                     p,
                 )
         self.assertEqual(stopped.exception.code, "CANCELLED")
-        self.assertEqual(len(samples), 2)
+        # Stop on the first block to cross the threshold, at any read speed.
+        self.assertGreaterEqual(samples[-1][0], 2 * 1024 * 1024)
+        self.assertTrue(all(n < 2 * 1024 * 1024 for n, _ in samples[:-1]))
+        self.assertEqual(samples[-1][1]["done"], samples[-2][0])
         self.assertEqual(samples[-1][1]["path"], "large.bin")
         self.assertEqual(self.app.call("history")[0]["state"], "CANCELLED")
 
