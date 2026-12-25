@@ -2475,6 +2475,20 @@ async function check(name, fn) {
         const h = harness(); h.api.showCollectionRecovery({ state: 'WAITING_MEDIA', published: false, output: '/restored', session: '/session', packages: 1, expected_packages: 2, missing_package_ids: ['P000002'] });
         assert(h.node('collection-result').textContent.includes('has not been published')); assert.equal(h.node('collection-session').value, '/session'); assert.equal(h.node('collection-mode').value, 'continue'); assert.equal(h.node('collection-options').hidden, true);
     });
+    await check('Destination registration carries each exact byte through review and execution', async () => {
+        const h = harness(); h.respond(baseRead);
+        h.respondWork(action => action === 'preflight_destination' ? { approval: 'approved', path: '/disk' } : { id: 'dest-one' });
+        h.api.destDialog(); input(h, 'Destination directory').value = '/disk';
+        input(h, 'Capacity budget · GB (optional)').value = '8000000000000.000000001';
+        input(h, 'Additional free-space reserve · GB').value = '0.000000001';
+        input(h, 'Maximum file size · GB (optional)').value = '1000000000.000000001';
+        await submit(h); await submit(h);
+        for (const op of ['preflight_destination', 'destination']) {
+            const args = posted(h, op)[0].args;
+            assert.equal(args.capacity, '8000000000000000000001');
+            assert.equal(args.reserve, 1); assert.equal(args.max_file, '1000000000000000001');
+        }
+    });
     await check('Media input carries 300 exact zettabyte capacities without allocating an impossible request', async () => {
         const h = harness();
         h.node('media-count').value = '300'; h.node('media-reserve').value = '0.001';

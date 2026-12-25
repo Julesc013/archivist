@@ -3055,7 +3055,10 @@ function mediaBytes(text) {
     const parts = /^([0-9]+)(?:\.([0-9]{1,9})0*)?$/.exec(text.trim());
     if (!parts) throw new Error('Enter decimal GB to the nearest byte.');
     const raw = (parts[1] + ((parts[2] || '') + '000000000').slice(0, 9)).replace(/^0+(?=\d)/, '');
-    if (!byteAmount(raw)) throw new Error('Capacity is outside the planner range.');
+    return exactBytes(raw);
+}
+function exactBytes(raw) {
+    if (!byteAmount(raw)) throw new Error('Enter a nonnegative whole number of bytes.');
     return Number.isSafeInteger(Number(raw)) ? Number(raw) : raw;
 }
 function mediumDetails(id, kind, amount, percentage, used = '0', maximum = '') {
@@ -3789,8 +3792,8 @@ async function stagingPoolDialog(pool = null) {
     if (!disks.length) { destDialog(() => stagingPoolDialog(pool)); return; }
     const label = field('Staging pool label', pool ? pool.label : 'Archive staging'), members = [], body = el('div', undefined, 'pool-member-editor');
     for (const disk of disks) {
-        const old = pool && pool.members.find(member => member.volume_id === disk.id), chosen = checkbox('Use ' + disk.label, !!old), subdir = field('Subdirectory for ' + disk.label, old && old.subdir || 'Archivist-staging'), reserve = field('Extra reserve for ' + disk.label + ' · bytes', old ? old.reserve : 0, 'number'), row = el('fieldset');
-        reserve.input.step = '1'; reserve.input.min = '0'; row.append(el('legend', disk.label), chosen.label, el('p', disk.path, 'path'), subdir.label, reserve.label);
+        const old = pool && pool.members.find(member => member.volume_id === disk.id), chosen = checkbox('Use ' + disk.label, !!old), subdir = field('Subdirectory for ' + disk.label, old && old.subdir || 'Archivist-staging'), reserve = field('Extra reserve for ' + disk.label + ' · bytes', old ? old.reserve : 0), row = el('fieldset');
+        reserve.input.inputMode = 'numeric'; row.append(el('legend', disk.label), chosen.label, el('p', disk.path, 'path'), subdir.label, reserve.label);
         if (old && old.needs_rebind) row.append(el('p', 'The old root needs reconnection. Review this disk and supply its intended relative subdirectory.', 'review-note'));
         const enable = () => { subdir.input.disabled = reserve.input.disabled = !chosen.input.checked; }; chosen.input.addEventListener('change', enable); enable();
         body.append(row); members.push({ disk, chosen, subdir, reserve });
@@ -3799,25 +3802,25 @@ async function stagingPoolDialog(pool = null) {
         const unavailable = pool.members.filter(member => !disks.some(disk => disk.id === member.volume_id));
         if (unavailable.length) body.append(el('p', 'Unavailable registrations: ' + unavailable.map(member => member.destination_label).join(', ') + '. Saving cannot silently discard these members; re-register them first.', 'error'));
     }
-    taskPage(pool ? 'Edit staging pool' : 'Create staging pool', [label.label, el('p', 'Choose complete staging volumes and relative subdirectories. Two directories on one filesystem share its observed free-space budget.', 'muted'), body], 'Save pool', async () => {
+    function poolArguments() {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the staging pool.');
         if (!label.input.value.trim()) throw new Error('Enter a pool label.');
         if (pool && pool.members.some(member => !disks.some(disk => disk.id === member.volume_id))) throw new Error('Re-register unavailable members before editing this pool.');
         const selected = members.filter(row => row.chosen.input.checked);
         if (!selected.length) throw new Error('Choose at least one staging disk.');
         const args = { label: label.input.value.trim(), members: selected.map(row => {
-            const reserve = optionalBytes(String(row.reserve.input.value), 'Staging reserve');
-            if (reserve === null) throw new Error('Enter an explicit staging reserve, including zero.');
+            const reserve = exactBytes(String(row.reserve.input.value).trim());
             if (!row.subdir.input.value.trim()) throw new Error('Enter each relative staging subdirectory.');
             return { destination_id: row.disk.id, subdir: row.subdir.input.value.trim(), reserve };
         }) };
         if (pool) Object.assign(args, { pool_id: pool.id, expected_revision: pool.revision });
+        return args;
+    }
+    taskPage(pool ? 'Edit staging pool' : 'Create staging pool', [label.label, el('p', 'Choose complete staging volumes and relative subdirectories. Two directories on one filesystem share its observed free-space budget.', 'muted'), body], 'Save pool', async () => {
+        const args = poolArguments();
         closeDialog(); await work('staging_pool_save', args, () => loadStagingPools(0));
     });
-    setDialogOperation('staging_pool_save', () => {
-        const args = { label: label.input.value.trim(), members: members.filter(row => row.chosen.input.checked).map(row => ({ destination_id: row.disk.id, subdir: row.subdir.input.value.trim(), reserve: Number(row.reserve.input.value) })) };
-        if (pool) Object.assign(args, { pool_id: pool.id, expected_revision: pool.revision }); return args;
-    });
+    setDialogOperation('staging_pool_save', poolArguments);
 }
 function stagingPlacementReport(report) {
     const out = el('div', undefined, 'staging-placement-report');
@@ -4191,14 +4194,21 @@ function destinationRepairDialog(destination) {
     setDialogOperation('destination_repair', () => ({ destination: destination.id, kind: 'ltfs', experimental: ack.input.checked }));
 }
 function destDialog(completed = null) {
-    const path = directoryField('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', '', 'number'), reserve = field('Additional free-space reserve · GB', '0', 'number'), max = field('Maximum file size · GB (optional)', '', 'number'), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
+    const path = directoryField('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', ''), reserve = field('Additional free-space reserve · GB', '0'), max = field('Maximum file size · GB (optional)', ''), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
+    function destinationArguments() {
+        return {
+            path: path.input.value, label: label.input.value,
+            media_id: media.input.value.trim() || null, kind: kind.input.value,
+            capacity: capacity.input.value.trim() ? mediaBytes(capacity.input.value) : null,
+            max_file: max.input.value.trim() ? mediaBytes(max.input.value) : null,
+            reserve: mediaBytes(reserve.input.value.trim() || '0'), experimental: ack.input.checked
+        };
+    }
     taskPage('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
         if (!path.input.value.trim() || !label.input.value.trim()) throw new Error('Enter a destination directory and label.');
-        const args = { path: path.input.value, label: label.input.value, media_id: media.input.value.trim() || null, kind: kind.input.value, capacity: capacity.input.value ? Math.round(Number(capacity.input.value) * 1e9) : null, max_file: max.input.value ? Math.round(Number(max.input.value) * 1e9) : null, reserve: Math.round(Number(reserve.input.value) * 1e9), experimental: ack.input.checked };
-        for (const key of ['capacity', 'max_file', 'reserve']) if (args[key] !== null && (!Number.isSafeInteger(args[key]) || args[key] < 0)) throw new Error('Capacity, file size and reserve must be nonnegative exact byte amounts.');
-        await reviewAndRun('destination', args, typeof completed === 'function' ? completed : null);
+        await reviewAndRun('destination', destinationArguments(), typeof completed === 'function' ? completed : null);
     });
-    setDialogOperation('destination', () => ({ path: path.input.value, label: label.input.value, media_id: media.input.value.trim() || null, kind: kind.input.value, capacity: capacity.input.value ? Math.round(Number(capacity.input.value) * 1e9) : null, max_file: max.input.value ? Math.round(Number(max.input.value) * 1e9) : null, reserve: Math.round(Number(reserve.input.value) * 1e9), experimental: ack.input.checked }));
+    setDialogOperation('destination', destinationArguments);
 }
 $('new-destination').onclick = destDialog;
 function calibrateDialog(bundle = '') {

@@ -103,3 +103,36 @@ class LargeMedia(Fixture):
                     dict(path=str(target), label="bad", reserve=value),
                 )
                 self.assertFalse(target.exists())
+
+    def test_cli_and_desktop_decode_exact_bytes_only_for_typed_fields(self):
+        from archivist import cli, web
+
+        cap = 8 * 10**21 + 1
+        args = cli.parser().parse_args(
+            [
+                "dest",
+                "001",
+                "--label",
+                "005",
+                "--capacity",
+                "8.000000000000000000001ZB",
+                "--max-file",
+                str(cap - 1),
+                "--reserve",
+                "100EB",
+            ]
+        )
+        raw = dict(
+            path="001", label="005", capacity=str(cap), max_file=str(cap - 1), reserve=str(10**20)
+        )
+        for op in ("preflight_destination", "destination"):
+            result = web.desktop_arguments(op, raw)
+            self.assertEqual(result, {key: getattr(args, key) for key in raw})
+            with self.assertRaises(Problem):
+                web.desktop_arguments(op, dict(raw, capacity=cap))
+        self.assertEqual(raw["capacity"], str(cap))
+        member = dict(destination_id="001", reserve=str(cap))
+        self.assertEqual(
+            web.desktop_arguments("staging_pool_save", {"members": [member]})["members"],
+            [dict(destination_id="001", reserve=cap)],
+        )

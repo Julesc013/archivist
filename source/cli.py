@@ -730,9 +730,9 @@ def parser(*, jobs_only=False):
     s.add_argument("--label", required=True)
     s.add_argument("--yes", action="store_true", help="Approve this exact destination registration")
     s.add_argument("--kind", choices=["disk", "ltfs"], default="disk")
-    s.add_argument("--capacity", type=bytes_value)
-    s.add_argument("--max-file", type=bytes_value)
-    s.add_argument("--reserve", type=bytes_value, default=0)
+    s.add_argument("--capacity", type=aggregate_bytes)
+    s.add_argument("--max-file", type=aggregate_bytes)
+    s.add_argument("--reserve", type=aggregate_bytes, default=0)
     s.add_argument("--experimental", action="store_true")
     s.add_argument(
         "--media-id", help="Cartridge barcode or disk label, recorded in the medium marker"

@@ -63,6 +63,20 @@ def _node_id(value):
     return value
 
 
+def _desktop_amount(amount):
+    if amount is None or (type(amount) is int and 0 <= amount <= MAX_BROWSER_INTEGER):
+        return amount
+    require(
+        isinstance(amount, str)
+        and 0 < len(amount) <= 39
+        and amount.isascii()
+        and amount.isdecimal(),
+        "CAPACITY",
+        "Use exact decimal bytes for large amounts",
+    )
+    return aggregate_bytes(amount)
+
+
 def _desktop_medium(row):
     """Only the four byte fields and an optional reserve percentage are numeric."""
     require(isinstance(row, dict), "MEDIA", "Expected a medium description")
@@ -88,15 +102,7 @@ def _desktop_medium(row):
             require(reserve < cap, "CAPACITY", "Reserve leaves no usable bytes")
             values[field] = reserve
         else:
-            require(
-                isinstance(amount, str)
-                and 0 < len(amount) <= 39
-                and amount.isascii()
-                and amount.isdecimal(),
-                "CAPACITY",
-                "Use exact decimal bytes for large amounts",
-            )
-            values[field] = aggregate_bytes(amount)
+            values[field] = _desktop_amount(amount)
     return values
 
 
@@ -105,6 +111,20 @@ def desktop_arguments(action, args):
     # names, digests and unrelated options must retain their original types.
     if not isinstance(args, dict):
         return args
+    if action in ("destination", "preflight_destination"):
+        values = dict(args)
+        for field in ("capacity", "max_file", "reserve"):
+            if field in values:
+                values[field] = _desktop_amount(values[field])
+        return values
+    if action == "staging_pool_save" and isinstance(args.get("members"), list):
+        members = [
+            {**item, "reserve": _desktop_amount(item["reserve"])}
+            if isinstance(item, dict) and "reserve" in item
+            else item
+            for item in args["members"]
+        ]
+        return {**args, "members": members}
     if action in (
         "allocate",
         "collection_allocate",
