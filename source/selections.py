@@ -56,19 +56,18 @@ def criteria(value):
         )
         return {"selection_id": value["selection_id"]}
     result = {}
-    for key, maximum in (("snapshot_ids", 256), ("package_ids", 512)):
+    for key in ("snapshot_ids", "package_ids"):
         if key not in value:
             continue
         items = value[key]
         require(
             isinstance(items, list)
-            and 0 < len(items) <= maximum
+            and len(items) > 0
             and all(_identifier(item) for item in items)
             and len(set(items)) == len(items),
             "SELECTION_CRITERIA",
             "Explicit selection IDs must be a nonempty bounded unique list",
             criterion=key,
-            maximum=maximum,
         )
         result[key] = sorted(items)
     if "query" in value:
@@ -97,6 +96,20 @@ def _query(store, plan_id, selected):
             (selected["selection_id"], plan_id),
         )
     clauses, values = ["p.plan_id=?"], [plan_id]
+    # Old builds have fewer bind slots. Keep values parameterized in both
+    # cases, and never truncate a long selection to make a query fit.
+    slots = getattr(store.db, "getlimit", None)
+    capacity = slots(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) if slots else 999
+    needed = sum(len(selected.get(k, ())) for k in ("snapshot_ids", "package_ids")) + 6
+    packed = needed > capacity
+    if packed:
+        try:
+            store.db.execute("SELECT 1 FROM json_each('[]')").fetchone()
+        except sqlite3.OperationalError as exc:
+            raise Problem(
+                "SELECTION_CRITERIA",
+                "This SQLite build lacks enough parameters and JSON support. Select by query or use a newer build.",
+            ) from exc
     for key, column, table in (
         ("snapshot_ids", "snapshot_id", "plan_sources"),
         ("package_ids", "id", "packages"),
@@ -104,7 +117,8 @@ def _query(store, plan_id, selected):
         if key not in selected:
             continue
         items = selected[key]
-        marks = ",".join("?" for _ in items)
+        marks = "SELECT value FROM json_each(?)" if packed else ",".join("?" for _ in items)
+        bindings = [canonical(items).decode()] if packed else items
         found = store.db.execute(
             "SELECT COUNT(*) FROM "
             + table
@@ -113,7 +127,7 @@ def _query(store, plan_id, selected):
             + " IN ("
             + marks
             + ")",
-            (plan_id, *items),
+            (plan_id, *bindings),
         ).fetchone()[0]
         require(
             found == len(items),
@@ -122,7 +136,7 @@ def _query(store, plan_id, selected):
             criterion=key,
         )
         clauses.append("p." + column + " IN (" + marks + ")")
-        values.extend(items)
+        values.extend(bindings)
     if selected.get("kind"):
         clauses.append("p.kind=?")
         values.append(selected["kind"])

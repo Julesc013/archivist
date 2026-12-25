@@ -15,6 +15,42 @@ from archivist.util import Problem
 
 
 class SelectionReceiptTests(Fixture):
+    def test_selection_over_old_counts_and_low_sql_parameter_limit(self):
+        import sqlite3
+        from types import SimpleNamespace
+        from contextlib import closing
+
+        chosen = selections.criteria(
+            dict(
+                snapshot_ids=[f"S{i}" for i in range(300)],
+                package_ids=[f"P{i}" for i in range(1200)],
+            )
+        )
+        with closing(sqlite3.connect(":memory:")) as db:
+            try:
+                db.execute("SELECT 1 FROM json_each('[]')")
+            except sqlite3.OperationalError:
+                self.skipTest("No SQLite JSON table function")
+            if hasattr(db, "setlimit"):
+                db.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 32)
+            db.execute("CREATE TABLE plan_sources(plan_id,snapshot_id)")
+            db.execute("CREATE TABLE packages(plan_id,id,snapshot_id,kind)")
+            db.executemany(
+                "INSERT INTO plan_sources VALUES ('plan',?)", ((x,) for x in chosen["snapshot_ids"])
+            )
+            db.executemany(
+                "INSERT INTO packages VALUES ('plan',?,?,'data')",
+                ((x, f"S{i % 300}") for i, x in enumerate(chosen["package_ids"])),
+            )
+            sql, args = selections._query(SimpleNamespace(db=db), "plan", chosen)
+            self.assertEqual(
+                db.execute(sql + "SELECT count(*) FROM chosen", args).fetchone()[0], 1200
+            )
+            self.assertLess(len(args), 32)
+            chosen["package_ids"][-1] = "unknown"
+            with self.assertRaises(Problem):
+                selections._query(SimpleNamespace(db=db), "plan", chosen)
+
     def two_sources(self):
         self.file("alpha%_/one", b"source one")
         self.file("other/two", b"source one, second package")

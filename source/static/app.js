@@ -3261,7 +3261,7 @@ async function frozenPackageSelection(planId, criteria, isCurrent) {
     return receipt;
 }
 async function sourcePackageSelection(planId, snapshotIds, isCurrent) {
-    if (!snapshotIds.length || snapshotIds.length > 256 || new Set(snapshotIds).size !== snapshotIds.length) throw new Error('Choose 1 to 256 distinct source observations.');
+    if (!snapshotIds.length || new Set(snapshotIds).size !== snapshotIds.length) throw new Error('Choose distinct source observations.');
     return frozenPackageSelection(planId, { snapshot_ids: snapshotIds.slice().sort() }, isCurrent);
 }
 function selectionSummary(receipt) {
@@ -3709,7 +3709,7 @@ $('tape-write').onclick = safe(() => nativeTapeForm(false));
 $('tape-capture').onclick = safe(() => nativeTapeForm(true));
 function stagingRetentionDialog(build) {
     const workspace = workspaceVersion, action = select('Staging retention action', (build.state === 'RETIRED' ? [['undo', 'Undo retirement'], ['reclaim', 'Permanently reclaim retired staging']] : [['retire', 'Retire to reversible quarantine'], ['undo', 'Undo retirement'], ['reclaim', 'Permanently reclaim retired staging']]), build.state === 'RETIRED' ? 'undo' : 'retire'), minimum = field('Minimum qualifying independent copies', '', 'number'), ids = field('Qualifying replica IDs', '', 'text', 'Comma or space separated recorded replica IDs. Each is fully verified; distinct directory names do not establish independent storage.'), permanent = checkbox('I accept permanent removal of this staged set after fresh replica verification'), note = el('p', undefined, 'review-note');
-    minimum.input.step = '1'; minimum.input.min = '1'; minimum.input.max = '64';
+    minimum.input.step = '1'; minimum.input.min = '1';
     const show = () => { const undo = action.input.value === 'undo', reclaim = action.input.value === 'reclaim'; minimum.label.hidden = ids.label.hidden = undo; permanent.label.hidden = !reclaim; permanent.input.checked = false; note.textContent = reclaim ? 'Reclaim permanently removes inventoried staging bytes after current replica and ownership checks. It cannot be undone. Source files are outside this operation.' : undo ? 'Undo restores this owned quarantined set to its original staging path after current identity checks. It does not overwrite another directory.' : 'Retire moves the owned set to reversible quarantine. It frees no disk capacity; retained replicas are checked against the explicit policy first.'; };
     action.input.addEventListener('change', show); show();
     taskPage('Staging retention', [el('p', build.id + ' · ' + build.path, 'path'), action.label, note, minimum.label, ids.label, permanent.label, el('p', 'Use replica IDs from Stored copies. Copies on the same observed filesystem as staging do not satisfy an independent-copy policy. Automatic eviction remains disabled.', 'muted')], 'Review retention', () => {
@@ -3717,7 +3717,7 @@ function stagingRetentionDialog(build) {
         const args = { build_id: build.id, action: action.input.value };
         if (args.action !== 'undo') {
             const count = Number(minimum.input.value), replicas = ids.input.value.trim().split(/[\s,]+/).filter(Boolean);
-            if (!Number.isSafeInteger(count) || count < 1 || count > 64) throw new Error('Choose an explicit minimum from 1 to 64 qualifying copies.');
+            if (!Number.isSafeInteger(count) || count < 1) throw new Error('Choose a positive minimum number of qualifying copies.');
             if (!replicas.length || new Set(replicas).size !== replicas.length) throw new Error('Choose distinct recorded replica IDs.');
             Object.assign(args, { minimum_copies: count, replica_ids: replicas });
         }
@@ -3776,7 +3776,7 @@ async function stagingPoolDialog(pool = null) {
         if (!label.input.value.trim()) throw new Error('Enter a pool label.');
         if (pool && pool.members.some(member => !disks.some(disk => disk.id === member.volume_id))) throw new Error('Re-register unavailable members before editing this pool.');
         const selected = members.filter(row => row.chosen.input.checked);
-        if (!selected.length || selected.length > 64) throw new Error('Choose 1 to 64 staging disks.');
+        if (!selected.length) throw new Error('Choose at least one staging disk.');
         const args = { label: label.input.value.trim(), members: selected.map(row => {
             const reserve = optionalBytes(String(row.reserve.input.value), 'Staging reserve');
             if (reserve === null) throw new Error('Enter an explicit staging reserve, including zero.');
@@ -4503,7 +4503,7 @@ function exportHandoffTask() {
         if (workspace !== workspaceVersion || S.plan !== plan) throw new Error('Workspace or plan changed; reopen export.');
         if (!output.input.value.trim()) throw new Error('Choose a new portable file path.');
         const criteria = scope.input.value === 'selected' ? { package_ids: Array.from(S.selected).sort() } : {};
-        if (criteria.package_ids && (!criteria.package_ids.length || criteria.package_ids.length > 512)) throw new Error('Select 1–512 packages explicitly, or export the whole plan.');
+        if (criteria.package_ids && !criteria.package_ids.length) throw new Error('Select packages explicitly or export the whole plan.');
         return { plan_id: plan, output: output.input.value.trim(), criteria, preservation: preservation.input.value, parity_percent: Number(parity.input.value), accept_exclusions: exclusions.input.checked };
     }
     taskPage('Export complete portable plan', [el('p', 'Includes every recorded plan member, directory metadata, exclusions and protected-source designations. No original payloads or execution approval. A receiving host must reobserve its own sources.', 'review-note'), output.label, scope.label, preservation.label, parity.label, exclusions.label], 'Review export', () => reviewAndRun('handoff_export', args(), result => notice('Portable plan exported: ' + result.path + ' · ' + result.counts.packages + ' complete packages · SHA-256 ' + result.sha256)));
@@ -5135,7 +5135,7 @@ function showWorkspaceApproval(session) {
 }
 function protectedSourceRoots(value) {
     const roots = value.split(/\r?\n/).filter(root => root !== '');
-    if (roots.length > 64 || roots.some(root => root.length > 4096)) throw new Error('Choose at most 64 source roots, each at most 4,096 characters.');
+    if (roots.some(root => root.length > 4096)) throw new Error('Each protected root can contain at most 4,096 characters.');
     if (new Set(roots).size !== roots.length) throw new Error('List each protected source root once.');
     return roots;
 }
