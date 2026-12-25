@@ -125,6 +125,11 @@ def _result(store, scan, plan, queue, policy):
 def _capacity(limit):
     try:
         yield
+    except MemoryError as exc:
+        raise Problem(
+            "RAM_LIMIT",
+            "Allocation failed. Free memory, reduce the working allowance or choose a disk workspace.",
+        ) from exc
     except sqlite3.OperationalError as exc:
         if (
             getattr(exc, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_FULL", 13)
@@ -357,7 +362,7 @@ class Session:
                             "The planner could not reproduce a recorded proposal. Open an earlier save.",
                             job=mark["job"],
                         )
-                result = _result(store, scan, plan, tip["queue"], policy)
+                result = _result(store, scan, plan, resources.window(fresh=True).queue, policy)
                 result.update(saved=not changes, export=receipt, checkpoint=tip, recovered=True)
                 p.check()
             value = self.install(store, result)

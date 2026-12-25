@@ -310,8 +310,8 @@ class Checkpoints(Fixture):
         args = dict(plan_id=held["plan_ref"], package_id="P000001", planned=True)
         approved = approved_arguments(self.app, "sample", args)
         with mock.patch.object(ram_recovery, "record", side_effect=MemoryError):
-            with self.assertRaises(MemoryError):
-                self.app.call("sample", approved)
+            failure = self.assert_problem("RAM_LIMIT", "sample", approved)
+            self.assertIsInstance(failure.__cause__, MemoryError)
         self.assertEqual(self.app.call("ram_current"), held)
         self.assertEqual(
             self.app.call("estimates", dict(plan_id=held["plan_ref"], package_id="P000001"))[
@@ -406,8 +406,8 @@ class Checkpoints(Fixture):
             "APPROVAL", "revise", dict(request, compression=dict(packages="all", codec="none"))
         )
         with mock.patch("archivist.trial.preview", side_effect=MemoryError):
-            with self.assertRaises(MemoryError):
-                self.app.call("revise", request)
+            failure = self.assert_problem("RAM_LIMIT", "revise", request)
+            self.assertIsInstance(failure.__cause__, MemoryError)
         self.assertEqual(self.app.call("ram_current"), held)
         changed = self.app.call("revise", request)
         self.assertEqual(changed["proposals"], 2)

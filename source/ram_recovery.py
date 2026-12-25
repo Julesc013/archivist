@@ -200,8 +200,12 @@ def _entry(row):
             and type(mark.get("samples", 0)) is int
             and 0 <= mark.get("samples", 0) <= n
             and mark["proposals"] > n - mark.get("samples", 0)
-            and resources.fits_database(mark["limit"])
-            and resources.fits_queue(mark["queue"])
+            # The producer may have had a wider address space. Never reuse
+            # its historical allowances as an allocation request here.
+            and type(mark["limit"]) is int
+            and 512 <= mark["limit"] < 2**63
+            and type(mark["queue"]) is int
+            and 1 <= mark["queue"] < 2**63
             and all(
                 isinstance(mark[k], str) and mark[k]
                 for k in ("base", "plan", "snapshot", "inventory", "fingerprint", "label")
