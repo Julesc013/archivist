@@ -2745,19 +2745,26 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
     )
     if index.get("human_manifest") == "ARCHIVE.html":
         expected.add("ARCHIVE.html")
-    optional = {"ARCHIVE.html"} - expected
+    max_entries = len(expected) + int("ARCHIVE.html" not in expected)
     seal_path = located(controls, "SHA256SUMS")
-    check(seal_path.stat().st_size <= 4 * MAX_JSON, "Oversized recovery-kit seal list")
+    size = seal_path.stat().st_size
+    check(size <= 4 * MAX_JSON, "Oversized recovery-kit seal list")
     seals = {}
     seal_hash = hashlib.sha256()
+    consumed = reported = 0
     with seal_path.open("rb") as stream:
         while True:
             raw = stream.readline(MAX_LINE + 1)
             if not raw:
                 break
+            consumed += len(raw)
+            check(consumed <= size, "Recovery-kit seal list changed during validation")
+            if consumed == size or consumed - reported >= CHUNK:
+                pulse(progress, "Check recovery checksums", consumed, size, str(seal_path))
+                reported = consumed
             seal_hash.update(raw)
             check(
-                len(raw) <= MAX_LINE and len(seals) < len(expected | optional),
+                len(raw) <= MAX_LINE and len(seals) < max_entries,
                 "Recovery-kit seal list exceeds its expected entries",
             )
             try:
@@ -2769,11 +2776,12 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
             sha, name = match.groups()
             parts(name)
             check(
-                name in expected | optional and name not in seals,
+                (name in expected or name == "ARCHIVE.html") and name not in seals,
                 "Unexpected or duplicate recovery-kit checksum entry: " + name,
             )
             seals[name] = sha
-    check(expected <= set(seals), "Recovery-kit checksums are missing required files")
+    check(consumed == size, "Recovery-kit seal list changed during validation")
+    check(expected <= seals.keys(), "Recovery-kit checksums are missing required files")
     for ref in refs:
         check(
             seals[ref["receipt"]] == ref["receipt_sha256"],
@@ -3114,19 +3122,17 @@ def inspect(root, packages=None, progress=None, *, _pending_copy=None):
         "Package selection must be a list of IDs",
     )
     requested = set(packages or [])
+    # catalogue_references has already checked identity, uniqueness and count.
+    if not requested:
+        return root, index, refs
     selected = []
-    seen = set()
     for ref in refs:
-        check(
-            isinstance(ref, dict) and isinstance(ref.get("package_id"), str),
-            "Invalid package reference",
-        )
-        check(ref["package_id"] not in seen, "Duplicate package ID in catalogue")
-        seen.add(ref["package_id"])
-        if not requested or ref["package_id"] in requested:
+        if ref["package_id"] in requested:
             selected.append(ref)
-    check(not requested - seen, "Unknown requested packages: " + str(sorted(requested - seen)))
-    check(selected, "No packages selected")
+            requested.remove(ref["package_id"])
+            if not requested:
+                break
+    check(not requested, "Unknown requested packages: " + str(sorted(requested)))
     return root, index, selected
 
 
