@@ -3043,38 +3043,53 @@ $('sample-codec').onclick = safe(async () => {
 });
 function mediaChanged() { beginRead('allocation'); clear($('allocation-results')); }
 function addMixedMedium() {
-    if (mixedMediaRows.length >= 50) throw new Error('Choose at most 50 media per allocation.');
-    const row = { label: field('Medium label', 'Medium ' + (mixedMediaRows.length + 1)), kind: select('Medium adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · experimental']], $('media-adapter').value || 'disk'), capacity: field('Medium capacity · GB', $('media-capacity').value || '6000', 'number'), reserve: field('Medium reserve · percent', $('media-reserve').value || '0', 'number'), occupied: field('Medium occupied space · GB', '0', 'number'), maximum: field('Medium maximum file · GB (optional)', '', 'number') };
+    const row = { label: field('Medium label', 'Medium ' + (mixedMediaRows.length + 1)), kind: select('Medium adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · experimental']], $('media-adapter').value || 'disk'), capacity: field('Medium capacity · GB', $('media-capacity').value), reserve: field('Medium reserve · percent', $('media-reserve').value || '0'), occupied: field('Medium occupied space · GB', '0'), maximum: field('Medium maximum file · GB (optional)', '') };
     row.panel = el('fieldset', undefined, 'mixed-medium'); row.panel.append(el('legend', row.label.input.value));
     const fields = el('div', undefined, 'row');
     for (const key of ['label', 'kind', 'capacity', 'reserve', 'occupied', 'maximum']) { fields.append(row[key].label); row[key].input.addEventListener('input', mediaChanged); row[key].input.addEventListener('change', mediaChanged); }
     row.panel.append(fields, button('Remove medium', () => { mixedMediaRows = mixedMediaRows.filter(item => item !== row); renderMixedMedia(); mediaChanged(); }));
-    mixedMediaRows.push(row); renderMixedMedia(); mediaChanged();
+    mixedMediaRows.push(row); $('mixed-media-rows').append(row.panel); mediaChanged();
 }
-function renderMixedMedia() { const body = clear($('mixed-media-rows')); mixedMediaRows.forEach(row => body.append(row.panel)); $('add-mixed-medium').disabled = mixedMediaRows.length >= 50; }
+function renderMixedMedia() { const body = clear($('mixed-media-rows')); mixedMediaRows.forEach(row => body.append(row.panel)); }
+function mediaBytes(text) {
+    // Decimal GB, exact to one byte, including older browsers without BigInt.
+    const parts = /^([0-9]+)(?:\.([0-9]{1,9})0*)?$/.exec(text.trim());
+    if (!parts) throw new Error('Enter decimal GB to the nearest byte.');
+    const raw = (parts[1] + ((parts[2] || '') + '000000000').slice(0, 9)).replace(/^0+(?=\d)/, '');
+    if (!byteAmount(raw)) throw new Error('Capacity is outside the planner range.');
+    return Number.isSafeInteger(Number(raw)) ? Number(raw) : raw;
+}
+function mediumDetails(id, kind, amount, percentage, used = '0', maximum = '') {
+    const capacity = mediaBytes(amount), occupied = mediaBytes(used || '0'), maxFile = maximum.trim() ? mediaBytes(maximum) : capacity;
+    const percent = percentage.trim() || '0';
+    if (!capacity || !maxFile || !/^[0-9]+(?:\.[0-9]+)?$/.test(percent) || Number(percent.split('.')[0]) >= 100)
+        throw new Error('Enter positive capacity and file limits, with a reserve below 100 percent.');
+    return { id, kind, capacity, reserve: percent + '%', occupied, max_file: maxFile };
+}
 function mixedMediaSettings() {
     if (!mixedMediaRows.length) throw new Error('Add at least one medium.');
     const labels = new Set();
     return mixedMediaRows.map(row => {
-        const id = row.label.input.value.trim(), capacity = Math.round(Number(row.capacity.input.value) * 1e9), percentage = Number(row.reserve.input.value), occupied = Math.round(Number(row.occupied.input.value) * 1e9), maxFile = row.maximum.input.value.trim() ? Math.round(Number(row.maximum.input.value) * 1e9) : capacity, reserve = Math.round(capacity * percentage / 100);
-        if (!id || labels.has(id)) throw new Error('Give each medium a distinct planning label.'); labels.add(id);
-        if (![capacity, reserve, occupied, maxFile].every(Number.isSafeInteger) || capacity <= 0 || reserve < 0 || reserve >= capacity || occupied < 0 || occupied > capacity || maxFile <= 0 || !Number.isFinite(percentage) || percentage < 0 || percentage >= 100) throw new Error('Each medium needs positive exact capacity and file limits, nonnegative occupied space, and a reserve below 100 percent.');
-        return { id, kind: row.kind.input.value, capacity, reserve, occupied, max_file: maxFile };
+        const id = row.label.input.value.trim();
+        if (!id || labels.has(id)) throw new Error('Give each medium a distinct planning label.');
+        labels.add(id);
+        return mediumDetails(id, row.kind.input.value, row.capacity.input.value, row.reserve.input.value, row.occupied.input.value, row.maximum.input.value);
     });
 }
 $('media-entry').onchange = safe(() => {
     const mixed = $('media-entry').value === 'mixed'; $('mixed-media').hidden = !mixed;
-    for (const id of ['media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = mixed;
+    for (const id of ['media-adapter', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = mixed;
     if (mixed && !mixedMediaRows.length) addMixedMedium(); mediaChanged();
 });
 $('add-mixed-medium').onclick = safe(addMixedMedium);
-$('media-preset').onchange = () => { $('media-capacity').value = $('media-preset').value; };
 function mediaSettings() {
     if ($('media-entry').value === 'mixed') return mixedMediaSettings();
-    const count = Number($('media-count').value), capacity = Math.round(Number($('media-capacity').value) * 1e9), reserve = Math.round(capacity * Number($('media-reserve').value) / 100);
-    if (!Number.isInteger(count) || count < 1 || count > 50 || !Number.isSafeInteger(capacity) || capacity <= 0 || !Number.isSafeInteger(reserve) || reserve < 0 || reserve >= capacity)
-        throw new Error('Choose 1 to 50 media, a positive capacity, and a reserve below that capacity.');
-    return Array.from({ length: count }, (_, i) => ({ id: `Medium ${i + 1}`, kind: $('media-adapter').value || 'disk', capacity, reserve, occupied: 0, max_file: capacity }));
+    const count = Number($('media-count').value);
+    const medium = mediumDetails('Medium 1', $('media-adapter').value || 'disk', $('media-capacity').value, $('media-reserve').value);
+    if (!Number.isSafeInteger(count) || count < 1) throw new Error('Enter a positive whole number of media.');
+    // Even the shortest rows must fit the desktop job envelope before expansion.
+    if (count * JSON.stringify(medium).length > 1024 * 1024) throw new Error('These media exceed the 1 MiB desktop request. Use a smaller selection.');
+    return Array.from({ length: count }, (_, i) => Object.assign({}, medium, { id: 'Medium ' + (i + 1) }));
 }
 function reportArgs(action, offset = 0) {
     if (!S.plan) throw new Error('Choose a saved plan first.');
@@ -3144,7 +3159,7 @@ async function planReport(action, offset = 0) {
 $('review-plan').onclick = safe(() => planReport('plan_review'));
 $('estimate-plan').onclick = safe(() => planReport('estimates'));
 $('duplicate-plan').onclick = safe(() => planReport('duplicates'));
-for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve', 'media-all-staged']) {
+for (const id of ['report-preservation', 'report-bundle', 'review-media', 'media-adapter', 'media-capacity', 'media-count', 'media-reserve', 'media-all-staged']) {
     $(id).addEventListener('change', invalidatePlanReport);
     const invalidateAllocation = () => { beginRead('allocation'); clear($('allocation-results')); };
     $(id).addEventListener('change', invalidateAllocation); $(id).addEventListener('input', invalidateAllocation);
@@ -3202,9 +3217,19 @@ function mediaFitPanel(m) {
     bar.append(fill, reserved); panel.append(title, bar);
     return panel;
 }
+function mediaPanels(out, media, render) {
+    const panels = el('div'), pages = el('div', undefined, 'toolbar');
+    out.append(panels, pages);
+    function show(offset) {
+        clear(panels);
+        for (const m of media.slice(offset, offset + PAGE_SIZE)) panels.append(render(m));
+        if (media.length > PAGE_SIZE) pager(pages, media.length, offset, PAGE_SIZE, show);
+    }
+    show(0);
+}
 function collectionFit(result, out, planId, ticket) {
     out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately. Exact group membership is saved in the workspace.`, 'review-note'));
-    for (const medium of result.media) {
+    mediaPanels(out, result.media, medium => {
         const panel = mediaFitPanel(medium);
         for (const group of medium.copy_groups) {
             const item = el('section', undefined, 'copy-group'), context = allocationHandoff(group, planId, medium.id);
@@ -3218,8 +3243,8 @@ function collectionFit(result, out, planId, ticket) {
             panel.append(item);
         }
         if (medium.copy_groups.length) panel.append(el('p', 'Choose the currently mounted destination for every group. The medium number is a planning label; copy review checks the actual cartridge or disk identity.', 'muted'));
-        out.append(panel);
-    }
+        return panel;
+    });
     const missing = allocationCount(result, 'unbuilt_or_unavailable'), unallocated = allocationCount(result, 'unallocated');
     if (missing) out.append(el('p', 'Not built or unavailable now: ' + allocationPreview(result, 'unbuilt_or_unavailable') + '. Historical offline measurements are not credited to this allocation.', 'error'));
     if (result.unavailable_roots && result.unavailable_roots.length) out.append(el('p', `${result.unavailable_roots.length} recorded staged roots are unavailable. Reconnect them and calculate fit again.`, 'review-note'));
@@ -3234,7 +3259,7 @@ $('fit-media').onclick = safe(async () => {
     if (S.plan !== planId || !currentRead('allocation', ticket)) return;
     const out = clear($('allocation-results'));
     if (collection) { collectionFit(r, out, planId, ticket); return; }
-    for (const m of r.media) {
+    mediaPanels(out, r.media, m => {
         const panel = mediaFitPanel(m), context = allocationHandoff(m, planId, m.id);
         panel.append(el('p', 'Package selection for this medium, including required directory metadata. Displayed IDs are a bounded preview:', 'muted'), el('pre', allocationPreview(m), 'medium-packages'));
         if (m.protocol_metadata_bytes) panel.append(el('p', `LTFS publication and object-ownership metadata budget: ${size(m.protocol_metadata_bytes)}. Final copy review checks the actual protocol overhead.`, 'muted'));
@@ -3247,8 +3272,8 @@ $('fit-media').onclick = safe(async () => {
                 return copyDialog(context.allocation_binding.source_bundle, context);
             }), el('p', 'Hands the complete stored selection to fresh copy review. Choose the mounted destination; the medium number is a planning label. Allocation does not read back the payload or approve copying.', 'muted'));
         } else panel.append(el('p', 'Build the selected plan, then calculate measured fit to copy a complete medium selection directly. Estimated, mixed or incomplete selections remain planning evidence.', 'muted'));
-        out.append(panel);
-    }
+        return panel;
+    });
     if (r.measurement && r.measurement.unbuilt_parity) out.append(el('p', typeof r.measurement.unbuilt_parity === 'string' ? r.measurement.unbuilt_parity : JSON.stringify(r.measurement.unbuilt_parity), 'review-note'));
     if (r.physical_replication) out.append(el('p', `Additional directory-metadata copies across media: ${r.physical_replication.additional_metadata_copies} · ${size(r.physical_replication.additional_metadata_bytes)}. Logical file membership remains exact once.`, 'muted'));
     const unallocated = allocationCount(r, 'unallocated');
@@ -4835,7 +4860,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages']) $(id).value = '';
         $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
         $('media-entry').value = 'uniform'; $('mixed-media').hidden = true;
-        for (const id of ['media-adapter', 'media-preset', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
+        for (const id of ['media-adapter', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
         scanSummaryCache.clear();
         scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages'));
         for (const id of ['restore-native-metadata', 'collection-native-metadata', 'report-preservation']) delete $(id).dataset.userChoice;

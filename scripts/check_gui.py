@@ -1555,6 +1555,8 @@ def main():
                     expect(page.locator("#plan-select")).to_have_value(revision_id)
                     passed("Folder edit previews the full subtree without saving on cancel")
                     page.locator("#allocation summary").click()
+                    expect(page.locator("#media-capacity")).to_have_value("")
+                    page.locator("#media-capacity").fill("1")
                     page.get_by_role("button", name="Calculate fit", exact=True).click()
                     page.wait_for_selector("#allocation-results .fit-bar")
                     passed("Capacity allocation reconciled through the same planner boundary")

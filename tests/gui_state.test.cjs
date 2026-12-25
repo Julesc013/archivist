@@ -1216,8 +1216,7 @@ async function check(name, fn) {
     });
     await check('Media fit keeps native input explicit and reports missing metadata despite byte fit', async () => {
         const h = harness(); h.api.S.plan = plan.id;
-        h.node('media-preset').value = '12000'; h.node('media-preset').onchange();
-        assert.equal(h.node('media-capacity').value, '12000');
+        h.node('media-capacity').value = '12000';
         h.node('media-count').value = '1'; h.node('media-reserve').value = '5';
         h.respond(url => {
             assert.equal(readAction(url), 'freeze_allocation');
@@ -2476,11 +2475,36 @@ async function check(name, fn) {
         const h = harness(); h.api.showCollectionRecovery({ state: 'WAITING_MEDIA', published: false, output: '/restored', session: '/session', packages: 1, expected_packages: 2, missing_package_ids: ['P000002'] });
         assert(h.node('collection-result').textContent.includes('has not been published')); assert.equal(h.node('collection-session').value, '/session'); assert.equal(h.node('collection-mode').value, 'continue'); assert.equal(h.node('collection-options').hidden, true);
     });
+    await check('Media input carries 300 exact zettabyte capacities without allocating an impossible request', async () => {
+        const h = harness();
+        h.node('media-count').value = '300'; h.node('media-reserve').value = '0.001';
+        h.node('media-capacity').value = '8000000000000.000000001';
+        const list = h.api.mediaSettings();
+        assert.equal(list.length, 300); assert.equal(list[299].id, 'Medium 300');
+        assert.equal(list[299].capacity, '8000000000000000000001');
+        assert.equal(list[0].reserve, '0.001%');
+        h.node('media-capacity').value = '0.000000001';
+        assert.equal(h.api.mediaSettings()[0].capacity, 1);
+        h.node('media-count').value = '1000000000';
+        assert.throws(() => h.api.mediaSettings(), /desktop request/);
+    });
+    await check('Large allocations page media panels without changing or resubmitting the plan', async () => {
+        const h = harness(); h.api.S.plan = plan.id;
+        h.node('media-count').value = '300'; h.node('media-capacity').value = '100';
+        h.respond(url => ({media: readArgs(url).media.map(m => ({...m, reserve: 0, used: 0, packages: []})), unallocated: []}));
+        await h.node('fit-media').onclick();
+        const out = h.node('allocation-results');
+        assert(out.textContent.includes('Medium 100')); assert(!out.textContent.includes('Medium 101'));
+        const next = () => descendants(out, 'BUTTON').find(b => b.textContent === 'Next').listeners.click[0]();
+        await next(); await next();
+        assert(out.textContent.includes('Medium 300')); assert(!out.textContent.includes('Medium 100'));
+        assert.equal(posted(h, 'freeze_allocation').length, 1);
+    });
     await check('Mixed media retain distinct native capacity, reserve, occupancy, adapter and file limits', async () => {
         const h = harness(); h.node('media-entry').value = 'mixed'; h.node('media-capacity').value = '6000'; h.node('media-reserve').value = '5'; h.node('media-adapter').value = 'disk'; h.api.addMixedMedium(); h.api.addMixedMedium();
         const rows = h.node('mixed-media-rows').children;
         const controls = row => descendants(row, 'INPUT'); controls(rows[1])[1].value = '12000'; controls(rows[1])[3].value = '1'; controls(rows[1])[4].value = '4'; descendants(rows[1], 'SELECT')[0].value = 'ltfs';
-        const result = JSON.parse(JSON.stringify(h.api.mediaSettings())); assert.equal(result[0].capacity, 6000000000000); assert.equal(result[1].capacity, 12000000000000); assert.equal(result[1].reserve, 600000000000); assert.equal(result[1].occupied, 1000000000); assert.equal(result[1].max_file, 4000000000); assert.equal(result[1].kind, 'ltfs');
+        const result = JSON.parse(JSON.stringify(h.api.mediaSettings())); assert.equal(result[0].capacity, 6000000000000); assert.equal(result[1].capacity, 12000000000000); assert.equal(result[1].reserve, '5%'); assert.equal(result[1].occupied, 1000000000); assert.equal(result[1].max_file, 4000000000); assert.equal(result[1].kind, 'ltfs');
         controls(rows[1])[0].value = 'Medium 1'; assert.throws(() => h.api.mediaSettings(), /distinct planning label/);
     });
     await check('Archive registration verifies the chosen explicit scope before recording locations', async () => {

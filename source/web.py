@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import re
 import secrets
 import sqlite3
 import threading
@@ -62,11 +63,57 @@ def _node_id(value):
     return value
 
 
+def _desktop_medium(row):
+    """Only the four byte fields and an optional reserve percentage are numeric."""
+    require(isinstance(row, dict), "MEDIA", "Expected a medium description")
+    values = dict(row)
+    for field in ("capacity", "max_file", "occupied", "reserve"):
+        amount = row.get(field)
+        if amount is None or (type(amount) is int and 0 <= amount <= MAX_BROWSER_INTEGER):
+            continue
+        if field == "reserve" and isinstance(amount, str) and amount.endswith("%"):
+            # Round once to the nearest byte, including on ES2017 clients.
+            raw = amount[:-1]
+            cap = values.get("capacity")
+            require(
+                type(cap) is int and len(raw) <= 40 and re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", raw),
+                "CAPACITY",
+                "Invalid media reserve percentage",
+            )
+            whole, _, fraction = raw.partition(".")
+            numerator = int(whole + fraction)
+            denominator = 100 * 10 ** len(fraction)
+            require(numerator < denominator, "CAPACITY", "Reserve must be below 100 percent")
+            reserve = (cap * numerator + denominator // 2) // denominator
+            require(reserve < cap, "CAPACITY", "Reserve leaves no usable bytes")
+            values[field] = reserve
+        else:
+            require(
+                isinstance(amount, str)
+                and 0 < len(amount) <= 39
+                and amount.isascii()
+                and amount.isdecimal(),
+                "CAPACITY",
+                "Use exact decimal bytes for large amounts",
+            )
+            values[field] = aggregate_bytes(amount)
+    return values
+
+
 def desktop_arguments(action, args):
     # Decode only typed selection fields. Numeric-looking paths, member
     # names, digests and unrelated options must retain their original types.
     if not isinstance(args, dict):
         return args
+    if action in (
+        "allocate",
+        "collection_allocate",
+        "freeze_allocation",
+        "plan_review",
+        "export_review",
+        "preflight_export_review",
+    ) and isinstance(args.get("media"), list):
+        return {**args, "media": [_desktop_medium(m) for m in args["media"]]}
     if action == "forecast":
         values = dict(args)
         for key in forecast.NUMBERS:

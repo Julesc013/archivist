@@ -117,6 +117,47 @@ class AutomaticBudgets(Fixture):
         self.assertEqual(value["limit_per_database"], 9 << 30)
         self.assertEqual(value["queue_bytes"], 2 << 30)
 
+    def test_large_desktop_media_reach_frozen_allocation_as_exact_bytes(self):
+        from archivist import web
+
+        self.file("doc/sample")
+        plan = self.plan()
+        cap = 8 * 10**21 + 1
+        medium = dict(
+            id="001",
+            kind="disk",
+            capacity=str(cap),
+            occupied="1",
+            max_file=str(cap - 1),
+            reserve="0.001%",
+        )
+        raw = dict(plan_id=plan["id"], media=[dict(medium, id=str(i).zfill(3)) for i in range(300)])
+        args = web.desktop_arguments("freeze_allocation", raw)
+        self.assertEqual(web.desktop_arguments("plan_review", raw), args)
+        self.assertEqual(web.desktop_arguments("preflight_export_review", raw), args)
+        self.assertEqual(web.desktop_arguments("export_review", raw), args)
+        result = self.app.call("freeze_allocation", args)
+        self.assertEqual(len(result["media"]), 300)
+        row = result["media"][1]
+        self.assertEqual(row["id"], "001")
+        self.assertEqual(row["capacity"], cap)
+        self.assertEqual(row["max_file"], cap - 1)
+        self.assertEqual(row["reserve"], 8 * 10**16)
+        self.assertEqual(row["usable"], cap - 1 - 8 * 10**16)
+        self.assertEqual(web.desktop_values(row)["capacity"], str(cap))
+        self.assertEqual(raw["media"][0]["reserve"], "0.001%")
+        for value in (cap, 0.5, True, "-1", "100%", "nan", "1e9%"):
+            with self.subTest(value=value), self.assertRaises(Problem):
+                web.desktop_arguments(
+                    "freeze_allocation", dict(media=[dict(medium, reserve=value)])
+                )
+        self.assertEqual(
+            web.desktop_arguments("allocate", {"media": [dict(capacity=15, reserve="10%")]})[
+                "media"
+            ][0]["reserve"],
+            2,
+        )
+
     def test_disk_spool_override_is_bounded_and_result_is_identical(self):
         for i in range(40):
             self.file("folder-%d/item" % i)
