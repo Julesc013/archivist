@@ -168,6 +168,29 @@ The process limit applies separately to the application and the independent
 reader. A successful run does not establish the minimum physical RAM for
 an operating system, desktop browser or multiple simultaneous jobs.
 
+## Check many receipts and restore to a small volume
+
+Use a trusted Linux checkout with its matching test helpers. From the
+checkout root, run the two exercises independently.
+
+```sh
+PYTHONPATH="$PWD" python3 -B review/scale/kit_validation.py 2048 8192 16384
+PYTHONPATH="$PWD:$PWD/tests" python3 -B review/scale/restore_allocation.py
+```
+
+The first generates control files and synthetic receipts. The timer starts
+after generation and stops after `validate_kit`. There is no payload.
+To compare revisions, run the same driver by absolute path with the working
+directory and `PYTHONPATH` set to each clean revision. Verify the commit
+reported on each line. Report the range across repeats and other host load.
+
+The second uses bubblewrap with user namespaces, a private 128 MiB work
+mount and an 8 MiB destination. It performs a standalone restore, then a
+collection restore while the first output still occupies space. Compare
+the estimate with the observed drop in available bytes. These measurements
+exclude workspace, source, archive and scratch, which live on a separate
+mount. The script fails if its target is missing or has a different size.
+
 ## Rotate three sets and interrupt the same restore six times
 
 Use a trusted extracted kit with its tests, or set `kit` to the matching
