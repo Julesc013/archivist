@@ -1,6 +1,7 @@
 """Exercise the recovery reader against actual published controls."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 from test_core import Fixture
 from archivist import recovery
@@ -67,3 +68,42 @@ class KitChecks(Fixture):
             )
         with self.assertRaisesRegex(recovery.RecoveryError, "Unknown requested packages.*unknown"):
             recovery.inspect(self.root, [ident, "unknown"])
+
+    def test_kit_decodes_only_the_bytes_it_hashed(self):
+        refs = json_read(self.index)["packages"]
+        paths = {self.index, *(self.root / ref["receipt"] for ref in refs)}
+        seen = []
+        original = Path.open
+
+        def track(path, *args, **kwargs):
+            if path in paths:
+                seen.append(path)
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "open", track):
+            recovery.validate_kit(self.root)
+        self.assertCountEqual(seen, paths)
+        ref = refs[0]
+        receipt = self.root / ref["receipt"]
+        receipt.write_bytes(b"invalid JSON")
+        with self.assertRaisesRegex(recovery.RecoveryError, "Recovery-kit checksum mismatch"):
+            recovery.validate_kit(self.root)
+        with self.assertRaisesRegex(recovery.RecoveryError, "Package receipt checksum mismatch"):
+            recovery.validate_receipt(self.root, ref)
+
+    def test_changed_length_and_strict_json(self):
+        original = Path.open
+
+        def grow(path, *args, **kwargs):
+            with original(path, "ab") as stream:
+                stream.write(b" ")
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "open", grow), self.assertRaisesRegex(
+            recovery.RecoveryError, "JSON changed"
+        ):
+            recovery.read_json(self.index)
+        for value, reason in ((b'{"a":1,"a":2}', "Duplicate JSON"), (b"[Infinity]", "Nonfinite")):
+            self.index.write_bytes(value)
+            with self.assertRaisesRegex(recovery.RecoveryError, reason):
+                recovery.read_json(self.index)

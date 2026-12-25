@@ -283,16 +283,33 @@ def _unique(pairs):
     return value
 
 
-def read_json(path, limit=MAX_JSON):
-    check(
-        path.is_file() and path.stat().st_size <= limit, "Missing or oversized JSON: " + str(path)
+def _json_bytes(path, limit):
+    size = path.stat().st_size if path.is_file() else -1
+    check(0 <= size <= limit, "Missing or oversized JSON: " + str(path))
+    with path.open("rb") as stream:
+        data = stream.read(size)
+        check(len(data) == size and not stream.read(1), "JSON changed while reading: " + str(path))
+    return data
+
+
+def _decode_json(data):
+    return json.loads(
+        data.decode("utf-8"),
+        object_pairs_hook=_unique,
+        parse_constant=lambda v: (_ for _ in ()).throw(RecoveryError("Nonfinite JSON number")),
     )
-    with path.open("r", encoding="utf-8") as stream:
-        return json.load(
-            stream,
-            object_pairs_hook=_unique,
-            parse_constant=lambda v: (_ for _ in ()).throw(RecoveryError("Nonfinite JSON number")),
-        )
+
+
+def read_json(path, limit=MAX_JSON):
+    return _decode_json(_json_bytes(path, limit))
+
+
+def _receipt_json(path, expected, mismatch, progress, phase):
+    """Verify the exact bounded byte string that will be decoded."""
+    data = _json_bytes(path, MAX_JSON)
+    check(hashlib.sha256(data).hexdigest() == expected, mismatch)
+    pulse(progress, phase, len(data), len(data), str(path))
+    return _decode_json(data)
 
 
 def number(value, label):
@@ -2730,7 +2747,10 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
     # standalone recovery always reads both from the same root.
     controls = root if control_root is None else no_links(Path(control_root))
     index_path = located(controls, "ARCHIVE.json")
-    stored_index = read_json(index_path)
+    data = _json_bytes(index_path, MAX_JSON)
+    catalogue_sha = hashlib.sha256(data).hexdigest()
+    stored_index = _decode_json(data)
+    del data
     if index is not None:
         check(
             canonical(index) == canonical(stored_index),
@@ -2787,15 +2807,25 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
             seals[ref["receipt"]] == ref["receipt_sha256"],
             "Catalogue and recovery-kit receipt checksums differ",
         )
-    for name in sorted(seals):
-        path = located(controls if name in ROOT_CONTROL_FILES else root, name)
+    check(catalogue_sha == seals["ARCHIVE.json"], "Recovery-kit checksum mismatch: ARCHIVE.json")
+    for name in ("ARCHIVE.html", "README.txt", "RESTORE.py"):
+        if name not in seals:
+            continue
+        path = located(controls, name)
         check(path.stat().st_size <= MAX_JSON, "Oversized recovery-kit file: " + name)
         check(
             file_hash(path, progress, "Check recovery kit") == seals[name],
             "Recovery-kit checksum mismatch: " + name,
         )
     for ref in refs:
-        receipt = read_json(located(root, ref["receipt"]))
+        name = ref["receipt"]
+        receipt = _receipt_json(
+            located(root, name),
+            seals[name],
+            "Recovery-kit checksum mismatch: " + name,
+            progress,
+            "Check recovery kit",
+        )
         check(isinstance(receipt, dict), "Invalid package receipt")
         format_features(receipt, "Package")
         if "tar_format" in receipt:
@@ -2929,11 +2959,13 @@ def validate_receipt(root, reference, progress=None, hash_payload=True):
         "Invalid reference package ID",
     )
     receipt_path = located(root, reference["receipt"])
-    check(
-        file_hash(receipt_path, progress) == reference["receipt_sha256"],
+    r = _receipt_json(
+        receipt_path,
+        reference["receipt_sha256"],
         "Package receipt checksum mismatch",
+        progress,
+        "Check archive",
     )
-    r = read_json(receipt_path)
     check(isinstance(r, dict), "Unsupported package format")
     format_features(r, "Package")
     check(
