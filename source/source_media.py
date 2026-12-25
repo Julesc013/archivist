@@ -20,7 +20,6 @@ FORMAT = "ArchivistSourceMediaPolicy/1"
 FILENAME = "source-media-policy.json"
 MARKER = "source-media-policy.required"
 MARKER_BYTES = b"ArchivistSourceMediaPolicyRequired/1\n"
-MAX_ROOTS = 64
 MAX_BYTES = 256 * 1024
 
 
@@ -53,7 +52,7 @@ def validate(value):
     )
     assignments = value.get("assignments")
     require(
-        isinstance(assignments, list) and len(assignments) <= MAX_ROOTS,
+        isinstance(assignments, list),
         "SOURCE_MEDIA_POLICY",
         "Source-media assignments must be a bounded list",
     )
@@ -292,7 +291,6 @@ def require_targets(targets, policy, *, recheck_sources=True):
 def _roots(roots):
     require(
         isinstance(roots, (list, tuple))
-        and len(roots) <= MAX_ROOTS
         and all(
             isinstance(root, str) and 0 < len(root) <= 4096 and "\0" not in root for root in roots
         ),

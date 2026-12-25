@@ -645,13 +645,13 @@ def _replica_domain(medium, durability):
 
 def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
     require(
-        type(minimum_copies) is int and 1 <= minimum_copies <= 64,
+        type(minimum_copies) is int and minimum_copies >= 1,
         "RETENTION_POLICY",
-        "Explicitly choose a minimum of 1–64 distinct observed capacity domains",
+        "Choose a positive minimum count of distinct observed capacity domains",
     )
     require(
         isinstance(replica_ids, (list, tuple))
-        and 1 <= len(replica_ids) <= 64
+        and len(replica_ids) > 0
         and all(isinstance(value, str) for value in replica_ids)
         and len(set(replica_ids)) == len(replica_ids),
         "RETENTION_POLICY",

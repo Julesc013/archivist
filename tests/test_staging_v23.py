@@ -12,6 +12,31 @@ from archivist.util import Problem
 
 
 class StagingPoolTests(Fixture):
+    def test_hundreds_of_staging_paths_preserve_both_overlap_directions_and_aliases(self):
+        paths = [dict(root=str(self.base / f"disk-{i}" / "stage")) for i in range(500)]
+        staging._check_roots(paths)
+        for tail in (
+            paths[10],
+            dict(root=str(self.base / "disk-15")),
+            dict(root=str(self.base / "disk-25" / "stage" / "nested")),
+        ):
+            with self.assertRaises(Problem) as caught:
+                staging._check_roots(paths + [tail])
+            self.assertEqual(caught.exception.code, "STAGING_OVERLAP")
+        with mock.patch.object(staging.recovery, "native_path_identity", return_value=(1, 2, 3)):
+            with self.assertRaises(Problem):
+                staging._check_roots(paths[:2])
+
+    def test_plan_review_keeps_hundreds_of_media_in_one_selection(self):
+        from archivist import review
+
+        self.file("small")
+        plan = self.plan()
+        media = [dict(id=f"item-{i}", capacity=10**9, reserve=0, occupied=0) for i in range(300)]
+        with Store(self.workspace) as store:
+            result = review.plan_review(store, plan["id"], media=media)
+        self.assertEqual(len(result["media"]), 300)
+
     def completed_single_disk_pool(self):
         plan, pool, disks = self.plan_and_pool()
         approved_call(self.app, "destination", {"path": disks[0]["path"], "label": "Single stage"})

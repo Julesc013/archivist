@@ -337,7 +337,7 @@ def _header(value):
         )
     roots = value["protection"]
     _check(
-        isinstance(roots, list) and len(roots) <= source_media.MAX_ROOTS,
+        isinstance(roots, list),
         "Invalid protected source designations",
     )
     recorded_roots = set()
@@ -759,7 +759,6 @@ def _bindings(header, bindings):
     # every mapped source as well. Never guess cross-driver volume associations
     # from a foreign path, filesystem label, UUID or native identity.
     roots = sorted(set(protected.values()) | (set(mapped.values()) if protected else set()))
-    _check(len(roots) <= source_media.MAX_ROOTS, "Receiving protection exceeds the supported bound")
     return mapped, roots
 
 

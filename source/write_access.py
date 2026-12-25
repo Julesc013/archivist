@@ -45,7 +45,6 @@ WRITE_ROLES = frozenset(
 )
 READ_ROLES = frozenset(("source", "archive_source"))
 FILESYSTEM_KEYS = ("driver", "basis", "mount_path", "mount_root", "mount_id", "source", "volume_id")
-MAX_TARGETS = 256
 _local = threading.local()
 
 
@@ -236,9 +235,9 @@ def review_targets(targets, *, source_media_policy=None):
     roots; this function never silently widens a file grant to its parent.
     """
     require(
-        isinstance(targets, (tuple, list)) and len(targets) <= MAX_TARGETS,
+        isinstance(targets, (tuple, list)),
         "WRITE_ACCESS_REQUIRED",
-        "Write targets must be a bounded explicit list",
+        "List every write target explicitly",
     )
     with _inspection():
         observed = [_target(value) for value in targets]
@@ -270,8 +269,7 @@ def _review(value, approval=None):
     require(
         isinstance(value, dict)
         and value.get("format") == FORMAT
-        and isinstance(value.get("targets"), list)
-        and len(value["targets"]) <= MAX_TARGETS,
+        and isinstance(value.get("targets"), list),
         "WRITE_ACCESS_REQUIRED",
         "A current write-access review is required",
     )

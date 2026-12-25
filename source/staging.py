@@ -24,7 +24,6 @@ from .util import (
     Problem,
     canonical,
     digest,
-    disjoint,
     no_links,
     now,
     rel_parts,
@@ -39,12 +38,36 @@ def capacity_domain(report):
     return storage_capabilities.capacity_domain(report)
 
 
+def _check_roots(members):
+    """Index whole paths and ancestors once, including existing native aliases."""
+    roots, ancestors, objects, parents = set(), set(), set(), set()
+    for member in members:
+        path = Path(member["root"]).resolve()
+        cache = {}
+        obj = recovery.native_path_identity(path, cache)
+        chain = [ident for _, ident in recovery.native_path_ancestors(path, cache)]
+        require(
+            path not in ancestors
+            and roots.isdisjoint(path.parents)
+            and obj not in parents
+            and objects.isdisjoint(chain),
+            "STAGING_OVERLAP",
+            "Staging members must not overlap",
+        )
+        roots.add(path)
+        ancestors.add(path)
+        ancestors.update(path.parents)
+        if obj is not None:
+            objects.add(obj)
+        parents.update(chain)
+
+
 def save_pool(store, label, members, pool_id=None, expected_revision=None):
     require(isinstance(label, str) and 0 < len(label) <= 256, "STAGING_POOL", "Supply a pool label")
     require(
-        isinstance(members, list) and 1 <= len(members) <= 64,
+        isinstance(members, list) and len(members) > 0,
         "STAGING_MEMBERS",
-        "Choose 1 to 64 staging members",
+        "Choose at least one staging member",
     )
     existing = store.one("SELECT * FROM staging_pools WHERE id=?", (pool_id,)) if pool_id else None
     if pool_id:
@@ -78,11 +101,6 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
             "Use a subdirectory inside the registered disk",
         )
         destinations.destination_boundaries(store, target)
-        require(
-            all(disjoint(target, Path(row["root"])) for row in checked),
-            "STAGING_OVERLAP",
-            "Staging members must not overlap",
-        )
         reserve = member.get("reserve", 0)
         require(
             type(reserve) is int and 0 <= reserve < 2**63, "CAPACITY", "Invalid staging reserve"
@@ -103,7 +121,9 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
             }
         )
         seen.add(ident)
+    _check_roots(checked)
     if existing:
+        current = {m["volume_id"]: m for m in checked}
         previous = {
             r["volume_id"]: r
             for r in store.rows("SELECT * FROM staging_members WHERE pool_id=?", (pool_id,))
@@ -112,7 +132,7 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
             "SELECT * FROM staging_reservations WHERE pool_id=? AND state IN ('RESERVED','BUILDING','FAILED')",
             (pool_id,),
         ):
-            replacement = next((m for m in checked if m["volume_id"] == row["volume_id"]), None)
+            replacement = current.get(row["volume_id"])
             require(
                 replacement and replacement["root"] == previous[row["volume_id"]]["root"],
                 "STAGING_RESERVED",

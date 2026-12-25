@@ -57,9 +57,9 @@ def plan_review(
         "The selected archive does not belong to this plan",
     )
     require(
-        media is None or (isinstance(media, list) and 1 <= len(media) <= 64),
+        media is None or (isinstance(media, list) and len(media) > 0),
         "REVIEW_MEDIA",
-        "Review 1 to 64 media at a time",
+        "Choose at least one medium for allocation",
     )
     estimates = analytics.estimates(
         store, plan_id, limit=limit, offset=offset, preservation=preservation, progress=p

@@ -12,7 +12,6 @@ from .util import Problem, canonical, digest, no_links, now, require, uid
 
 FORMAT = "ArchivistReplicationBatch/1"
 MAX_MANIFEST = 768 * 1024
-MAX_ITEMS = 256
 WAIT_CODES = frozenset(
     (
         "MISSING_PATH",
@@ -198,12 +197,13 @@ def plan(store, copies, progress, label="Archive replication", purpose="duplicat
         "Choose duplicate or byte-preserving migrate",
     )
     require(
-        isinstance(copies, list) and 0 < len(copies) <= MAX_ITEMS,
+        isinstance(copies, list) and len(copies) > 0,
         "BATCH_ITEMS",
-        "Batch needs between 1 and 256 copy items",
+        "Choose at least one copy item",
     )
     items, seen, logical, closures = [], set(), {}, {}
     source_cache = {}
+    item_bytes = 0
     for value in copies:
         progress.check()
         intent = _intent(store, value)
@@ -245,6 +245,8 @@ def plan(store, copies, progress, label="Archive replication", purpose="duplicat
             "Equivalent source closure is repeated for one target",
         )
         accepted_closures.add(closure)
+        item_bytes += len(canonical(item)) + 1
+        require(item_bytes <= MAX_MANIFEST, "BATCH_LIMIT", "Batch manifest exceeds its byte budget")
         items.append(item)
     manifest = {
         "format": FORMAT,
@@ -293,7 +295,7 @@ def _manifest(store, manifest=None, batch_id=None):
         and 0 < len(manifest["label"]) <= 256
         and manifest.get("purpose") in ("duplicate", "migrate")
         and isinstance(manifest.get("items"), list)
-        and 0 < len(manifest["items"]) <= MAX_ITEMS,
+        and len(manifest["items"]) > 0,
         "BATCH_FORMAT",
         "Invalid immutable batch manifest",
     )
