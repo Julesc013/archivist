@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import membership, seven
+from . import membership, resources, seven
 from . import execution_evidence
 import contextlib
 import gzip
@@ -112,7 +112,7 @@ def _check_zstd_exit(code, errors):
 
 
 @contextlib.contextmanager
-def encoded_writer(path, codec, level, progress=None):
+def encoded_writer(path, codec, level, progress=None, *, input_bytes=None):
     require(
         codec in EXTENSIONS and codec not in recovery.CONTAINER_METHODS,
         "CODEC",
@@ -143,7 +143,9 @@ def encoded_writer(path, codec, level, progress=None):
                     "Install zstd or explicitly choose plain TAR/gzip; no silent substitution",
                 )
                 proc = execution_evidence.start(
-                    native_command_recipes.zstd_encode(exe, level),
+                    native_command_recipes.zstd_encode(
+                        exe, level, resources.zstd_threads(input_bytes, level)
+                    ),
                     stdin=subprocess.PIPE,
                     stdout=raw,
                     stderr=errors,
@@ -670,7 +672,9 @@ def _payload_writer(path, package, progress, tar_format):
             raw.flush()
             os.fsync(raw.fileno())
         return
-    with encoded_writer(path, package["codec"], package["level"], progress) as encoded:
+    with encoded_writer(
+        path, package["codec"], package["level"], progress, input_bytes=package["estimated_bytes"]
+    ) as encoded:
         with tarfile.open(
             fileobj=encoded,
             mode="w|",

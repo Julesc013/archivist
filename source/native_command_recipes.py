@@ -7,7 +7,7 @@ Descriptor/temporary-path examples are deliberately non-runnable recipes.
 from __future__ import annotations
 
 
-def zstd_encode(executable, level):
+def zstd_encode(executable, level, threads=1):
     if type(level) is int and level > 19:
         # Avoid multiplying the ultra levels' working set by worker count.
         return [
@@ -19,7 +19,8 @@ def zstd_encode(executable, level):
             "--check",
             "-c",
         ]
-    return [str(executable), "-q", "-" + str(level), "-T2", "--check", "-c"]
+    parallel = "--single-thread" if threads == 1 else "-T" + str(threads)
+    return [str(executable), "-q", "-" + str(level), parallel, "--check", "-c"]
 
 
 def zstd_decode(executable):
@@ -162,8 +163,14 @@ def planned(action, arguments):
         add(
             "Zstandard encoding",
             zstd_encode("<resolved zstd>", "<selected level>"),
-            "Zstandard levels 1–19. Sampling measures levels 1, 3 and 6 and the planned Zstandard level.",
+            "Zstandard levels 1–19 when only one thread is useful. Sampling includes levels 1, 3 and 6 and the planned Zstandard level.",
             "Owned input pipe to owned archive output or bounded sample memory; stderr uses approved scratch.",
+        )
+        add(
+            "Parallel Zstandard encoding",
+            zstd_encode("<resolved zstd>", "<selected level>", "<workers>"),
+            "Levels 1–19 when input length, CPU availability and current memory allow multiple workers.",
+            "Owned input pipe to owned output. The exact worker count is chosen at execution.",
         )
         add(
             "Zstandard readback",

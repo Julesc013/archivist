@@ -34,22 +34,27 @@ def _remaining(group):
                 yield max(0, int(value) - int(current))
 
 
-def _linux():
-    for line in _read("/proc/meminfo").splitlines():
-        if line.startswith("MemAvailable:"):
-            yield int(line.split()[1]) * KIB
-            break
+def _linux_groups():
     root = Path("/sys/fs/cgroup")
     # Check the namespace root as well as any more constrained descendants.
-    yield from _remaining(root)
+    yield root
     for row in _read("/proc/self/cgroup").splitlines():
         if row.startswith("0::/"):
             parts = Path(row[4:]).parts
             if ".." not in parts and not Path(row[4:]).is_absolute():
                 for part in parts:
                     root /= part
-                    yield from _remaining(root)
+                    yield root
             break
+
+
+def _linux():
+    for line in _read("/proc/meminfo").splitlines():
+        if line.startswith("MemAvailable:"):
+            yield int(line.split()[1]) * KIB
+            break
+    for group in _linux_groups():
+        yield from _remaining(group)
     import resource
 
     limit = resource.getrlimit(resource.RLIMIT_AS)[0]
@@ -177,6 +182,35 @@ def fits_queue(value):
     return type(value) is int and 1 <= value <= ADDRESSABLE
 
 
+def _cpu_count():
+    try:
+        count = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+        if hasattr(os, "sched_getaffinity"):
+            count = min(count, len(os.sched_getaffinity(0)))
+        if sys.platform.startswith("linux"):
+            for group in _linux_groups():
+                quota = _read(group / "cpu.max").split()
+                if len(quota) == 2 and quota[0].isdecimal() and int(quota[1]) > 0:
+                    count = min(count, int(quota[0]) // int(quota[1]))
+        return max(1, count)
+    except (OSError, ValueError):
+        return 1
+
+
+def zstd_threads(length, level):
+    """Use the synchronous encoder when the stream cannot justify workers."""
+    if level > 19 or not length:
+        return 1
+    # Heuristics for streaming input, buffers and worker contexts. Actual
+    # use depends on the installed encoder. Never preallocate this amount.
+    jobs = length // (16 * MIB)
+    if jobs < 2:
+        return 1
+    room = window(fresh=True)
+    per_worker = (128 + 16 * level) * MIB
+    return max(1, min(_cpu_count(), jobs, room.working // per_worker))
+
+
 def transfer_bytes():
     # Leave room for overlapping input, decoder, output and hashing buffers.
     return max(8192, window().cache // 4)
@@ -189,6 +223,7 @@ def report():
     serialize = callable(getattr(sqlite3.Connection, "serialize", None))
     return {
         "headroom_bytes": budget.available,
+        "available_cpus": _cpu_count(),
         "database_allowance_bytes": budget.database,
         "private_queue_bytes": budget.queue,
         "cache_hint_bytes": budget.cache,

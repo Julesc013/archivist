@@ -2,6 +2,10 @@
 
 import sqlite3
 import unittest
+from unittest.mock import patch
+
+from test_core import Fixture
+from archivist import resources
 
 from archivist.progress import Progress
 from archivist.store import Store
@@ -46,10 +50,39 @@ class ResourceWindow(unittest.TestCase):
         self.assertLess(Window(None).database, 64_000_000)
         self.assertLess(budgets[-1].cache, budgets[-1].working // 16)
 
-    def test_nested_cgroup_remaining_and_exhaustion(self):
-        from unittest.mock import patch
-        from archivist import resources
+    def test_encoder_scales_with_work_cpu_and_headroom(self):
+        from archivist.native_command_recipes import zstd_encode
 
+        with patch.object(resources, "_cpu_count", return_value=12):
+            for amount in (None, 0, 64_000_000):
+                with patch.object(resources, "headroom", return_value=amount):
+                    self.assertEqual(resources.zstd_threads(1 << 40, 3), 1)
+            with patch.object(resources, "headroom", return_value=4 * 10**15):
+                self.assertEqual(resources.zstd_threads(1, 3), 1)
+                self.assertEqual(resources.zstd_threads(64 << 20, 3), 4)
+                self.assertEqual(resources.zstd_threads(1 << 40, 3), 12)
+                self.assertEqual(resources.zstd_threads(1 << 40, 20), 1)
+        self.assertIn("--single-thread", zstd_encode("zstd", 3, 1))
+        self.assertIn("--single-thread", zstd_encode("zstd", 22, 8))
+        self.assertIn("-T12", zstd_encode("zstd", 3, 12))
+
+    def test_cpu_count_honours_ancestor_and_affinity(self):
+        with patch.object(resources.sys, "platform", "linux"), patch.object(
+            resources.os, "process_cpu_count", return_value=16, create=True
+        ), patch.object(
+            resources.os, "sched_getaffinity", return_value=set(range(8)), create=True
+        ), patch.object(
+            resources,
+            "_read",
+            side_effect=lambda path: {
+                "/proc/self/cgroup": "0::/child",
+                "/sys/fs/cgroup/cpu.max": "250000 100000",
+                "/sys/fs/cgroup/child/cpu.max": "max 100000",
+            }.get(str(path).replace(chr(92), "/"), ""),
+        ):
+            self.assertEqual(resources._cpu_count(), 2)
+
+    def test_nested_cgroup_remaining_and_exhaustion(self):
         files = {
             "/proc/meminfo": "MemAvailable: 100000 kB",
             "/proc/self/cgroup": "0::/group/child",
@@ -64,11 +97,6 @@ class ResourceWindow(unittest.TestCase):
             self.assertEqual(resources.headroom(), 3000)
             files["/sys/fs/cgroup/group/memory.high"] = "8000"
             self.assertEqual(resources.headroom(), 0)
-
-
-from test_core import Fixture
-from archivist import resources
-from unittest.mock import patch
 
 
 class AutomaticBudgets(Fixture):

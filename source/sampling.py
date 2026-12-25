@@ -377,7 +377,8 @@ def _measure(data, codec, level, exe, version, progress, lengths=None, names=Non
             encoded = gzip.compress(data, compresslevel=level, mtime=0)
             label = "Python gzip / linked zlib"
     elif codec == "zstd":
-        encoded = run_codec(native_command_recipes.zstd_encode(exe, level), data, progress)
+        threads = resources.zstd_threads(len(data), level)
+        encoded = run_codec(native_command_recipes.zstd_encode(exe, level, threads), data, progress)
         label = version
     elif codec in recovery.TAR_FILTERS:
         module = recovery.wrapper_module(codec)
@@ -466,7 +467,7 @@ def _measure(data, codec, level, exe, version, progress, lengths=None, names=Non
         "decode_seconds": duration,
         "roundtrip_sha256": hashlib.sha256(data).hexdigest(),
         "implementation": label,
-        **({"threads": 1 if level > 19 else 2} if codec == "zstd" else {}),
+        **({"threads": threads} if codec == "zstd" else {}),
     }
 
 
@@ -738,7 +739,7 @@ def _experiment(data, bands, basis, codec, level, exe, version, progress, dialec
         "encoded_input_ratio": total / len(data),
         "roundtrip_sha256": verified.hexdigest(),
         "implementation": part["implementation"],
-        **({"threads": part["threads"]} if codec == "zstd" else {}),
+        **({"threads": max(p["threads"] for p in results.values())} if codec == "zstd" else {}),
         "encode_seconds": sum(p["encode_seconds"] for p in results.values()),
         "decode_seconds": sum(p["decode_seconds"] for p in results.values()),
         "bands": results,
