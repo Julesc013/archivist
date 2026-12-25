@@ -1,0 +1,104 @@
+{
+  "product_version": "3.0.0-alpha.ga4d66d51a73b",
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "sqlite": "3.55.0",
+  "abrupt_exit": 87,
+  "scratch_threshold_overridden_only_for_small_fixture": true,
+  "observations": [
+    {
+      "boundary": "backup",
+      "mode": "scratch",
+      "exit": 87,
+      "published": false,
+      "partial_bytes": 0,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false
+    },
+    {
+      "boundary": "compression",
+      "mode": "memory",
+      "exit": 87,
+      "published": false,
+      "partial_bytes": 120654,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false
+    },
+    {
+      "boundary": "verification",
+      "mode": "memory",
+      "exit": 87,
+      "published": false,
+      "partial_bytes": 422002,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false
+    },
+    {
+      "boundary": "hash",
+      "mode": "memory",
+      "exit": 87,
+      "published": false,
+      "partial_bytes": 421992,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false
+    },
+    {
+      "boundary": "export-before",
+      "mode": "memory",
+      "exit": 87,
+      "published": false,
+      "partial_bytes": 422003,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false
+    },
+    {
+      "boundary": "export-after",
+      "mode": "memory",
+      "exit": 87,
+      "published": true,
+      "partial_bytes": 0,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false,
+      "plans": 2,
+      "observations": 1
+    },
+    {
+      "boundary": "expand",
+      "mode": "import",
+      "exit": 87,
+      "published": false,
+      "partial_bytes": 1048576,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false
+    },
+    {
+      "boundary": "import-before",
+      "mode": "import",
+      "exit": 87,
+      "published": false,
+      "partial_bytes": 2421066,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false
+    },
+    {
+      "boundary": "import-after",
+      "mode": "import",
+      "exit": 87,
+      "published": true,
+      "partial_bytes": 0,
+      "scratch_bytes": 0,
+      "ram_retained_after_restart": false,
+      "plans": 2,
+      "observations": 1
+    }
+  ],
+  "files": 14001,
+  "seed_bytes": 422018,
+  "replica": "independent filesystem copy on same virtual host",
+  "source_unchanged": true,
+  "original_project_unchanged": true,
+  "restored_entries_including_directories": 14033,
+  "standalone_result": "RESTORED_VERIFIED",
+  "all_paths_and_sha256_equal": true,
+  "temporary_tree_removed": true
+}
