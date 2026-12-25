@@ -160,7 +160,7 @@ class Store:
 
     def _bound_memory(self, db):
         page = db.execute("PRAGMA page_size").fetchone()[0]
-        pages = min(self.memory_limit // page, (1 << 32) - 2)
+        pages = min(self.memory_limit // page, resources.SQLITE_PAGES)
         require(pages > 0, "RAM_LIMIT", "The RAM allowance is smaller than one SQLite page")
         limit = db.execute("PRAGMA max_page_count=" + str(pages)).fetchone()[0]
         require(

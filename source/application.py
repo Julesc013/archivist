@@ -606,6 +606,7 @@ class Application:
                                     execution["_checked_source"] = raw["source_identity"]
                                 if action == "import" and "input" in execution:
                                     execution["_checked_source"] = raw["source_identity"]
+                                    execution["_reviewed_bytes"] = raw["database_bytes"]
                                 if action == "compare_source":
                                     execution = {"review": raw}
                                 if action in ("export_inventory", "export") and "root" in execution:
@@ -1647,7 +1648,11 @@ class Application:
             if "project" in a:
                 return self.trials.copy_to_workspace(s, a, p)
             return evidence.import_workspace(
-                a["input"], a["output"], p, expected=a["_checked_source"]
+                a["input"],
+                a["output"],
+                p,
+                expected=a["_checked_source"],
+                reviewed_bytes=a["_reviewed_bytes"],
             )
         if action == "migrate":
             return evidence.migrate_legacy(s, a["input"], p)

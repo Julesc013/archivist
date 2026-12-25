@@ -8,6 +8,7 @@ from itertools import islice
 import hashlib
 import io
 import json
+import math
 import os
 import shutil
 import sqlite3
@@ -42,7 +43,7 @@ from .util import (
     within,
 )
 
-MAX_DATABASE = 16 * 1024**3
+MAX_DATABASE = resources.SQLITE_PAGES * resources.SQLITE_PAGE_SIZE
 AUTO_RAM_IMAGE_BYTES = resources.ADDRESSABLE
 
 # Only the portable descriptor changes. Both earlier spellings stop at 10.
@@ -213,7 +214,7 @@ def _check_export_size(length):
     require(
         0 < length <= MAX_DATABASE,
         "BUNDLE_SIZE",
-        "The project database exceeds the 16 GiB transfer limit",
+        "The project database cannot fit a SQLite database",
         database_bytes=length,
         maximum=MAX_DATABASE,
     )
@@ -508,8 +509,35 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     }
 
 
-def project_header(archive):
-    """Apply the same bounded project contract before disk or RAM expansion."""
+class _DirectoryReader:
+    """Bound the ZIP directory read before zipfile allocates a declared size."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.tell = stream.tell
+        self.seek = stream.seek
+        self.seekable = stream.seekable
+        self.directory = True
+
+    def read(self, size=-1):
+        if not self.directory:
+            return self.stream.read(size)
+        # Two central records, each with three unsigned 16-bit variable fields.
+        limit = 2 * (46 + 3 * 65535)
+        require(size <= limit, "BUNDLE_MEMBERS", "Oversized project directory")
+        data = self.stream.read(limit + 1 if size < 0 else size)
+        require(len(data) <= limit, "BUNDLE_MEMBERS", "Oversized project directory")
+        return data
+
+
+def _project_zip(stream):
+    reader = _DirectoryReader(stream)
+    archive = zipfile.ZipFile(reader)
+    reader.directory = False
+    return archive
+
+
+def _directory(archive):
     require(
         sorted(archive.namelist()) == ["FORMAT.json", "workspace.sqlite"],
         "BUNDLE_MEMBERS",
@@ -517,8 +545,27 @@ def project_header(archive):
     )
     info = archive.getinfo("FORMAT.json")
     require(info.file_size <= 65536, "BUNDLE_HEADER", "Oversized format descriptor")
+    length = archive.getinfo("workspace.sqlite").file_size
+    _check_export_size(length)
+    return length
+
+
+def project_review(path):
+    """Inspect directory metadata only. Do not decompress either member."""
+    from .intent_files import checked_input
+
+    with checked_input(path, (1 << 63) - 1, code="IMPORT_CHANGED") as (stream, before):
+        identity = regular_identity(before, "IMPORT_INPUT", "Select an ordinary project file")
+        with _project_zip(stream) as archive:
+            length = _directory(archive)
+    return identity, length
+
+
+def project_header(archive):
+    """Apply the same bounded project contract before disk or RAM expansion."""
+    length = _directory(archive)
     try:
-        m = parse_json(archive.read(info).decode("utf-8-sig"))
+        m = parse_json(archive.read("FORMAT.json").decode("utf-8-sig"))
     except (ValueError, Problem, RecursionError) as exc:
         raise Problem("BUNDLE_HEADER", "Invalid project descriptor") from exc
     require(isinstance(m, dict), "BUNDLE_HEADER", "Expected a project descriptor")
@@ -536,10 +583,10 @@ def project_header(archive):
     require(
         type(m.get("bytes")) is int and 0 < m["bytes"] <= MAX_DATABASE,
         "BUNDLE_SIZE",
-        "Database exceeds the 16 GiB import safety limit",
+        "Invalid SQLite image length",
     )
     require(
-        archive.getinfo("workspace.sqlite").file_size == m["bytes"],
+        length == m["bytes"],
         "BUNDLE_SIZE",
         "Database length differs from descriptor",
     )
@@ -554,20 +601,57 @@ def project_header(archive):
     return m
 
 
-def _unpack_project(source, temp, out, progress):
-    with zipfile.ZipFile(source) as z:
+def _check_pages(block, length):
+    # Two bytes encode the SQLite page size. 1 means a 64 KiB page.
+    page = int.from_bytes(block[16:18], "big")
+    if page == 1:
+        page = resources.SQLITE_PAGE_SIZE
+    require(
+        block.startswith(b"SQLite format 3\0"), "BUNDLE_HASH", "Invalid project database header"
+    )
+    require(
+        512 <= page <= resources.SQLITE_PAGE_SIZE
+        and page & (page - 1) == 0
+        and length % page == 0
+        and length // page <= resources.SQLITE_PAGES,
+        "BUNDLE_SIZE",
+        "This image cannot fit its SQLite page layout",
+    )
+
+
+def _workspace_space(temp, remaining, length):
+    _check_export_size(length)
+    # Leave growing headroom for bookkeeping. Recheck free space during
+    # expansion. A later journal or competing writer can still exhaust it.
+    reserve = math.isqrt(length * resources.SQLITE_PAGE_SIZE) + resources.SQLITE_PAGE_SIZE
+    require(
+        shutil.disk_usage(temp).free >= remaining + reserve,
+        "IMPORT_SPACE",
+        "Insufficient space for the expanded workspace",
+        remaining=remaining,
+        reserve=reserve,
+    )
+
+
+def _unpack_project(source, temp, out, progress, *, reviewed_bytes=None):
+    with _project_zip(source) as z:
         m = project_header(z)
         require(
-            shutil.disk_usage(temp).free >= m["bytes"] + 32 * 1024 * 1024,
-            "IMPORT_SPACE",
-            "Insufficient space for the expanded workspace",
+            reviewed_bytes is None or m["bytes"] == reviewed_bytes,
+            "IMPORT_CHANGED",
+            "Expanded size changed after review",
         )
+        _workspace_space(temp, m["bytes"], m["bytes"])
         progress.phase("Import evidence", m["bytes"], "bytes")
         h = hashlib.sha256()
         n = 0
         with z.open("workspace.sqlite") as inp:
             while block := inp.read(1024 * 1024):
                 progress.check()
+                if n == 0:
+                    _check_pages(block, m["bytes"])
+                elif n % (16 * 1024**2) == 0:
+                    _workspace_space(temp, m["bytes"] - n, m["bytes"])
                 n += len(block)
                 require(
                     n <= m["bytes"],
@@ -594,11 +678,7 @@ def _copy_project(store, temp, progress):
         "Choose a completed in-memory project",
     )
     length = database_bytes(store.db)
-    require(
-        0 < length <= MAX_DATABASE and shutil.disk_usage(temp).free >= length + 32 * 1024**2,
-        "IMPORT_SPACE",
-        "Insufficient space for the new workspace",
-    )
+    _workspace_space(temp, length, length)
     target = temp / "workspace.sqlite"
     progress.phase("Copy project", store.db.execute("PRAGMA page_count").fetchone()[0], "pages")
     _snapshot(store.db, target, progress)
@@ -674,7 +754,14 @@ def _import_draft(destination):
 
 
 def import_workspace(
-    source, destination, progress, *, protected_roots=(), retained=None, expected=None
+    source,
+    destination,
+    progress,
+    *,
+    protected_roots=(),
+    retained=None,
+    expected=None,
+    reviewed_bytes=None,
 ):
     require((retained is None) != (source is None), "IMPORT_INPUT", "Select exactly one project")
     source = no_links(Path(source)) if retained is None else None
@@ -709,7 +796,7 @@ def import_workspace(
                     "The project changed after review",
                 )
                 reader = _ProjectReader(stream, "IMPORT_CHANGED")
-                m = _unpack_project(reader, temp, database, progress)
+                m = _unpack_project(reader, temp, database, progress, reviewed_bytes=reviewed_bytes)
                 origin = {
                     "source_sha256": reader.finish(before.st_size, progress, "Check project file"),
                     "project_format": m["format"],

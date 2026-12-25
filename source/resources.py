@@ -13,6 +13,8 @@ KIB = 1024
 MIB = KIB**2
 # Avoid accidental wrap in OS buffer lengths and SQLite integer bindings.
 ADDRESSABLE = min(sys.maxsize, (1 << 63) - 1)
+SQLITE_PAGES = (1 << 32) - 2
+SQLITE_PAGE_SIZE = 65536
 
 
 def _read(path):

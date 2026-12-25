@@ -29,6 +29,42 @@ class ProjectFormats(Fixture):
             self.metadata = json.loads(z.read("FORMAT.json"))
             self.database = z.read("workspace.sqlite")
 
+    def test_page_layout_and_free_space_replace_a_fixed_transfer_ceiling(self):
+        from archivist import resources
+
+        header = bytearray(self.database[:100])
+        header[16:18] = (4096).to_bytes(2, "big")
+        length = 17 * 1024**3
+        evidence._check_pages(header, length)
+        evidence._check_export_size(length)
+        with self.assertRaises(Problem):
+            evidence._check_pages(header, length + 1)
+        with self.assertRaises(Problem):
+            evidence._check_pages(header, (resources.SQLITE_PAGES + 1) * 4096)
+        header[16:18] = b"\0\1"
+        evidence._check_pages(header, evidence.MAX_DATABASE)
+        with mock.patch.object(evidence.shutil, "disk_usage") as usage:
+            usage.return_value.free = length
+            with self.assertRaises(Problem):
+                evidence._workspace_space(self.base, length, length)
+            usage.return_value.free = 2 * length
+            evidence._workspace_space(self.base, length, length)
+
+    def test_directory_size_and_changed_expansion_are_refused_before_payload(self):
+        path = self.base / "directory.ap2"
+        data = bytearray(self.path.read_bytes())
+        offset = data.rindex(b"PK\x05\x06")
+        data[offset + 12 : offset + 16] = (1 << 30).to_bytes(4, "little")
+        path.write_bytes(data)
+        with self.assertRaises((Problem, zipfile.BadZipFile)):
+            evidence.project_review(path)
+        target = self.base / "changed"
+        with self.assertRaises(Problem) as caught:
+            evidence.import_workspace(self.path, target, Progress(), reviewed_bytes=1)
+        self.assertEqual(caught.exception.code, "IMPORT_CHANGED")
+        self.assertFalse(target.exists())
+        self.assertFalse(list(self.base.glob(".changed.partial-*")))
+
     def rewrite(self, header, name="older.ap20"):
         path = self.base / name
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -42,8 +78,11 @@ class ProjectFormats(Fixture):
                 path = self.rewrite(self.metadata, point + ".ap2")
                 dest = self.base / (point + "-workspace")
                 args = dict(input=str(path), output=str(dest))
-                with mock.patch.object(evidence.zipfile, "ZipFile", side_effect=AssertionError):
+                with mock.patch.object(
+                    evidence.zipfile.ZipFile, "open", side_effect=AssertionError
+                ):
                     review = self.app.call("preflight_import", args)
+                self.assertEqual(review["database_bytes"], len(self.database))
                 self.assertEqual(review["source_identity"]["bytes"], path.stat().st_size)
                 args["approval"] = review["approval"]
 
