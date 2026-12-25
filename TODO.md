@@ -61,9 +61,11 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 ## Qualification status
 
 [Development run 277](https://github.com/Julesc013/archivist/actions/runs/51761947380)
-on `c702c08` did not complete qualification on its first attempt. Neither
-macOS 3.12 job acquired a hosted runner. GitHub skipped release rehearsal.
-Keep that infrastructure result separate from the [local software checks](docs/validation/3.0-alpha-resources.md).
+on `c702c08` missed both macOS 3.12 runners on its first attempt. Both
+started on retry. That revision predates the AP2/11 changes. The
+[local application results](docs/validation/3.0-alpha-ap2-11.md#application-and-distribution-checks)
+cover Linux. Follow the [current dev workflow](https://github.com/Julesc013/archivist/actions?query=branch%3Adev)
+for the native matrix and release rehearsal.
 For the candidate, record the [software gates](docs/plans/3.0/Delivery.md#decision-gates)
 against the exact revision, including skips and the same-run release receipt.
 
