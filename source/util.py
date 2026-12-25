@@ -14,7 +14,14 @@ import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, Iterator
-from .recovery import MAX_MEMBER_PATH_BYTES, normalize_system_path, paths_disjoint, root_to_leaf
+from . import resources
+from .recovery import (
+    transfer_blocks,
+    MAX_MEMBER_PATH_BYTES,
+    normalize_system_path,
+    paths_disjoint,
+    root_to_leaf,
+)
 
 CHUNK = 1024 * 1024
 APP_ID = 0x41503230
@@ -135,7 +142,7 @@ class DigestReader(io.RawIOBase):
 def hash_file(path: Path, progress=None) -> str:
     h = hashlib.sha256()
     with path.open("rb") as stream:
-        while block := stream.read(CHUNK):
+        for block in transfer_blocks(stream, lambda: min(CHUNK, resources.transfer_bytes())):
             h.update(block)
             if progress:
                 progress.advance(len(block), str(path))

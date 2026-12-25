@@ -159,3 +159,41 @@ class SelectionTotals(unittest.TestCase):
         self.assertEqual(total, n * recovery.MAX_BYTES)
         self.assertGreater(total, 2**63)
         self.assertEqual(recovery.MAX_SELECTION_BYTES, 100_000 * recovery.MAX_BYTES)
+
+
+class TransferPressure(unittest.TestCase):
+    def test_slow_consumer_memory_pressure_and_short_reads_preserve_bytes(self):
+        import io
+        from types import SimpleNamespace
+        from archivist import recovery
+
+        data = bytes(range(256)) * 2048
+        requests = []
+        clock = [0.0]
+
+        class Reader(io.BytesIO):
+            def read(self, n):
+                requests.append(n)
+                return super().read(13 if len(requests) == 4 else n)
+
+        from unittest.mock import patch
+
+        output = bytearray()
+        with patch.object(recovery, "time", SimpleNamespace(monotonic=lambda: clock[0])):
+            for block in recovery.transfer_blocks(
+                Reader(data), lambda: 4096 if len(requests) >= 3 else 512 * 1024
+            ):
+                output.extend(block)
+                if len(requests) == 2:
+                    clock[0] += 1
+        self.assertEqual(requests[:3], [65536, 131072, 65536])
+        self.assertEqual(max(requests[3:]), 4096)
+        self.assertEqual(output, data)
+
+    def test_unknown_host_reports_no_speculative_image(self):
+        with patch.object(resources, "headroom", return_value=None):
+            report = resources.report()
+        self.assertIsNone(report["headroom_bytes"])
+        self.assertEqual(report["automatic_image_bytes"], 0)
+        self.assertGreater(report["transfer_hint_bytes"], 0)
+        resources.window(fresh=True)

@@ -22,6 +22,8 @@ import tempfile
 import time
 from pathlib import Path
 from .path_cache import PathCache
+from . import resources
+from .recovery import transfer_blocks
 from .traversal import MAX_PATH_BYTES, DirectoryCursor, DirectoryFrontier
 from .util import (
     DigestReader,
@@ -794,7 +796,9 @@ def walk_filesystem(
                                             "File changed before hashing",
                                             path=rel,
                                         )
-                                        while block := stream.read(1024 * 1024):
+                                        for block in transfer_blocks(
+                                            stream, resources.transfer_bytes
+                                        ):
                                             progress.check()
                                             h.update(block)
                                             progress.advance(len(block), rel)

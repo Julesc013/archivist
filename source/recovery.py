@@ -33,6 +33,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import time
 import unicodedata
 import uuid
 import zipfile
@@ -2385,12 +2386,39 @@ def pulse(progress, phase, done, total, path=""):
         progress(phase, done, total, path)
 
 
+def transfer_blocks(stream, allowance=None):
+    """Adjust sequential read size to the measured read and consumer time.
+
+    Start small on every new file. A slow source, decoder, hash, write or
+    progress observer shortens the next block. Keep decoder requests within
+    the standalone reader contract when there is no host budget callback.
+    """
+    request = 64 * 1024
+    while True:
+        limit = allowance() if allowance else CHUNK
+        size = min(request, limit)
+        start = time.monotonic()
+        block = stream.read(size)
+        if not block:
+            return
+        yield block
+        elapsed = time.monotonic() - start
+        # Hysteresis avoids oscillation around a short progress interval.
+        if elapsed > 0.05:
+            request = max(8192, size // 2)
+        elif elapsed < 0.01 and len(block) == size:
+            request = size * 2
+        else:
+            request = size
+        del block
+
+
 def file_hash(path, progress=None, phase="Check archive"):
     h = hashlib.sha256()
     n = 0
     total = path.stat().st_size
     with path.open("rb") as stream:
-        while block := stream.read(CHUNK):
+        for block in transfer_blocks(stream):
             h.update(block)
             n += len(block)
             pulse(progress, phase, n, total, str(path))
@@ -4097,7 +4125,7 @@ def verify_package(
                         sink = dst.open("xb")
                 h = hashlib.sha256()
                 length = 0
-                while block := source.read(CHUNK):
+                for block in transfer_blocks(source):
                     h.update(block)
                     length += len(block)
                     done += len(block)
@@ -4257,7 +4285,7 @@ def readback_restored_files(
             check(matches(before), "Restored file identity or length changed: " + name)
             h = hashlib.sha256()
             length = 0
-            while block := stream.read(CHUNK):
+            for block in transfer_blocks(stream):
                 length += len(block)
                 check(length <= size, "Restored file grew during readback: " + name)
                 h.update(block)

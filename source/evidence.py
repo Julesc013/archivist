@@ -297,7 +297,11 @@ def _export_image(store, progress, memory_only=False):
         with dbpath.open("rb") as source:
             before = os.fstat(source.fileno())
             _check_export_size(before.st_size)
-            yield before.st_size, iter(lambda: source.read(1024**2), b""), "scratch"
+            yield (
+                before.st_size,
+                recovery.transfer_blocks(source, resources.transfer_bytes),
+                "scratch",
+            )
             after = os.fstat(source.fileno())
             require(
                 (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
@@ -441,7 +445,7 @@ def _check_export(stream, metadata, progress):
             "Project descriptor or length differs",
         )
         with archive.open("workspace.sqlite") as saved:
-            while block := saved.read(1024**2):
+            for block in recovery.transfer_blocks(saved, resources.transfer_bytes):
                 progress.check()
                 actual.update(block)
                 progress.advance(len(block))
@@ -646,12 +650,14 @@ def _unpack_project(source, temp, out, progress, *, reviewed_bytes=None):
         h = hashlib.sha256()
         n = 0
         with z.open("workspace.sqlite") as inp:
-            while block := inp.read(1024 * 1024):
+            checkpoint = 16 * 1024**2
+            for block in recovery.transfer_blocks(inp, resources.transfer_bytes):
                 progress.check()
                 if n == 0:
                     _check_pages(block, m["bytes"])
-                elif n % (16 * 1024**2) == 0:
+                elif n >= checkpoint:
                     _workspace_space(temp, m["bytes"] - n, m["bytes"])
+                    checkpoint = n + 16 * 1024**2
                 n += len(block)
                 require(
                     n <= m["bytes"],

@@ -380,6 +380,7 @@ def diagnose_runtime(workspace=None):
         "workspace": selected_workspace,
         "workspace_error": workspace_error,
         "runtime": runtime,
+        "resources": resources.report(),
         "zstd": {"path": exe, "version": version},
         "everything_cli": es,
         "optional_tools": {"par2": par2, "health": health_tools},

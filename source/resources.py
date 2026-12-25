@@ -169,3 +169,29 @@ def fits_database(value):
 
 def fits_queue(value):
     return type(value) is int and 1 <= value <= ADDRESSABLE
+
+
+def transfer_bytes():
+    # Leave room for overlapping input, decoder, output and hashing buffers.
+    return max(8192, window().cache // 4)
+
+
+def report():
+    import sqlite3
+
+    budget = window(fresh=True)
+    serialize = callable(getattr(sqlite3.Connection, "serialize", None))
+    return {
+        "headroom_bytes": budget.available,
+        "database_allowance_bytes": budget.database,
+        "private_queue_bytes": budget.queue,
+        "cache_hint_bytes": budget.cache,
+        "transfer_hint_bytes": max(8192, budget.cache // 4),
+        "automatic_image_bytes": min(ADDRESSABLE, budget.image) if serialize else 0,
+        "can_serialize": serialize,
+        "can_reopen_private": callable(getattr(sqlite3.Connection, "deserialize", None)),
+        "basis": "Live headroom"
+        if budget.available is not None
+        else "Unknown headroom, conservative fallback",
+        "scope": "Lazy estimates. SQLite page limits, temporary copies and other processes affect actual capacity.",
+    }
