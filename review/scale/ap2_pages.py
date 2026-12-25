@@ -1,7 +1,7 @@
 """Measure AP2 pages before and after edits, using only this process's generated copies.
 
 Run on Linux with PYTHONPATH=.:tests python3 -B review/scale/ap2_pages.py
-The VACUUM INTO output is a size experiment. Never import or publish it as a project.
+Rebuilt databases are size experiments. Never import or publish them as projects.
 """
 
 from __future__ import annotations
@@ -72,7 +72,19 @@ def measure(project, plans):
         db.execute("VACUUM INTO ?", (str(compact),))
         cpu = time.process_time() - t
     packed = inspect(compact)
-    assert all(original[k] == packed[k] for k in ("plans", "application", "schema", "dump"))
+    # Compare rebuilding just one unique index. Start from the same image,
+    # independently of VACUUM. Mirror the private store's page clearing.
+    rebuilt = project.with_suffix(".reindexed")
+    shutil.copyfile(image, rebuilt)
+    with closing(sqlite3.connect(rebuilt)) as db:
+        db.execute("PRAGMA secure_delete=ON")
+        db.execute("PRAGMA temp_store=MEMORY")
+        t = time.process_time()
+        db.execute("REINDEX node_name")
+        index_cpu = time.process_time() - t
+    reindexed = inspect(rebuilt)
+    for candidate in (packed, reindexed):
+        assert all(original[k] == candidate[k] for k in ("plans", "application", "schema", "dump"))
     print(
         json.dumps(
             dict(
@@ -81,6 +93,8 @@ def measure(project, plans):
                 original=original,
                 packed=packed,
                 vacuum_cpu_s=cpu,
+                reindexed=reindexed,
+                reindex_cpu_s=index_cpu,
             )
         ),
         flush=True,
