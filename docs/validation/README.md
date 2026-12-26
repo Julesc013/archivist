@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Offline folder moves](3.0-alpha-folder-replay.md) compares cached
+  replay, streaming replay and a saved project after 64 edits and a forced
+  exit with 131,072 individual exceptions.
+
 - [Sequential transport](3.0-alpha-transport.md) covers a damaged tail,
   100,000 synthetic placements, a separate 200,000-entry directory,
   the low-memory failure and a startup test-order repair.

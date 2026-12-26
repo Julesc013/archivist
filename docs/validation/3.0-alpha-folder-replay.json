@@ -1,0 +1,113 @@
+{
+  "source": {
+    "commit": "d36d2b859aaabb8438f0e881826a539d05490b01",
+    "tree": "1830599c7793c41586268965541a4d9646cac79e"
+  },
+  "platform": "Linux x86_64",
+  "runs": [
+    [
+      {
+        "commit": "d36d2b859aaabb8438f0e881826a539d05490b01",
+        "version": "3.0.0-alpha.gd36d2b859aaa",
+        "files": 4096,
+        "changes": 64,
+        "folder_exceptions": true,
+        "python": "3.12.16",
+        "sqlite": "3.55.0"
+      },
+      {
+        "edit_seconds": 25.46605293600078,
+        "largest_branch": 2080,
+        "retained_exceptions": 2048
+      },
+      {
+        "mode": "automatic",
+        "cached": true,
+        "seconds": 4.2344190220028395,
+        "peak_rss_kib": 40748,
+        "assignment": "d1b5ef68072f9c4b82c652d93312ca3750b52d42ebd2580bdfe3449e0692d0b1",
+        "fingerprint": "ea0b07681233dda5e9c24fecc53561e73eddd86d38c6cdbbd9cd041793a2ee59",
+        "groups": {
+          "P000001": 2048,
+          "P000003": 2048
+        }
+      },
+      {
+        "mode": "stream",
+        "cached": false,
+        "seconds": 15.117287648998172,
+        "peak_rss_kib": 40492,
+        "assignment": "d1b5ef68072f9c4b82c652d93312ca3750b52d42ebd2580bdfe3449e0692d0b1",
+        "fingerprint": "ea0b07681233dda5e9c24fecc53561e73eddd86d38c6cdbbd9cd041793a2ee59",
+        "groups": {
+          "P000001": 2048,
+          "P000003": 2048
+        }
+      },
+      {
+        "mode": "saved",
+        "cached": false,
+        "seconds": 0.9151882379992458,
+        "peak_rss_kib": 40364,
+        "assignment": "d1b5ef68072f9c4b82c652d93312ca3750b52d42ebd2580bdfe3449e0692d0b1",
+        "fingerprint": "ea0b07681233dda5e9c24fecc53561e73eddd86d38c6cdbbd9cd041793a2ee59",
+        "groups": {
+          "P000001": 2048,
+          "P000003": 2048
+        }
+      }
+    ],
+    [
+      {
+        "commit": "d36d2b859aaabb8438f0e881826a539d05490b01",
+        "version": "3.0.0-alpha.gd36d2b859aaa",
+        "files": 262144,
+        "changes": 64,
+        "folder_exceptions": true,
+        "python": "3.12.16",
+        "sqlite": "3.55.0"
+      },
+      {
+        "edit_seconds": 1254.1551176659996,
+        "largest_branch": 133120,
+        "retained_exceptions": 131072
+      },
+      {
+        "mode": "automatic",
+        "cached": true,
+        "seconds": 381.00172813099925,
+        "peak_rss_kib": 246408,
+        "assignment": "5c3bacda208c7ec7d5a13f1e82f39195d060f67feddcdb22f5e4ba5ad3307b41",
+        "fingerprint": "3b8806ca7aa161cb324dde6b55dbf9efc1a8d939602e93bf51e00982714636f6",
+        "groups": {
+          "P000001": 131072,
+          "P000003": 131072
+        }
+      },
+      {
+        "mode": "stream",
+        "cached": false,
+        "seconds": 1288.013892152001,
+        "peak_rss_kib": 123416,
+        "assignment": "5c3bacda208c7ec7d5a13f1e82f39195d060f67feddcdb22f5e4ba5ad3307b41",
+        "fingerprint": "3b8806ca7aa161cb324dde6b55dbf9efc1a8d939602e93bf51e00982714636f6",
+        "groups": {
+          "P000001": 131072,
+          "P000003": 131072
+        }
+      },
+      {
+        "mode": "saved",
+        "cached": false,
+        "seconds": 65.36063233999812,
+        "peak_rss_kib": 138760,
+        "assignment": "5c3bacda208c7ec7d5a13f1e82f39195d060f67feddcdb22f5e4ba5ad3307b41",
+        "fingerprint": "3b8806ca7aa161cb324dde6b55dbf9efc1a8d939602e93bf51e00982714636f6",
+        "groups": {
+          "P000001": 131072,
+          "P000003": 131072
+        }
+      }
+    ]
+  ]
+}
