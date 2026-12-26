@@ -1,6 +1,8 @@
 """External observers keep live timing without mistaking heartbeats for progress."""
 
+from contextlib import closing
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -51,7 +53,7 @@ class JobLivenessTests(Fixture):
             progress.check()
             store.db.execute("BEGIN EXCLUSIVE")
             ready.set()
-            if not release.wait(12):
+            if not release.wait(30):
                 raise RuntimeError("Test release deadline")
             store.db.rollback()
             progress.check()
@@ -66,9 +68,8 @@ class JobLivenessTests(Fixture):
                     "scan", approved_arguments(app, "scan", {"root": str(self.source)})
                 )
                 self.assertTrue(ready.wait(5))
-                # First publication precedes the payload's database lock; the
-                # external process has no access to worker memory.
-                started = time.monotonic()
+                # Require the real launcher to return while the transaction is
+                # held. Process startup is separate from the observer budget.
                 result = subprocess.run(
                     [
                         sys.executable,
@@ -83,21 +84,25 @@ class JobLivenessTests(Fixture):
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=4,
+                    timeout=15,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertLess(time.monotonic() - started, 2.5)
+                with closing(sqlite3.connect(app.workspace / "workspace.sqlite", timeout=0)) as db:
+                    with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+                        db.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
                 row = json.loads(result.stdout)
                 self.assertEqual(row["state"], "RUNNING")
                 self.assertEqual(row["progress_source"], "COORDINATOR_OBSERVATION")
                 self.assertTrue(row["durable_status_stale"])
                 self.assertTrue(row["details_incomplete"])
                 observer = JobObserver(app.workspace)
+                started = time.monotonic()
                 page = observer.call("job_events", {"job_id": ident, "after": 7})
                 self.assertEqual(page["next_cursor"], 7)
                 self.assertTrue(page["durable_status_stale"])
                 self.assertEqual(page["events"], [])
                 first = observer.call("job", {"job_id": ident})["progress"]
+                self.assertLess(time.monotonic() - started, 2.5)
                 time.sleep(1.1)
                 second = observer.call("job", {"job_id": ident})["progress"]
                 live = coordinator.list(ident)[0]["progress"]
