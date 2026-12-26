@@ -712,6 +712,7 @@ class Application:
                     "packages",
                     "package",
                     "members",
+                    "browse",
                     "estimates",
                     "plan_diff",
                     "preflight_revise",

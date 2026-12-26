@@ -244,22 +244,35 @@ def detach(store, plan_id, package_id, owner_id, progress=None):
     ).fetchone()[0]
 
 
-SUBTREE_FILES = """WITH RECURSIVE tree(id) AS (
+def _subtree_files(keep=False):
+    skip_directory = "AND NOT keep_in_place(d.id)" if keep else ""
+    skip_file = "AND NOT keep_in_place(n.id)" if keep else ""
+    return f"""WITH RECURSIVE tree(id) AS (
                 SELECT ? UNION ALL SELECT d.id FROM tree t JOIN nodes d
-                ON d.parent=t.id WHERE d.eligible=1 AND d.kind='directory'
+                ON d.parent=t.id WHERE d.eligible=1 AND d.kind='directory' {skip_directory}
             ) SELECT n.id FROM tree t CROSS JOIN nodes n ON n.parent=t.id
-              WHERE n.kind='file' AND n.eligible=1"""
+              WHERE n.kind='file' AND n.eligible=1 {skip_file}"""
 
 
-def folder_batches(store, node_id, progress):
-    """Only the frozen parent graph defines descendants. Never follow the live tree."""
-    with _cursor(store.db.execute(SUBTREE_FILES, (node_id,))) as rows:
-        while True:
-            progress.check()
-            batch = rows.fetchmany(MAX_SPAN)
-            if not batch:
-                return
-            yield sorted(row[0] for row in batch)
+SUBTREE_FILES = _subtree_files()
+
+
+def folder_batches(store, node_id, progress, *, keep=None):
+    """Prune retained subtrees at their frozen roots, without a SQL variable per exception."""
+    db = store.db
+    if keep:
+        db.create_function("keep_in_place", 1, keep.__contains__)
+    try:
+        with _cursor(db.execute(_subtree_files(bool(keep)), (node_id,))) as rows:
+            while True:
+                progress.check()
+                batch = rows.fetchmany(MAX_SPAN)
+                if not batch:
+                    return
+                yield sorted(row[0] for row in batch)
+    finally:
+        if keep:
+            db.create_function("keep_in_place", 1, None)
 
 
 def intersecting(store, plan_id, ids):

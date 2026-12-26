@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from . import capacity, membership
+from . import capacity, membership, quantities
 from .util import require
 
 
@@ -23,6 +23,60 @@ def editable(locked, packages):
             f"Unlock {pid} in a separate revision before changing it.",
             package=pid,
         )
+
+
+def move_exceptions(store, plan_id, roots, ids, progress):
+    """Subtract disjoint descendants from the reviewed totals without walking their payloads."""
+    require(
+        isinstance(ids, list)
+        and ids
+        and all(type(i) is int and 0 < i < 2**63 for i in ids)
+        and len(ids) == len(set(ids)),
+        "MOVE_KEEP",
+        "Choose distinct files or folders to keep in place",
+    )
+    folders = {row["id"]: row for row in roots if row["kind"] == "directory"}
+    kept = set(ids)
+    files = size = text = 0
+    examples = []
+    for ident in ids:
+        progress.check()
+        item = membership.member(store, plan_id, ident)
+        require(
+            item
+            and item["eligible"]
+            and item["kind"] in ("file", "directory")
+            and item["total_files"] > 0,
+            "MOVE_KEEP",
+            "Only recorded entries with payload files can stay in place",
+        )
+        folder = None
+        for node in store.ancestry(ident):
+            parent = node["parent"]
+            require(
+                parent not in kept,
+                "MOVE_OVERLAP",
+                "Another retained folder already includes this entry",
+            )
+            if parent in folders:
+                folder = folders[parent]
+                break
+        require(folder is not None, "MOVE_SCOPE", "Keep only entries below a selected folder")
+        folder.setdefault("keep", set()).add(ident)
+        folder["moving_files"] = (
+            folder.get("moving_files", folder["total_files"]) - item["total_files"]
+        )
+        require(
+            folder["moving_files"] >= 0,
+            "PLAN_CHANGED",
+            "Retained entries exceed their recorded folder",
+        )
+        files += item["total_files"]
+        size += quantities.decode(item["total_bytes"])
+        text += quantities.decode(item["text_bytes"])
+        if len(examples) < 5:
+            examples.append(store.observed_path(item))
+    return {"node_ids": ids, "files": files, "logical_bytes": size, "examples": examples}, text
 
 
 def _payloads(store, plan, packages, action, minimum=1):

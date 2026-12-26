@@ -278,7 +278,13 @@ class GuiServiceContractTests(Fixture):
         self.assertIsNone(result["missing"])
         self.assertEqual(payload["items"][-1]["value"], values[-1])
         name = str(2**53 + 1)
-        args = {"move": {"node_ids": [1, 2**53 + 1, 2**63 - 1], "target": name}}
+        args = {
+            "move": {
+                "node_ids": [1, 2**53 + 1, 2**63 - 1],
+                "keep_node_ids": [2**53 + 2],
+                "target": name,
+            }
+        }
         self.assertEqual(desktop_arguments("revise", desktop_values(args)), args)
         self.assertEqual(desktop_arguments("preflight_revise", desktop_values(args)), args)
         for bad in ("00", " 1", "1.5", "３", True, 2**53, str(2**63)):

@@ -94,6 +94,93 @@ class FolderEdits(Fixture):
         )
         self.assertTrue((root / "group/empty").is_dir())
 
+    def test_folder_exceptions_keep_locked_subtree_and_zero_byte_file_in_their_original_groups(
+        self,
+    ):
+        for path, body in (
+            ("group/frozen/one", b"locked"),
+            ("group/frozen/two", b"locked2"),
+            ("group/free/keep", b""),
+            ("group/free/move", b"change"),
+            ("group/other", b"also"),
+            ("destination/file", b"previous"),
+        ):
+            self.file(path, body)
+        base = self.plan(group_depth=2)
+        folders = self.paths(base, self.rows(base, "directories")[0]["id"])
+        groups = {row["anchor"]: row["id"] for row in self.rows(base)}
+        locked = groups["group/frozen"]
+        original = self.paths(base, locked)
+        free = groups["group/free"]
+        kept = self.paths(base, free)["group/free/keep"]
+        target = groups["destination"]
+        parent = approved_call(
+            self.app, "revise", dict(plan_id=base["id"], lock=dict(packages=[locked], locked=True))
+        )
+        self.source.rename(self.base / "disconnected")
+        args = dict(
+            plan_id=parent["id"],
+            move=dict(
+                node_ids=[folders["group"]],
+                target=target,
+                keep_node_ids=[folders["group/frozen"], kept],
+            ),
+        )
+        review = self.app.call("preflight_revise", args)
+        move = review["movement"]
+        self.assertEqual((move["files"], move["logical_bytes"]), (2, 10))
+        self.assertEqual((move["kept"]["files"], move["kept"]["logical_bytes"]), (3, 13))
+        child = self.app.call("revise", dict(args, approval=review["approval"]))
+        self.assertEqual(child["provenance"]["movement"]["kept"], move["kept"])
+        self.assertEqual(self.paths(child, locked), original)
+        self.assertEqual(self.paths(child, free), {"group/free/keep": kept})
+        self.assertEqual(
+            set(self.paths(child, target)), {"destination/file", "group/free/move", "group/other"}
+        )
+        self.assertEqual(self.paths(child, self.rows(child, "directories")[0]["id"]), folders)
+        self.assertTrue(child["counts"]["exact_once"])
+        self.assertEqual(set(self.paths(parent, free)), {"group/free/keep", "group/free/move"})
+
+    def test_exceptions_are_disjoint_descendants_and_approval_binds_each_exact_id(self):
+        self.file("group/one/a")
+        self.file("group/two/b")
+        self.file("sibling/c")
+        base = self.plan(group_depth=2)
+        dirs = self.paths(base, self.rows(base, "directories")[0]["id"])
+        group = dirs["group"]
+        one = dirs["group/one"]
+        two = dirs["group/two"]
+        other = dirs["sibling"]
+        file = next(
+            self.paths(base, r["id"])["group/one/a"]
+            for r in self.rows(base)
+            if r["anchor"] == "group/one"
+        )
+
+        def request(keep):
+            return dict(plan_id=base["id"], move=dict(node_ids=[group], keep_node_ids=keep))
+
+        for code, keep in (
+            ("MOVE_KEEP", []),
+            ("MOVE_KEEP", [True]),
+            ("MOVE_KEEP", [one, one]),
+            ("MOVE_SCOPE", [other]),
+            ("MOVE_SCOPE", [group]),
+            ("MOVE_SCOPE", [dirs[""]]),
+            ("MOVE_OVERLAP", [one, file]),
+            ("MOVE_OVERLAP", [file, one]),
+            ("MOVE_EMPTY", [one, two]),
+        ):
+            with self.subTest(keep=keep):
+                self.assert_problem(code, "preflight_revise", request(keep))
+        approval = self.app.call("preflight_revise", request([one]))["approval"]
+        with self.assertRaises(Problem):
+            self.app.call("revise", dict(request([two]), approval=approval))
+        self.assertEqual(len(self.app.call("plans")), 1)
+        child = self.app.call("revise", dict(request([one]), approval=approval))
+        target = child["provenance"]["movement"]["target"]
+        self.assertEqual(set(self.paths(child, target)), {"group/two/b"})
+
     def test_nested_selection_empty_folder_and_foreign_target_fail_before_save(self):
         self.file("aa/child/file")
         (self.source / "empty").mkdir()
@@ -115,6 +202,65 @@ class FolderEdits(Fixture):
                 {"plan_id": base["id"], "move": {"node_ids": ids, "target": target}},
             )
         self.assertEqual(len(self.app.call("plans")), 1)
+
+    def test_large_exception_set_cancels_and_retries_without_losing_kept_members(self):
+        listing = [[f"D:\\team\\file-{i:04}", "1", "133000000000000000", "32"] for i in range(1025)]
+        sid = self.import_rows(listing)["snapshot_id"]
+        base = self.plan(sid)
+        with Store(self.workspace) as store:
+            folder = store.one("SELECT id FROM nodes WHERE name='team'")["id"]
+            ids = [
+                r[0]
+                for r in store.db.execute(
+                    "SELECT id FROM nodes WHERE parent=? ORDER BY id", (folder,)
+                )
+            ]
+            self.assertEqual(len(ids), 1025)
+            move = dict(node_ids=[folder], keep_node_ids=ids[:1001])
+            progress = Progress()
+            real = membership.move
+
+            def interrupt(*args):
+                real(*args)
+                progress.cancelled.set()
+                progress.check()
+
+            with mock.patch.object(membership, "move", side_effect=interrupt), self.assertRaises(
+                Problem
+            ) as error:
+                planning.revise_plan(store, base["id"], progress, move=move)
+            self.assertEqual(error.exception.code, "CANCELLED")
+            self.assertEqual(store.one("SELECT COUNT(*) AS n FROM plans")["n"], 1)
+            self.assertEqual(
+                sum(len(b) for b in membership.folder_batches(store, folder, Progress())), 1025
+            )
+            child = planning.revise_plan(store, base["id"], Progress(), move=move)
+            movement = child["provenance"]["movement"]
+            self.assertEqual(movement["files"], 24)
+            self.assertEqual(movement["kept"]["files"], 1001)
+            self.assertTrue(child["counts"]["exact_once"])
+            self.assertEqual(set(self.paths(child, movement["target"]).values()), set(ids[1001:]))
+
+    def test_private_folder_picker_and_edit_reuse_the_disconnected_observation(self):
+        self.file("folder/keep", b"one")
+        self.file("folder/move", b"two")
+        held = self.app.call("ram_plan", dict(root=str(self.source), retain=True))
+        self.source.rename(self.base / "gone")
+        args = {"plan_id": held["plan_ref"]}
+        package = self.app.call("packages", dict(args, kind="directories"))["packages"][0]
+        args["snapshot_id"] = package["snapshot_id"]
+        root = self.app.call("browse", args)
+        directory = root["rows"][0]["id"]
+        items = self.app.call("browse", dict(args, node_id=directory))
+        keep = next(row["id"] for row in items["rows"] if row["name"] == "keep")
+        revised = approved_call(
+            self.app,
+            "revise",
+            dict(plan_id=held["plan_ref"], move={"node_ids": [directory], "keep_node_ids": [keep]}),
+        )
+        groups = self.app.call("packages", dict(plan_id=revised["plan_ref"], kind="data"))
+        self.assertEqual([p["file_count"] for p in groups["packages"]], [1, 1])
+        self.assertEqual(self.app.call("plans"), [])
 
     def test_multibatch_cancel_rolls_back_and_retry_splits_only_selected_folder(self):
         # Interleave the scanned identities and leave holes between each pair.

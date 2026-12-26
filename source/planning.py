@@ -370,13 +370,15 @@ def review_change(store, action, arguments, progress=None, *, session=None):
         if "split" in args:
             value["split"], _ = group_edits.split_point(store, ident, policy, args["split"])
         if "move" in args:
-            rows, value["movement"] = _move_request(store, ident, args["move"], policy)
+            rows, value["movement"] = _move_request(
+                store, ident, args["move"], policy, progress or Progress()
+            )
             if policy.locked_packages:
                 locked = set(policy.locked_packages)
                 for row in rows:
                     if row["kind"] == "directory":
                         for ids in membership.folder_batches(
-                            store, row["id"], progress or Progress()
+                            store, row["id"], progress or Progress(), keep=row.get("keep")
                         ):
                             group_edits.editable(locked, membership.intersecting(store, ident, ids))
         recipes = {}
@@ -1257,10 +1259,10 @@ def _encoding_review(store, plan_id, batch, overrides, movement, policy, merge, 
     }
 
 
-def _move_request(store, plan_id, move, policy):
+def _move_request(store, plan_id, move, policy, progress):
     """Review recorded roots and their summaries without enumerating descendants."""
     require(
-        isinstance(move, dict) and set(move) <= {"node_ids", "target"},
+        isinstance(move, dict) and set(move) <= {"node_ids", "target", "keep_node_ids"},
         "MOVE",
         "Choose recorded files or folders and a destination",
     )
@@ -1275,6 +1277,7 @@ def _move_request(store, plan_id, move, policy):
     )
     rows = []
     for ident in ids:
+        progress.check()
         row = membership.member(store, plan_id, ident)
         require(
             row and row["eligible"] and row["kind"] in ("file", "directory"),
@@ -1303,6 +1306,17 @@ def _move_request(store, plan_id, move, policy):
     target = move.get("target")
     size = sum(quantities.decode(r["total_bytes"]) for r in rows)
     count = sum(r["total_files"] for r in rows)
+    text = sum(quantities.decode(r["text_bytes"]) for r in rows)
+    kept = None
+    if "keep_node_ids" in move:
+        kept, retained_text = group_edits.move_exceptions(
+            store, plan_id, rows, move["keep_node_ids"], progress
+        )
+        count -= kept["files"]
+        size -= kept["logical_bytes"]
+        text -= retained_text
+        require(count > 0, "MOVE_EMPTY", "Choose at least one file to move")
+        require(0 <= text <= size, "PLAN_CHANGED", "Invalid retained folder totals")
     if target is not None:
         require(
             isinstance(target, str) and target,
@@ -1318,7 +1332,7 @@ def _move_request(store, plan_id, move, policy):
         codec, level = dest["codec"], dest["level"]
     else:
         codec, level = compression.recipe(
-            codec_for(policy, size, sum(quantities.decode(r["text_bytes"]) for r in rows)),
+            codec_for(policy, size, text),
             policy.level,
         )
     locked = set(policy.locked_packages)
@@ -1327,6 +1341,7 @@ def _move_request(store, plan_id, move, policy):
     summary = {
         "snapshot_id": snapshot,
         "directories": len(folders),
+        **({"kept": kept} if kept else {}),
         "files": count,
         "logical_bytes": size,
         "target": target,
@@ -1345,7 +1360,7 @@ def _next_package(store, plan_id):
 
 
 def _move_members(store, plan_id, move, policy, progress):
-    rows, summary = _move_request(store, plan_id, move, policy)
+    rows, summary = _move_request(store, plan_id, move, policy, progress)
     target = summary["target"]
     if target is None:
         target = _next_package(store, plan_id)
@@ -1372,17 +1387,18 @@ def _move_members(store, plan_id, move, policy, progress):
         if folder["kind"] != "directory":
             continue
         seen = 0
-        for ids in membership.folder_batches(store, folder["id"], progress):
+        expected = folder.get("moving_files", folder["total_files"])
+        for ids in membership.folder_batches(
+            store, folder["id"], progress, keep=folder.get("keep")
+        ):
             for pid in membership.intersecting(store, plan_id, ids):
                 group_edits.editable(locked, [pid])
                 _detach(store, plan_id, pid, progress)
             membership.move(store, plan_id, target, ids, progress)
             seen += len(ids)
-            require(
-                seen <= folder["total_files"], "PLAN_CHANGED", "Folder contains unexpected entries"
-            )
+            require(seen <= expected, "PLAN_CHANGED", "Folder contains unexpected entries")
         require(
-            seen == folder["total_files"],
+            seen == expected,
             "PLAN_CHANGED",
             "Folder membership differs from its recorded count",
         )
