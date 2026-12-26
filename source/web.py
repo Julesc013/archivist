@@ -304,6 +304,7 @@ def make_server(
 ):
     token = secrets.token_urlsafe(32)
     lifecycle_lock = threading.RLock()
+    preference_writes = 0
     picker = threading.Lock()
     incoming = resources.Capacity()
 
@@ -545,7 +546,7 @@ def make_server(
             return raw
 
         def _post(self, request):
-            nonlocal tasks
+            nonlocal tasks, preference_writes
             try:
                 n = int(self.headers.get("Content-Length", "0"))
                 raw = self.read_body(request, n)
@@ -638,7 +639,18 @@ def make_server(
                         )
                     )
                 if self.path == "/api/preferences":
-                    return self.reply(tasks.bound_app(generation).call("set_preferences", body))
+                    # Switching may proceed once this request has captured
+                    # its original workspace. Shutdown must leave it time to finish.
+                    with lifecycle_lock, tasks.lock:
+                        owner = tasks.bound_app(generation)
+                        require(not tasks.closed, "CLOSED", "The local service is stopping")
+                        preference_writes += 1
+                    try:
+                        result = owner.call("set_preferences", body)
+                    finally:
+                        with lifecycle_lock:
+                            preference_writes -= 1
+                    return self.reply(result)
                 if self.path == "/api/workspace":
                     with lifecycle_lock, tasks.lock:
                         tasks.require_workspace(generation)
@@ -688,10 +700,12 @@ def make_server(
                             tasks.workspace_generation = next_generation
                     return self.reply(result)
                 if self.path == "/api/stop":
-                    with tasks.lock:
+                    if tasks.app is not None:
+                        tasks.wait_for_receipts(generation)
+                    with lifecycle_lock, tasks.lock:
                         tasks.require_workspace(generation)
                         require(
-                            not tasks.busy(),
+                            not preference_writes and not tasks.busy(),
                             "BUSY",
                             "Finish or cancel active work before stopping the service",
                         )

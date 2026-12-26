@@ -409,6 +409,68 @@ class HttpTests(Fixture):
         self.assertEqual(status()["ram"], {"state": "empty"})
         self.assertTrue(output.exists())
 
+    def test_quit_waits_for_final_discard_receipt_without_cancelling_it(self):
+        from archivist.jobs import Journal
+
+        self.file("sample.txt")
+        project = self.app.call("ram_plan", dict(root=str(self.source), retain=True))["project"]
+        tasks = self.server.tasks
+        finishing, quit_requested = threading.Event(), threading.Event()
+        finish = Journal.finish
+        require_workspace = tasks.require_workspace
+
+        def hold_receipt(*args, **kwargs):
+            finishing.set()
+            if not quit_requested.wait(10):
+                raise AssertionError("Quit did not reach the service")
+            return finish(*args, **kwargs)
+
+        def observe_quit(generation):
+            require_workspace(generation)
+            quit_requested.set()
+
+        with mock.patch.object(Journal, "finish", hold_receipt):
+            try:
+                ident = tasks.submit("ram_discard", {"project": project})
+                self.assertTrue(finishing.wait(10))
+                self.assertEqual(self.app.trials.status()["state"], "empty")
+                with mock.patch.object(tasks, "require_workspace", side_effect=observe_quit):
+                    status, raw, _ = self.request("/api/stop", {})
+                self.assertEqual(status, 200, raw)
+                self.assertTrue(json.loads(raw)["stopping"])
+                self.assertTrue(tasks.items[ident]["future"].done())
+                self.assertEqual(Journal(self.workspace).show(ident)["state"], "COMPLETE")
+            finally:
+                quit_requested.set()
+
+    def test_quit_cannot_overtake_a_preference_write_from_another_tab(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        writing, release = threading.Event(), threading.Event()
+        call = self.app.call
+
+        def hold_write(action, *args):
+            if action == "set_preferences":
+                writing.set()
+                if not release.wait(10):
+                    raise AssertionError("Preference write was never released")
+            return call(action, *args)
+
+        with mock.patch.object(self.app, "call", side_effect=hold_write), ThreadPoolExecutor(
+            1
+        ) as pool:
+            future = pool.submit(self.request, "/api/preferences", {"selected_plan": None})
+            try:
+                self.assertTrue(writing.wait(10))
+                code, raw, _ = self.request("/api/stop", {})
+                self.assertEqual(code, 400, raw)
+                self.assertEqual(json.loads(raw)["error"]["code"], "BUSY")
+                self.assertFalse(self.server.tasks.closed)
+            finally:
+                release.set()
+            self.assertEqual(future.result(timeout=10)[0], 200)
+        self.assertEqual(self.request("/api/stop", {})[0], 200)
+
     def test_disconnected_stop_response_still_shuts_down_service(self):
         handler = self.server.RequestHandlerClass
         original = handler.reply

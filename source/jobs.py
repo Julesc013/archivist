@@ -1910,6 +1910,20 @@ class Coordinator:
             self._wake.set()
             return result
 
+    def wait_for_receipts(self, generation):
+        """Give finished work a chance to journal its outcome before quit."""
+        with self.lock:
+            self.require_workspace(generation)
+            finishing = [
+                record["future"]
+                for record in self.items.values()
+                if record["progress"].finished is not None and not record["future"].done()
+            ]
+        # Journal completion reacquires self.lock. Never wait under it.
+        # A timeout grants nothing. The caller must still check busy().
+        if finishing:
+            concurrent.futures.wait(finishing, timeout=2)
+
     def busy(self):
         with self.lock:
             if self._bound_requests or any(
