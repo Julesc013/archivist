@@ -86,7 +86,13 @@ without a submitted job and clean shutdown. Use a German browser locale,
 320 CSS pixels, emulated 2× density and a 32 px default font. Follow
 the real tab order through workspace review and approval, scan review and
 cancellation. Check visible focus and record the steps on each host.
-Compare the launch receipt with the build receipt during release preparation.
+In a second workspace, keep a temporary scan, open a discard prompt in
+another tab and measure a package. The plan must stay selected while
+the stale prompt loses its action. Review and close the current project.
+Check the three completed jobs in order, no retained source, scan or
+plan in the workspace and unchanged input bytes. Compare the launch
+receipt with the build receipt during release preparation.
+
 On both Linux portable formats and the Windows and macOS ZIP, install
 and validate the sealed kit. Use a separate same-version installation
 with a different stylesheet as the prior control. Force exit 71 after

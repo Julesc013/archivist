@@ -183,7 +183,7 @@ extra confirmation for stopping work or changing a harmless preference.
 | Job submit, stop, pause, resume, reconcile and batch cancel | Delay acknowledgements, interrupt status publication and compare CLI, HTTP and desktop results on the same job generation. |
 | Preferences, migration, catalogue adoption and artifact registration | Change workspace or input between selection and use. Reject stale identities and preserve unrelated history. |
 | Drive health, replica detachment, staging pool save, release and frozen allocation | Withhold media or change the selected record during work. Verify ownership and restart behaviour. |
-| Verify, calibrate and discard temporary projects | Compare recorded effects, scratch limits and stale session rejection. Confirm that a second tab cannot lose a later measurement. |
+| Verify, calibrate and discard temporary projects | Check verification and calibration effects and scratch limits. Repeat the [two-tab close](docs/plans/3.0/Delivery.md#portable-desktop-evidence) against the same ZIP on all three platforms. |
 
 ## Scale controls to retain
 

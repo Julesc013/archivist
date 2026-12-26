@@ -434,6 +434,15 @@ def portable_desktop_evidence(row, system, commit):
         "Incomplete or mismatched portable desktop launch evidence",
     )
     installer_evidence(row.get("installer_lifecycle"))
+    tabs = row.get("project_tabs")
+    require(
+        isinstance(tabs, dict)
+        and all(tabs.get(k) is True for k in ("stale_close_retired", "same_plan", "current_closed"))
+        and tabs.get("jobs") == ["ram_plan", "sample", "ram_discard"]
+        and type(tabs.get("persisted_plans")) is int
+        and tabs["persisted_plans"] == 0,
+        "Incomplete portable desktop two-tab project evidence",
+    )
     keyboard = row.get("keyboard_tabs")
     require(
         isinstance(keyboard, dict)
