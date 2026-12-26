@@ -214,7 +214,18 @@ def _package_text(record):
     return text.encode("utf-8", "backslashreplace").decode("utf-8") if not text.isascii() else text
 
 
-def adopt(store, bundle, progress, label="", index_members=True, catalogue_id=None):
+def adopt(
+    store,
+    bundle,
+    progress,
+    label="",
+    index_members=True,
+    catalogue_id=None,
+    *,
+    expected_archive=None,
+):
+    from .intent_files import checked_archive
+
     require(type(index_members) is bool, "CATALOGUE_INDEX", "Choose whether to index member names")
     require(
         isinstance(label, str) and len(label) <= 256,
@@ -222,7 +233,8 @@ def adopt(store, bundle, progress, label="", index_members=True, catalogue_id=No
         "Catalogue label is too long",
     )
     expected = get(store, catalogue_id) if catalogue_id is not None else None
-    opened = _open(store, bundle, progress)
+    with checked_archive(bundle, expected_archive):
+        opened = _open(store, bundle, progress)
     if expected is not None:
         # Refuse a replacement at a reused mount point before updating either
         # catalogue. A matching replica may have a different directory identity.
@@ -250,7 +262,7 @@ def _adopt_verified(store, opened, progress, label, index_members):
     root, kit, _ = opened
     index = kit["index"]
     checksum = kit["catalogue_sha256"]
-    identity = root_identity(root)
+    identity = kit["archive_identity"]
     result = recovery.run(root, progress=progress.recovery_callback(), _summary=True)
     require(
         result["state"] == "CONTENTS_VERIFIED" and result["parity_state"] != "DEGRADED",

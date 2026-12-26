@@ -194,6 +194,29 @@ class ArtifactLocationTests(Fixture):
         self.assertGreater(len(calls), 1)
         self.assertEqual(self.app.call("artifact_locations"), [])
 
+    def test_queued_register_checks_attached_control_files_after_inspection(self):
+        self.file("contents", b"portable")
+        root = Path(self.build()["path"])
+        prior = self.app.call("artifact_locations")
+        job = Journal(self.workspace).enqueue(self.app, "register_artifacts", {"bundle": str(root)})
+        seal = root / "SHA256SUMS"
+        original = recovery.inspect_kit
+
+        def replace():
+            removed = seal.rename(self.base / "previous-seal")
+            shutil.copy2(removed, seal)
+
+        def inspect(*args, **kwargs):
+            result = original(*args, **kwargs)
+            external_change(replace)
+            return result
+
+        with mock.patch.object(recovery, "inspect_kit", inspect), mock.patch.object(
+            recovery, "run", side_effect=AssertionError("started payload read")
+        ):
+            self.assert_problem("ARCHIVE_SELECTION_CHANGED", "register_artifacts", job["arguments"])
+        self.assertEqual(self.app.call("artifact_locations"), prior)
+
     def test_registration_survives_concurrent_journal_write_before_first_location_insert(self):
         self.file("document.txt", b"recorded artifact bytes")
         built = self.build()

@@ -866,6 +866,17 @@ class Journal:
             resolved = {"arguments": arguments, "settings_revision": None, "origins": {}}
         frozen = json.loads(_json(resolved["arguments"]))
         frozen = _freeze_paths(action, frozen)
+        if action in ("catalogue_adopt", "register_artifacts") and frozen.get("bundle"):
+            from .intent_files import archive_selection
+
+            selected = archive_selection(frozen["bundle"])
+            if selected is not None:
+                require(
+                    frozen.get("expected_archive", selected) == selected,
+                    "ARCHIVE_SELECTION_CHANGED",
+                    "The selected archive no longer matches the submitted job",
+                )
+                frozen["expected_archive"] = selected
         operations.require_approval(action, frozen)
         require(len(canonical(frozen)) <= 1024 * 1024, "REQUEST_SIZE", "Job arguments exceed 1 MiB")
         fingerprint = digest({"action": action, "arguments": frozen})

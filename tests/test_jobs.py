@@ -4,6 +4,7 @@ import os
 import json
 import contextlib
 import io
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -57,6 +58,45 @@ class JobTests(Fixture):
         finally:
             coordinator.close()
         self.assertEqual(reviewed_app(self.workspace).call("job", {"job_id": job["id"]}), done)
+
+    def test_unattended_archive_jobs_refuse_replacements_across_restart(self):
+        self.file("document.txt", b"original")
+        root = Path(self.build()["path"])
+        before = self.app.call("artifact_locations")
+        journal = Journal(self.workspace)
+        for action, part in (("catalogue_adopt", None), ("register_artifacts", "ARCHIVE.json")):
+            with self.subTest(action=action):
+                arguments = {"bundle": str(root)}
+                job = journal.enqueue(self.app, action, arguments)
+                self.assertEqual(arguments, {"bundle": str(root)})
+                # Even a byte-identical copy is a different attachment.
+                if part is None:
+                    removed = root.rename(self.base / "disconnected")
+                    shutil.copytree(removed, root)
+                else:
+                    removed = (root / part).rename(self.base / "old-header")
+                    shutil.copy2(removed, root / part)
+                reopened = reviewed_app(self.workspace)
+                with self.assertRaises(Problem) as stale:
+                    journal.enqueue(reopened, action, job["arguments"])
+                self.assertEqual(stale.exception.code, "ARCHIVE_SELECTION_CHANGED")
+                coordinator = Coordinator(reopened)
+                try:
+                    result = self.wait(reopened, job["id"], states=("FAILED", "COMPLETE"))
+                    self.assertEqual(result["state"], "FAILED")
+                    self.assertEqual(result["error"]["code"], "ARCHIVE_SELECTION_CHANGED")
+                finally:
+                    coordinator.close()
+                self.assertEqual(reopened.call("catalogues")["total"], 0)
+                self.assertEqual(reopened.call("artifact_locations"), before)
+        # A fresh selection of the new medium still works.
+        selected = journal.enqueue(reopened, "catalogue_adopt", arguments)
+        coordinator = Coordinator(reopened)
+        try:
+            self.wait(reopened, selected["id"], timeout=30)
+            self.assertEqual(reopened.call("catalogues")["total"], 1)
+        finally:
+            coordinator.close()
 
     def test_idempotent_enqueue_and_conflicting_intent(self):
         first = self.enqueue_scan("browser-request-1")

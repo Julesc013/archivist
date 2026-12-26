@@ -116,20 +116,27 @@ def record_verified(
     return {"root": str(root), "registered_packages": updated, "volume_id": volume_id}
 
 
-def register(store, bundle, progress, packages=None):
+def register(store, bundle, progress, packages=None, *, expected_archive=None):
     """Explicitly verify an external or historical set before adding locations."""
     from . import retention
+    from .intent_files import checked_archive
 
-    root, kit, _ = recovery.inspect_kit(bundle, packages, progress.recovery_callback())
+    with checked_archive(bundle, expected_archive):
+        root, kit, _ = recovery.inspect_kit(bundle, packages, progress.recovery_callback())
     index = kit["index"]
     if store.one("SELECT id FROM builds WHERE id=?", (index.get("build_id"),)):
         retention.require_available(store, index["build_id"], root)
-    return verify_existing(store, root, packages, progress, kit["catalogue_sha256"])
+    return verify_existing(
+        store, root, packages, progress, kit["catalogue_sha256"], binding=kit["archive_identity"]
+    )
 
 
-def verify_existing(store, root, packages, progress, catalogue_sha256, *, volume_id=None):
+def verify_existing(
+    store, root, packages, progress, catalogue_sha256, *, volume_id=None, binding=None
+):
     """Keep the reviewed catalogue, decoded packages and recorded locations together."""
-    binding = recovery.directory_identity(root)
+    if binding is None:
+        binding = recovery.directory_identity(root)
     report = recovery.run(root, packages=packages, progress=progress.recovery_callback())
     require(
         report["catalogue_sha256"] == catalogue_sha256,

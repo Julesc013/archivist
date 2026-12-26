@@ -10,7 +10,16 @@ from pathlib import Path
 
 from . import operation_explanation, source_media
 from .recovery import publish_new
-from .util import canonical, digest, fsync_dir, no_links, require, uid
+from .util import (
+    canonical,
+    digest,
+    fsync_dir,
+    no_links,
+    regular_identity,
+    require,
+    root_identity,
+    uid,
+)
 
 MAX_BYTES = 192 * 1024
 
@@ -27,6 +36,44 @@ def _identity(value):
 
 def _state(value):
     return (*_identity(value), value.st_ctime_ns)
+
+
+def archive_selection(bundle):
+    """Bind attached media without reading any archive content during enqueue."""
+    root = no_links(Path(bundle), missing_ok=True)
+    try:
+        identity = root_identity(root)
+    except FileNotFoundError:
+        # Pending requests for a yet-to-be-attached volume carry no identity.
+        return None
+    controls = {}
+    for name in ("ARCHIVE.json", "SHA256SUMS"):
+        try:
+            info = (root / name).lstat()
+        except FileNotFoundError:
+            controls[name] = None
+        else:
+            controls[name] = regular_identity(
+                info, "ARCHIVE_SELECTION_CHANGED", "Expected an ordinary archive control file"
+            )
+    return digest({"root": identity, "controls": controls})
+
+
+@contextlib.contextmanager
+def checked_archive(bundle, expected):
+    """Bridge the queued path to the reader's verified kit and generation."""
+
+    def check():
+        if expected is not None:
+            require(
+                archive_selection(bundle) == expected,
+                "ARCHIVE_SELECTION_CHANGED",
+                "The selected archive changed after submission. Check the medium and submit a new job.",
+            )
+
+    check()
+    yield
+    check()
 
 
 @contextlib.contextmanager

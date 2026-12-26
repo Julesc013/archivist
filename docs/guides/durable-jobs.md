@@ -63,6 +63,16 @@ relative subdirectories inside a staging pool and foreign EFU inventory-root
 names keep their original meanings. Path freezing does not replace identity,
 link, source-overlap or free-space checks at execution.
 
+When the archive directory is present, queued `catalogue_adopt` and
+`register_artifacts` also record the directory identity and file identities
+of `ARCHIVE.json` and `SHA256SUMS`. These observations use filesystem
+metadata. The worker checks them before and after kit inspection and still
+performs full verification. If `ARCHIVE_SELECTION_CHANGED` appears, check
+the attachment and submit a fresh request for the intended copy. A path
+that did not exist at enqueue has no observed binding. Such a request can
+only identify what is present at execution. Attach the archive first to
+bind the submission to that copy.
+
 ## Build and copy
 
 The argument document uses the same keys as the shared operation. For example,
