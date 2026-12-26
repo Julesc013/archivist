@@ -1,7 +1,8 @@
 """Run unchanged cases against two clean checkouts with one fixed source corpus.
 
 Use python -I -B stream_forecasts.py IMPLEMENTATION CORPUS. Each case builds a
-new verified archive. Compare results only if read counts and corpus digests agree.
+new verified archive. Match input digests, settings, budgets and encoded bytes.
+Report the read counts separately when coverage changes.
 """
 
 from __future__ import annotations
@@ -45,6 +46,16 @@ def workloads(corpus, bench):
     )
     yield from bench.holdout()
     yield from bench.validation()
+
+
+def fixed_namespace(planning):
+    """Preserve production naming except the per-scan suffix in these one-source trials."""
+    namespace = planning.namespace
+
+    def fixed(source, snapshot):
+        return namespace(source, snapshot[:-8] + "fedc1234")
+
+    return mock.patch.object(planning, "namespace", fixed)
 
 
 def main():
@@ -108,14 +119,7 @@ def main():
             with tempfile.TemporaryDirectory() as base, mock.patch.object(
                 sampling, "_measure", counted
             ), mock.patch.object(sampling, entry, sample):
-                # The production namespace includes a random scan suffix. Hold that suffix
-                # fixed across the pair to isolate encoder and estimator differences.
-                namespace = planning.namespace
-
-                def fixed(source, snapshot):
-                    return namespace(source, snapshot[:-8] + "fedc1234")
-
-                with mock.patch.object(planning, "namespace", fixed):
+                with fixed_namespace(planning):
                     result = bench.measure(
                         Path(base).resolve(),
                         name,

@@ -3,7 +3,7 @@
 Run with Python -I -B real_forecasts.py CHECKOUT PORTABLE_DIRECTORY > rows.jsonl
 on a trusted checkout. Requires the Archivist runtime dependencies and zstd.
 No source contents are written to the output. Inputs are staged under new names
-with deterministic mtimes in disposable test directories. Each measurement
+with deterministic mtimes and a fixed scan suffix in disposable directories. Each measurement
 uses a new scan, project, plan and verified build. Time covers the entire case.
 """
 
@@ -40,7 +40,12 @@ group.add_argument(
 )
 args = parser.parse_args()
 repo, bundle = (value.resolve(strict=True) for value in (args.checkout, args.portable))
-sys.path.insert(0, str(repo))
+# -I excludes the directory containing the paired workload driver.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from stream_forecasts import fixed_namespace  # noqa: E402
+
+sys.path[0] = str(repo)
+from archivist import planning  # noqa: E402
 from scripts import benchmark_projection as bench  # noqa: E402
 
 
@@ -110,17 +115,21 @@ def main():
         platform=sys.platform,
         zstd=subprocess.check_output(["zstd", "--version"], text=True).strip(),
         packages=receipt["artifacts"],
-        schema=1,
+        schema=2,
+        fixed_namespace=True,
     )
     limits = [32 * 1024**2] if args.default_budget or args.planned else [98304, 524288, 2097152]
     if args.wide:
         limits = [2 * 1024**2, 32 * 1024**2]
     for name, files in workloads():
+        actual_sizes = {}
         for limit in limits:
             for codec, level, default in recipes():
                 if limit != 98304 and (not default or level == 0):
                     continue
-                with tempfile.TemporaryDirectory(prefix="archivist-real-forecast-") as area:
+                with tempfile.TemporaryDirectory(
+                    prefix="archivist-real-forecast-"
+                ) as area, fixed_namespace(planning):
                     start = time.monotonic()
                     row = bench.measure(
                         Path(area).resolve(),
@@ -131,6 +140,8 @@ def main():
                         limit=limit,
                         planned=args.planned,
                     )
+                    if actual_sizes.setdefault((codec, level), row["actual"]) != row["actual"]:
+                        raise RuntimeError("Encoded size changed across read budgets")
                     if row["read"] > limit or (row["whole"] and row["read"] != row["logical"]):
                         raise RuntimeError("Read budget or full coverage mismatch")
                     if row["logical"] <= limit and not row["whole"]:
