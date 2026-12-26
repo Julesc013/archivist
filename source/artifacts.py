@@ -23,7 +23,6 @@ from . import (
     __version__,
     build_history,
     capacity,
-    catalogue_format,
     conversion,
     conversion_cache,
     kit_publication,
@@ -1566,7 +1565,6 @@ def publish_bundle(
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
     _require_reader(index, expected, features)
-    index = catalogue_format.for_publication(index)
     commands, verify_command, restore_command = recovery_commands.guidance(index)
     if commands["available"]:
         recovery_steps = (

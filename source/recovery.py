@@ -2982,7 +2982,9 @@ def control_limit(name, index=None):
         if name == "SHA256SUMS":
             return (count + 4) * MAX_LINE
         if name == "ARCHIVE.html":
-            return MAX_JSON + count * MAX_LINE
+            # One allowance per local row and one for the frame. A tiny
+            # catalogue cannot enlarge a companion merely by changing layout.
+            return max(MAX_JSON, (count + 1) * MAX_LINE)
     return 4 * MAX_JSON if name == "SHA256SUMS" else MAX_JSON
 
 

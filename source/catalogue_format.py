@@ -52,9 +52,11 @@ def _fits_inline(index):
     return True
 
 
-def for_publication(index):
+def for_publication(index, *, html_bytes=0):
     """Decide from encoded size and sealed capability, independently of host RAM."""
-    if index.get("catalogue_layout") == recovery.PAGED_CATALOGUE or _fits_inline(index):
+    if index.get("catalogue_layout") == recovery.PAGED_CATALOGUE or (
+        html_bytes <= recovery.MAX_JSON and _fits_inline(index)
+    ):
         return index
     require(
         recovery.PAGED_CATALOGUE in index.get("helper_capabilities", []),

@@ -1,4 +1,4 @@
-"""Recoverable publication of the small, flat standalone recovery kit.
+"""Recoverable publication of the flat standalone recovery kit.
 
 Package files are immutable and committed separately. A prepared journal binds
 the old and candidate control-file bytes before any public name is replaced.
@@ -351,8 +351,11 @@ def publish(root, index, readme, progress=None):
         reader = old / "RESTORE.py" if "RESTORE.py" in old_files else Path(recovery.__file__)
         _stage(reader, new / "RESTORE.py", old_files.get("RESTORE.py"))
         _write_new(new / "README.txt", readme)
-        catalogue_format.write(new / "ARCHIVE.json", index)
         archive_html.write_catalogue(root, index, output_root=new)
+        index = catalogue_format.for_publication(
+            index, html_bytes=(new / "ARCHIVE.html").stat().st_size
+        )
+        catalogue_format.write(new / "ARCHIVE.json", index)
         write_seals(new / "SHA256SUMS", _seal_entries(root, new, index), index=index)
         # Bound all generated files using the independent reader before any
         # public control file is replaced or a complete set is advertised.

@@ -8,7 +8,7 @@ import test_copy_commit_reader
 from approval_helpers import approved_call
 from test_core import Fixture
 
-from archivist import artifacts, catalogue_format, kit_publication, recovery
+from archivist import archive_html, artifacts, catalogue_format, kit_publication, recovery
 from archivist.util import Problem
 
 
@@ -84,6 +84,26 @@ class PagedPublicationTests(Fixture):
             self.assertEqual(index["packages"], refs[:1] if selection else refs)
             self.assertTrue(
                 self.app.call("copy", dict(args, approval=review["approval"]))["reused"]
+            )
+
+    def test_large_html_alone_negotiates_paging_before_sealing(self):
+        self.file("payload")
+        render = archive_html.write_catalogue
+
+        def expanded(root, index, *, output_root):
+            render(root, index, output_root=output_root)
+            with (output_root / "ARCHIVE.html").open("ab") as stream:
+                stream.write(b" " * (recovery.MAX_JSON + 1 - stream.tell()))
+
+        budget = 2 * recovery.MAX_LINE - 1
+        with patch.object(recovery, "MAX_JSON", budget), patch.object(
+            archive_html, "write_catalogue", expanded
+        ):
+            root = Path(self.build()["path"])
+            self.assertLess((root / "ARCHIVE.json").stat().st_size, budget)
+            self.assertEqual((root / "ARCHIVE.html").stat().st_size, budget + 1)
+            self.assertIsInstance(
+                recovery.validate_kit(root)["index"]["packages"], recovery.PackagePages
             )
 
     def test_allocation_and_copy_size_the_selected_controls_before_file_limit_checks(self):
