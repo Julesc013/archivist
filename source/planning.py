@@ -799,6 +799,9 @@ def _measure_group(
     data = package["kind"] == "data"
     if not data or (frames is not None and frames.snapshot != package["snapshot_id"]):
         frames = None
+    # The ID-only stream requires a sealed cache for its entire lifetime.
+    if frames is not None:
+        frames.check_budget()
     warm = frames is not None and frames.ready
     read = membership.replay_ids if warm else membership.ordered
     with read(store, plan_id, package["id"]) as member_rows:

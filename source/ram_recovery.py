@@ -48,9 +48,10 @@ class _ReplayFiles:
 
     def __init__(self, store, snapshot, eligible):
         self.snapshot = snapshot
-        self.remaining = min(
+        self.allowance = min(
             FRAME_LIMIT, store.memory_limit // 8, resources.window(fresh=True).working // 8
         )
+        self.remaining = self.allowance
         self.files = None
         self.ready = False
         self.count = 0
@@ -75,6 +76,19 @@ class _ReplayFiles:
         except MemoryError:
             self.files = None
 
+    def check_budget(self):
+        """Drop the optional cache during fill or between complete ID streams."""
+        if self.files is None:
+            return
+        used = self.allowance - self.remaining
+        try:
+            if self.remaining >= 0 and used <= resources.window().working // 8:
+                return
+        except MemoryError:
+            pass  # Even a fresh host observation may need temporary memory.
+        self.ready = False
+        self.files = None
+
     def remember(self, node_id, entry):
         if self.files is None:
             return
@@ -95,8 +109,8 @@ class _ReplayFiles:
         except (MemoryError, struct.error):
             self.files = None
             return
-        if self.remaining < 0:
-            self.files = None
+        self.check_budget()
+        if self.files is None:
             return
         self.files[i] = record
         self.count += 1

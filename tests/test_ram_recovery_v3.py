@@ -13,7 +13,7 @@ from unittest import mock
 
 from approval_helpers import approved_arguments, approved_call, reviewed_app
 from test_core import Fixture
-from archivist import cli, evidence, inventory, jobs, planning, ram_recovery, recovery
+from archivist import cli, evidence, inventory, jobs, planning, ram_recovery, recovery, resources
 from archivist.progress import Progress
 from archivist.util import Problem
 
@@ -89,6 +89,28 @@ class ReplayStorage(unittest.TestCase):
             self.assertIsNone(cache.files)
         for keys in ((), (1, 2**63 - 1), (0, ram_recovery.FRAME_ENTRIES)):
             self.assertIsNone(self.frames(keys).files)
+
+    def test_pressure_during_fill_releases_slots_and_records_immediately(self):
+        cache = self.frames((1, 2, 3))
+        entry = ("file", b"frame", 0, 0, None, "text/small")
+        cache.remember(1, entry)
+        self.assertIsNotNone(cache.files)
+        with mock.patch.object(resources, "window", return_value=resources.Window(0)):
+            cache.remember(2, entry)
+            self.assertIsNone(cache.files)
+        cache.remember(3, entry)
+        cache.seal(3)
+        self.assertFalse(cache.ready)
+
+    def test_unavailable_memory_for_sampling_releases_a_sealed_cache(self):
+        cache = self.frames((1,))
+        cache.remember(1, ("file", b"frame", 0, 0, None, "text/small"))
+        cache.seal(1)
+        self.assertTrue(cache.ready)
+        with mock.patch.object(resources, "window", side_effect=MemoryError):
+            cache.check_budget()
+        self.assertFalse(cache.ready)
+        self.assertIsNone(cache.files)
 
     def test_cache_pressure_falls_back_before_publication(self):
         cache = self.frames((1, 2))
@@ -198,6 +220,52 @@ class Checkpoints(Fixture):
                 with self.app.trials.access_plan(restored["plan_ref"], Progress()) as (store, _):
                     self.assertIsNone(store.replay_frames)
                 self.reopen()
+
+    def test_pressure_between_packages_switches_back_to_checked_inventory(self):
+        first = self.run_job("export", **self.request)
+        split = self.run_job(
+            "revise", plan_id=first["plan_ref"], split=dict(package_id="P000001", after=1)
+        )
+        latest = self.run_job("revise", plan_id=split["plan_ref"], merge=["P000001", "P000003"])
+        self.source.rename(self.base / "offline")
+        if not self.restart_for_replay(latest):
+            return
+
+        cached = []
+        replay = planning.membership.replay_ids
+        ordered = planning.membership.ordered
+
+        @contextmanager
+        def release_after_stream(store, *args):
+            with replay(store, *args) as rows:
+                yield rows
+            cached.append(store.replay_frames)
+
+        @contextmanager
+        def observe_inventory(store, *args):
+            if cached:
+                self.assertFalse(cached[0].ready)
+                self.assertIsNone(cached[0].files)
+            with ordered(store, *args) as rows:
+                yield rows
+
+        budget = ram_recovery._ReplayFiles.check_budget
+
+        def lower_budget(cache):
+            if cached:
+                with mock.patch.object(resources, "window", return_value=resources.Window(0)):
+                    return budget(cache)
+            return budget(cache)
+
+        with mock.patch.object(
+            planning.membership, "replay_ids", release_after_stream
+        ), mock.patch.object(planning.membership, "ordered", observe_inventory), mock.patch.object(
+            ram_recovery._ReplayFiles, "check_budget", lower_budget
+        ):
+            result = self.recover(latest)
+        self.assertEqual(len(cached), 1)
+        self.assertIsNone(cached[0].files)
+        self.assertEqual(result["plan"]["fingerprint"], latest["plan"]["fingerprint"])
 
     def test_replay_expands_only_the_current_selected_ids_in_order(self):
         for i in range(1024):
