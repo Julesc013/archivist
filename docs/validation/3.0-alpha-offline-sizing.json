@@ -1,0 +1,2231 @@
+{
+  "date_aedt": "2026-12-26",
+  "scope": "Linux ext4 with zero payload blocks. Planning only.",
+  "qualification": {
+    "commit": "7cef62be6bf4b2f249237c172af8291777dc0eae",
+    "tree": "725892bf41fb4c18858d05819e8400fea6fa5ace",
+    "python312": {
+      "product_version": "3.0.0-alpha.g7cef62be6bf4",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "run": 2066,
+      "passed": 2047,
+      "skipped": 19,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 380.3934068689996,
+      "created_utc": "2026-12-26T10:17:36.981273+00:00",
+      "skips": {
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "python38": {
+      "product_version": "3.0.0-alpha.g7cef62be6bf4",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+      "sqlite": "3.46.0",
+      "run": 2066,
+      "passed": 2033,
+      "skipped": 33,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 415.46055577399966,
+      "created_utc": "2026-12-26T10:18:11.920657+00:00",
+      "skips": {
+        "test_ap2_projects.ProjectFormats.test_ram_reader_accepts_exact_schema_ten_receipts_offline": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_ram_reader_checks_the_receipt_descriptor_and_original_image_together": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion": "SQLite RAM reader",
+        "test_build_identity_v3.BuildIdentity.test_reused_build_backend_does_not_cache_a_previous_revision": "Optional Python build dependencies unavailable",
+        "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client": "Optional actual Chromium check",
+        "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan": "Optional actual Chromium check",
+        "test_issue_storage_v3.Diagnostics.test_old_save_upgrades_only_in_private_memory": "RAM restore unavailable",
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_ram_recovery_v3.Checkpoints.test_history_cannot_run_commands_or_silently_accept_different_decisions": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_missing_changed_partial_and_cancelled_work_leave_an_empty_session": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_reopen_with_source_offline_and_replay_branched_changes": "needs SQLite deserialize",
+        "test_resource_claims.ImageTests.test_strict_and_automatic_save_compete_for_temporary_copies": "Needs SQLite serialize",
+        "test_resource_policy.AutomaticBudgets.test_strict_export_stops_on_known_shortfall_and_keeps_project": "needs SQLite serialize",
+        "test_resource_policy.ReopenedStore.test_cancel_copy_before_install": "SQLite image support",
+        "test_resource_policy.ReopenedStore.test_copy_releases_loader_and_keeps_verified_pages": "SQLite image support",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "linux_handoffs": [
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "ordinary",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 3,
+          "exact_tree": true,
+          "logical_bytes": 19,
+          "ordinary_files": 2,
+          "requested": 3,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "mixed",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 6,
+          "exact_tree": true,
+          "logical_bytes": 184120,
+          "ordinary_files": 5,
+          "requested": 6,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "xattrs",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": null
+      }
+    ],
+    "portable": [
+      {
+        "archive": "archivist-3.0.0-alpha.g7cef62be6bf4.zip",
+        "sha256": "628c64362f33eb41eff90da2a879cf68a2f88d8a19d01775d54445ec53bff525",
+        "bytes": 3147080
+      },
+      {
+        "archive": "archivist-3.0.0-alpha.g7cef62be6bf4.tar.gz",
+        "sha256": "2fe349621d60ecd315c33f1d981382ecc8f1ec1afe24e84f84122968ef51650f",
+        "bytes": 2703626
+      }
+    ],
+    "distributions": [
+      {
+        "file": "archivist_archive-3.0.0a0+g7cef62be6bf4-py3-none-any.whl",
+        "bytes": 858525,
+        "sha256": "3b1bdec1ae3fdadca9491cb0139fd9aca4068fcfcb0537a23f18f8a1e9380d1a"
+      },
+      {
+        "file": "archivist_archive-3.0.0a0+g7cef62be6bf4.tar.gz",
+        "bytes": 2712493,
+        "sha256": "00d2b3016149b2d9f8dbf9abd126e0dcb0809c6430d6975b188449a53547c1c2"
+      }
+    ],
+    "browser": {
+      "playwright_version": "1.62.0",
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "count": 74,
+      "javascript_errors": [],
+      "status": "PASS",
+      "user_xattrs_requested": true,
+      "parity_percent": 5,
+      "screenshots": 36
+    },
+    "first_use": {
+      "status": "PASS",
+      "launcher": "GUI.sh",
+      "sha256": "628c64362f33eb41eff90da2a879cf68a2f88d8a19d01775d54445ec53bff525",
+      "sealed_files": 642,
+      "version": "3.0.0-alpha.g7cef62be6bf4",
+      "source_commit": "7cef62be6bf4b2f249237c172af8291777dc0eae",
+      "display": {
+        "locale": "de-DE",
+        "touch": 1,
+        "ratio": 2,
+        "width": 320,
+        "scroll": 320
+      },
+      "pending_until_approval": true,
+      "focus_returned": true,
+      "accessible_review": true,
+      "cancelled_without_scan": true,
+      "clean_exit": true,
+      "installer_lifecycle": {
+        "active": "b235bb4dff996e4bd9136ef5f40295d9986648118b21bf4ccfb235690faffc06",
+        "synthetic_previous": "c0b8750c973127f663384114e11ba160dd4a5c22b3a28bc294f2de7cd750989a",
+        "interrupted_before_switch": 71,
+        "resumed": true,
+        "rolled_back": true,
+        "reactivated": true,
+        "preserved_other_files": true
+      }
+    }
+  },
+  "sweeps": {
+    "depth": {
+      "header": {
+        "version": "3.0.0-alpha.g7cef62be6bf4",
+        "commit": "7cef62be6bf4b2f249237c172af8291777dc0eae",
+        "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "files": 100000
+      },
+      "cases": [
+        {
+          "logical_gb": 500,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 500000000000,
+            "largest_file": 18750000,
+            "tar_padding": 19200000,
+            "tar_member_budget": 500300800000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 375000000000,
+                "padding": 9280000
+              },
+              "structured/small": {
+                "files": 20000,
+                "bytes": 500000000,
+                "padding": 1760000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 112500000000,
+                "padding": 6880000
+              },
+              "unknown/medium": {
+                "files": 20000,
+                "bytes": 12000000000,
+                "padding": 1280000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 21,
+            "logical_bytes": 500000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "c384ec27d1990d9a0ff49b5fe160202e4d9a9adde4799d497047e25425c8394b",
+          "plans": [
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.6173,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 25000000000,
+              "largest": 25000000000,
+              "highest_budget": 25015050240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.7802,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 25000000000,
+              "largest": 25000000000,
+              "highest_budget": 25015050240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 0,
+              "hard_gb": 125,
+              "plan_seconds": 3.288,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 25000000000,
+              "largest": 25000000000,
+              "highest_budget": 25015050240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 125,
+              "plan_seconds": 3.1771,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 25000000000,
+              "largest": 25000000000,
+              "highest_budget": 25015050240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 100,
+              "plan_seconds": 4.465,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 25000000000,
+              "largest": 25000000000,
+              "highest_budget": 25015050240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 16,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.5029,
+              "counts": {
+                "packages": 22,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 21,
+              "smallest": 20000000000,
+              "largest": 100000000000,
+              "highest_budget": 100055050240
+            },
+            {
+              "automatic": true,
+              "target_bytes": 1583240620,
+              "merge_below_bytes": 712453671,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 7.2273,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 1000000000,
+              "largest": 1500000000,
+              "highest_budget": 1500989440
+            }
+          ],
+          "trial_seconds": 97.579
+        },
+        {
+          "logical_gb": 1000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 1000000000000,
+            "largest_file": 37500000,
+            "tar_padding": 17920000,
+            "tar_member_budget": 1000299520000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 750000000000,
+                "padding": 8320000
+              },
+              "structured/small": {
+                "files": 20000,
+                "bytes": 1000000000,
+                "padding": 3520000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 225000000000,
+                "padding": 3520000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 24000000000,
+                "padding": 2560000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 21,
+            "logical_bytes": 1000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "42954ebf172079071899f294220f03f9cd4cdadc977074f38611e720d80567a9",
+          "plans": [
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.148,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 1000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 50000000000,
+              "largest": 50000000000,
+              "highest_budget": 50014986240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 4.4932,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 1000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 50000000000,
+              "largest": 50000000000,
+              "highest_budget": 50014986240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 0,
+              "hard_gb": 125,
+              "plan_seconds": 3.3033,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 1000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 50000000000,
+              "largest": 50000000000,
+              "highest_budget": 50014986240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 125,
+              "plan_seconds": 3.7352,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 1000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 50000000000,
+              "largest": 50000000000,
+              "highest_budget": 50014986240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 100,
+              "plan_seconds": 5.0015,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 1000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 50000000000,
+              "largest": 50000000000,
+              "highest_budget": 50014986240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 16,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 4.0781,
+              "counts": {
+                "packages": 23,
+                "logical_bytes": 1000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 22,
+              "smallest": 40000000000,
+              "largest": 109000000000,
+              "highest_budget": 109029867520
+            },
+            {
+              "automatic": true,
+              "target_bytes": 3165515051,
+              "merge_below_bytes": 1424477165,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 8.2396,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 1000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 2000000000,
+              "largest": 3000000000,
+              "highest_budget": 3000985600
+            }
+          ],
+          "trial_seconds": 132.753
+        },
+        {
+          "logical_gb": 2000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 2000000000000,
+            "largest_file": 75000000,
+            "tar_padding": 25600000,
+            "tar_member_budget": 2000307200000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 1500000000000,
+                "padding": 6400000
+              },
+              "structured/medium": {
+                "files": 20000,
+                "bytes": 2000000000,
+                "padding": 7040000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 450000000000,
+                "padding": 7040000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 48000000000,
+                "padding": 5120000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 21,
+            "logical_bytes": 2000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "8e6a26c0a5bb055d77261f2a7238a891675b21fb5649efdeb978aa9c4eaf5304",
+          "plans": [
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.9,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100015370240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.4719,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100015370240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 0,
+              "hard_gb": 125,
+              "plan_seconds": 3.3284,
+              "counts": {
+                "packages": 22,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 21,
+              "smallest": 40000000000,
+              "largest": 98000000000,
+              "highest_budget": 98015088640
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 125,
+              "plan_seconds": 3.5288,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100015370240
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 100,
+              "plan_seconds": 4.4948,
+              "counts": {
+                "packages": 22,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 21,
+              "smallest": 40000000000,
+              "largest": 98000000000,
+              "highest_budget": 98015088640
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 16,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.9271,
+              "counts": {
+                "packages": 25,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 24,
+              "smallest": 76000000000,
+              "largest": 108000000000,
+              "highest_budget": 108015216640
+            },
+            {
+              "automatic": true,
+              "target_bytes": 6330096316,
+              "merge_below_bytes": 2848538735,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 4.1489,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 4000000000,
+              "largest": 6000000000,
+              "highest_budget": 6001008640
+            }
+          ],
+          "trial_seconds": 114.567
+        },
+        {
+          "logical_gb": 5000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 5000000000000,
+            "largest_file": 187500000,
+            "tar_padding": 17920000,
+            "tar_member_budget": 5000299520000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 3750000000000,
+                "padding": 640000
+              },
+              "structured/medium": {
+                "files": 20000,
+                "bytes": 5000000000,
+                "padding": 7360000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 1125000000000,
+                "padding": 7360000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 120000000000,
+                "padding": 2560000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 49,
+            "logical_bytes": 5000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "87b5db59855dab2da47f1602f9c4553711fee6e65dc49c474a473ad5d2998951",
+          "plans": [
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.1777,
+              "counts": {
+                "packages": 49,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 48,
+              "smallest": 65000000000,
+              "largest": 105000000000,
+              "highest_budget": 105006837760
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.3621,
+              "counts": {
+                "packages": 49,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 48,
+              "smallest": 65000000000,
+              "largest": 105000000000,
+              "highest_budget": 105006837760
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 0,
+              "hard_gb": 125,
+              "plan_seconds": 3.2977,
+              "counts": {
+                "packages": 54,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 53,
+              "smallest": 60000000000,
+              "largest": 95000000000,
+              "highest_budget": 95006187520
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 125,
+              "plan_seconds": 3.8643,
+              "counts": {
+                "packages": 45,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 44,
+              "smallest": 55000000000,
+              "largest": 115000000000,
+              "highest_budget": 115007488000
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 100,
+              "plan_seconds": 3.8806,
+              "counts": {
+                "packages": 54,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 53,
+              "smallest": 60000000000,
+              "largest": 95000000000,
+              "highest_budget": 95006187520
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 16,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.8346,
+              "counts": {
+                "packages": 49,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 48,
+              "smallest": 65000000000,
+              "largest": 105000000000,
+              "highest_budget": 105006837760
+            },
+            {
+              "automatic": true,
+              "target_bytes": 15823742899,
+              "merge_below_bytes": 7120679697,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 5.206,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 10000000000,
+              "largest": 15000000000,
+              "highest_budget": 15000985600
+            }
+          ],
+          "trial_seconds": 88.432
+        },
+        {
+          "logical_gb": 10000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 10000000000000,
+            "largest_file": 375000000,
+            "tar_padding": 15360000,
+            "tar_member_budget": 10000296960000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 7500000000000,
+                "padding": 1280000
+              },
+              "structured/medium": {
+                "files": 20000,
+                "bytes": 10000000000,
+                "padding": 4480000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 2250000000000,
+                "padding": 4480000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 240000000000,
+                "padding": 5120000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 821,
+            "logical_bytes": 10000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "ba865cc66c0fee9d068340619e590862d416a970d965dae61e0e0fb12ad98e33",
+          "plans": [
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.0815,
+              "counts": {
+                "packages": 821,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 820,
+              "smallest": 10000000000,
+              "largest": 100000000000,
+              "highest_budget": 100003235840
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.4834,
+              "counts": {
+                "packages": 821,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 820,
+              "smallest": 10000000000,
+              "largest": 100000000000,
+              "highest_budget": 100003235840
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 0,
+              "hard_gb": 125,
+              "plan_seconds": 3.2717,
+              "counts": {
+                "packages": 841,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 840,
+              "smallest": 10000000000,
+              "largest": 90000000000,
+              "highest_budget": 90002913280
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 125,
+              "plan_seconds": 3.4183,
+              "counts": {
+                "packages": 801,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 800,
+              "smallest": 10000000000,
+              "largest": 110000000000,
+              "highest_budget": 110003558400
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 4,
+              "slack": 20,
+              "hard_gb": 100,
+              "plan_seconds": 3.1897,
+              "counts": {
+                "packages": 841,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 840,
+              "smallest": 10000000000,
+              "largest": 90000000000,
+              "highest_budget": 90002913280
+            },
+            {
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": 16,
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.4304,
+              "counts": {
+                "packages": 821,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 820,
+              "smallest": 10000000000,
+              "largest": 100000000000,
+              "highest_budget": 100003235840
+            },
+            {
+              "automatic": true,
+              "target_bytes": 31646519608,
+              "merge_below_bytes": 14240929216,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 3.2479,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 20000000000,
+              "largest": 30000000000,
+              "highest_budget": 30000977920
+            }
+          ],
+          "trial_seconds": 91.515
+        }
+      ],
+      "cleanup": true
+    },
+    "threshold": {
+      "header": {
+        "version": "3.0.0-alpha.g7cef62be6bf4",
+        "commit": "7cef62be6bf4b2f249237c172af8291777dc0eae",
+        "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "files": 100000
+      },
+      "cases": [
+        {
+          "logical_gb": 10000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 10000000000000,
+            "largest_file": 375000000,
+            "tar_padding": 15360000,
+            "tar_member_budget": 10000296960000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 7500000000000,
+                "padding": 1280000
+              },
+              "structured/medium": {
+                "files": 20000,
+                "bytes": 10000000000,
+                "padding": 4480000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 2250000000000,
+                "padding": 4480000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 240000000000,
+                "padding": 5120000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 821,
+            "logical_bytes": 10000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "4d56ca666aa279daeea6d9c386b2fff24f2c966d6061cc875a7f7e4ae07947bf",
+          "plans": [
+            {
+              "merge_gb": 0,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.8169,
+              "counts": {
+                "packages": 821,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 820,
+              "smallest": 10000000000,
+              "largest": 100000000000,
+              "highest_budget": 100003235840
+            },
+            {
+              "merge_gb": 11,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 11000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.3621,
+              "counts": {
+                "packages": 101,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 100,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100003235840
+            },
+            {
+              "merge_gb": 50,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 50000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 6.6375,
+              "counts": {
+                "packages": 101,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 100,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100003235840
+            },
+            {
+              "merge_gb": 100,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 100000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.9413,
+              "counts": {
+                "packages": 101,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 100,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100003235840
+            },
+            {
+              "merge_gb": null,
+              "automatic": true,
+              "target_bytes": 31646519608,
+              "merge_below_bytes": 14240929216,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 7.7035,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 10000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 20000000000,
+              "largest": 30000000000,
+              "highest_budget": 30000977920
+            }
+          ],
+          "trial_seconds": 99.526
+        },
+        {
+          "logical_gb": 8000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 8000000000000,
+            "largest_file": 300000000,
+            "tar_padding": 20480000,
+            "tar_member_budget": 8000302080000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 6000000000000,
+                "padding": 5120000
+              },
+              "structured/medium": {
+                "files": 20000,
+                "bytes": 8000000000,
+                "padding": 7680000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 1800000000000,
+                "padding": 7680000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 192000000000,
+                "padding": 0
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 78,
+            "logical_bytes": 8000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "f002778612bb1c3e2c290ea9f55c0eda7e5f708e4bee7ecae670a269acefb8f2",
+          "plans": [
+            {
+              "merge_gb": 0,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 8.7874,
+              "counts": {
+                "packages": 78,
+                "logical_bytes": 8000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 77,
+              "smallest": 96000000000,
+              "largest": 104000000000,
+              "highest_budget": 104004270080
+            },
+            {
+              "merge_gb": 11,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 11000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 7.3617,
+              "counts": {
+                "packages": 78,
+                "logical_bytes": 8000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 77,
+              "smallest": 96000000000,
+              "largest": 104000000000,
+              "highest_budget": 104004270080
+            },
+            {
+              "merge_gb": 50,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 50000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.1763,
+              "counts": {
+                "packages": 78,
+                "logical_bytes": 8000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 77,
+              "smallest": 96000000000,
+              "largest": 104000000000,
+              "highest_budget": 104004270080
+            },
+            {
+              "merge_gb": 100,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 100000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.3861,
+              "counts": {
+                "packages": 78,
+                "logical_bytes": 8000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 77,
+              "smallest": 96000000000,
+              "largest": 104000000000,
+              "highest_budget": 104004270080
+            },
+            {
+              "merge_gb": null,
+              "automatic": true,
+              "target_bytes": 25317421886,
+              "merge_below_bytes": 11392835241,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 4.6196,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 8000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 16000000000,
+              "largest": 24000000000,
+              "highest_budget": 24000993280
+            }
+          ],
+          "trial_seconds": 133.207
+        },
+        {
+          "logical_gb": 500,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 500000000000,
+            "largest_file": 18750000,
+            "tar_padding": 19200000,
+            "tar_member_budget": 500300800000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 375000000000,
+                "padding": 9280000
+              },
+              "structured/small": {
+                "files": 20000,
+                "bytes": 500000000,
+                "padding": 1760000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 112500000000,
+                "padding": 6880000
+              },
+              "unknown/medium": {
+                "files": 20000,
+                "bytes": 12000000000,
+                "padding": 1280000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 21,
+            "logical_bytes": 500000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "0ee16c9bfd2c4ffc00de864da85b51896fb2b505d90faddf655ef971f9493bdf",
+          "plans": [
+            {
+              "merge_gb": 0,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 5.9822,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 25000000000,
+              "largest": 25000000000,
+              "highest_budget": 25015050240
+            },
+            {
+              "merge_gb": 11,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 11000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.7145,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 25000000000,
+              "largest": 25000000000,
+              "highest_budget": 25015050240
+            },
+            {
+              "merge_gb": 50,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 50000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.4343,
+              "counts": {
+                "packages": 6,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 5,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100060170240
+            },
+            {
+              "merge_gb": 100,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 100000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 4.1348,
+              "counts": {
+                "packages": 6,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 5,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100060170240
+            },
+            {
+              "merge_gb": null,
+              "automatic": true,
+              "target_bytes": 1583240620,
+              "merge_below_bytes": 712453671,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 5.6348,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 500000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 1000000000,
+              "largest": 1500000000,
+              "highest_budget": 1500989440
+            }
+          ],
+          "trial_seconds": 118.633
+        },
+        {
+          "logical_gb": 2000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 2000000000000,
+            "largest_file": 75000000,
+            "tar_padding": 25600000,
+            "tar_member_budget": 2000307200000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 1500000000000,
+                "padding": 6400000
+              },
+              "structured/medium": {
+                "files": 20000,
+                "bytes": 2000000000,
+                "padding": 7040000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 450000000000,
+                "padding": 7040000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 48000000000,
+                "padding": 5120000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 21,
+            "logical_bytes": 2000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "2435ab4ed2bc5e68cfe5449c67a19454cf16e48c478347032fc071a43f144cea",
+          "plans": [
+            {
+              "merge_gb": 0,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.5593,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100015370240
+            },
+            {
+              "merge_gb": 11,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 11000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.8231,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100015370240
+            },
+            {
+              "merge_gb": 50,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 50000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.8095,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100015370240
+            },
+            {
+              "merge_gb": 100,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 100000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 2.9696,
+              "counts": {
+                "packages": 21,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 20,
+              "smallest": 100000000000,
+              "largest": 100000000000,
+              "highest_budget": 100015370240
+            },
+            {
+              "merge_gb": null,
+              "automatic": true,
+              "target_bytes": 6330096316,
+              "merge_below_bytes": 2848538735,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 3.9795,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 2000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 4000000000,
+              "largest": 6000000000,
+              "highest_budget": 6001008640
+            }
+          ],
+          "trial_seconds": 85.579
+        },
+        {
+          "logical_gb": 5000,
+          "allocated_payload_bytes": 0,
+          "survey": {
+            "files": 100000,
+            "directories": 1025,
+            "logical_bytes": 5000000000000,
+            "largest_file": 187500000,
+            "tar_padding": 17920000,
+            "tar_member_budget": 5000299520000,
+            "groups": {
+              "archive/large": {
+                "files": 20000,
+                "bytes": 3750000000000,
+                "padding": 640000
+              },
+              "structured/medium": {
+                "files": 20000,
+                "bytes": 5000000000,
+                "padding": 7360000
+              },
+              "compressed/large": {
+                "files": 20000,
+                "bytes": 1125000000000,
+                "padding": 7360000
+              },
+              "unknown/large": {
+                "files": 20000,
+                "bytes": 120000000000,
+                "padding": 2560000
+              },
+              "text/small": {
+                "files": 20000,
+                "bytes": 0,
+                "padding": 0
+              }
+            }
+          },
+          "ram_counts": {
+            "packages": 49,
+            "logical_bytes": 5000000000000,
+            "files": 100000,
+            "directories": 1025,
+            "excluded_observations": 0,
+            "source_errors": 0,
+            "blocked_packages": 0,
+            "small_packages": 0,
+            "exact_once": true
+          },
+          "scan_fingerprint": "b459f1f34257e81d4408a6ba3d3404de48da412567e589736615a2e176208026",
+          "plans": [
+            {
+              "merge_gb": 0,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 10000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.3693,
+              "counts": {
+                "packages": 49,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 48,
+              "smallest": 65000000000,
+              "largest": 105000000000,
+              "highest_budget": 105006837760
+            },
+            {
+              "merge_gb": 11,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 11000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 4.0169,
+              "counts": {
+                "packages": 49,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 48,
+              "smallest": 65000000000,
+              "largest": 105000000000,
+              "highest_budget": 105006837760
+            },
+            {
+              "merge_gb": 50,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 50000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.5746,
+              "counts": {
+                "packages": 49,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 48,
+              "smallest": 65000000000,
+              "largest": 105000000000,
+              "highest_budget": 105006837760
+            },
+            {
+              "merge_gb": 100,
+              "automatic": false,
+              "target_bytes": 100000000000,
+              "merge_below_bytes": 100000000000,
+              "depth": "auto",
+              "slack": 10,
+              "hard_gb": 125,
+              "plan_seconds": 3.0628,
+              "counts": {
+                "packages": 49,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 48,
+              "smallest": 65000000000,
+              "largest": 105000000000,
+              "highest_budget": 105006837760
+            },
+            {
+              "merge_gb": null,
+              "automatic": true,
+              "target_bytes": 15823742899,
+              "merge_below_bytes": 7120679697,
+              "depth": "auto",
+              "slack": null,
+              "hard_gb": null,
+              "plan_seconds": 3.6044,
+              "counts": {
+                "packages": 335,
+                "logical_bytes": 5000000000000,
+                "files": 100000,
+                "directories": 1025,
+                "excluded_observations": 0,
+                "source_errors": 0,
+                "blocked_packages": 0,
+                "small_packages": 0,
+                "exact_once": true
+              },
+              "data_packages": 334,
+              "smallest": 10000000000,
+              "largest": 15000000000,
+              "highest_budget": 15000985600
+            }
+          ],
+          "trial_seconds": 76.816
+        }
+      ],
+      "cleanup": true
+    }
+  }
+}

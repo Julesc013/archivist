@@ -6,6 +6,9 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Offline sizing](docs/validation/3.0-alpha-offline-sizing.md) compares automatic
+  plans and explicit changes over 60 plans on 0.5 to 10 TB sparse trees.
+
 - [Job acknowledgements and disk pressure](docs/validation/3.0-alpha-job-results.md)
   covers duplicate submissions, deferred details and space failures on
   either side of a commit.
