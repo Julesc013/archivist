@@ -1279,8 +1279,8 @@ def build(
     refs = {r["package_id"]: r for r in previous.get("packages", [])} if previous else {}
     try:
         anchor = build_history.latest(store, build_id)
-        if previous and anchor:
-            if current_hash != anchor["catalogue_sha256"]:
+        if previous:
+            if not anchor or current_hash != anchor["catalogue_sha256"]:
                 accepted = {
                     r["package_id"]
                     for r in store.rows(
@@ -1320,7 +1320,9 @@ def build(
                         output, receipt, recovery_progress(progress), required=True
                     )
             build_history.record(store, output, previous, current_hash)
-        progress.set_overall(0, len(review["packages"]), "built and verified packages")
+        sealed = len(refs)
+        total = len(review["packages"])
+        progress.set_overall(0, total, "built and verified packages")
         with conversion.scratch_session(
             origin, review.get("conversion_reads"), progress
         ) as prepare:
@@ -1346,6 +1348,13 @@ def build(
                         "receipt": rel + "/receipt.json",
                         "receipt_sha256": hash_file(folder / "receipt.json"),
                     }
+                    if pid in refs:
+                        require(
+                            ref["receipt"] == refs[pid]["receipt"]
+                            and ref["receipt_sha256"] == refs[pid]["receipt_sha256"],
+                            "BUILD_REBIND_GENERATION",
+                            "An already sealed receipt changed during the build",
+                        )
                     r, _, _ = recovery.validate_receipt(output, ref, hash_payload=False)
                     require(
                         r["plan_id"] == plan_id
@@ -1365,14 +1374,18 @@ def build(
                     )
                     recovery.verify_package(output, ref, recovery_progress(progress))
                     recovery.sidecar_status(output, r, recovery_progress(progress), required=True)
-                    refs[pid] = {
-                        **ref,
-                        "artifact_sha256": r["artifact_sha256"],
-                        "actual_bytes": r["artifact_bytes"],
-                        "logical_bytes": r["logical_bytes"],
-                    }
+                    refs.setdefault(
+                        pid,
+                        {
+                            **ref,
+                            "artifact_sha256": r["artifact_sha256"],
+                            "actual_bytes": r["artifact_bytes"],
+                            "logical_bytes": r["logical_bytes"],
+                        },
+                    )
                     progress.event("INFO", "REUSED_VERIFIED_PACKAGE", package=pid)
                 else:
+                    require(pid not in refs, "STAGING_CHANGED", "A sealed package disappeared")
                     prepare(inputs)
                     refs[pid] = build_package(
                         store,
@@ -1393,31 +1406,37 @@ def build(
                         origin=origin,
                         parent_ref=inputs,
                     )
-                # Each committed package is catalogued. A partial plan is clearly labelled.
                 if origin is None:
                     source_consistency(store, [src], progress)
                 check_output()
-                publish_bundle(
-                    output,
-                    store,
-                    plan,
-                    sources,
-                    list(refs.values()),
-                    build_id,
-                    progress=progress,
-                    preservation=preservation,
-                    parity_percent=parity_percent,
-                    converted_from=conversion.lineage(origin),
-                )
-                build_history.record(
-                    store,
-                    output,
-                    *recovery.read_catalogue(no_links(catalogue_path), recovery_progress(progress)),
-                )
-                progress.set_overall(
-                    position, len(review["packages"]), "built and verified packages"
-                )
-        recovery.validate_kit(output, progress=recovery_progress(progress))
+                # Packages commit individually. Doubling the last sealed count bounds
+                # cumulative catalogue work, including a final partial selection.
+                if len(refs) > sealed and (len(refs) >= 2 * sealed or position == total):
+                    publish_bundle(
+                        output,
+                        store,
+                        plan,
+                        sources,
+                        list(refs.values()),
+                        build_id,
+                        progress=progress,
+                        preservation=preservation,
+                        parity_percent=parity_percent,
+                        converted_from=conversion.lineage(origin),
+                    )
+                    published, current_hash = recovery.read_catalogue(
+                        no_links(catalogue_path), recovery_progress(progress)
+                    )
+                    build_history.record(store, output, published, current_hash)
+                    sealed = len(refs)
+                progress.set_overall(position, total, "built and verified packages")
+        final = recovery.validate_kit(output, progress=recovery_progress(progress))
+        require(
+            final["catalogue_sha256"] == current_hash
+            and len(final["index"]["packages"]) == len(refs),
+            "BUILD_REBIND_GENERATION",
+            "The final recovery catalogue differs from the accepted build",
+        )
         # Observer notifications can fail or request cancellation. Emit before
         # the durable completion fence, never convert a committed build later.
         progress.set_package(None)
@@ -1427,6 +1446,7 @@ def build(
             "COMPLETE" if len(refs) == json.loads(plan["counts"])["packages"] else "PARTIAL_PLAN"
         )
         state["updated"] = now()
+        state.pop("error", None)
         atomic_json(marker, state)
         store.db.execute(
             "UPDATE builds SET state=?,updated=?,detail=? WHERE id=?",
@@ -1436,7 +1456,7 @@ def build(
                 canonical(
                     {
                         "packages": len(refs),
-                        "catalogue_sha256": hash_file(output / "ARCHIVE.json"),
+                        "catalogue_sha256": current_hash,
                         "archive_bytes": sum(ref["actual_bytes"] for ref in refs.values())
                         if all(type(ref.get("actual_bytes")) is int for ref in refs.values())
                         else None,
@@ -1452,7 +1472,7 @@ def build(
             "state": state["state"],
             "packages": len(refs),
             "verified_package_ids": list(review["packages"]),
-            "catalogue_sha256": hash_file(output / "ARCHIVE.json"),
+            "catalogue_sha256": current_hash,
             "storage_check": storage_check,
         }
     except BaseException as exc:
