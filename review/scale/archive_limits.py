@@ -22,6 +22,23 @@ from archivist import __commit__, __version__, recovery
 
 
 LIMIT = 65536
+CODECS = ("zip-deflate", "7z-copy", "7z-lzma2")
+
+# Run the actual kit with only the standard library and a per-process
+# address-space allowance. The acquisition and writer run outside this limit.
+LIMITED_READER = """
+import json, resource, runpy, sys
+from pathlib import Path
+limit = int(sys.argv[1])
+resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+sys.argv = sys.argv[2:]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+finally:
+    status = Path("/proc/self/status").read_text().splitlines()
+    print(json.dumps({x.split(":")[0]:int(x.split()[1]) for x in status
+                      if x.startswith(("VmHWM:", "VmPeak:"))}), file=sys.stderr)
+"""
 
 
 def payload(i):
@@ -70,7 +87,7 @@ def emit(**values):
     print(json.dumps(values, sort_keys=True), flush=True)
 
 
-def run(base, mode):
+def run(base, mode, codecs, address_space):
     source, control = base / "S", base / "control"
     os.environ["ARCHIVIST_CONFIG_HOME"] = str(base / "config")
     source.mkdir()
@@ -81,6 +98,7 @@ def run(base, mode):
     emit(
         event="environment",
         mode=mode,
+        reader_address_space=address_space,
         commit=__commit__,
         version=__version__,
         python=sys.version.split()[0],
@@ -116,7 +134,7 @@ def run(base, mode):
         groups = app.call("packages", dict(plan_id=frozen["id"], kind="data"))["packages"]
         return frozen, groups
 
-    for codec in ("zip-deflate", "7z-copy", "7z-lzma2"):
+    for codec in codecs:
         start = time.monotonic()
         frozen, groups = plan(snap["snapshot_id"], codec)
         (group,) = groups
@@ -150,7 +168,7 @@ def run(base, mode):
     if mode == "count":
         (source / "extra").touch()
         sid = approved_call(app, "scan", dict(root=str(source)))["snapshot_id"]
-        for codec in ("zip-deflate", "7z-copy"):
+        for codec in (name for name in codecs if name != "7z-lzma2"):
             _, groups = plan(sid, codec)
             sizes = sorted(g["file_count"] for g in groups)
             assert sizes == [32768, 32769]
@@ -162,11 +180,12 @@ def run(base, mode):
     for stage, namespace in stages:
         target = base / ("restored-" + stage.name)
         start = time.monotonic()
+        launcher = [sys.executable, "-I", "-S"]
+        if address_space:
+            launcher.extend(["-c", LIMITED_READER, str(address_space)])
         restored = subprocess.run(
             [
-                sys.executable,
-                "-I",
-                "-S",
+                *launcher,
                 str(stage / "RESTORE.py"),
                 str(stage),
                 "--to",
@@ -181,6 +200,7 @@ def run(base, mode):
             timeout=900,
         )
         assert restored.returncode == 0, restored.stderr[-800:]
+        assert not list(scratch.iterdir())
         readback = json.loads(restored.stdout)["destination_readback"]
         assert readback["state"] == "DESTINATION_READBACK_VERIFIED" and readback["files"] == count
         assert files_at(target / namespace, names, count, False) == check
@@ -189,6 +209,7 @@ def run(base, mode):
             codec=stage.name,
             seconds=time.monotonic() - start,
             readback=readback,
+            peak_kib=json.loads(restored.stderr.splitlines()[-1]) if address_space else None,
             payload_digest=check,
         )
     emit(event="complete", mode=mode, sets=len(stages))
@@ -197,6 +218,16 @@ def run(base, mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["count", "depth"])
+    parser.add_argument("--codec", choices=CODECS, action="append")
+    parser.add_argument("--reader-address-space", type=int)
+    options = parser.parse_args()
     assert __debug__ and sys.platform.startswith("linux")
     with tempfile.TemporaryDirectory() as tmp:
-        run(Path(tmp), parser.parse_args().mode)
+        run(
+            Path(tmp),
+            options.mode,
+            list(dict.fromkeys(options.codec or CODECS)),
+            options.reader_address_space,
+        )
+    assert not Path(tmp).exists()
+    emit(event="cleanup", complete=True)

@@ -168,6 +168,27 @@ The process limit applies separately to the application and the independent
 reader. A successful run does not establish the minimum physical RAM for
 an operating system, desktop browser or multiple simultaneous jobs.
 
+## Check the 7z reader at the package boundary
+
+Run on Linux with `PYTHONPATH="$PWD:$PWD/tests"` exported from the repository.
+`seven_memory.py` writes a deterministic package and reopens every member
+in reverse order. Compare the printed digest across revisions. A memory
+failure is recorded with exit status 1. Its limit includes writing.
+
+```sh
+python3 review/scale/seven_memory.py
+python3 review/scale/seven_memory.py --address-space 64000000
+python3 review/scale/archive_limits.py count --codec 7z-copy --reader-address-space 64000000
+python3 review/scale/archive_limits.py depth --codec 7z-copy --reader-address-space 64000000
+```
+
+The last two runs need an external 7z or 7zz. They include the original scan,
+plan, build, independent container test, isolated restore and a separate
+comparison against generated contents. Only the standalone reader receives
+the address-space limit. The count case also plans one extra file. Omit
+`--codec` and the allowance to repeat the unrestricted ZIP64 and both 7z
+controls. Use disposable storage with space for all original and restored files.
+
 ## Measure directory dependency keys
 
 On Linux, with the repository on `PYTHONPATH`, run each case in a fresh
