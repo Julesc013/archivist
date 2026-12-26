@@ -6,6 +6,11 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Sequential image planning and recovery](docs/validation/3.0-alpha-transport.md)
+  checks ordered positions and a damaged tail. Modelled media use
+  aggregate capacity and reserve. Each file must still fit its reader and
+  filesystem. Recheck real attachment and reload after the beta series.
+
 - [Memory pressure and deep Unicode names](docs/validation/3.0-alpha-memory-and-names.md)
   covers low-memory deferral, AP2 scratch choice, a real 29,705-byte path
   and recovery through four writers. Repeat on native storage and check
