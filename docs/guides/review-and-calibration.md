@@ -93,10 +93,27 @@ raw sample bytes. The projected archive includes framing. No additional
 source data is opened by this choice.
 
 The ordinary comparison selects up to 48 nonempty files. A complete trial
-requires coverage of every payload byte, at most 512 nonempty files,
-768 total entries, 256 KiB of encoded names and representable headers.
+requires coverage of every payload byte and representable headers.
 Empty files contribute headers even though they consume no payload reads.
-It needs RAM for the framed stream and codec buffers. These estimates are advisory.
+The planned setting uses the available working memory and read allowance.
+If the complete trial would exceed either, review the smaller selection.
+An explicit whole-package request stops instead. Review shows the memory
+estimate separately from the original bytes to read.
+
+The estimate includes one 10 KiB TAR record, two end blocks, five 512-byte
+blocks per entry, twice the UTF-8 name bytes and the selected file data.
+Allow eight times that total for transient objects, framing, encoding and
+readback. The same estimate covers a complete container trial. This is a
+working allowance. Codec-specific allocations and actual peak RAM vary.
+The trial shares the memory reservation with project image operations
+and releases its claim on exit, including cancellation.
+
+The reader checks the approved file ranges, measurement settings and
+temporary project again before opening any file. A change to those inputs
+requires another review. A change in free memory alone can leave the same
+read valid.
+
+These estimates are advisory.
 They describe the payload object. Receipts, directories, parity, file marks,
 filesystem allocation and tape-drive hardware compression are separate.
 

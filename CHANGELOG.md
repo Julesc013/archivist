@@ -10,6 +10,10 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Choose complete compression trials by available memory, member names,
+  headers and read allowance. Recheck the approved selection before opening
+  files. Rank earlier measurements by bytes and member counts numerically.
+
 - Keep unconfirmed desktop requests across reload and show them in pages.
   Pending receipts no longer block unrelated jobs at 64 entries. A repeat
   requires a decision for every matching unresolved request.

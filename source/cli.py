@@ -910,7 +910,7 @@ def parser(*, jobs_only=False):
         "--whole",
         action="store_true",
         default=argparse.SUPPRESS,
-        help="Measure the complete package with the planned recipe and optional comparison. Up to 512 nonempty files and 768 total within the read budget.",
+        help="Measure the complete package with the planned recipe and optional comparison. Requires room for all data, names and headers within the read and memory budgets.",
     )
     s.add_argument(
         "--try-codec",

@@ -538,14 +538,15 @@ async function check(name, fn) {
     });
     await check('Read limits stay explicit and correction removes only the inline review error', async () => {
         const h = harness();
-        const record = {...fullPackage, logical_bytes:1465200, file_count:220};
+        h.respondWork(action => { assert.equal(action, 'estimates'); return {rows: []}; });
+        const record = {...fullPackage, logical_bytes:1465200, file_count:1280};
         Object.assign(h.api.S, {plan:plan.id, package:record.id, packageRecord:record, packagePlan:plan.id});
         h.node('notice').textContent = 'Unrelated service warning';
         h.respond(url => {
             if (readAction(url) !== 'preflight_sample') return baseRead(url);
             const args = readArgs(url);
             if (args.max_bytes < record.logical_bytes) throw new Error('SAMPLE_WHOLE: Limit too small');
-            return {operation:'sample', arguments:args, write_targets:[], approval:'full', files:220, read_bytes:record.logical_bytes, source:'/projects', experiments:[{codec:'gzip',level:6}], effect:'Read complete files'};
+            return {operation:'sample', arguments:args, write_targets:[], approval:'full', files:1280, read_bytes:record.logical_bytes, estimated_working_bytes:44000000, source:'/projects', experiments:[{codec:'gzip',level:6}], effect:'Read complete files'};
         });
         await h.node('sample-codec').onclick();
         const mode = input(h, 'Measurement', 'sample-panel'), limit = input(h, 'Maximum original read', 'sample-panel');
@@ -558,7 +559,8 @@ async function check(name, fn) {
         assert.equal(h.node('notice').textContent, 'Unrelated service warning');
         limit.value = '4'; limit.listeners.input[0]();
         await clickIn(h, 'sample-panel', 'Review sample');
-        assert.doesNotMatch(h.node('sample-panel').textContent, /Limit too small|Select at least/);
+        assert.doesNotMatch(h.node('sample-panel').textContent, /Limit too small|Select at least|entry limit/);
+        assert.match(h.node('dialog-body').textContent, /Estimated working memory/);
         assert.equal(h.node('notice').textContent, 'Unrelated service warning');
         assert.equal(posted(h, 'sample').length, 0);
     });

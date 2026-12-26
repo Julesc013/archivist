@@ -2162,6 +2162,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         clear(target).append(el('h3', coverage + 'Read ' + amount + ' from ' + r.files + (r.files === 1 ? ' original file' : ' original files')), el('p', r.source, 'path'),
             el('p', r.experiments.map(item => encodingLabel(item.codec, item.level)).join(' • ')),
             el('p', r.effect, 'review-note'));
+        if (byteAmount(r.estimated_working_bytes)) target.append(el('p', 'Estimated working memory · ' + byteLabel(r.estimated_working_bytes), 'muted'));
     }
     if (editing) {
         if (!current()) throw new Error('Plan selection changed. Start a new review.');
@@ -3109,7 +3110,7 @@ $('sample-codec').onclick = safe(async () => {
         const strategy = mode.input.value === 'planned' ? 'Automatic' : mode.input.value === 'whole' ? 'Whole package' : 'Common settings';
         setText(summary, 'Measurement options · ' + strategy + (limit.input.value ? ' · up to ' + limit.input.value + ' MiB' : ' · Read size from available memory') + (compare.input.checked ? ' · Extra setting' : ''));
         if (mode.input.value === 'planned') {
-            setText(help, 'Test the planned setting once. Read all data within the limit for up to 512 nonempty files, 768 total and 256 KiB of names. Otherwise sample up to 48 files by type and size. Review the read before starting.');
+            setText(help, 'Test the planned setting once. Measure the whole package when the read allowance and available memory cover the data, headers and names. Otherwise sample up to 48 files by type and size. Review the proposed read before starting.');
             return;
         }
         if (mode.input.value !== 'whole') {
@@ -3117,13 +3118,12 @@ $('sample-codec').onclick = safe(async () => {
             return;
         }
         const record = S.packageRecord;
-        let message = 'Read the entire package once. Up to 512 nonempty files, 768 total and 256 KiB of names.';
+        let message = 'Read the entire package once if the data, names and headers fit in memory.';
         if (record && record.id === packageId && S.packagePlan === planId) {
             const least = Math.ceil(Number(record.logical_bytes) / 1048576);
-            if (record.file_count > 768) message = 'This package exceeds the whole-trial entry limit. Choose a sample.';
-            else if (!Number(record.logical_bytes)) message = 'This package contains no file data to measure.';
+            if (!Number(record.logical_bytes)) message = 'This package contains no file data to measure.';
             else message = 'Read ' + byteLabel(record.logical_bytes) + ' once. ' + (limit.input.value && Number(limit.input.value) * 1048576 < Number(record.logical_bytes) ?
-                'Select at least ' + least + ' MiB or choose a sample.' : 'Allow extra RAM for encoding and checking. Up to 512 nonempty files and 256 KiB of names. No archive is saved.');
+                'Select at least ' + least + ' MiB or choose a sample.' : 'Allow RAM for names, headers, encoding and verification. No archive is saved.');
         }
         setText(help, message);
     }
