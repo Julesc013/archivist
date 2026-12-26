@@ -1,0 +1,159 @@
+"""Start a self-built portable ZIP and exercise its visible, narrow control surface."""
+
+from __future__ import annotations
+
+from contextlib import closing, contextmanager
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+from archivist import __commit__, __version__
+from scripts.build_release import DEFAULT_EPOCH, build
+from scripts.check_release import extract_verified, sha256
+
+
+@contextmanager
+def launch(root, work):
+    """Use the platform launcher outside its own directory with no repository imports."""
+    launcher = {"win32": "GUI.cmd", "darwin": "GUI.command"}.get(sys.platform, "GUI.sh")
+    env = os.environ.copy()
+    for name in ("PYTHONPATH", "ARCHIVIST_WORKSPACE"):
+        env.pop(name, None)
+    env.update(
+        ARCHIVIST_CONFIG_HOME=str(work / "config"),
+        ARCHIVIST_PYTHON=sys.executable,
+        PYTHONUTF8="1",
+    )
+    if sys.platform == "win32":
+        # A Windows default needs explicit review until ACL support is qualified.
+        env["LOCALAPPDATA"] = str(work)
+        workspace = work / "Archivist" / "v3"
+    else:
+        # Other hosts exercise the same pending path via the environment.
+        workspace = work / "new workspace"
+        env["ARCHIVIST_WORKSPACE"] = str(workspace)
+    log = work / "startup.log"
+    with log.open("xb") as output:
+        child = subprocess.Popen(
+            [str(root / "launchers" / launcher), "--no-browser", "--port", "0"],
+            cwd=work,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=output,
+        )
+        try:
+            deadline = time.monotonic() + 45
+            while True:
+                text = log.read_text(encoding="utf-8", errors="replace")
+                match = re.search(r"GUI: (http://127\.0\.0\.1:\d+/)", text)
+                if match:
+                    break
+                if child.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"{launcher} did not start. {text[-600:]}")
+                time.sleep(0.05)
+            yield match[1], workspace, launcher
+            assert child.wait(timeout=20) == 0
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def check(browser):
+    from playwright.sync_api import expect
+
+    errors = []
+    with tempfile.TemporaryDirectory(prefix="archivist-first-") as tmp:
+        work = Path(tmp).resolve()
+        build(work / "dist", DEFAULT_EPOCH)
+        (archive,) = (work / "dist").glob("*.zip")
+        target = work / "Portable program"
+        target.mkdir()
+        root, sealed = extract_verified(archive, target)
+        source = work / "写真 01"
+        source.mkdir()
+        original = source / "data.txt"
+        original.write_bytes(b"read only")
+        page = browser.new_page(
+            viewport={"width": 320, "height": 640},
+            device_scale_factor=2,
+            locale="de-DE",
+            has_touch=True,
+        )
+        page.set_default_timeout(15000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        with launch(root, work) as (url, workspace, launcher):
+            page.goto(url)
+            expect(page.locator("#workspace-onboarding")).to_be_visible()
+            expect(page.locator("#workspace-approval-path")).to_have_value(str(workspace))
+            page.locator("#workspace-approval-review").tap()
+            approve = page.locator("#workspace-approval-accept")
+            expect(approve).to_be_enabled()
+            assert not workspace.exists()
+            approve.tap()
+            version = page.locator("#app-version")
+            expect(version).to_have_text(__version__)
+            expect(version).to_have_attribute("title", __commit__)
+            menu = page.get_by_role("button", name="Open navigation")
+            menu.tap()
+            expect(page.locator('#workflow [data-view="sources"]')).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(menu).to_be_focused()
+
+            scan = page.locator("#new-scan")
+            scan.tap()
+            field = page.get_by_role("textbox", name="Source directory", exact=True)
+            field.fill(str(source))
+            page.locator("#dialog-submit").tap()
+            expect(page.locator("#dialog-title")).to_have_text("Review scan")
+            expect(page.locator("#dialog-body")).to_contain_text(str(source))
+            cancel = page.get_by_role("button", name="Cancel", exact=True)
+            expect(cancel).to_be_visible()
+            accessible = page.locator("#dialog").aria_snapshot()
+            assert "Review scan" in accessible and 'button "Cancel"' in accessible
+            display = page.evaluate("""() => ({
+                locale: navigator.language, touch: navigator.maxTouchPoints,
+                ratio: devicePixelRatio, width: innerWidth, scroll: document.documentElement.scrollWidth
+            })""")
+            assert (
+                display["touch"] > 0 and display["ratio"] == 2 and display["locale"] == "de-DE"
+            ), display
+            assert display["width"] == 320 and display["scroll"] <= 321, display
+            cancel.tap()
+            expect(page.locator("#dialog")).to_be_hidden()
+            expect(scan).to_be_focused()
+            page.locator("#file-menu summary").tap()
+            page.get_by_role("button", name="Quit service").tap()
+            page.locator("#dialog-submit").tap()
+            expect(page.locator("#service-closed")).to_be_visible()
+        page.close()
+        assert not errors, errors
+        dbpath = workspace / "workspace.sqlite"
+        with closing(sqlite3.connect(dbpath.as_uri() + "?mode=ro", uri=True)) as db:
+            for table in ("sources", "snapshots", "jobs"):
+                assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+        assert original.read_bytes() == b"read only" and list(source.iterdir()) == [original]
+        return dict(
+            status="PASS",
+            launcher=launcher,
+            sha256=sha256(archive),
+            sealed_files=len(sealed),
+            version=__version__,
+            source_commit=__commit__,
+            display=display,
+            pending_until_approval=True,
+            focus_returned=True,
+            accessible_review=True,
+            cancelled_without_scan=True,
+            clean_exit=True,
+        )

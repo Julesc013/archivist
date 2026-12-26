@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
 from archivist.web import make_server
+from scripts.portable_desktop import check as portable_desktop
 from scripts.release_support import STARTUP_CASES, STARTUP_CONTROLS, REVIEW_CONTROLS
 
 # CSS viewports, not claims of native browser zoom or a physical screen DPI.
@@ -472,6 +473,8 @@ def main():
                     launch["chromium_sandbox"] = True
                 browser = getattr(pw, args.browser).launch(**launch)
                 report["browser_version"] = browser.version
+                if args.browser == "chromium":
+                    report["portable_desktop"] = portable_desktop(browser)
                 page = browser.new_page(viewport={"width": 830, "height": 860}, color_scheme="dark")
                 page.set_default_timeout(15000)
                 page.on("pageerror", lambda error: report["javascript_errors"].append(str(error)))
