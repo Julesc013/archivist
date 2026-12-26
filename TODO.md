@@ -6,6 +6,11 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Memory pressure and deep Unicode names](docs/validation/3.0-alpha-memory-and-names.md)
+  covers low-memory deferral, AP2 scratch choice, a real 29,705-byte path
+  and recovery through four writers. Repeat on native storage and check
+  extended attributes near the encoded record limit.
+
 - [Interrupted collection recovery](docs/validation/3.0-alpha-recovery-orders.md)
   checked six orders, 36 forced stops and 18 independent restores on
   Linux. Check both logical and allocated retained work where available.

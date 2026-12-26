@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Memory pressure and deep Unicode names](3.0-alpha-memory-and-names.md)
+  records six checked AP2 saves, two refusals that required a fresh
+  review and four isolated restores after a failed 7z build.
+
 - [Recovery in all six attachment orders](3.0-alpha-recovery-orders.md)
   records process exits during writing, verification and publication,
   the allocation retained on disk and two portable Linux launches.
