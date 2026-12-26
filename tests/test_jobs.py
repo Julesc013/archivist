@@ -536,7 +536,12 @@ for module in ('_version', 'trial', 'inventory', 'planning'):
             journal.claim(row["id"], "terminated-fixture")
             with Store(app.workspace) as writer:
                 writer.db.execute("BEGIN EXCLUSIVE")
-                accepted = journal.control(row["id"], "CANCEL")
+                with self.assertRaises(Problem) as stale:
+                    journal.control(row["id"], "CANCEL", expected_generation=2)
+                self.assertEqual(stale.exception.code, "JOB_CHANGED")
+                accepted = journal.control(
+                    row["id"], "CANCEL", expected_generation=1, expected_state="QUEUED"
+                )
                 self.assertEqual(accepted["acceptance"], "DURABLE_INBOX")
                 self.assertLess(journal.inbox_path(row["id"]).stat().st_size, 16384)
                 writer.db.rollback()
@@ -639,6 +644,60 @@ with locked(workspace/'.jobs.lock'):
             self.assertEqual(row["attempts"][0]["state"], "PAUSED")
         finally:
             coordinator.close()
+
+    def test_delayed_controls_and_retry_cannot_target_a_later_queue_generation(self):
+        job = self.enqueue_scan()
+        ident = job["id"]
+        ref = dict(job_id=ident, expected_generation=job["control_generation"])
+        self.app.call("job_pause", ref)
+        report = self.app.call("job_reconcile", ref)
+        # Pause and retry twice before claim. Neither the attempt count nor
+        # the stopped state can distinguish these two reviews.
+        self.app.call("job_resume", ref)
+        self.app.call("job_pause", dict(job_id=ident))
+        before = self.app.call("job", dict(job_id=ident))
+        self.assertEqual((report["state"], report["attempt_count"]), ("PAUSED", 0))
+        self.assertEqual((before["state"], before["attempt_count"]), ("PAUSED", 0))
+        self.assert_problem("JOB_CHANGED", "job_resume", ref)
+        self.assert_problem("JOB_CHANGED", "job_reconcile", ref)
+        self.assert_problem("JOB_CHANGED", "job_cancel", ref)
+        self.assertEqual(self.app.call("job", dict(job_id=ident)), before)
+        current = dict(job_id=ident, expected_generation=before["control_generation"])
+        self.app.call("job_resume", current)
+        self.assert_problem("JOB_CHANGED", "job_pause", current)
+        row = self.app.call("job", dict(job_id=ident))
+        self.assertEqual(row["state"], "QUEUED")
+        self.assertEqual(row["control_generation"], 3)
+        self.assertEqual(report["control_generation"], 1)
+
+    def test_another_client_can_requeue_and_pause_during_retry_review(self):
+        ident = self.enqueue_scan()["id"]
+        ref = {"job_id": ident}
+        self.app.call("job_pause", ref)
+        journal = Journal(self.workspace)
+        stale = journal.reconcile(self.app, ident)
+        self.app.call("job_resume", ref)
+        self.app.call("job_pause", ref)
+        with mock.patch.object(journal, "reconcile", return_value=stale), self.assertRaises(
+            Problem
+        ) as caught:
+            journal.resume(self.app, ident)
+        self.assertEqual(caught.exception.code, "JOB_CHANGED")
+        current = journal.show(ident)
+        self.assertEqual((current["control_generation"], current["state"]), (2, "PAUSED"))
+
+    def test_a_delayed_stop_cannot_abandon_an_already_stopped_job(self):
+        job = self.enqueue_scan()
+        ref = dict(job_id=job["id"], expected_generation=1, expected_state="QUEUED")
+        self.app.call("job_pause", ref)
+        self.assert_problem("JOB_CHANGED", "job_cancel", ref)
+        for generation in (0, -1, True, None, "1"):
+            self.assert_problem(
+                "JOB_CONTROL", "job_cancel", dict(job_id=job["id"], expected_generation=generation)
+            )
+        self.assert_problem("JOB_CONTROL", "job_cancel", dict(job_id=job["id"], expected_state=""))
+        paused = dict(ref, expected_state="PAUSED")
+        self.assertTrue(self.app.call("job_cancel", paused)["cancel_requested"])
 
     def test_paused_queued_job_never_claimed_until_explicit_resume(self):
         job = self.enqueue_scan()

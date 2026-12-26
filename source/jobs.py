@@ -208,6 +208,40 @@ def _queueable(action):
     return operations.queueable(action, reads, WRITE_ACTIONS, HEAVY_READ_ACTIONS, CONTROL_ACTIONS)
 
 
+def _check_control(row, expected_generation=None, expected_state=None):
+    """Keep a delayed control attached to the attempt the operator saw."""
+    if expected_generation is not None:
+        require(
+            type(expected_generation) is int and expected_generation > 0,
+            "JOB_CONTROL",
+            "Expected a positive queue generation",
+        )
+        require(
+            expected_generation == row["control_generation"],
+            "JOB_CHANGED",
+            "A different attempt is current. Refresh Jobs before controlling it.",
+        )
+    if expected_state is not None:
+        require(expected_state in ACTIVE + STOPPED, "JOB_CONTROL", "Unknown expected job state")
+        # A queued job may start normally while the request is in transit.
+        # A delayed stop must never abandon a now-interrupted attempt.
+        require(
+            expected_state == row["state"]
+            or (expected_state == "QUEUED" and row["state"] == "RUNNING"),
+            "JOB_CHANGED",
+            "Job state changed. Check its current status before continuing.",
+        )
+
+
+def control_options(args):
+    result = {}
+    for key in ("expected_generation", "expected_state"):
+        if key in args:
+            require(args[key] is not None, "JOB_CONTROL", "Job control expectations cannot be null")
+            result[key] = args[key]
+    return result
+
+
 class Journal:
     def __init__(self, workspace):
         self.workspace = workspace
@@ -996,12 +1030,13 @@ class Journal:
             if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
                 raise
 
-    def control(self, ident, request):
+    def control(self, ident, request, *, expected_generation=None, expected_state=None):
         require(request in ("CANCEL", "PAUSE"), "JOB_CONTROL", "Unknown job control")
         # This lock serializes tiny inbox writes/queue-generation changes only.
         # It never spans payload work and requires no SQLite write transaction.
         with self.control_lock():
             row = self.control_binding(ident)
+            _check_control(row, expected_generation, expected_state)
             data = self.inbox(row)
             existing = self.inbox_request(data) or row["control"]
             accepted = row["state"] in ACTIVE or (
@@ -1114,14 +1149,16 @@ class Journal:
             store.db.commit()
             self.publish_binding(row)
 
-    def reconcile(self, app, ident):
+    def reconcile(self, app, ident, *, expected_generation=None, expected_state=None):
         row = self.show(ident)
+        _check_control(row, expected_generation, expected_state)
         require(row["state"] not in ACTIVE, "JOB_ACTIVE", "Active work cannot be reconciled")
         report = {
             "job_id": ident,
             "state": row["state"],
             "action": row["action"],
             "attempt_count": row["attempt_count"],
+            "control_generation": row["control_generation"],
             "payload_verified": False,
             "may_retry": row["state"] != "COMPLETE",
             "automatic_replay": False,
@@ -1195,6 +1232,9 @@ class Journal:
         if "review" in event:
             event["review_sha256"] = digest(event.pop("review"))
         with self.connection() as store:
+            store.db.execute("BEGIN IMMEDIATE")
+            current = store.one("SELECT state,control_generation FROM jobs WHERE id=?", (ident,))
+            _check_control(current, report["control_generation"], report["state"])
             self.event(store, ident, "RECONCILED", event)
             store.db.commit()
         if report.get("next_action") == "review_build":
@@ -1203,8 +1243,10 @@ class Journal:
             report["build_arguments"] = args
         return report
 
-    def resume(self, app, ident):
-        report = self.reconcile(app, ident)
+    def resume(self, app, ident, *, expected_generation=None, expected_state=None):
+        report = self.reconcile(
+            app, ident, expected_generation=expected_generation, expected_state=expected_state
+        )
         require(report["may_retry"], "JOB_REVIEW", report["guidance"], reconciliation=report)
         with self.control_lock(), self.connection(impatient=True) as store:
             store.db.execute("BEGIN IMMEDIATE")
@@ -1212,6 +1254,7 @@ class Journal:
             current = self.apply_inbox(store, current)
             require(
                 current["state"] == report["state"]
+                and current["control_generation"] == report["control_generation"]
                 and current["attempt_count"] == report["attempt_count"],
                 "JOB_CHANGED",
                 "Job changed during reconciliation; refresh before retrying",
@@ -1247,11 +1290,13 @@ def dispatch(app, action, args):
             app, args["action"], args.get("arguments", {}), args.get("idempotency_key")
         )
     if action in ("job_cancel", "job_pause"):
-        return journal.control(args["job_id"], "CANCEL" if action == "job_cancel" else "PAUSE")
+        return journal.control(
+            args["job_id"], "CANCEL" if action == "job_cancel" else "PAUSE", **control_options(args)
+        )
     if action == "job_reconcile":
-        return journal.reconcile(app, args["job_id"])
+        return journal.reconcile(app, args["job_id"], **control_options(args))
     if action == "job_resume":
-        return journal.resume(app, args["job_id"])
+        return journal.resume(app, args["job_id"], **control_options(args))
     raise Problem("ACTION", "Unknown job action")
 
 

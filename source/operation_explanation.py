@@ -375,7 +375,12 @@ _arguments("settings_resolve", "action arguments", "action")
 _arguments("settings_update", "changes expected_revision", "changes expected_revision")
 _arguments("settings_reset", "keys expected_revision", "expected_revision")
 _arguments("set_preferences", "appearance view selected_plan selected_snapshot")
-_arguments("job job_pause job_cancel job_reconcile job_resume", "job_id", "job_id")
+_arguments("job", "job_id", "job_id")
+_arguments(
+    "job_pause job_cancel job_reconcile job_resume",
+    "job_id expected_generation expected_state",
+    "job_id",
+)
 _arguments("job_events", "job_id after limit", "job_id", after=0, limit=100)
 _arguments("job_lookup", "idempotency_key", "idempotency_key")
 _arguments("job_submit", "action arguments idempotency_key", "action")
@@ -894,7 +899,7 @@ BOOL_FIELDS = frozenset(
     "ordinary data_only exact_total index_members hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch recoveries whole planned".split()
 )
 INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
-    "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget conversion_scratch".split()
+    "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision expected_generation keep_steps minimum_copies drive_generation queue_bytes ram_budget conversion_scratch".split()
 )
 LIST_FIELDS = frozenset(
     "packages package_ids catalogue_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members member_paths keys sources roots protected_sources".split()
