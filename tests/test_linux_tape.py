@@ -12,6 +12,7 @@ from unittest import mock
 from test_core import Fixture
 from archivist import linux_tape, native_transport
 from archivist.jobs import Journal
+from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -572,6 +573,26 @@ class NativeTransportWorkflowTests(Fixture):
                 self.assertEqual(saved["attempts"][0]["state"], "INTERRUPTED")
                 self.assertEqual(saved["arguments"], row["arguments"])
                 self.assertEqual(saved["intent_digest"], row["intent_digest"])
+
+    def test_matching_image_readback_remains_available_across_unrelated_history(self):
+        image = self.prepare_image()
+        with Store(self.workspace) as store, mock.patch(
+            "archivist.native_transport.linux_tape.LinuxTape"
+        ) as device:
+            event = store.one("SELECT id FROM operations WHERE kind='transport_write'")["id"]
+            store.db.executemany(
+                "INSERT INTO operations(id,kind,state,created,updated,arguments,result)"
+                " VALUES(?,'transport_read','COMPLETE','2099','2099','{}',?)",
+                ((f"later-{n}", '{"volume":{"volume_id":"elsewhere"}}') for n in range(1001)),
+            )
+            store.commit()
+            *_, match = native_transport._source(store, image, Progress())
+            self.assertEqual(match, event)
+            store.db.execute("UPDATE operations SET state='INTERRUPTED' WHERE id=?", (event,))
+            with self.assertRaises(Problem) as caught:
+                native_transport._source(store, image, Progress())
+            self.assertEqual(caught.exception.code, "NATIVE_CONTENT_EVIDENCE")
+        device.assert_not_called()
 
     def test_native_enablement_and_content_evidence_are_required_before_device_open(self):
         image = self.prepare_image()

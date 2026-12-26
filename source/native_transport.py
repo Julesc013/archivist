@@ -21,9 +21,12 @@ def _source(store, image, progress):
     # An arbitrary re-sealed transport image has not necessarily passed decoded
     # archive verification. Tie native writes to this workspace's successful
     # image creation or transport-read/content-verification event.
+    # Any exact match suffices. Walk the rowid index backwards so the database
+    # need not sort or spool historical result documents before the first check.
     event = None
     for row in store.db.execute(
-        "SELECT id,kind,result FROM operations WHERE state='COMPLETE' AND kind IN ('transport_write','transport_read') ORDER BY created DESC LIMIT 1000"
+        "SELECT id,kind,result FROM operations WHERE state='COMPLETE' "
+        "AND kind IN ('transport_write','transport_read') ORDER BY rowid DESC"
     ):
         progress.check()
         value = json.loads(row["result"])
@@ -45,7 +48,7 @@ def _source(store, image, progress):
     require(
         event is not None,
         "NATIVE_CONTENT_EVIDENCE",
-        "Create this image in this workspace or run transport-read to verify its recovered archive contents first; no matching recent verification event was found",
+        "Create this image in this workspace or run transport-read to verify its recovered archive contents first; no matching verification event was found",
     )
     device = transport_reader.read_record(root / "DEVICE.json")
     count = len(report["groups"]) + 2
