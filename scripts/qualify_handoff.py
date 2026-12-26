@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import handoff, storage_capabilities
 from archivist.application import Application
+from scripts import project_replay
 from scripts.qualified_operations import approved_call
 from archivist.util import canonical, hash_file, json_read, require
 from scripts.qualify_cross_host import HOSTS, host, source_record, _source_unchanged
@@ -103,6 +104,7 @@ def produce(output, local=False, dirty=False):
             "state": "PASS",
             "qualification": "local-rehearsal" if local else "native-" + host() + "-producer",
             "handoff_sha256": exported["sha256"],
+            "project": project_replay.preserve(app, plan, output),
             "file_sha256": hash_file(path),
             "counts": exported["counts"],
             "source_hosts": [sys.platform],
@@ -174,6 +176,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
         "QUALIFICATION_INPUT",
         "Producer evidence differs",
     )
+    replayed = project_replay.replay(inputs, producer["project"], cli)
     inspected = handoff.inspect(path)
     require(
         inspected["sha256"] == producer["handoff_sha256"]
@@ -408,6 +411,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
             "producer_host": producer["host"],
             "handoff_sha256": inspected["sha256"],
             "producer_file_sha256": producer["file_sha256"],
+            "project_replay": replayed,
             "counts": inspected["counts"],
             "local_selection_packages": result["selection"]["package_count"],
             "files_compared": len(actual),
@@ -450,7 +454,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("produce", "receive"))
+    parser.add_argument("mode", choices=("produce", "receive", "replay-project"))
     parser.add_argument("--output", required=True)
     parser.add_argument("--inputs")
     parser.add_argument("--producer-host", choices=HOSTS, default="win32")
@@ -459,11 +463,23 @@ if __name__ == "__main__":
     )
     parser.add_argument("--allow-dirty", action="store_true")
     args = parser.parse_args()
-    value = (
-        produce(args.output, args.allow_local, args.allow_dirty)
-        if args.mode == "produce"
-        else receive(
+    if args.mode != "produce" and not args.inputs:
+        parser.error("--inputs is required for this operation")
+    if args.mode == "produce":
+        value = produce(args.output, args.allow_local, args.allow_dirty)
+    elif args.mode == "receive":
+        value = receive(
             args.inputs, args.output, args.allow_local, args.allow_dirty, args.producer_host
         )
-    )
+    else:
+        producer = json_read(Path(args.inputs) / "producer.json")
+        value = {
+            **source_record(),
+            "producer_commit": producer["source_commit"],
+            "producer_version": producer["product_version"],
+            "project_replay": project_replay.replay(args.inputs, producer["project"], cli),
+        }
+        with Path(args.output).open("x", encoding="utf-8") as output:
+            json.dump(value, output, indent=2)
+            output.write("\n")
     print(json.dumps(value, indent=2))
