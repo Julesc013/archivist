@@ -692,88 +692,79 @@ def _media_request(state, pending, count):
 
 @contextlib.contextmanager
 def _paths(state, progress):
-    with tempfile.TemporaryDirectory(
-        prefix="archivist-collection-paths-", dir=recovery.scratch_directory()
-    ) as folder:
-        db = sqlite3.connect(str(Path(folder) / "paths.sqlite"))
-        try:
-            configure_sqlite(db)
-            recovery.create_path_table(db)
-            db.execute("CREATE TABLE attrs(path TEXT PRIMARY KEY,values_json TEXT NOT NULL)")
-            db.execute("CREATE TABLE native_exports(path TEXT PRIMARY KEY,kind TEXT NOT NULL)")
-            db.execute(
-                "CREATE TABLE restored_file_identities(path TEXT PRIMARY KEY,device TEXT NOT NULL,"
-                "inode TEXT NOT NULL,UNIQUE(device,inode))"
-            )
-            with progress.sqlite(db):
-                for row in state["rows"].values():
+    with recovery.temporary_database("archivist-collection-paths-") as db:
+        configure_sqlite(db)
+        recovery.create_path_table(db)
+        db.execute("CREATE TABLE attrs(path TEXT PRIMARY KEY,values_json TEXT NOT NULL)")
+        db.execute("CREATE TABLE native_exports(path TEXT PRIMARY KEY,kind TEXT NOT NULL)")
+        db.execute(
+            "CREATE TABLE restored_file_identities(path TEXT PRIMARY KEY,device TEXT NOT NULL,"
+            "inode TEXT NOT NULL,UNIQUE(device,inode))"
+        )
+        with progress.sqlite(db):
+            for row in state["rows"].values():
+                progress.check()
+                recovery.prepare_manifest_paths(
+                    row["receipt"],
+                    row["manifest"],
+                    db,
+                    progress.recovery_callback(),
+                    selection=state["selection"],
+                )
+                for member in recovery.manifest_rows(row["manifest"]):
                     progress.check()
-                    recovery.prepare_manifest_paths(
-                        row["receipt"],
-                        row["manifest"],
-                        db,
-                        progress.recovery_callback(),
-                        selection=state["selection"],
+                    require(
+                        recovery.parts(member["name"])[0] == row["receipt"]["source_namespace"],
+                        "COLLECTION_NAMESPACE",
+                        "Member escapes its recorded source namespace",
                     )
-                    for member in recovery.manifest_rows(row["manifest"]):
-                        progress.check()
-                        require(
-                            recovery.parts(member["name"])[0] == row["receipt"]["source_namespace"],
-                            "COLLECTION_NAMESPACE",
-                            "Member escapes its recorded source namespace",
+                    if state["selection"] and not state["selection"].includes(member):
+                        continue
+                    if row["receipt"].get("preservation") == recovery.XATTR_PROFILE:
+                        db.execute(
+                            "INSERT INTO attrs VALUES(?,?)",
+                            (member["name"], _json(member["xattrs"])),
                         )
-                        if state["selection"] and not state["selection"].includes(member):
-                            continue
-                        if row["receipt"].get("preservation") == recovery.XATTR_PROFILE:
-                            db.execute(
-                                "INSERT INTO attrs VALUES(?,?)",
-                                (member["name"], _json(member["xattrs"])),
-                            )
-                        if (
-                            row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
-                            and state["native_metadata"] == "portable"
-                        ):
-                            relative, _ = recovery.native_export_record(member)
-                            db.executemany(
-                                "INSERT OR IGNORE INTO native_exports VALUES (?, 'directory')",
-                                [(recovery.NATIVE_EXPORT_ROOT,), (relative,)],
-                            )
-                            db.executemany(
-                                "INSERT INTO native_exports VALUES (?, 'file')",
-                                [
-                                    (item["path"],)
-                                    for item in recovery.native_export_objects(member)
-                                ],
-                            )
-                if state["selection"] and not state["missing_count"]:
-                    state["selection"].require_matches()
-                db.commit()
-            state["destination_names"] = recovery.check_destination_paths(
-                db,
-                storage_capabilities.restore_path_facts(state["storage"]),
-                state["output"],
-                progress.recovery_callback(),
-                portable_native=state["native_metadata"] == "portable"
-                and any(
-                    row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
-                    for row in state["rows"].values()
-                ),
-                alternate_outputs=() if state["output"].exists() else (state["session"] / "data",),
-                control_paths=()
-                if state["output"].exists()
-                else (state["session"] / "work" / ("member-" + "0" * 32 + ".partial"),)
-                + (
-                    (
-                        state["session"].with_name(state["session"].name + ".initializing-00000000")
-                        / "SESSION.json.partial-00000000",
-                    )
-                    if state["marker"] is None
-                    else ()
-                ),
-            )
-            yield db
-        finally:
-            db.close()
+                    if (
+                        row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
+                        and state["native_metadata"] == "portable"
+                    ):
+                        relative, _ = recovery.native_export_record(member)
+                        db.executemany(
+                            "INSERT OR IGNORE INTO native_exports VALUES (?, 'directory')",
+                            [(recovery.NATIVE_EXPORT_ROOT,), (relative,)],
+                        )
+                        db.executemany(
+                            "INSERT INTO native_exports VALUES (?, 'file')",
+                            [(item["path"],) for item in recovery.native_export_objects(member)],
+                        )
+            if state["selection"] and not state["missing_count"]:
+                state["selection"].require_matches()
+            db.commit()
+        state["destination_names"] = recovery.check_destination_paths(
+            db,
+            storage_capabilities.restore_path_facts(state["storage"]),
+            state["output"],
+            progress.recovery_callback(),
+            portable_native=state["native_metadata"] == "portable"
+            and any(
+                row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
+                for row in state["rows"].values()
+            ),
+            alternate_outputs=() if state["output"].exists() else (state["session"] / "data",),
+            control_paths=()
+            if state["output"].exists()
+            else (state["session"] / "work" / ("member-" + "0" * 32 + ".partial"),)
+            + (
+                (
+                    state["session"].with_name(state["session"].name + ".initializing-00000000")
+                    / "SESSION.json.partial-00000000",
+                )
+                if state["marker"] is None
+                else ()
+            ),
+        )
+        yield db
 
 
 _PARTIAL_NAME = re.compile(r"(?:(?:member|native)-[0-9a-f]{32}|manifest-[0-9a-f]{16})\.partial")
