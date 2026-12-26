@@ -48,6 +48,30 @@ class WriterTests(unittest.TestCase):
                         b"".join(iter(lambda: stream.read(1333), b"")), files[entry["name"]]
                     )
 
+    def test_checked_entry_views_are_independent_and_respect_utf16_boundaries(self):
+        files = {"aĀ刀/📷.raw": b"1", "zero-Ā": b"", "qĀĀé": b"two"}
+        data = self.encode(0, files)
+        with recovery.SevenArchive(io.BytesIO(data), len(data)) as archive:
+            entries = archive.infolist()
+            self.assertEqual([e["name"] for e in entries[::-1]], list(reversed(files)))
+            first = entries[0]
+            first["offset"] = -1
+            first["metadata"]["attributes"] = 0
+            self.assertEqual(entries[0]["metadata"], {})
+            with archive.open(entries[0]) as stream:
+                self.assertEqual(stream.read(10), b"1")
+            with self.assertRaises(IndexError):
+                entries[-len(entries) - 1]
+
+    def test_repeated_last_name_is_rejected_before_returning_an_entry(self):
+        raw = io.BytesIO()
+        writer = seven.Writer(raw, "7z-copy", 0)
+        for name in ("first", "second", "first"):
+            writer.add(name, 1, io.BytesIO(b"x"))
+        writer.finish()
+        with self.assertRaisesRegex(recovery.RecoveryError, "Duplicate 7z member"):
+            recovery.SevenArchive(raw, raw.tell())
+
     def test_short_input_and_header_overrun(self):
         with self.assertRaisesRegex(Problem, "shorter"):
             seven.Writer(io.BytesIO(), "7z-copy", 0).add("a", 2, io.BytesIO(b"x"))

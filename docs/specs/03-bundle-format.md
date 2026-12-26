@@ -105,7 +105,10 @@ The writer emits a version 0.4 signature, plain local header, UTF-16LE names
 and independent file streams. Nonempty members use one Copy or LZMA2 coder
 with an unpacked CRC each. Empty files use explicit flags. A payload has
 1–65,536 files, at most 8 MiB of header and at most a 64 MiB LZMA2 dictionary.
-The writer selects a smaller dictionary for short streams. The manifest binds
+The writer selects a smaller dictionary for short streams. The reader
+checks every name, stream extent and attribute before exposing entries.
+It retains encoded names and fixed-width offsets. Decoded entry records
+are constructed on access and can be discarded after use. The manifest binds
 file order, sizes, names, SHA-256, mode and nanosecond timestamps. Directory
 records stay in the separate PAX package. A generic extractor lacks the sealed
 manifest's metadata and verification procedure.

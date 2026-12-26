@@ -16,6 +16,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+from array import array
 import bisect
 import base64
 import binascii
@@ -4317,11 +4318,11 @@ class _SevenHeader:
         count = self.uint()
         check(0 < count <= limit, "Invalid 7z stream count")
         self.expect(b"\x09")
-        packed = [self.uint() for _ in range(count)]
+        packed = array("Q", (self.uint() for _ in range(count)))
         check(all(packed) and sum(packed) == self.packed, "Invalid 7z packed lengths")
         self.expect(b"\x00\x07\x0b")
         check(self.uint() == count and self.byte() == 0, "Invalid 7z folder table")
-        methods = []
+        dictionaries = array("I")
         for _ in range(count):
             check(self.uint() == 1, "Unsupported 7z coder chain")
             coder = self.take(2)
@@ -4334,22 +4335,22 @@ class _SevenHeader:
                 method = "7z-lzma2"
                 dictionary = (2 | (prop & 1)) << (11 + (prop >> 1))
             check(codec is None or codec == method, "7z method differs from receipt")
-            methods.append((method, dictionary))
+            dictionaries.append(dictionary)
         self.expect(b"\x0c")
-        sizes = [self.uint() for _ in range(count)]
+        sizes = array("Q", (self.uint() for _ in range(count)))
         check(all(sizes) and sum(sizes) <= MAX_BYTES, "Invalid 7z expanded lengths")
         # One independent stream and one CRC per file. Reject solid streams,
         # external tables, additional filters and undeclared compressed headers.
         self.expect(b"\x00\x08\x0a\x01")
-        checksums = struct.unpack("<%dI" % count, self.take(4 * count))
+        checksums = (crc for (crc,) in struct.iter_unpack("<I", self.take(4 * count)))
         self.expect(b"\x00\x00")
-        return list(zip(packed, sizes, methods, checksums))
+        return count, zip(packed, sizes, dictionaries, checksums)
 
     def bits(self, count):
         check(self.uint() == (count + 7) // 8, "Invalid 7z bit vector length")
         data = self.take((count + 7) // 8)
         check(not data[-1] & ((1 << (-count % 8)) - 1), "Invalid 7z padding bits")
-        return [bool(data[i // 8] & (128 >> (i % 8))) for i in range(count)]
+        return bytearray(bool(data[i // 8] & (128 >> (i % 8))) for i in range(count))
 
     def properties(self, count):
         fields = {}
@@ -4372,16 +4373,16 @@ class _SevenHeader:
             self.unpack_header()
         self.expect(b"\x01")
         tag = self.byte()
-        streams = []
+        stream_count, streams = 0, iter(())
         if tag == 4:
-            streams = self.streams(codec, limit)
+            stream_count, streams = self.streams(codec, limit)
             tag = self.byte()
-        check(tag == 5 and (streams or not self.packed), "Missing 7z files table")
+        check(tag == 5 and (stream_count or not self.packed), "Missing 7z files table")
         count = self.uint()
         check(0 < count <= limit, "Invalid 7z member count")
         tag = self.byte()
-        empty = [False] * count
-        directories = [False] * count
+        empty = bytearray(count)
+        directories = bytearray(count)
         if tag == 14:
             empty = self.bits(count)
             check(any(empty), "Invalid 7z empty stream flags")
@@ -4389,13 +4390,13 @@ class _SevenHeader:
             if tag == 15:
                 files = iter(self.bits(sum(empty)))
                 tag = self.byte()
-                directories = [blank and not next(files) for blank in empty]
+                directories = bytearray(blank and not next(files) for blank in empty)
             else:
-                directories = list(empty)
+                directories = empty
             check(
                 codec is None or not any(directories), "Unexpected 7z directory in sealed package"
             )
-        check(count - sum(empty) == len(streams), "7z file and stream counts differ")
+        check(count - sum(empty) == stream_count, "7z file and stream counts differ")
         if tag == 25:
             padding = self.uint()
             check(padding <= 16 and not any(self.take(padding)), "Invalid 7z header padding")
@@ -4403,31 +4404,33 @@ class _SevenHeader:
         check(tag == 17, "Missing inline 7z names")
         length = self.uint()
         check(length >= 3 and length % 2 and self.byte() == 0, "Invalid 7z name property")
-        try:
-            names = self.take(length - 1).decode("utf-16-le").split("\0", count)
-        except UnicodeError as exc:
-            raise RecoveryError("Invalid 7z filename encoding") from exc
-        check(len(names) == count + 1 and not names[-1], "Invalid 7z name count")
+        names = self.take(length - 1)
         fields = self.properties(count)
         check(not fields or codec is None, "Unexpected metadata in sealed 7z package")
         check(not any(directories) or 21 in fields, "Undeclared 7z directory")
         self.expect(b"\0")
         check(self.pos == len(self.data), "Trailing 7z header fields")
-        records = []
+        # Validate every name, attribute and stream before exposing the
+        # first file. Keep fixed-width locations instead of decoded records.
+        self.data = b""
+        entries = _SevenEntries(names, fields)
         seen = set()
-        offset = 32
-        items = iter(streams)
-        for index, (name, blank) in enumerate(zip(names, empty)):
-            parts(name)
-            folder = directories[index]
-            metadata = {}
-            for tag, label in (
-                (18, "created_filetime"),
-                (19, "accessed_filetime"),
-                (20, "modified_filetime"),
-            ):
-                if tag in fields:
-                    metadata[label] = str(struct.unpack_from("<Q", fields[tag], 8 * index)[0])
+        offset, start = 32, 0
+        for index, blank in enumerate(empty):
+            end = names.find(b"\0\0", start)
+            while end >= 0 and end % 2:
+                # An ASCII high byte followed by a zero low byte crosses a
+                # UTF-16 code-unit boundary and is not a terminator.
+                end = names.find(b"\0\0", end + 1)
+            check(end >= 0, "Invalid 7z name count")
+            encoded = names[start:end]
+            try:
+                parts(encoded.decode("utf-16-le"))
+            except UnicodeError as exc:
+                raise RecoveryError("Invalid 7z filename encoding") from exc
+            check(encoded not in seen, "Duplicate 7z member")
+            seen.add(encoded)
+            folder = bool(directories[index])
             if 21 in fields:
                 attrs = struct.unpack_from("<I", fields[21], 4 * index)[0]
                 check(
@@ -4439,26 +4442,65 @@ class _SevenHeader:
                         stat.S_IFMT(attrs >> 16) == (stat.S_IFDIR if folder else stat.S_IFREG),
                         "Unsupported 7z object type",
                     )
-                metadata["attributes"] = attrs
-            check(name not in seen, "Duplicate 7z member")
-            seen.add(name)
-            packed, size, (method, dictionary), crc = (0, 0, (None, 0), 0) if blank else next(items)
-            check(method != "7z-copy" or packed == size, "Invalid 7z Copy length")
-            records.append(
-                dict(
-                    name=name,
-                    directory=folder,
-                    metadata=metadata,
-                    offset=offset,
-                    packed=packed,
-                    size=size,
-                    method=method,
-                    dictionary=dictionary,
-                    crc=crc,
-                )
-            )
+            packed, size, dictionary, crc = (0, 0, 0, 0) if blank else next(streams)
+            check(dictionary or packed == size, "Invalid 7z Copy length")
+            entries.append(start, end, offset, packed, size, dictionary, crc, folder)
             offset += packed
-        return records
+            start = end + 2
+        check(start == len(names), "Invalid 7z name count")
+        return entries
+
+
+class _SevenEntries(Sequence):
+    """Random access to a checked header without retaining per-member dictionaries."""
+
+    _record = struct.Struct("<IIQQQII?")
+
+    def __init__(self, names, fields):
+        self.names, self.fields = names, fields
+        self.records = bytearray()
+        self.logical_bytes = 0
+
+    def append(self, start, end, offset, packed, size, dictionary, crc, folder):
+        self.records.extend(
+            self._record.pack(start, end, offset, packed, size, dictionary, crc, folder)
+        )
+        self.logical_bytes += size
+
+    def __len__(self):
+        return len(self.records) // self._record.size
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        if index < 0:
+            index += len(self)
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        start, end, offset, packed, size, dictionary, crc, folder = self._record.unpack_from(
+            self.records, index * self._record.size
+        )
+        metadata = {}
+        for tag, label in (
+            (18, "created_filetime"),
+            (19, "accessed_filetime"),
+            (20, "modified_filetime"),
+        ):
+            if tag in self.fields:
+                metadata[label] = str(struct.unpack_from("<Q", self.fields[tag], 8 * index)[0])
+        if 21 in self.fields:
+            metadata["attributes"] = struct.unpack_from("<I", self.fields[21], 4 * index)[0]
+        return dict(
+            name=self.names[start:end].decode("utf-16-le"),
+            directory=folder,
+            metadata=metadata,
+            offset=offset,
+            packed=packed,
+            size=size,
+            method="7z-lzma2" if dictionary else "7z-copy" if packed else None,
+            dictionary=dictionary,
+            crc=crc,
+        )
 
 
 class _SevenMember:
@@ -4544,7 +4586,7 @@ def _seven_rows(artifact, receipt, expected):
         entries = archive.infolist()
         check(
             len(entries) == receipt["member_count"]
-            and sum(e["size"] for e in entries) == receipt["logical_bytes"],
+            and entries.logical_bytes == receipt["logical_bytes"],
             "7z receipt totals differ",
         )
         for entry in entries:
