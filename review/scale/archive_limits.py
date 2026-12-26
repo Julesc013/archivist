@@ -74,6 +74,9 @@ def files_at(root, names, count, create):
                     os.open(name, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600, dir_fd=fd), "wb"
                 ) as f:
                     f.write(data)
+                # Keep the ZIP DOS header (and hence the external artifact
+                # digest) reproducible across clocks and source revisions.
+                os.utime(name, (1700000000, 1700000000), dir_fd=fd)
             else:
                 with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as f:
                     assert f.read() == data
@@ -168,7 +171,7 @@ def run(base, mode, codecs, address_space):
     if mode == "count":
         (source / "extra").touch()
         sid = approved_call(app, "scan", dict(root=str(source)))["snapshot_id"]
-        for codec in (name for name in codecs if name != "7z-lzma2"):
+        for codec in codecs:
             _, groups = plan(sid, codec)
             sizes = sorted(g["file_count"] for g in groups)
             assert sizes == [32768, 32769]
@@ -199,7 +202,16 @@ def run(base, mode, codecs, address_space):
             text=True,
             timeout=900,
         )
-        assert restored.returncode == 0, restored.stderr[-800:]
+        if restored.returncode != 0:
+            emit(
+                event="restore_error",
+                codec=stage.name,
+                status=restored.returncode,
+                error=restored.stderr.strip().splitlines()[-1][:200]
+                if restored.stderr.strip()
+                else "no diagnostic",
+            )
+            raise AssertionError(restored.stderr[-800:])
         assert not list(scratch.iterdir())
         readback = json.loads(restored.stdout)["destination_readback"]
         assert readback["state"] == "DESTINATION_READBACK_VERIFIED" and readback["files"] == count
@@ -222,12 +234,15 @@ if __name__ == "__main__":
     parser.add_argument("--reader-address-space", type=int)
     options = parser.parse_args()
     assert __debug__ and sys.platform.startswith("linux")
-    with tempfile.TemporaryDirectory() as tmp:
-        run(
-            Path(tmp),
-            options.mode,
-            list(dict.fromkeys(options.codec or CODECS)),
-            options.reader_address_space,
-        )
-    assert not Path(tmp).exists()
-    emit(event="cleanup", complete=True)
+    scratch = tempfile.TemporaryDirectory()
+    try:
+        with scratch as tmp:
+            run(
+                Path(tmp),
+                options.mode,
+                list(dict.fromkeys(options.codec or CODECS)),
+                options.reader_address_space,
+            )
+    finally:
+        emit(event="cleanup", complete=not Path(scratch.name).exists())
+    assert not Path(scratch.name).exists()

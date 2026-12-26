@@ -178,16 +178,17 @@ failure is recorded with exit status 1. Its limit includes writing.
 ```sh
 python3 review/scale/seven_memory.py
 python3 review/scale/seven_memory.py --address-space 64000000
-python3 review/scale/archive_limits.py count --codec 7z-copy --reader-address-space 64000000
+python3 review/scale/archive_limits.py count --reader-address-space 64000000
 python3 review/scale/archive_limits.py depth --codec 7z-copy --reader-address-space 64000000
 ```
 
 The last two runs need an external 7z or 7zz. They include the original scan,
 plan, build, independent container test, isolated restore and a separate
 comparison against generated contents. Only the standalone reader receives
-the address-space limit. The count case also plans one extra file. Omit
-`--codec` and the allowance to repeat the unrestricted ZIP64 and both 7z
-controls. Use disposable storage with space for all original and restored files.
+the address-space limit. The count case also plans one extra file for
+each codec and requires a lossless split into two groups. It fixes file
+timestamps for matching ZIP hashes across runs. Omit the allowance to
+repeat the unrestricted ZIP64 and both 7z controls. Use disposable storage with space for all original and restored files.
 
 ## Measure directory dependency keys
 
