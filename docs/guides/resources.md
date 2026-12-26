@@ -186,7 +186,16 @@ return to idle. Closing or discarding the session closes its database.
 An allocator can retain freed pages in the process. Lower live use need
 not immediately reduce the operating system's peak or resident figure.
 
-A failed save removes its own identifiable draft when safe. Keep older
+A failed save removes its own identifiable draft when safe. When a save
+needs disk scratch, allow space for the complete uncompressed snapshot
+until compression finishes. On supported local POSIX filesystems Archivist
+removes the private name once SQLite finishes copying. The open reader
+keeps the bytes allocated until it closes or the process exits. Windows,
+unknown filesystems and a refused early removal use a named copy until
+the reader closes.
+
+A hard stop during the SQLite copy, a named transfer or output creation
+can leave a partial file. Never infer ownership from a filename. Keep older
 verified saves, recovery sessions, reservations, history, damaged partials
 and uncertain publications until reviewed. SQLite can reuse empty pages
 inside a workspace. Shrinking the file can require another full copy and
