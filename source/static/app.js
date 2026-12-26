@@ -2317,44 +2317,53 @@ async function typesAndIssues() {
     if (!S.scan) return;
     const ticket = beginRead('types'), scanId = S.scan, key = workspaceVersion + ':' + scanId;
     const immutable = S.scanRecord && ['COMPLETE', 'REVIEW', 'FAILED'].includes(S.scanRecord.state);
+    const request = (part, offset) => read(part, { snapshot_id: scanId, limit: PAGE_SIZE, offset })
+        .then(value => ({ value }), error => ({ error }));
     let summary = immutable && scanSummaryCache.get(key);
     if (!summary) {
         // Attach both handlers immediately. An expensive or failed suffix report
         // must never hide exclusions and errors discovered during acquisition.
-        const result = request => request.then(value => ({ value }), error => ({ error }));
-        summary = {
-            types: result(read('types', { snapshot_id: scanId, limit: 1000 })),
-            issues: result(read('issues', { snapshot_id: scanId, limit: 100 }))
-        };
+        summary = { types: request('types', 0), issues: request('issues', 0) };
         if (immutable) {
             scanSummaryCache.set(key, summary);
             while (scanSummaryCache.size > 8) scanSummaryCache.delete(scanSummaryCache.keys().next().value);
         }
     }
-    const show = async (part, id, render) => {
+    const show = async (part, id, render, offset = 0, navigate = false) => {
         const target = clear($(id));
         target.append(el('p', 'Loading…', 'muted'));
-        const response = await summary[part];
+        const response = offset ? await request(part, offset) : await summary[part];
         if (response.error && scanSummaryCache.get(key) === summary) scanSummaryCache.delete(key);
         if (S.scan !== scanId || !currentRead('types', ticket) || !$('source-issues').open) return;
         clear(target);
         if (response.error) {
             target.append(el('p', `Could not load ${part}. ${response.error.message} Reopen to retry.`, 'error'));
-        } else render(target, response.value);
+            return;
+        }
+        const total = render(target, response.value);
+        if (total > PAGE_SIZE) {
+            const pages = el('div', undefined, 'pager');
+            pager(pages, total, offset, PAGE_SIZE, next => show(part, id, render, next, true));
+            target.append(pages);
+        }
+        if (navigate) {
+            const heading = target.querySelector('h2');
+            heading.tabIndex = -1; heading.focus();
+        }
     };
     await Promise.all([show('issues', 'issue-list', issueList), show('types', 'type-list', typeList)]);
 }
 function typeList(list, types) {
     list.append(el('h2', `${types.total} observed suffixes`));
-    if (types.total > types.rows.length) list.append(el('p', `Showing ${types.rows.length} of ${types.total}; use CLI pagination or the full scan export for the remainder.`, 'muted'));
     for (const t of types.rows) list.append(el('p', `${t.extension ? '.' + t.extension : '(no extension)'} · ${t.files.toLocaleString()} files · ${size(t.bytes)} · ${t.class}`));
-;}
+    return types.total;
+}
 function issueList(errors, issues) {
     const count = S.scanRecord && S.scanRecord.counts.issues || 0;
     errors.append(el('h2', 'Recorded issues'));
-    if (count > issues.length) errors.append(el('p', `Showing ${issues.length} of ${count}; CLI and full scan export retain every issue.`, 'muted'));
     if (!issues.length) errors.append(el('p', 'No acquisition issues recorded. This does not establish full filesystem-metadata fidelity.'));
     for (const issue of issues) errors.append(el('p', `${issue.code} · ${issue.path} · ${issue.detail}`, issue.severity === 'error' ? 'error' : ''));
+    return count;
 }
 $('new-scan').onclick = safe(() => newScan());
 $('survey-source').onclick = safe(() => { if (S.scan && !scanAttempt) newSurvey({snapshot_id: S.scan}); });

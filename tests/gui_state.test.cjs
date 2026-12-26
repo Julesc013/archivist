@@ -142,7 +142,7 @@ function harness(options = {}) {
         }
     });
     for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
-    api = vm.runInContext('({request, read, view, discardTrial, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, read, view, discardTrial, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, typesAndIssues, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', compression_profiles: profiles, max_folder_depth: 524288, operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -177,6 +177,30 @@ async function check(name, fn) {
 
 (async () => {
     const explanation = (action = 'verify', overrides = {}) => Object.assign({ format: 'ArchivistOperationExplanation/1', version: 'test', action, title: 'Verify archive contents', status: 'DRAFT', digest: 'f'.repeat(64), scope: { workspace: '/workspace', settings_revision: 0 }, arguments: { bundle: '/archive/private' }, parameters: [{ name: 'bundle', value: '/archive/private', origin: 'explicit', reason: 'Selected archive input.', changed: true }], roles: [{ id: 'archive-1', role: 'archive input', path: '/archive/private', access: 'read', scope: 'selected archive' }], effects: [{ code: 'READ_PAYLOAD', label: 'Read archive payload', detail: 'Read back the selected contents.' }], warnings: [], blockers: [], procedure: [{ id: 'verify', title: 'Verify contents', detail: 'Decode and compare the recorded bytes.' }], command: { shell: 'posix-sh', text: "python3 archivist.py verify '/archive/private'", copyable: true, argv: ['python3', 'archivist.py', 'verify', '/archive/private'] }, native_commands: [{ kind: 'internal', title: 'Performed internally by Archivist', argv: null }], authority: { grants_authority: false }, privacy: { bounded: true }, copy: { command: "python3 archivist.py verify '/archive/private'", summary: '# Verify archive-1\nRead and verify the selected archive. No authority.', structured: '{"archive":"archive-1","redacted":true}' } }, overrides);
+    await check('Suffix and issue pages navigate independently and reuse only the first page', async () => {
+        const h = harness(), calls = [];
+        h.node('source-issues').open = true;
+        h.api.S.scan = 'scan-one'; h.api.S.scanRecord = {state:'REVIEW', counts:{issues:101}};
+        h.respond(call => {
+            const action = readAction(call), args = readArgs(call);
+            const {offset, limit} = args;
+            assert.equal(limit, 100); calls.push([action, offset]);
+            const rows = Array.from({length:Math.min(limit, 101 - offset)}, (_, i) => offset + i);
+            if (action === 'types') return {total:101, rows:rows.map(n => ({extension:'file-' + n, files:1, bytes:12, class:'other'}))};
+            assert.equal(action, 'issues');
+            return rows.map(n => ({code:'SKIP', path:'omitted-' + n, detail:'test'}));
+        });
+        await h.api.typesAndIssues();
+        await clickIn(h, 'issue-list', 'Next');
+        assert(h.node('issue-list').textContent.includes('omitted-100'));
+        assert(!h.node('type-list').textContent.includes('file-100'));
+        await clickIn(h, 'type-list', 'Next');
+        assert(h.node('type-list').textContent.includes('file-100'));
+        await clickIn(h, 'issue-list', 'Previous');
+        assert(h.node('issue-list').textContent.includes('omitted-0'));
+        assert(h.node('type-list').textContent.includes('file-100'));
+        assert.deepEqual(calls, [['types',0],['issues',0],['issues',100],['types',100]]);
+    });
     await check('Storage bars preserve decimal labels, identity and sums past the exact Number range', async () => {
         const h = harness(), chosen = [];
         const items = ['9007199254740993', '9223372036854775807', 9, null].map((bytes, key) => ({ bytes, key, label: 'Entry ' + key }));
