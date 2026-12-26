@@ -6,6 +6,10 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Job acknowledgements and disk pressure](docs/validation/3.0-alpha-job-results.md)
+  covers duplicate submissions, deferred details and space failures on
+  either side of a commit.
+
 - [Sequential image planning and recovery](docs/validation/3.0-alpha-transport.md)
   checks ordered positions and a damaged tail. Modelled media use
   aggregate capacity and reserve. Each file must still fit its reader and

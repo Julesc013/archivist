@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Job acknowledgements and disk pressure](3.0-alpha-job-results.md)
+  covers duplicate submissions, deferred details and space failures on
+  either side of a commit.
+
 - [Offline folder moves](3.0-alpha-folder-replay.md) compares cached
   replay, streaming replay and a saved project after 64 edits and a forced
   exit with 131,072 individual exceptions.
