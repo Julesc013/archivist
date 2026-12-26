@@ -205,7 +205,7 @@ _arguments("register_artifacts", "bundle packages", "bundle")
 _arguments("catalogue_adopt", "bundle label index_members", "bundle", label="", index_members=True)
 _arguments(
     "catalogue_members",
-    "catalogue_id prefix after limit",
+    "catalogue_id prefix after limit criteria",
     "catalogue_id",
     prefix="",
     after="",
@@ -885,7 +885,7 @@ PROCEDURES = {
 }
 
 BOOL_FIELDS = frozenset(
-    "ordinary data_only exact_total hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch recoveries whole planned".split()
+    "ordinary data_only exact_total index_members hash_files cache_fingerprints cache_extensions cross_mounts accept_exclusions permissions discard_xattrs experimental blank_medium rewind tape include_paths collection subtree accept_metadata_differences accept_unhashed mix retain no_disk_scratch recoveries whole planned".split()
 )
 INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget conversion_scratch".split()
@@ -1006,6 +1006,8 @@ def _typed_arguments(action, arguments):
             continue
         if key == "depth":
             valid = value == "all" or type(value) is int and 0 <= value <= MAX_GROUP_DEPTH
+        elif key == "after" and action == "catalogue_members":
+            valid = isinstance(value, str)
         elif key in BOOL_FIELDS:
             valid = type(value) is bool
         elif key in INT_FIELDS:

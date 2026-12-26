@@ -846,7 +846,13 @@ class Application:
             return archive_catalogues.get(s, a["catalogue_id"])
         if action == "catalogue_members":
             return archive_catalogues.member_page(
-                s, a["catalogue_id"], a.get("prefix", ""), a.get("after", ""), limit
+                s,
+                a["catalogue_id"],
+                p,
+                prefix=a.get("prefix", ""),
+                after=a.get("after", ""),
+                limit=limit,
+                criteria=a.get("criteria"),
             )
         if action == "catalogue_packages":
             return archive_catalogues.package_page(s, a["catalogue_id"], limit=limit, offset=offset)

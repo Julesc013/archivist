@@ -639,8 +639,15 @@ def parser(*, jobs_only=False):
     )
     command.add_argument("catalogue_id")
     command.add_argument("--prefix", default="", help="Literal case-sensitive stored path prefix")
-    command.add_argument("--after", default="", help="Continue after the previous page's last name")
+    command.add_argument("--after", default="", help="Continue from next_after")
     command.add_argument("--limit", type=int, default=100)
+    command.add_argument("--query", help="Case-insensitive substring in the stored name or path")
+    command.add_argument("--kind", choices=("file", "directory"))
+    command.add_argument("--min-bytes", type=bytes_value)
+    command.add_argument("--max-bytes", type=bytes_value)
+    command.add_argument("--since", help="Modified on or after this UTC date (YYYY-MM-DD)")
+    command.add_argument("--before", help="Modified before this UTC date (YYYY-MM-DD)")
+    command.add_argument("--sha256", help="Full recorded file SHA-256")
     command = catalogue_commands.add_parser("list")
     command.add_argument("--limit", type=int, default=100)
     command.add_argument("--offset", type=int, default=0)
@@ -2285,6 +2292,11 @@ def execute(argv, *, session_app=None):
             "packages": "catalogue_packages",
             "members": "catalogue_members",
         }[args.pop("catalogue_command")]
+    if command == "catalogue_members":
+        from .catalogue_members import FILTERS
+
+        filters = {key: args.pop(key, None) for key in FILTERS}
+        args["criteria"] = {key: value for key, value in filters.items() if value is not None}
     if command == "history":
         command = {
             "review": "history_review",

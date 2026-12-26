@@ -1,5 +1,6 @@
 """Fresh-workspace archive adoption verifies bytes and keeps external IDs external."""
 
+import hashlib
 import json
 import sqlite3
 import subprocess
@@ -87,6 +88,52 @@ class ArchiveCatalogueTests(Fixture):
             )
             with self.assertRaises(Problem):
                 app.call("catalogue_members", dict(args, prefix=prefix, after="unrelated"))
+
+    def test_index_filters_and_sparse_pages_resume_after_last_examined_name(self):
+        root, _, app = self.external_set()
+        adopted = app.call("catalogue_adopt", {"bundle": str(root)})
+        args = {"catalogue_id": adopted["catalogue_id"]}
+        root.rename(self.base / "detached")
+        rows = app.call("catalogue_members", args)["rows"]
+        wanted = next(row for row in rows if row["name"].endswith("/folder/file"))
+        data = b"independent archive contents"
+        query = {
+            "query": "FOLDER/fi",
+            "kind": "file",
+            "min_bytes": len(data),
+            "max_bytes": str(len(data)),
+            "sha256": hashlib.sha256(data).hexdigest().upper(),
+            "since": wanted["modified_utc"],
+        }
+        self.assertEqual(wanted["sha256"], query["sha256"].lower())
+        self.assertTrue(wanted["mtime_ns"].isdigit())
+        found = []
+        examined = 0
+        after = ""
+        with patch.object(catalogue_members, "SEARCH_SECONDS", 0):
+            while True:
+                page = app.call("catalogue_members", dict(args, criteria=query, after=after))
+                self.assertEqual(page["examined"], 1)
+                examined += page["examined"]
+                found.extend(page["rows"])
+                if not page["next_after"]:
+                    break
+                self.assertGreater(page["next_after"], after)
+                after = page["next_after"]
+                self.assertLess(examined, len(rows))
+        self.assertEqual(examined, len(rows))
+        self.assertEqual(found, [wanted])
+        older = {"before": wanted["modified_utc"], "sha256": query["sha256"]}
+        self.assertFalse(app.call("catalogue_members", dict(args, criteria=older))["rows"])
+        for bad in (
+            {"before": "2025-02-29"},
+            {"sha256": "ff"},
+            {"unexpected": 1},
+            {"min_bytes": 2, "max_bytes": 1},
+            {"kind": "other"},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(Problem):
+                app.call("catalogue_members", dict(args, criteria=bad))
 
     def test_optional_lookup_can_be_omitted_rebuilt_and_released_without_stale_names(self):
         root, _, app = self.external_set()
@@ -317,3 +364,23 @@ class ArchiveCatalogueTests(Fixture):
         self.assertEqual(page["next_after"], page["rows"][0]["name"])
         args = {"catalogue_id": ident, "limit": 1}
         self.assertEqual(page, app.call("catalogue_members", args))
+        query = subprocess.run(
+            argv
+            + [
+                "members",
+                ident,
+                "--kind",
+                "file",
+                "--query",
+                "FOLDER/",
+                "--min-bytes",
+                "1",
+                "--after",
+                page["next_after"],
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(query.returncode, 0, query.stderr)
+        self.assertEqual(len(json.loads(query.stdout)["rows"]), 1)

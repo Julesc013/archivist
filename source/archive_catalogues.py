@@ -387,7 +387,7 @@ def package_page(store, catalogue_id, limit=100, offset=0):
     }
 
 
-def member_page(store, catalogue_id, prefix="", after="", limit=100):
+def member_page(store, catalogue_id, progress, *, prefix="", after="", limit=100, criteria=None):
     """Report recorded placement and full sealed package cost without probing a root."""
     catalogue = store.one(
         "SELECT catalogue_sha256,build_id,plan_id,root,state,verified "
@@ -395,10 +395,12 @@ def member_page(store, catalogue_id, prefix="", after="", limit=100):
         (catalogue_id,),
     )
     require(catalogue is not None, "CATALOGUE", "Archive catalogue not found")
-    names, following = catalogue_members.page(store, catalogue_id, prefix, after, limit)
+    names, following, examined = catalogue_members.page(
+        store, catalogue_id, prefix, after, limit, {} if criteria is None else criteria, progress
+    )
     rows = []
     packages = {}
-    for name, position, size in names:
+    for position, member in names:
         if position not in packages:
             entry = store.one(
                 "SELECT package_id,record FROM archive_catalogue_packages "
@@ -412,14 +414,7 @@ def member_page(store, catalogue_id, prefix="", after="", limit=100):
                 "codec": package["codec"],
                 "package_object_bytes": sum(obj["bytes"] for obj in package["objects"]),
             }
-        rows.append(
-            {
-                "name": name,
-                "kind": "directory" if size is None else "file",
-                "size": size or 0,
-                **packages[position],
-            }
-        )
+        rows.append({**member, **packages[position]})
     return {
         **catalogue,
         "catalogue_id": catalogue_id,
@@ -427,6 +422,7 @@ def member_page(store, catalogue_id, prefix="", after="", limit=100):
         "prefix": prefix,
         "rows": rows,
         "next_after": following,
+        "examined": examined,
         "observation": "Recorded location only. Recheck the current media before restoring.",
     }
 
