@@ -2509,6 +2509,22 @@ async function check(name, fn) {
         const h = harness(); h.api.showCollectionRecovery({ state: 'WAITING_MEDIA', published: false, output: '/restored', session: '/session', packages: 1, expected_packages: 2, missing_package_ids: ['P000002'] });
         assert(h.node('collection-result').textContent.includes('has not been published')); assert.equal(h.node('collection-session').value, '/session'); assert.equal(h.node('collection-mode').value, 'continue'); assert.equal(h.node('collection-options').hidden, true);
     });
+    await check('Large collection requests show a compact next range and expand the exact record only on demand', async () => {
+        const h = harness(), out = h.node('collection-result');
+        const result = { published: false, output: '/out', session: '/session', packages: 1, expected_packages: 1000000000000,
+            missing_package_ids: Array.from({ length: 2000 }, (_, i) => 'P' + (1000001 + i)), missing_payload_ranges: [['P000001', 'P999999'], ['P1002001', 'P1000000000000']],
+            next_media: { collection_id: 'c1', plan_id: 'p1', source_namespace: 'source-a' }, next_action: 'Attach a set containing P000001.' };
+        h.api.showCollectionRecovery(result);
+        assert(out.textContent.includes('P000001 through P999999')); assert(out.textContent.includes('1 more ranges'));
+        assert(out.textContent.includes('source-a')); assert(out.textContent.includes('1988 more')); assert(!out.textContent.includes('P1002000'));
+        const detail = out.querySelector('details');
+        detail.open = true; detail.listeners.toggle[0]();
+        assert(out.textContent.includes('P1002000'));
+        detail.open = false; detail.listeners.toggle[0]();
+        assert(!out.textContent.includes('P1002000'));
+        h.api.showCollectionRecovery({ ...result, published: true, scope: 'PARTIAL_PLAN' });
+        assert(out.textContent.includes('Selection restored and verified')); assert(!out.textContent.includes('Collection restored'));
+    });
     await check('Destination registration carries each exact byte through review and execution', async () => {
         const h = harness(); h.respond(baseRead);
         h.respondWork(action => action === 'preflight_destination' ? { approval: 'approved', path: '/disk' } : { id: 'dest-one' });

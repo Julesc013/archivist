@@ -65,7 +65,15 @@ python archivist.py --workspace ./recovery-workspace collection-restore /media/c
 
 If packages remain unavailable, the result is `WAITING_MEDIA`, with an owned
 `session` path and the missing package evidence. It is not successful completion.
-Attach the next set, then use the exact returned session path:
+The desktop and CLI suggest the lowest known missing package ID. The
+`next_media` field in JSON identifies the collection and plan. It includes the
+source namespace and previous location when known. A range in
+`missing_payload_ranges` includes both endpoints and may span many media.
+Older sets sometimes identify only the remaining count.
+
+Any matching set can come next. A previous path is a hint. The review checks
+the current contents even when a drive letter or mount point is reused.
+Attach a set and supply the exact returned session path.
 
 ```sh
 python archivist.py --workspace ./recovery-workspace collection-restore /media/current/next-set --session /restore/.collection.archivist-restore-SESSION_ID

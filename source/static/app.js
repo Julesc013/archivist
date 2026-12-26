@@ -176,7 +176,16 @@ async function request(url, body, policy = {}) {
 const read = (action, args = {}) => request(`/api/read?action=${encodeURIComponent(action)}&args=${encodeURIComponent(JSON.stringify(args))}`);
 const safe = fn => (...args) => Promise.resolve().then(() => fn(...args)).catch(e => notice(e.message, true));
 function button(text, fn, cls) { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', safe(fn)); return b; }
-function exactRecord(record, title = 'Exact evidence record') { const details = el('details'); details.append(el('summary', title), el('pre', JSON.stringify(record, null, 2))); return details; }
+function exactRecord(record, title = 'Exact evidence record', defer = false) {
+    const details = el('details'), body = el('pre');
+    details.append(el('summary', title), body);
+    if (defer) {
+        details.addEventListener('toggle', () => {
+            body.textContent = details.open ? JSON.stringify(record, null, 2) : '';
+        });
+    } else body.textContent = JSON.stringify(record, null, 2);
+    return details;
+}
 function reportTable(headers, rows) {
     const scroll = el('div', undefined, 'table-scroll'), table = el('table'), head = el('thead'), titles = el('tr'), body = el('tbody');
     scroll.tabIndex = 0; scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', headers.join(' · '));
@@ -1774,7 +1783,7 @@ function reviewSpaces(action, review) {
         if (review.capacity_ready !== undefined) panels.append(el('p', review.capacity_ready ? 'Space for current work: available at this review.' : 'Space for current work: insufficient. Free space or choose another destination before continuing.', review.capacity_ready ? 'muted' : 'error'));
         if (budget.future_coverage_bytes_known === false) panels.append(el('p', 'Future space is unknown for packages whose manifests are missing. This budget does not claim that the full collection will fit.', 'review-note'));
         if (Object.keys(budget).length) panels.append(restoreSpaceBreakdown(budget));
-        if ((review.missing_package_ids || []).length) panels.append(el('p', 'Missing package IDs: ' + review.missing_package_ids.join(', '), 'path'));
+        collectionMediaRequest(panels, review);
         if (review.intent && review.intent.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this collection.', 'error'));
     } else if (action === 'destination_repair') {
         panels.append(spaceReview('Empty LTFS registration correction', review.path, null, null, 'Updates the workspace registration and attachment record from disk to mounted LTFS after rechecking this empty destination. It does not format media or change the ownership marker.'));
@@ -1982,10 +1991,10 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const explanation = await describeOperation({ action, arguments: args, draft: {} });
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
-    const pre = exactRecord(r, 'Exact review record'), facts = el('dl', undefined, 'review-facts');
+    const pre = exactRecord(r, 'Exact review record', action === 'collection_restore'), facts = el('dl', undefined, 'review-facts');
     const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: args.project || args.root ? 'RAM project save' : 'workspace save', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
-    for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && selected.join(', ')], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
+    for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && packagePreview(selected)], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
         if (value !== undefined && value !== null) facts.append(el('dt', title), el('dd', value));
     }
     const currentEvidence = el('details'); currentEvidence.append(el('summary', 'Current capacity, identities and complete review evidence'), facts, reviewSpaces(action, r), pre);
@@ -4541,17 +4550,44 @@ function collectionRestoreArgs() {
     }
     return args;
 }
+function packagePreview(ids) {
+    // Presentation only. The full list stays available in the exact record.
+    const shown = ids.slice(0, 12);
+    return shown.join(', ') + (ids.length > shown.length ? ' … and ' + (ids.length - shown.length) + ' more' : '');
+}
+function collectionMediaRequest(out, record) {
+    const target = record.next_media;
+    if (record.next_action) out.append(el('p', operationVisible(record.next_action), 'review-note'));
+    if (target) {
+        out.append(el('p', 'Collection ' + operationVisible(target.collection_id) + ' · plan ' + operationVisible(target.plan_id), 'path'));
+        if (target.source_namespace) out.append(el('p', 'Source namespace: ' + operationVisible(target.source_namespace), 'path'));
+        if (target.last_seen_root) out.append(el('p', 'Previously seen at ' + operationVisible(target.last_seen_root) + '. The attached set will be checked again.', 'path'));
+    }
+    const ids = record.missing_package_ids || [], ranges = record.missing_payload_ranges || [];
+    if (ids.length) out.append(el('p', 'Missing package IDs: ' + packagePreview(ids), 'path'));
+    if (ranges.length) {
+        const first = ranges[0];
+        out.append(el('p', 'Missing payloads: ' + first[0] + ' through ' + first[1] +
+            (ranges.length > 1 ? ' · ' + (ranges.length - 1) + ' more ranges in the exact record' : ''), 'path'));
+    }
+}
 function showCollectionRecovery(result) {
     const out = clear($('collection-result'));
-    out.append(el('h3', result.published ? 'Collection restored and verified' : 'Collection waiting for media'));
-    out.append(el('p', result.packages + ' of ' + result.expected_packages + ' packages restored and verified.', result.published ? 'good' : 'review-note'));
+    const partial = result.scope === 'PARTIAL_PLAN' || result.scope === 'SELECTED_PACKAGES' || (result.member_paths || []).length;
+    const restored = partial ? 'Selection restored and verified' : 'Collection restored and verified';
+    out.append(el('h3', result.published ? restored : 'Collection waiting for media'));
+    out.append(el('p', result.packages + ' of ' + result.expected_packages + ' packages processed for this restore.', result.published ? 'good' : 'review-note'));
+    if (partial) out.append(el('p', 'Only the requested selection and required metadata are included.', 'review-note'));
     out.append(el('p', 'Final destination: ' + result.output, 'path'), el('p', 'Owned session: ' + result.session, 'path'));
     showRetainedPartials(out, result.retained_partials);
-    if (!result.published) out.append(el('p', result.next_action || 'Attach the missing archive sets and review this same session to continue.'), el('p', 'The final destination has not been published. The private session retains completed work.', 'muted'));
-    if ((result.missing_package_ids || []).length) out.append(el('p', 'Missing package IDs: ' + result.missing_package_ids.join(', '), 'path'));
+    if (!result.published) {
+        collectionMediaRequest(out, result);
+        if (!result.next_action) out.append(el('p', 'Attach the missing archive sets and review this same session to continue.'));
+        out.append(el('p', 'The final destination has not been published. The private session retains completed work.', 'muted'));
+    }
     if (result.metadata_application && result.metadata_application.state === 'DEGRADED') out.append(el('p', 'File contents verified; some destination metadata differs. Inspect the metadata evidence before accepting preservation.', 'review-note'));
     const native = nativeMetadataResult(result); if (native) out.append(native);
-    out.append(exactRecord(result, 'Collection recovery evidence'));
+    out.append(exactRecord(result, 'Collection recovery evidence', true));
     $('collection-session').value = result.session; $('collection-mode').value = 'continue'; collectionMode();
 }
 $('collection-mode').onchange = collectionMode;

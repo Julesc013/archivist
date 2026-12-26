@@ -10,6 +10,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Suggest the next missing package during [collection recovery](docs/guides/collection-recovery.md).
+  Keep the same verified session across media in any order and distinguish
+  a restored selection from the full collection.
 - Store offline package records in indexed rows. Remove the 64 MiB combined
   catalogue evidence limit and preserve earlier adopted history. Back up
   [older workspaces](docs/guides/migration.md) before migration.
