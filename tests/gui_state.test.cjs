@@ -386,7 +386,9 @@ async function check(name, fn) {
         await h.api.sourceMediaDialog(); assert(h.node('dialog-body').textContent.includes('Every writable role')); assert(h.node('dialog-body').textContent.includes('does not change operating-system flags')); input(h,'Protected source roots').value='/original\n/other';
         await h.node('dialog-operation-details').onclick(); const body=JSON.parse(h.requests.find(item=>item.url==='/api/describe').options.body); assert.deepEqual(body.arguments,{roots:['/original','/other'],expected_revision:7}); assert.equal(posted(h,'source_media_update').length,0);
         assert.throws(()=>h.api.protectedSourceRoots('/same\n/same'),/once/); assert.equal(h.api.protectedSourceRoots(Array.from({length:300},(_,i)=>'/'+i).join('\n')).length,300);
-        assert.throws(()=>h.api.protectedSourceRoots('/' + 'x'.repeat(4096)),/4,096/);
+        const longRoot = '/' + 'photos/'.repeat(640) + 'last';
+        assert.equal(h.api.protectedSourceRoots(longRoot)[0], longRoot);
+        assert.throws(() => h.api.protectedSourceRoots('/photos\0/last'), /null character/);
     });
     await check('Compact archive action groups retain every lifecycle control without promoting deletion', async () => {
         const h=harness(); h.api.S.builds=[{id:'build-one',state:'COMPLETE',plan_id:'plan-one',path:'/staging/one'}]; h.api.renderBuilds();
