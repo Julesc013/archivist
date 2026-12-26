@@ -18,7 +18,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -29,56 +28,16 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.release_support import extract_plain_tar
+from scripts.installed_recovery import (
+    check,
+    clean_environment,
+    create_archive,
+    execute,
+    restore_archive,
+    sha256,
+)
 
 ASSETS = ("acquisition.js", "app.css", "app.js", "bootstrap.js", "index.html")
-
-
-def check(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while block := stream.read(1024 * 1024):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def clean_environment():
-    env = dict(os.environ)
-    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
-        env.pop(name, None)
-    env["PYTHONNOUSERSITE"] = "1"
-    env["PYTHONSAFEPATH"] = "1"
-    env["PIP_NO_INDEX"] = "1"
-    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
-    return env
-
-
-def execute(command, cwd, *, input_text=None, env=None, timeout=120):
-    result = subprocess.run(
-        [str(value) for value in command],
-        cwd=cwd,
-        env=clean_environment() if env is None else env,
-        input=input_text,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    if result.returncode:
-        raise RuntimeError(
-            "Command failed ("
-            + str(result.returncode)
-            + "): "
-            + str(command)
-            + "\n"
-            + result.stdout[-4000:]
-            + "\n"
-            + result.stderr[-4000:]
-        )
-    return result
 
 
 def build_python_artifacts(root, output):
@@ -319,57 +278,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
                 "Copied foreign reader component differs from wheel",
             )
 
-        source, workspace, bundle = (
-            working / name for name in ("input", "workspace", "archive-set")
-        )
-        source.mkdir()
-        payloads = {
-            "Projects/readme.txt": b"Installed wheel recovery fixture.\n",
-            "Photos/caf\u00e9.txt": "Unicode filename, ordinary bytes.\n".encode("utf-8"),
-            "binary.bin": bytes(range(256)) * 8,
-        }
-        for name, content in payloads.items():
-            target = source / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
-        (source / "Projects/empty").mkdir()
-        global_options = ["--workspace", workspace, "--quiet", "--json", "--yes"]
-        transcript = []
-
-        def cli(*arguments):
-            result = json.loads(
-                execute(command + global_options + list(arguments), unrelated).stdout
-            )
-            transcript.append({"command": str(arguments[0]), "result": result})
-            return result
-
-        scan = cli("scan", source, "--backend", "filesystem", "--hash-files")
-        plan = cli(
-            "plan",
-            scan["snapshot_id"],
-            "--minimum",
-            "0",
-            "--target",
-            "1048576",
-            "--maximum",
-            "2097152",
-            "--codec",
-            "none",
-        )
-        built = cli("build", plan["id"], "--output", bundle, "--yes")
-        verified = cli("verify", bundle)
-        check(
-            built["state"] == "COMPLETE" and verified["state"] == "CONTENTS_VERIFIED",
-            "Installed CLI did not complete the archive flow",
-        )
-        check(
-            sha256(bundle / "RESTORE.py") == runtime["helper_sha256"],
-            "Archive did not copy the authoritative installed recovery reader",
-        )
-        index = json.loads((bundle / "ARCHIVE.json").read_text(encoding="utf-8"))
-        namespace = index["sources"][0]["namespace"]
-        shutil.rmtree(source)
-        shutil.rmtree(workspace)
+        archive, transcript = create_archive(working, command, unrelated, runtime["helper_sha256"])
         shutil.rmtree(environment)
         foreign_output = working / "foreign-restored-without-installation"
         foreign_result = json.loads(
@@ -394,45 +303,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
             and not (foreign_output / "other.txt").exists(),
             "Copied foreign reader did not recover the selected bytes independently",
         )
-        restored = working / "restored-without-installation"
-        scratch = working / "recovery-scratch"
-        scratch.mkdir()
-        recovery_result = json.loads(
-            execute(
-                [
-                    sys.executable,
-                    "-I",
-                    "-S",
-                    bundle / "RESTORE.py",
-                    bundle,
-                    "--to",
-                    restored,
-                    "--yes",
-                    "--scratch",
-                    scratch,
-                ],
-                unrelated,
-            ).stdout
-        )
-        for name, expected in payloads.items():
-            check(
-                (restored / namespace / name).read_bytes() == expected,
-                "Standalone restored bytes differ: " + name,
-            )
-        check(
-            (restored / namespace / "Projects/empty").is_dir(),
-            "Standalone restore lost the empty directory",
-        )
-        actual_files = {
-            path.relative_to(restored / namespace).as_posix()
-            for path in (restored / namespace).rglob("*")
-            if path.is_file()
-        }
-        check(actual_files == set(payloads), "Standalone restore produced unexpected files")
-        check(
-            recovery_result["state"] == "RESTORED_VERIFIED",
-            "Standalone reader did not verify restore",
-        )
+        restored = restore_archive(archive, unrelated)
 
         sdist_root = extract_sdist(sdist_path, working / "sdist")
         source_version = execute(
@@ -441,7 +312,7 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
         check(source_version == version, "Source-distribution launcher version differs")
         from scripts.check_release import check_installer
 
-        check_installer(sdist_root, unrelated, version)
+        lifecycle = check_installer(sdist_root, unrelated, version)
         launcher_check = "NOT_RUN_NON_POSIX"
         if os.name != "nt":
             env = clean_environment()
@@ -515,14 +386,11 @@ print(json.dumps({'module':str(module),'prefix':sys.prefix,'isolated':bool(sys.f
                 "helper_matches_installed_wheel": True,
             },
             "standalone_restore": {
-                "state": recovery_result["state"],
-                "files": len(payloads),
-                "logical_bytes": sum(map(len, payloads.values())),
-                "empty_directories": 1,
+                **restored,
                 "source_workspace_and_venv_removed": True,
-                "interpreter_flags": ["-I", "-S"],
                 "helper_matches_installed_wheel": True,
             },
+            "sdist_installer_lifecycle": lifecycle,
             "sdist_bootstrap_from_unrelated_cwd": "PASS",
             "sdist_shell_launcher": launcher_check,
             "sdist_rebuilt_wheel_contents_equal": True,

@@ -18,14 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.release_support import extract_plain_tar, relative_name
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+from scripts.installed_recovery import create_archive, restore_archive, sha256
 
 
 # Run inside the extracted application's interpreter. Stop after the entire
@@ -122,6 +115,14 @@ def check_installer(root, work, version):
             or run("validate")["active"] != active
         ):
             raise ValueError("Wrong installation after " + action)
+    proof = work / "recovery"
+    proof.mkdir()
+    archive, _ = create_archive(
+        proof,
+        [sys.executable, "-I", prefix / "bin/archivist.py"],
+        work,
+        sha256(root / "source/recovery.py"),
+    )
     removed = run("uninstall")
     if (
         not removed["preserved_other_files"]
@@ -137,6 +138,7 @@ def check_installer(root, work, version):
         rolled_back=True,
         reactivated=True,
         preserved_other_files=True,
+        standalone_restore=restore_archive(archive, work),
     )
 
 
