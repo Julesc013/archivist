@@ -21,6 +21,21 @@ class NativeRestoreTests(Fixture):
     native_bundle = test_native_metadata.NativeMetadataFormatTests.native_bundle
     write_row = test_native_metadata.NativeMetadataFormatTests.write_row
 
+    def test_native_space_and_path_review_share_one_manifest_walk(self):
+        root = self.native_bundle(bodies=[("note", b"metadata"), ("two", b"22")])
+        args = dict(bundle=str(root), output=str(self.base / "new"), native_metadata="portable")
+        with mock.patch.object(recovery, "manifest_rows", wraps=recovery.manifest_rows) as rows:
+            review = self.app.call("preflight_restore", args)
+        self.assertEqual(rows.call_count, len(review["packages"]))
+        summary = review["native_metadata_requirements"]
+        self.assertEqual(summary["streams"], 2)
+        self.assertEqual(summary["stream_bytes"], 10)
+        self.assertEqual(
+            summary["allocation_bytes"], review["capacity"]["native_metadata_allocation_bytes"]
+        )
+        result = self.app.call("restore", dict(args, approval=review["approval"]))
+        self.assertEqual(result["native_metadata_requirements"], summary)
+
     def test_shared_review_binds_policy_and_saved_default_is_used(self):
         root = self.native_bundle()
         approved_call(

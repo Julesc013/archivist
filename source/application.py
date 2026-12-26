@@ -1799,19 +1799,18 @@ class Application:
         )
         with recovery.temporary_database() as paths, progress.sqlite(paths):
             paths.execute("PRAGMA cache_size=-4096")
-            receipts, total, members = recovery.prepare_paths(root, refs, paths, callback)
-            native_requirements, budget = recovery.restore_budget(
-                paths, output, receipts, native_metadata, callback
+            allocation = recovery.RestoreAllocation(output, native_metadata)
+            profiles, total, members = recovery.prepare_paths(
+                root, refs, paths, callback, allocation=allocation
             )
+            native_requirements, budget = recovery.restore_budget(paths, allocation, callback)
             destination_names = recovery.check_destination_paths(
                 paths,
                 storage_capabilities.restore_path_facts(storage),
                 output,
                 callback,
                 alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
-                member_profiles=[
-                    r.get("preservation", recovery.BASE_PROFILE) for r, _, _ in receipts
-                ],
+                member_profiles=profiles,
                 portable_native=native_metadata == "portable"
                 and native_requirements["members"] > 0,
             )

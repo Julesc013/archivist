@@ -266,8 +266,9 @@ class SelectionTotals(unittest.TestCase):
         with closing(sqlite3.connect(":memory:")) as db, patch.object(
             recovery, "validate_receipt", lambda *args, **kw: ({}, None, None)
         ), patch.object(recovery, "prepare_manifest_paths", lambda *args: (recovery.MAX_BYTES, 1)):
-            receipts, total, count = recovery.prepare_paths(None, range(n), db)
-        self.assertEqual(count, len(receipts))
+            profiles, total, count = recovery.prepare_paths(None, range(n), db)
+        self.assertEqual(count, n)
+        self.assertEqual(profiles, {recovery.BASE_PROFILE})
         self.assertEqual(total, n * recovery.MAX_BYTES)
         self.assertGreater(total, 2**63)
         self.assertGreaterEqual(recovery.MAX_SELECTION_BYTES, 8 * 10**21)

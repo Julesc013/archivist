@@ -703,10 +703,11 @@ def _capacity_review(state, paths, progress):
     data = state["output"] if state["output"].exists() else state["session"] / "data"
     if state["marker"] is not None:
         _check_destination(state, data)
-    block_size, allocation_basis = recovery.allocation_unit(state["output"].parent)
+    review = recovery.RestoreAllocation(state["output"], state["native_metadata"])
+    block_size, allocation_basis = review.unit, review.basis
     page_size, state_bytes = _session_layout(state)
     total = reused = remaining = available_remaining = allocation = uncertain_reuse = 0
-    native_total = native_reused = native_remaining = native_allocation = 0
+    native_reused = native_remaining = native_allocation = 0
     cache_bytes = name_bytes = 0
     for row in state["rows"].values():
         progress.check()
@@ -729,10 +730,7 @@ def _capacity_review(state, paths, progress):
         for member in recovery.manifest_rows(row["manifest"]):
             progress.check()
             target = data.joinpath(*recovery.parts(member["name"]))
-            native = recovery.native_member_requirements(
-                member, state["native_metadata"], block_size
-            )
-            native_total += native["stream_bytes"]
+            native = review.observe(member)
             native_verified = False
             if native["members"]:
                 try:
@@ -839,7 +837,7 @@ def _capacity_review(state, paths, progress):
         "remaining_known_expanded_bytes": remaining,
         "available_expanded_bytes_to_write": available_remaining,
         "expanded_allocation_bytes": allocation,
-        "known_native_stream_bytes": native_total,
+        "known_native_stream_bytes": review.totals["stream_bytes"],
         "verified_reusable_native_stream_bytes": native_reused,
         "remaining_native_stream_bytes": native_remaining,
         "native_metadata_allocation_bytes": native_allocation,
@@ -854,7 +852,7 @@ def _capacity_review(state, paths, progress):
         "capacity_ready": free >= required,
         "future_coverage_bytes_known": len(state["rows"]) == state["expected_count"],
         "basis": "Current available work plus verified reuse, manifest cache, metadata/journal and directory allowances; future missing manifests are not estimated",
-    }
+    }, review.requirements()
 
 
 def _require_capacity(capacity, coverage_complete):
@@ -895,16 +893,10 @@ def preflight(
             "SELECT COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
         ).fetchone()[0]
         count = db.execute("SELECT COUNT(*) FROM paths WHERE explicit=1").fetchone()[0]
-        capacity = _capacity_review(state, db, progress)
+        capacity, native_requirements = _capacity_review(state, db, progress)
         # Reuse the exact Python aggregate from the required manifest walk.
         # SQLite SUM over signed 64-bit file sizes can overflow for a collection.
         total = capacity["known_logical_bytes"]
-        native_requirements = recovery.native_restore_requirements(
-            [(row["receipt"], None, row["manifest"]) for row in state["rows"].values()],
-            state["native_metadata"],
-            progress.recovery_callback(),
-            capacity["allocation_unit_bytes"],
-        )
         largest = max(largest, native_requirements["largest_file_bytes"])
     require(
         total <= recovery.MAX_SELECTION_BYTES,
@@ -1358,7 +1350,7 @@ def restore(
         native_policy=state["native_metadata"],
     )
     with _paths(state, progress) as paths:
-        capacity = _capacity_review(state, paths, progress)
+        capacity, _ = _capacity_review(state, paths, progress)
         _require_capacity(capacity, state["missing_count"] == 0)
     marker = _initialize(state)
     session = state["session"]

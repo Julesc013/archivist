@@ -1150,9 +1150,8 @@ def room_for_member(parent, size):
     return shutil.disk_usage(parent).free >= allocated_bytes(size, unit) + unit
 
 
-def native_member_requirements(row, policy, block_size=4096):
-    """Conservative expanded allocations for one bounded metadata declaration."""
-    result = {
+def _empty_native_requirements():
+    return {
         "stream_bytes": 0,
         "portable_metadata_bytes": 0,
         "allocation_bytes": 0,
@@ -1160,6 +1159,11 @@ def native_member_requirements(row, policy, block_size=4096):
         "members": 0,
         "streams": 0,
     }
+
+
+def native_member_requirements(row, policy, block_size=4096):
+    """Conservative expanded allocations for one bounded metadata declaration."""
+    result = _empty_native_requirements()
     value = row.get("native_metadata")
     if value is None or policy == "discard":
         return result
@@ -1186,37 +1190,33 @@ def native_member_requirements(row, policy, block_size=4096):
     return result
 
 
-def native_restore_requirements(receipts, policy, progress=None, block_size=4096):
-    result = {
-        "stream_bytes": 0,
-        "portable_metadata_bytes": 0,
-        "allocation_bytes": 0,
-        "largest_file_bytes": 0,
-        "members": 0,
-        "streams": 0,
-    }
-    for receipt, _artifact, manifest in receipts:
-        if receipt.get("preservation") not in NATIVE_PROFILES:
-            continue
-        for row in manifest_rows(manifest):
-            pulse(progress, "Review native output", result["members"], None, row["name"])
-            values = native_member_requirements(row, policy, block_size)
-            for key in result:
-                result[key] = (
-                    max(result[key], values[key])
-                    if key == "largest_file_bytes"
-                    else result[key] + values[key]
-                )
-    # Physical allocation includes output rounding and sidecars. It is
-    # compared with real free space separately from the receipt byte lengths.
-    check(
-        result["stream_bytes"] <= MAX_SELECTION_BYTES, "Native stream total exceeds the catalogue"
-    )
-    return {
-        **result,
-        "policy": policy,
-        "basis": "Declared stream lengths, exact portable mapping bytes and allocation/metadata allowances; current space is rechecked during writes",
-    }
+class RestoreAllocation:
+    """Accumulate native storage costs during an already required manifest walk."""
+
+    def __init__(self, output, policy):
+        self.unit, self.basis = allocation_unit(output.parent)
+        self.policy = policy
+        self.totals = _empty_native_requirements()
+
+    def observe(self, row):
+        values = native_member_requirements(row, self.policy, self.unit)
+        for key, value in values.items():
+            if key == "largest_file_bytes":
+                self.totals[key] = max(self.totals[key], value)
+            else:
+                self.totals[key] += value
+        check(
+            self.totals["stream_bytes"] <= MAX_SELECTION_BYTES,
+            "Native stream total exceeds the catalogue",
+        )
+        return values
+
+    def requirements(self):
+        return {
+            **self.totals,
+            "policy": self.policy,
+            "basis": "Declared stream lengths, exact portable mapping bytes and allocation/metadata allowances; current space is rechecked during writes",
+        }
 
 
 def _native_identity(value):
@@ -3453,7 +3453,7 @@ def create_path_table(db):
     )
 
 
-def prepare_manifest_paths(r, manifest, db, progress=None):
+def prepare_manifest_paths(r, manifest, db, progress=None, allocation=None):
     """Add one already checksum-bound manifest to the shared collision table."""
     n = amount = count = native_offset = 0
     profile = r.get("preservation", BASE_PROFILE)
@@ -3465,6 +3465,8 @@ def prepare_manifest_paths(r, manifest, db, progress=None):
         amount += row["size"]
         segments = parts(row["name"])
         if profile in NATIVE_PROFILES:
+            if allocation is not None:
+                allocation.observe(row)
             check(
                 segments[0].casefold() != NATIVE_EXPORT_ROOT.casefold(),
                 "Archive member uses the reserved native metadata export root",
@@ -3534,31 +3536,31 @@ def prepare_manifest_paths(r, manifest, db, progress=None):
     return amount, n
 
 
-def prepare_paths(root, refs, db, progress=None):
+def prepare_paths(root, refs, db, progress=None, *, allocation=None):
     """Preflight every path into a disk-backed table before creating output files."""
     create_path_table(db)
-    receipts = []
+    profiles = set()
     total = count = 0
     for ref in refs:
-        r, artifact, manifest = validate_receipt(root, ref, progress, hash_payload=False)
-        amount, n = prepare_manifest_paths(r, manifest, db, progress)
+        r, _, manifest = validate_receipt(root, ref, progress, hash_payload=False)
+        amount, n = prepare_manifest_paths(r, manifest, db, progress, allocation)
         total += amount
         count += n
         check(total <= MAX_SELECTION_BYTES, "Selected output exceeds the catalogue")
-        receipts.append((r, artifact, manifest))
+        profiles.add(r.get("preservation", BASE_PROFILE))
     db.commit()
-    return receipts, total, count
+    return profiles, total, count
 
 
-def restore_budget(db, output, receipts, policy, progress=None):
+def restore_budget(db, allocation, progress=None):
     """Estimate a fresh tree from its unique paths, including implicit parents.
 
     Sum in Python to keep exact totals beyond a signed SQLite aggregate.
     Payloads, directory blocks and native objects have different costs.
     The path database is in the separately approved scratch location.
     """
-    unit, basis = allocation_unit(output.parent)
-    native = native_restore_requirements(receipts, policy, progress, unit)
+    unit, basis = allocation.unit, allocation.basis
+    native = allocation.requirements()
     largest = native["largest_file_bytes"]
     data = logical = files = names = 0
     directories = 1  # New output root, also the working tree before publication.
@@ -4763,12 +4765,13 @@ def run(
         db = sqlite3.connect(str(Path(td) / "paths.sqlite"))
         db.execute("PRAGMA temp_store=MEMORY")
         try:
-            receipts, total, members = prepare_paths(root, refs, db, progress)
+            allocation = RestoreAllocation(output, native_metadata) if output else None
+            profiles, total, members = prepare_paths(
+                root, refs, db, progress, allocation=allocation
+            )
             native_requirements = None
             if output:
-                native_requirements, budget = restore_budget(
-                    db, output, receipts, native_metadata, progress
-                )
+                native_requirements, budget = restore_budget(db, allocation, progress)
                 destination_names = check_destination_paths(
                     db,
                     destination_filesystem,
@@ -4777,7 +4780,7 @@ def run(
                     portable_native=native_metadata == "portable"
                     and native_requirements["members"] > 0,
                     alternate_outputs=(output.with_name("." + output.name + ".partial-00000000"),),
-                    member_profiles=[r.get("preservation", BASE_PROFILE) for r, _, _ in receipts],
+                    member_profiles=profiles,
                 )
                 # Data and native streams are distinct objects per receipt.
                 check(total <= MAX_SELECTION_BYTES, "Selected output exceeds the catalogue")

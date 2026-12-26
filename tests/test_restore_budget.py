@@ -75,7 +75,9 @@ class RestoreBudget(Fixture):
             with patch.object(
                 recovery.os, "statvfs", create=True, return_value=SimpleNamespace(f_frsize=520)
             ):
-                _, cost = recovery.restore_budget(db, self.base / "out", [], "discard")
+                _, cost = recovery.restore_budget(
+                    db, recovery.RestoreAllocation(self.base / "out", "discard")
+                )
             self.assertEqual(cost["directories"], 2)
             self.assertEqual(cost["files"], 4)
             self.assertEqual(cost["allocation_unit_bytes"], 520)
@@ -95,6 +97,8 @@ class RestoreBudget(Fixture):
             def execute(self, _):
                 return (("x" + str(i), "file", recovery.MAX_BYTES) for i in range(count))
 
-        _, cost = recovery.restore_budget(Rows(), self.base / "out", [], "discard")
+        _, cost = recovery.restore_budget(
+            Rows(), recovery.RestoreAllocation(self.base / "out", "discard")
+        )
         self.assertEqual(cost["known_logical_bytes"], count * recovery.MAX_BYTES)
         self.assertGreater(cost["required_now_bytes"], 2**63)
