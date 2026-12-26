@@ -4138,6 +4138,7 @@ async function stagingPoolDialog(pool = null) {
             body.append(row); fields.push({ id: disk.id, chosen, subdir, reserve, needs_rebind: old && old.needs_rebind });
         }
         if (!fields.length) body.append(el('p', 'No enabled staging disks on this page.', 'muted'));
+        return fields.length ? fields[0].chosen.input : null;
     }
     render(first);
     function poolArguments() {
@@ -4578,21 +4579,30 @@ function destinationPages(container, page, render) {
     if (!page.offset && !page.more) return;
     const pages = el('div', undefined, 'pager');
     const move = async offset => {
+        if (pages.getAttribute('aria-busy') === 'true') return;
         const workspace = workspaceVersion, opened = dialogVersion;
-        back.disabled = next.disabled = true;
+        pages.setAttribute('aria-busy', 'true');
         try {
             const value = await destinationPage(offset);
             if (workspace !== workspaceVersion || opened !== dialogVersion || pages.isConnected === false) return;
             if (!value.rows.length && offset) throw new Error('The destination list changed. Reopen it to refresh.');
-            render(value);
+            // Replace the pager without pulling focus away from a later edit.
+            const navigating = pages.contains(document.activeElement);
+            const landing = render(value);
+            if (navigating) {
+                const target = landing || container.querySelector('.destination-range');
+                if (target) target.focus();
+            }
         } finally {
-            back.disabled = !page.offset; next.disabled = !page.more;
+            pages.removeAttribute('aria-busy');
         }
     };
     const back = button('Previous destinations', () => move(Math.max(0, page.offset - PAGE_SIZE)));
     const next = button('Next destinations', () => move(page.offset + PAGE_SIZE));
     back.disabled = !page.offset; next.disabled = !page.more;
-    pages.append(back, el('span', 'Destinations ' + (page.offset + 1) + '–' + (page.offset + page.rows.length)), next);
+    const range = el('span', 'Destinations ' + (page.offset + 1) + '–' + (page.offset + page.rows.length), 'destination-range');
+    range.tabIndex = -1;
+    pages.append(back, range, next);
     container.append(pages);
 }
 function destinationPicker(title, first, manual = false) {
@@ -4614,7 +4624,7 @@ function destinationPicker(title, first, manual = false) {
         }
         input.value = previous ? selected : (page.rows.length ? page.rows[0].id : '');
         destinationPages(clear(pages), page, render);
-        if (previous) input.focus();
+        return input;
     };
     group.append(choice.label, pages);
     render(first);

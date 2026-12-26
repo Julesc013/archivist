@@ -2859,8 +2859,10 @@ async function check(name, fn) {
         h.respondWork((action,args) => {assert.equal(action, 'staging_pool_save'); return {...args};});
         await h.api.stagingPoolDialog(pool);
         input(h, 'Subdirectory for Disk 0').value = 'amended';
+        descendants(h.node('dialog-body'), 'BUTTON').find(b => b.textContent === 'Next destinations').focus();
         await clickIn(h, 'dialog-body', 'Next destinations');
         const chosen = descendants(h.node('dialog-body'), 'INPUT').find(control => control.type === 'checkbox');
+        assert(h.document.activeElement === chosen, 'continue at the first disk on the new page');
         chosen.checked = true; chosen.listeners.change[0]();
         input(h, 'Extra reserve for Disk 100 · bytes').value = '9007199254740993';
         await clickIn(h, 'dialog-body', 'Previous destinations');
@@ -2890,7 +2892,10 @@ async function check(name, fn) {
         assert.equal(select.value, 'disk-0');
         assert(select.children.some(option => option.value === 'disk-100'));
         select.value = 'disk-100';
+        const label = input(h, 'Batch label');
+        label.focus();
         await clickIn(h, 'dialog-body', 'Previous destinations');
+        assert(h.document.activeElement === label, 'paging must not move focus out of the label');
         assert.equal(select.value, 'disk-100');
         assert(select.children.some(option => option.value === 'disk-100'));
         assert.equal(posted(h, 'batch_plan').length, 0);
