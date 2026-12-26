@@ -28,14 +28,32 @@ def sha256(path):
     return digest.hexdigest()
 
 
+# Run inside the extracted application's interpreter. Stop after the entire
+# new kit is staged and smoke-tested, before switching the active record.
+INTERRUPT_UPGRADE = """
+import os, runpy, sys
+from pathlib import Path
+kit, prefix, expected = sys.argv[1:]
+runpy.run_path(str(Path(kit) / 'archivist.py'))
+from archivist import installation
+def interrupt(path, state):
+    if path == Path(prefix) / installation.STATE and state['active'] == expected:
+        os._exit(71)
+    raise RuntimeError('unexpected publication boundary')
+installation.atomic_json = interrupt
+installation.manage(Path(kit), Path(prefix), 'upgrade')
+"""
+
+
 def check_installer(root, work, version):
-    """Exercise the actual sealed kit from a different working directory."""
+    """Compare a fresh installation and a resumed update to the same sealed kit."""
     prefix = work / "installed app"
-    for action in ("install", "validate", "uninstall"):
+
+    def run(action, *, kit=root):
         command = [
             sys.executable,
             "-I",
-            str(root / "install.py"),
+            str(kit / "install.py"),
             action,
             "--prefix",
             str(prefix),
@@ -46,11 +64,80 @@ def check_installer(root, work, version):
         result = subprocess.run(command, cwd=work, text=True, capture_output=True, timeout=90)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        record = json.loads(result.stdout)
-        if action != "uninstall" and record["version"] != version:
+        row = json.loads(result.stdout)
+        if action != "uninstall" and row["version"] != version:
             raise ValueError("Installed product version differs")
+        return row
+
+    fresh = run("install")["active"]
+    if run("validate")["active"] != fresh:
+        raise ValueError("Clean install changed during validation")
+    run("uninstall")
     if prefix.exists():
         raise ValueError("Installation left files behind")
+
+    # Synthetic prior installation, same program version and distinct file
+    # inventory. Keep the tested distribution and its seals untouched.
+    prior = work / "prior"
+    prior.mkdir()
+    for name in ("archivist.py", "install.py", "LICENSE", "THIRD-PARTY.md"):
+        shutil.copyfile(root / name, prior / name)
+    shutil.copytree(root / "source", prior / "source")
+    with (prior / "source/static/app.css").open("ab") as asset:
+        asset.write(b"\n/* installer qualification control */\n")
+    initial = run("install", kit=prior)["active"]
+    if initial == fresh:
+        raise ValueError("Upgrade needs distinct installation contents")
+    keep = prefix / "unrelated.txt"
+    keep.write_bytes(b"user content")
+    state = prefix / "installation.json"
+    before = state.read_bytes()
+    stopped = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", INTERRUPT_UPGRADE, str(root), str(prefix), fresh],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    if stopped.returncode != 71:
+        raise RuntimeError(
+            "Failed to interrupt at version switch: " + stopped.stdout + stopped.stderr
+        )
+    if (
+        state.read_bytes() != before
+        or not (prefix / "versions" / fresh).is_dir()
+        or run("validate")["active"] != initial
+    ):
+        raise ValueError("Interrupted upgrade did not preserve the previous installation")
+    for action, active, previous in (
+        ("upgrade", fresh, initial),
+        ("rollback", initial, fresh),
+        ("rollback", fresh, initial),
+    ):
+        changed = run(action)
+        if (
+            changed["active"] != active
+            or changed["previous"] != previous
+            or changed["installed_versions"] != 2
+            or run("validate")["active"] != active
+        ):
+            raise ValueError("Wrong installation after " + action)
+    removed = run("uninstall")
+    if (
+        not removed["preserved_other_files"]
+        or list(prefix.iterdir()) != [keep]
+        or keep.read_bytes() != b"user content"
+    ):
+        raise ValueError("Uninstall changed unrelated data or left managed files behind")
+    return dict(
+        active=fresh,
+        synthetic_previous=initial,
+        interrupted_before_switch=stopped.returncode,
+        resumed=True,
+        rolled_back=True,
+        reactivated=True,
+        preserved_other_files=True,
+    )
 
 
 def extract_verified(archive: Path, work: Path):
@@ -107,7 +194,7 @@ def extract_verified(archive: Path, work: Path):
 
 def verify(archive: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="archivist-release-") as temp:
-        work = Path(temp)
+        work = Path(temp).resolve()
         root, sealed = extract_verified(archive, work)
         run = subprocess.run(
             [
@@ -135,8 +222,9 @@ def verify(archive: Path) -> dict:
             and commit != os.environ["GITHUB_SHA"]
         ):
             raise ValueError("Extracted build does not match the CI commit")
-        if "install.py" in sealed:
-            check_installer(root, work, doctor["version"])
+        lifecycle = (
+            check_installer(root, work, doctor["version"]) if "install.py" in sealed else None
+        )
         if os.name != "nt":
             shell = subprocess.run(
                 [str(root / "launchers/CLI.sh"), "--help"],
@@ -158,7 +246,8 @@ def verify(archive: Path) -> dict:
             if "source/_version.py" in sealed
             else os.environ.get("GITHUB_SHA"),
             "isolated_launcher": "PASS",
-            "installer": "PASS" if "install.py" in sealed else "absent from legacy kit",
+            "installer": "PASS" if lifecycle else "absent from legacy kit",
+            "installer_lifecycle": lifecycle,
             "unix_launcher": "PASS" if os.name != "nt" else "not run",
             "native_windows_macos_ltfs_qualification": False,
         }

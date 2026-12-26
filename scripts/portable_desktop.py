@@ -15,7 +15,7 @@ import time
 
 from archivist import __commit__, __version__
 from scripts.build_release import DEFAULT_EPOCH, build
-from scripts.check_release import extract_verified, sha256
+from scripts.check_release import check_installer, extract_verified, sha256
 
 
 @contextmanager
@@ -103,6 +103,7 @@ def check(browser, distribution=None):
         target = work / "Portable program"
         target.mkdir()
         root, sealed = extract_verified(archive, target)
+        lifecycle = check_installer(root, work, __version__)
         source = work / "写真 01"
         source.mkdir()
         original = source / "data.txt"
@@ -179,4 +180,5 @@ def check(browser, distribution=None):
             accessible_review=True,
             cancelled_without_scan=True,
             clean_exit=True,
+            installer_lifecycle=lifecycle,
         )
