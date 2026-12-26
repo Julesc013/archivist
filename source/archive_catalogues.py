@@ -124,12 +124,7 @@ def _selection(root, index, available, packages, progress, summarize):
 
 def _selected_references(ordered, requested, selected):
     missing = selected.copy()
-    candidates = ordered.select(selected) if isinstance(ordered, recovery.PackagePages) else ordered
-    for ref in candidates:
-        ident = ref["package_id"]
-        if ident in missing:
-            missing.remove(ident)
-            yield ref
+    yield from recovery.take_references(ordered, missing)
     require(missing.isdisjoint(requested), "PACKAGE", "Selected package is absent from archive set")
     require(not missing, "ARCHIVE_METADATA_MISSING", "Required metadata is absent from source set")
 

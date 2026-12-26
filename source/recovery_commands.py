@@ -57,8 +57,10 @@ def commands(
             "reason": "The declared helper interface is unknown; retain its sealed documentation",
         }
     if known and packages is not None:
-        present = {ref.get("package_id") for ref in index.get("packages", [])}
-        if not set(packages) <= present:
+        missing = set(packages)
+        for _ in recovery.take_references(index.get("packages", []), missing):
+            pass
+        if missing:
             return {
                 "available": False,
                 "runnable": False,

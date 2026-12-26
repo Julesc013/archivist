@@ -8,7 +8,7 @@ import sys
 from unittest.mock import patch
 
 from test_core import Fixture
-from archivist import recovery
+from archivist import recovery, recovery_commands
 from archivist.util import hash_file, json_read
 
 
@@ -106,6 +106,22 @@ class PagedReader(Fixture):
             recovery.RecoveryError, "Duplicate or unordered"
         ):
             recovery.validate_kit(self.root)
+
+    def test_recovery_guidance_seeks_only_selected_catalogue_pages(self):
+        self.replace_index(framed(self.index))
+        with patch.object(recovery, "MAX_LINE", 160):
+            index = recovery.validate_kit(self.root)["index"]
+        refs = index["packages"]
+        self.assertGreater(len(refs.pages), 1)
+        requested = self.index["packages"][-1]["package_id"]
+        with patch.object(refs, "_page", wraps=refs._page) as reads:
+            result = recovery_commands.commands(index, packages=[requested])
+            self.assertTrue(result["available"])
+            self.assertIn(requested, result["restore_argv"])
+            self.assertEqual(reads.call_count, 1)
+        absent = recovery_commands.commands(index, packages=[requested, "P999999"])
+        self.assertFalse(absent["available"])
+        self.assertNotIn("restore_argv", absent)
 
     def test_selection_and_slices_read_each_needed_page_once(self):
         expected = self.index["packages"]

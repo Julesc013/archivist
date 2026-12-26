@@ -3671,6 +3671,18 @@ def inspect(root, packages=None, progress=None, *, _pending_copy=None):
     return root, kit["index"], refs
 
 
+def take_references(refs, missing):
+    """Yield requested rows in catalogue order, leaving unmatched IDs in missing."""
+    candidates = refs.select(missing) if isinstance(refs, PackagePages) else refs
+    for ref in candidates:
+        ident = ref.get("package_id")
+        if ident in missing:
+            missing.remove(ident)
+            yield ref
+            if not missing:
+                return
+
+
 def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
     """Return a selection and its control hashes from a single verified read."""
     root = no_links(Path(root))
@@ -3688,14 +3700,7 @@ def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
     # catalogue_references has already checked identity, uniqueness and count.
     if not requested:
         return root, kit, refs
-    selected = []
-    candidates = refs.select(requested) if isinstance(refs, PackagePages) else refs
-    for ref in candidates:
-        if ref["package_id"] in requested:
-            selected.append(ref)
-            requested.remove(ref["package_id"])
-            if not requested:
-                break
+    selected = list(take_references(refs, requested))
     check(not requested, "Unknown requested packages: " + str(sorted(requested)))
     return root, kit, selected
 
