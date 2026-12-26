@@ -921,6 +921,13 @@ class Journal:
             selected = bind_archive(frozen["bundle"], frozen.get("expected_archive"))
             if selected is not None:
                 frozen["expected_archive"] = selected
+        if action == "replica_detached":
+            from .ltfs_lifecycle import bind_finalization
+
+            with self.connection() as store:
+                frozen["expected_finalization"], _ = bind_finalization(
+                    store, frozen.get("replica_id"), frozen.get("expected_finalization")
+                )
         operations.require_approval(action, frozen)
         encoded = _json(frozen)  # Canonical JSON is ASCII, so length counts bytes.
         allowance = resources.window(fresh=True).queue

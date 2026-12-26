@@ -38,6 +38,9 @@ the old mount ID and every attachment of its filesystem device are absent in
 the original namespace. This operation only records observations; it does not
 perform an unmount. A later observed attachment in that namespace can reuse
 both identifiers: their proven intervening absence is the transition evidence.
+Queueing an observation pins the finalization operation and its receipt digest.
+A later finalization requires a new request. A pause or cancellation during the
+mount check must preserve the preceding lifecycle pointers.
 Without that event, unchanged identifiers stay at `MOUNTED_READBACK`.
 
 **LIFE-05.** `replica_verify --kind after_remount` MAY reach

@@ -302,23 +302,42 @@ def finalize(store, replica_id, progress, approval, path=None, adapter=ADAPTER):
     }
 
 
-def detached(store, replica_id, progress=None):
+def bind_finalization(store, replica_id, expected_finalization=None):
+    """Keep a delayed observation tied to the exact finalized index receipt."""
     event = _finalization(store, replica_id)
     require(
         event is not None,
         "LTFS_FINALIZATION_REQUIRED",
         "Record successful index finalization before detachment evidence",
     )
+    selection = {
+        "finalized_operation_id": event["operation_id"],
+        "finalized_result_sha256": event["result_sha256"],
+    }
     require(
-        _mount_absent(event["result"]["observed"]["mount_instance"]),
+        expected_finalization is None or selection == expected_finalization,
+        "LTFS_FINALIZATION_CHANGED",
+        "Index finalization changed. Check the current mount before recording detachment.",
+    )
+    return selection, event["result"]["observed"]["mount_instance"]
+
+
+def detached(store, replica_id, progress=None, expected_finalization=None):
+    if progress:
+        progress.check()
+    selection, instance = bind_finalization(store, replica_id, expected_finalization)
+    absent = _mount_absent(instance)
+    if progress:
+        progress.check()
+    require(
+        absent,
         "LTFS_STILL_MOUNTED",
         "The finalized mount or another attachment of its filesystem is still present",
     )
     return {
         "state": "REPLICA_DETACHED_OBSERVED",
         "replica_id": replica_id,
-        "finalized_operation_id": event["operation_id"],
-        "finalized_result_sha256": event["result_sha256"],
+        **selection,
         "observed_host": _host(),
         "physical_reload_observed": False,
     }

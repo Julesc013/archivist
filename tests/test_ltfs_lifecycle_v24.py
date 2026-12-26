@@ -11,6 +11,8 @@ from unittest import mock
 from test_core import Fixture
 from approval_helpers import approved_call
 from archivist import ltfs_lifecycle as lifecycle, replicas
+from archivist.jobs import Journal
+from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -112,6 +114,45 @@ class LTFSStateTests(Fixture):
         self.assertEqual(self.eligibility()["level"], "POST_REMOUNT_READBACK")
         self.assertFalse(verified["physical_tape_qualified"])
         self.assertEqual(receipt.read_bytes(), before)
+
+    def test_stopped_absence_check_preserves_previous_readback(self):
+        self.finalize()
+        self.observation["mount_instance"].update(mount_id="102", device="0:778")
+        self.verify()
+        prior = self.eligibility()
+        for code in ("CANCELLED", "PAUSED"):
+            progress = Progress()
+
+            def absent(instance):
+                getattr(progress, code.lower()).set()
+                return True
+
+            with self.subTest(code=code), mock.patch.object(
+                lifecycle, "_mount_absent", side_effect=absent
+            ):
+                with self.assertRaises(Problem) as caught:
+                    self.app.call("replica_detached", {"replica_id": self.replica_id}, progress)
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(self.eligibility(), prior)
+
+    def test_queued_detachment_cannot_follow_a_later_finalization(self):
+        self.finalize()
+        journal = Journal(self.app.workspace)
+        request = {"replica_id": self.replica_id}
+        queued = journal.enqueue(self.app, "replica_detached", request)
+        self.assertEqual(request, {"replica_id": self.replica_id})
+        self.finalize()
+        with mock.patch.object(lifecycle, "_mount_absent", return_value=True) as absent:
+            with self.assertRaises(Problem) as stale:
+                self.app.call("replica_detached", journal.show(queued["id"])["arguments"])
+            self.assertEqual(stale.exception.code, "LTFS_FINALIZATION_CHANGED")
+            absent.assert_not_called()
+            with self.assertRaises(Problem) as stale:
+                journal.enqueue(self.app, "replica_detached", queued["arguments"])
+            self.assertEqual(stale.exception.code, "LTFS_FINALIZATION_CHANGED")
+            fresh = journal.enqueue(self.app, "replica_detached", request)
+            self.app.call("replica_detached", fresh["arguments"])
+            absent.assert_called_once()
 
     def test_explicit_absence_supports_a_reused_kernel_device_number(self):
         self.finalize()
