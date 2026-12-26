@@ -99,6 +99,12 @@ the supplied inventory, not who supplied it.
 A synchronized group and a completed volume are different observations. A short
 write, EOM, failed filemark, cancellation or process death can leave an incomplete
 tail. Inspection reports earlier complete groups and missing groups explicitly.
+The image reader checks the volume header, expected group identity at each
+position and support for its required features before extracting that group.
+A missing or unexpected first group leaves the requested output path unused.
+After a valid group, a mismatch stops recovery at that position. Keep earlier
+verified groups. A failure while copying the current group can leave an
+incomplete working directory. Use only the verified group IDs in the report.
 An incomplete image is never silently truncated, overwritten or appended to.
 Retain it as evidence and write missing groups to a newly designated destination.
 The original staged archives remain the source of truth for retries.

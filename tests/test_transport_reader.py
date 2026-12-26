@@ -54,11 +54,13 @@ def records(portable=False):
     return objects, group, bootstrap
 
 
-def image(root, portable=False, bootstrap_features=None, terminal_features=None):
+def image(root, portable=False, bootstrap_features=None, terminal_features=None, groups=None):
     root.mkdir()
     tape = root / "tape"
     tape.mkdir()
     objects, group, bootstrap = records(portable)
+    if groups is not None:
+        bootstrap["groups"] = groups
     if bootstrap_features is not None:
         bootstrap["required_features"] = bootstrap_features
     (root / "DEVICE.json").write_bytes(
@@ -219,6 +221,51 @@ class TransportReaderTests(Fixture):
         path = self.base / "consistent-features"
         image(path, portable=True)
         self.assertEqual(reader.inspect_volume(path)["state"], "READBACK_VERIFIED")
+
+    def test_no_output_for_wrong_first_group_or_unsupported_bootstrap(self):
+        for label, options, message in (
+            ("wrong", {"groups": ["a" * 64]}, "Wrong group"),
+            ("undeclared", {"bootstrap_features": []}, "absent from the volume bootstrap"),
+            ("future", {"bootstrap_features": ["future-protection-v1"]}, "features"),
+        ):
+            with self.subTest(label=label):
+                path = self.base / label
+                output = self.base / (label + "-restored")
+                image(path, portable=True, **options)
+                approval = reader.write_review(path, output)["approval"]
+                if label == "future":
+                    with self.assertRaisesRegex(reader.TransportError, message):
+                        reader.inspect_volume(path, output=output, write_approval=approval)
+                else:
+                    result = reader.inspect_volume(path, output=output, write_approval=approval)
+                    self.assertEqual(result["state"], "INCOMPLETE")
+                    self.assertIn(message, result["issues"][0]["message"])
+                    self.assertEqual(result["groups"], [])
+                    self.assertEqual(len(result["missing_group_ids"]), 1)
+                self.assertFalse(output.exists(), list(output.glob("*")))
+
+    def test_unexpected_second_group_retains_only_the_verified_prefix(self):
+        path = self.base / "two"
+        other = self.base / "other"
+        output = self.base / "restored"
+        _, first, _ = records()
+        expected = ["a" * 64, "c" * 64]
+        image(path, groups=[first["group_id"], *expected], bootstrap_features=[reader.PATH_FEATURE])
+        _, different = image(other, portable=True)
+        src, dst = other / "tape", path / "tape"
+        marker = json.loads((src / "000001.mark.json").read_bytes())
+        marker["position"] = 2
+        (dst / "000002.mark.json").write_bytes(reader.canonical(marker))
+        shutil.copyfile(src / "000001.tar", dst / "000002.tar")
+        approval = reader.write_review(path, output)["approval"]
+        report = reader.inspect_volume(path, output=output, write_approval=approval)
+        self.assertEqual(report["state"], "INCOMPLETE")
+        self.assertEqual(report["missing_group_ids"], expected)
+        self.assertIn("Wrong group", report["issues"][0]["message"])
+        self.assertEqual([g["group_id"] for g in report["groups"]], [first["group_id"]])
+        self.assertFalse((output / different["group_id"]).exists())
+        self.assertEqual(list(output.iterdir()), [output / first["group_id"]])
+        self.assertEqual((output / first["group_id"] / "ARCHIVE.json").read_bytes(), b"{}")
 
     def test_independent_reader_extracts_without_installed_package(self):
         path = self.base / "image"

@@ -288,10 +288,24 @@ def write_review(image, output, expected_volume=None):
 class _ExtractionScope:
     """Limit internal extraction helpers to the newly approved output tree."""
 
-    def __init__(self, path):
-        self.root = no_links(path)
-        self.identity = _path_identity(self.root)
-        self.parent_identity = _path_identity(self.root.parent)
+    def __init__(self, image, output, volume, approval):
+        self.root = no_links(output, missing=True)
+        self.image = image
+        self.volume = volume
+        self.approval = approval
+        self.identity = None
+
+    def begin(self, output):
+        check(output == self.root, "Extraction requires the approved output")
+        if self.identity is None:
+            check(
+                self.approval == write_review(self.image, output, self.volume)["approval"],
+                "Recovery source or output changed before creation; review and approve again",
+            )
+            self.root.mkdir(mode=0o700)
+            self.identity = _path_identity(self.root)
+            self.parent_identity = _path_identity(self.root.parent)
+        self.check(output)
 
     def check(self, path):
         candidate = no_links(path, missing=True)
@@ -459,13 +473,15 @@ def group_document(value):
     return value
 
 
-def read_tape_file(path, mark, kind, output=None, progress=None, *, _write_scope=None):
+def read_tape_file(
+    path, mark, kind, output=None, progress=None, *, _write_scope=None, _expected=None
+):
     if output is not None:
         check(
             isinstance(_write_scope, _ExtractionScope),
             "Extraction helper requires an explicitly approved output scope",
         )
-        _write_scope.check(output)
+        check(kind == "group" and _expected is not None, "Missing approved group position")
     path = no_links(path)
     check(
         path.is_file() and path.stat().st_size == number(mark.get("bytes")),
@@ -508,9 +524,19 @@ def read_tape_file(path, mark, kind, output=None, progress=None, *, _write_scope
                 )
                 objects.extend(initial)
             if kind == "group":
-                group_document(control[0])
-                objects.extend(control[0]["objects"])
+                record = group_document(control[0])
+                # Validate the ordered volume contract before the first group
+                # object or any output. A good checksum alone is insufficient.
+                if _expected is not None:
+                    group_id, features = _expected
+                    check(
+                        set(record["required_features"]) <= set(features),
+                        "Group reader features are absent from the volume bootstrap",
+                    )
+                    check(record["group_id"] == group_id, "Wrong group at tape-file position")
+                objects.extend(record["objects"])
                 if output is not None:
+                    _write_scope.begin(output)
                     group_dir[0] = output / (control[0]["group_id"] + ".partial")
                     _write_scope.check(group_dir[0])
                     group_dir[0].mkdir(mode=0o700)
@@ -596,15 +622,11 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None, *, wr
     )
     numbers = sorted({int(p.name[:6]) for p in names})
     check(numbers and numbers[0] == 0, "Missing bootstrap tape file")
-    extracted, write_scope = None, None
-    if output is not None:
-        check(
-            write_approval == write_review(path, output, expected_volume)["approval"],
-            "Recovery source or output changed before creation; review and approve again",
-        )
-        extracted = no_links(output, missing=True)
-        extracted.mkdir(mode=0o700)
-        write_scope = _ExtractionScope(extracted)
+    write_scope = (
+        _ExtractionScope(root, output, expected_volume, write_approval)
+        if output is not None
+        else None
+    )
     report = {
         "format": FORMAT,
         "volume_id": volume_id,
@@ -614,7 +636,7 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None, *, wr
         "physical_tape_qualified": False,
         "readback": "file-backed-model",
         "unload_reload_verified": False,
-        "output": str(extracted) if extracted else None,
+        "output": None,
     }
     bootstrap = None
     terminal = None
@@ -624,7 +646,8 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None, *, wr
             marker = read_record(tape / ("%06d.mark.json" % position))
             check(
                 marker.get("format") == "ArchivistTapeFilemark/1"
-                and marker.get("position") == position
+                and type(marker.get("position")) is int
+                and marker["position"] == position
                 and marker.get("volume_id") == volume_id,
                 "Wrong filemark identity",
             )
@@ -637,9 +660,12 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None, *, wr
                 tape / ("%06d.tar" % position),
                 marker,
                 kind,
-                extracted if kind == "group" else None,
+                write_scope.root if write_scope is not None and kind == "group" else None,
                 progress,
                 _write_scope=write_scope,
+                _expected=(bootstrap["groups"][position - 1], bootstrap["required_features"])
+                if kind == "group"
+                else None,
             )
             record = item["record"]
             if kind == "volume":
@@ -654,24 +680,15 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None, *, wr
                 )
                 groups = record.get("groups")
                 check(
-                    isinstance(groups, list)
-                    and 1 <= len(groups) < MAX_FILES
-                    and len(groups) == len(set(groups)),
+                    isinstance(groups, list) and 1 <= len(groups) < MAX_FILES,
                     "Invalid planned group list",
                 )
                 for ident in groups:
                     identifier(ident)
+                check(len(groups) == len(set(groups)), "Invalid planned group list")
                 report["bootstrap_sha256"] = item["sha256"]
                 report["set_id"], report["sequence"] = record["set_id"], record["sequence"]
             elif kind == "group":
-                check(
-                    set(record["required_features"]) <= set(bootstrap["required_features"]),
-                    "Group reader features are absent from the volume bootstrap",
-                )
-                check(
-                    record["group_id"] == bootstrap["groups"][position - 1],
-                    "Wrong group at tape-file position",
-                )
                 report["groups"].append(
                     {
                         "group_id": record["group_id"],
@@ -722,11 +739,10 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None, *, wr
         report["issues"].append(
             {"message": "No complete terminal inventory; no append is permitted"}
         )
-    report["missing_group_ids"] = [
-        value
-        for value in bootstrap["groups"]
-        if value not in {item["group_id"] for item in report["groups"]}
-    ]
+    if write_scope is not None and write_scope.identity is not None:
+        report["output"] = str(write_scope.root)
+    # Stop at the first gap. Every reported group matched its exact position.
+    report["missing_group_ids"] = bootstrap["groups"][len(report["groups"]) :]
     report["append_allowed"] = False
     return report
 

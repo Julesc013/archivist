@@ -225,6 +225,11 @@ filemark is an exclusive `NNNNNN.mark.json` with format
 its complete filemark is an uncertain tail. Image directories never stand in
 for native devices; no path is guessed to be a drive. The reader uses an
 explicit expected volume ID when supplied and refuses replacement output.
+Before extracting any group object, check its identity against that exact
+position in the volume bootstrap and require all its reader features there.
+Create the output root only when the first group passes those checks and
+the reviewed destination still matches. On a gap, report the remaining
+ordered suffix as missing. Preserve earlier complete groups.
 
 Software readback, native virtual tape, physical cartridge readback and an
 independent unload/reload remain separate evidence levels. An interrupted image
