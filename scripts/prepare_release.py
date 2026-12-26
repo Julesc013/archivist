@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
 from archivist._version import REVISION
-from scripts import build_tutorial, check_downloads, prepare_ltfs_fixture
+from archivist.util import canonical
+from scripts import build_tutorial, check_downloads, prepare_ltfs_fixture, project_replay
 from scripts.patch_release_support import (
     adversarial_evidence,
     cross_host_evidence,
@@ -29,6 +30,7 @@ from scripts.patch_release_support import (
 )
 from scripts.field_evidence import check_field
 from scripts.scale_evidence import check_catalogue, check_tree, filesystem_runs
+from scripts.qualify_handoff import ARTIFACTS as HANDOFF_ARTIFACTS
 from scripts.release_channel import release_channel
 from scripts.release_support import (
     native_zoom_evidence,
@@ -1475,7 +1477,6 @@ def extension_evidence(inputs, commit):
 def handoff_evidence(inputs, commit):
     """Admit all ordered native producer/receiver pairs and original control bytes."""
     from archivist import handoff
-    from scripts.qualify_handoff import ARTIFACTS
 
     def native(row, label, host, classification):
         provenance(row, commit, label)
@@ -1493,7 +1494,7 @@ def handoff_evidence(inputs, commit):
         )
 
     cells, producers, tree = [], {}, None
-    for source, artifact in ARTIFACTS.items():
+    for source, artifact in HANDOFF_ARTIFACTS.items():
         producer_path = inputs / artifact / "producer.json"
         stream = producer_path.with_name("plan.handoff.jsonl")
         producer = read(producer_path)
@@ -1527,14 +1528,34 @@ def handoff_evidence(inputs, commit):
             and counts["selected_packages"] == counts["packages"],
             "Handoff selection or original producing identity differs",
         )
+        project = producer_path.with_name(project_replay.PROJECT)
+        transcript = producer_path.with_name(project_replay.TRANSCRIPT)
+        require(
+            all(path.is_file() and not path.is_symlink() for path in (project, transcript)),
+            "Missing original editable project or command transcript",
+        )
+        plan = observed["header"]["plan"]
+        expected_project = {
+            "format": "AP2/12",
+            "plan_id": plan["id"],
+            "plan_fingerprint": plan["fingerprint"],
+            "packages": counts["packages"],
+            "project_sha256": sha256(project),
+            "transcript_sha256": sha256(transcript),
+        }
+        require(
+            canonical(producer.get("project")) == canonical(expected_project),
+            "Handoff project or reference commands differ from the original plan",
+        )
         producers[source] = {
+            "project": expected_project,
             "producer": producer_path.relative_to(inputs).as_posix(),
             "control_stream": stream.relative_to(inputs).as_posix(),
             "control_sha256": sha256(stream),
             "counts": counts,
         }
         expected_digest = None
-        for target in ARTIFACTS:
+        for target in HANDOFF_ARTIFACTS:
             receiver_path = (
                 inputs / ("extension-cross-host-" + target) / ("handoff-from-" + source + ".json")
             )
@@ -1548,6 +1569,18 @@ def handoff_evidence(inputs, commit):
                 and receiver.get("counts") == counts
                 and receiver.get("local_selection_packages") == counts["selected_packages"],
                 "Handoff receiving identity, original control bytes or selection differs",
+            )
+            require(
+                canonical(receiver.get("project_replay"))
+                == canonical(
+                    {
+                        "state": "PASS",
+                        "project": expected_project,
+                        "commands": 3,
+                        "sources_unbound": 2,
+                    }
+                ),
+                "Handoff editable project replay is missing or differs",
             )
             require(
                 receiver.get("files_compared") == 120
@@ -1882,6 +1915,11 @@ def prepare(inputs, output, commit, run_url):
     receipt_bytes = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
     approved["release-receipt.json"] = hashlib.sha256(receipt_bytes).hexdigest()
     (output / "release-receipt.json").write_bytes(receipt_bytes)
+    handoff_files = {
+        inputs / folder / name
+        for folder in HANDOFF_ARTIFACTS.values()
+        for name in ("plan.handoff.jsonl", project_replay.PROJECT)
+    }
     with zipfile.ZipFile(
         output / "qualification-evidence.zip", "x", zipfile.ZIP_DEFLATED
     ) as archive:
@@ -1890,12 +1928,7 @@ def prepare(inputs, output, commit, run_url):
                 "extension-cross-host-corpus-"
             )
             if path.is_file() and (
-                path.suffix in (".json", ".log", ".png")
-                or corpus_input
-                or (
-                    path.name == "plan.handoff.jsonl"
-                    and path.relative_to(inputs).parts[0].startswith("extension-handoff-")
-                )
+                path.suffix in (".json", ".log", ".png") or corpus_input or path in handoff_files
             ):
                 require(not path.is_symlink(), "Linked qualification input")
                 archive.write(path, path.relative_to(inputs).as_posix())

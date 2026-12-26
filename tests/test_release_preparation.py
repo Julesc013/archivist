@@ -2167,6 +2167,12 @@ History.
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             inputs, commit = self.fixture(root)
+            project = inputs / "extension-handoff-linux/project.ap2"
+            project.parent.mkdir(exist_ok=True)
+            project.write_bytes(b"synthetic archived project")
+            unrelated = project.parent / "scratch" / "project.ap2"
+            unrelated.parent.mkdir()
+            unrelated.write_bytes(b"not a producer fixture")
             with mock.patch.object(prepare_release, "ROOT", root):
                 receipt = prepare_release.prepare(
                     inputs, root / "out", commit, "https://example.invalid/run"
@@ -2200,6 +2206,10 @@ History.
             out = root / "out"
             self.assertEqual(receipt["extension_qualifications"]["cross-host"]["cells"], 39)
             with zipfile.ZipFile(out / "qualification-evidence.zip") as retained:
+                self.assertEqual(
+                    retained.read(project.relative_to(inputs).as_posix()), project.read_bytes()
+                )
+                self.assertNotIn(unrelated.relative_to(inputs).as_posix(), retained.namelist())
                 for host in ("linux", "win32", "darwin"):
                     name = "extension-cross-host-corpus-" + host + "/cross-host-" + host + ".zip"
                     self.assertEqual(retained.read(name), (inputs / name).read_bytes())

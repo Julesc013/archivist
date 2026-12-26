@@ -71,8 +71,21 @@ class HandoffReleaseGateTests(unittest.TestCase):
             stream.write_bytes(("parser fixture " + source).encode())
             file_hash = hashlib.sha256(stream.read_bytes()).hexdigest()
             control_hash = hashlib.sha256(("control " + source).encode()).hexdigest()
+            plan = {"id": "plan-" + "c" * 16, "fingerprint": "d" * 64}
+            image = stream.with_name("project.ap2")
+            image.write_bytes(("synthetic project " + source).encode())
+            transcript = stream.with_name("project-commands.json")
+            write(transcript, ["synthetic", source])
+            project = {
+                "format": "AP2/12",
+                "plan_id": plan["id"],
+                "plan_fingerprint": plan["fingerprint"],
+                "packages": counts["packages"],
+                "project_sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+                "transcript_sha256": hashlib.sha256(transcript.read_bytes()).hexdigest(),
+            }
             observed[stream] = {
-                "header": {"producer_host": source, "producer_version": __version__},
+                "header": {"producer_host": source, "producer_version": __version__, "plan": plan},
                 "counts": counts,
                 "sha256": control_hash,
             }
@@ -84,6 +97,7 @@ class HandoffReleaseGateTests(unittest.TestCase):
                     "qualification": "native-" + source + "-producer",
                     "file_sha256": file_hash,
                     "control_bytes": stream.stat().st_size,
+                    "project": project,
                     "producer_seconds": 0.5,
                     "handoff_sha256": control_hash,
                 },
@@ -100,6 +114,12 @@ class HandoffReleaseGateTests(unittest.TestCase):
                         "qualification": "native-" + source + "-to-" + target,
                         "producer_file_sha256": file_hash,
                         "handoff_sha256": control_hash,
+                        "project_replay": {
+                            "state": "PASS",
+                            "project": project,
+                            "commands": 3,
+                            "sources_unbound": 2,
+                        },
                         "local_selection_packages": 134,
                         "files_compared": 120,
                         "empty_directories": 2,
@@ -157,4 +177,26 @@ class HandoffReleaseGateTests(unittest.TestCase):
                 qualify_handoff.handoff, "inspect", side_effect=observed.__getitem__
             ):
                 with self.assertRaisesRegex(ValueError, "original control bytes"):
+                    prepare_release.handoff_evidence(root, "a" * 40)
+
+    def test_changed_project_or_incomplete_command_replay_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            observed = self.fixture_matrix(root)
+            folder = root / "extension-handoff-linux"
+            with mock.patch.object(
+                qualify_handoff.handoff, "inspect", side_effect=observed.__getitem__
+            ):
+                for name in ("project.ap2", "project-commands.json"):
+                    path = folder / name
+                    original = path.read_bytes()
+                    path.write_bytes(b"replaced")
+                    with self.assertRaisesRegex(ValueError, "project or reference commands"):
+                        prepare_release.handoff_evidence(root, "a" * 40)
+                    path.write_bytes(original)
+                path = root / "extension-cross-host-linux/handoff-from-win32.json"
+                result = json.loads(path.read_text())
+                result["project_replay"]["commands"] = 2
+                path.write_text(json.dumps(result), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "editable project replay"):
                     prepare_release.handoff_evidence(root, "a" * 40)
