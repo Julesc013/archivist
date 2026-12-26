@@ -9,7 +9,7 @@ import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import composition, compression, group_edits, membership, preservation
-from . import capacity, packing, quantities, recovery, replica_kit
+from . import capacity, packing, placement, quantities, recovery, replica_kit
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
 from .util import MAX_AGGREGATE, canonical, digest, now, require, root_identity, uid
@@ -1578,17 +1578,6 @@ def revert_plan(store, plan_id, target_plan_id, progress, *, commit=True):
         raise
 
 
-def _allocation_size(package):
-    if "allocation_bytes" in package:
-        value = package["allocation_bytes"]
-    elif "actual_bytes" in package:
-        value = package["actual_bytes"]
-    else:
-        value = package["estimated_bytes"]
-    require(type(value) is int and value >= 0, "CAPACITY", "Invalid package byte count")
-    return value
-
-
 def allocate(
     packages,
     media,
@@ -1607,26 +1596,7 @@ def allocate(
     placements, each charged at its measured or estimated stored-object size.
     A group is added atomically only when all of its objects and kit fit.
     """
-    from .ltfs_publication import MAX_METADATA, MAX_OBJECTS, metadata_budget
-
-    require(
-        media and len({m["id"] for m in media}) == len(media),
-        "MEDIA",
-        "Choose distinct destination labels",
-    )
-    require(
-        type(set_allowance_bytes) is int and set_allowance_bytes >= 0,
-        "CAPACITY",
-        "Invalid archive-set allowance",
-    )
-    require(
-        all(
-            type(value) is int and value >= 0
-            for value in (recovery_kit_bytes, set_largest_file_bytes)
-        ),
-        "CAPACITY",
-        "Invalid recovery-kit byte counts",
-    )
+    bins = placement.media_bins(media)
     by_id = {package["id"]: package for package in packages}
     require(len(by_id) == len(packages), "PACKAGES", "Package IDs must be unique")
     dependencies = {} if dependencies is None else dependencies
@@ -1646,117 +1616,20 @@ def allocate(
             "METADATA_DEPENDENCIES",
             "Dependencies must name distinct directory-metadata packages",
         )
-    sizes = {ident: _allocation_size(package) for ident, package in by_id.items()}
-    object_counts = {
-        ident: package.get("stored_object_count", 3) for ident, package in by_id.items()
-    }
-    require(
-        all(type(count) is int and count > 0 for count in object_counts.values()),
-        "CAPACITY",
-        "Invalid stored-object count",
+    prices = placement.PackageCosts(
+        by_id, set_allowance_bytes, recovery_kit_bytes, set_largest_file_bytes, paged_kit
     )
-    largest_files = {
-        ident: package.get("largest_file_bytes", sizes[ident]) for ident, package in by_id.items()
-    }
-    require(
-        all(type(size) is int and size >= 0 for size in largest_files.values()),
-        "CAPACITY",
-        "Invalid maximum object size",
-    )
-    bins = []
-    for m in media:
-        kind = m.get("kind", "disk")
-        require(kind in ("disk", "ltfs"), "MEDIA_KIND", "Media kind must be disk or ltfs")
-        cap = m.get("capacity")
-        reserve = m.get("reserve", 0)
-        occupied = m.get("occupied", 0)
-        maxfile = m.get("max_file")
-        if maxfile is None:
-            maxfile = cap
-        require(
-            all(type(v) is int and v >= 0 for v in (cap, reserve, occupied, maxfile))
-            and cap > 0
-            and reserve + occupied <= cap,
-            "CAPACITY",
-            "Invalid destination capacity/reserve/occupancy",
-        )
-        bins.append(
-            {
-                **m,
-                "kind": kind,
-                "max_file": maxfile,
-                "usable": cap - reserve - occupied,
-                "used": 0,
-                "package_bytes": 0,
-                "recovery_kit_bytes": 0,
-                "set_allowance_bytes": 0,
-                "protocol_metadata_bytes": 0,
-                "packages": [],
-            }
-        )
+    sizes = prices.sizes
+    copies = [placement.CopySet(prices) for _ in bins]
     placed = set()
-    selections = [set() for _ in bins]
-
-    # Only count new objects on this medium. A failed placement must not
-    # charge the next group or consume shared directory metadata twice.
-    retained_counts = [0] * len(bins)
-    kit_rows = [replica_kit.Rows() for _ in bins]
 
     def place(group):
-        for i, (medium, selected) in enumerate(zip(bins, selections)):
+        for medium, copy in zip(bins, copies):
             if progress is not None:
                 progress.check()
-            additions = group - selected
-            additional = sum(sizes[ident] for ident in additions)
-            kit_bytes, kit_largest = recovery_kit_bytes, set_largest_file_bytes
-            rows = kit_rows[i]
-            if paged_kit:
-                frames = paged_kit["frames"].get(medium["kind"])
-                if frames is None:
-                    continue
-                for ident in additions:
-                    if rows is None or "kit_row" not in by_id[ident]:
-                        # Unbuilt packages retain the conservative set estimate.
-                        rows = None
-                        break
-                    rows = rows.add(by_id[ident]["kit_row"])
-                if rows is not None:
-                    scope = (
-                        "COMPLETE_PLAN"
-                        if rows.count == paged_kit["planned_packages"]
-                        else "PARTIAL_PLAN"
-                    )
-                    costs = rows.footprint(frames[scope])
-                    kit_bytes = costs["recovery_kit_bytes"]
-                    kit_largest = costs["largest_file_bytes"]
-            required = additional + kit_bytes - medium["recovery_kit_bytes"]
-            if not selected:
-                required += set_allowance_bytes
-            protocol = 0
-            if medium["kind"] == "ltfs":
-                next_count = retained_counts[i] + sum(object_counts[ident] for ident in additions)
-                if next_count + 7 > MAX_OBJECTS:
-                    continue
-                protocol = metadata_budget(next_count + 7)
-                required += protocol - medium["protocol_metadata_bytes"]
-            largest = max([kit_largest] + [largest_files[ident] for ident in additions])
-            if medium["kind"] == "ltfs":
-                largest = max(largest, MAX_METADATA)
-            if largest > medium["max_file"] or medium["used"] + required > medium["usable"]:
-                continue
-            if not selected:
-                medium["set_allowance_bytes"] = set_allowance_bytes
-            medium["recovery_kit_bytes"] = kit_bytes
-            kit_rows[i] = rows
-            if medium["kind"] == "ltfs":
-                retained_counts[i] = next_count
-            selected.update(additions)
-            placed.update(additions)
-            medium["used"] += required
-            medium["package_bytes"] += additional
-            medium["protocol_metadata_bytes"] = protocol
-            return True
-        return False
+            if copy.try_add(medium, group):
+                placed.update(group)
+                return
 
     groups = {
         ident: {ident, *dependencies.get(ident, ())} for ident in by_id if ident not in metadata_ids
@@ -1769,23 +1642,7 @@ def allocate(
     # payload placement, still receive an explicit independent placement.
     for ident in sorted(metadata_ids - placed, key=lambda ident: (-sizes[ident], ident)):
         place({ident})
-    copy_counts = {
-        ident: sum(ident in selected for selected in selections) for ident in metadata_ids
-    }
-    seen_metadata = set()
-    for medium, selected in zip(bins, selections):
-        directory_ids = selected & metadata_ids
-        medium["packages"] = sorted(selected)
-        medium["payload_package_ids"] = sorted(selected - metadata_ids)
-        medium["directory_metadata_package_ids"] = sorted(directory_ids)
-        medium["directory_metadata_bytes"] = sum(sizes[ident] for ident in directory_ids)
-        medium["replicated_metadata_package_ids"] = sorted(
-            ident for ident in directory_ids if copy_counts[ident] > 1
-        )
-        medium["additional_metadata_copy_bytes"] = sum(
-            sizes[ident] for ident in directory_ids & seen_metadata
-        )
-        seen_metadata.update(directory_ids)
+    copy_counts = placement.summarize(bins, [(copy,) for copy in copies], metadata_ids)
     return {
         "media": bins,
         "unallocated": sorted(set(by_id) - placed),
@@ -1799,7 +1656,7 @@ def allocate(
             "additional_metadata_bytes": sum(
                 sizes[ident] * max(0, count - 1) for ident, count in copy_counts.items()
             ),
-            "physical_package_copies": sum(len(selected) for selected in selections),
+            "physical_package_copies": sum(len(copy.selected) for copy in copies),
             "allocated_logical_packages": len(placed),
             "basis": "Every physical metadata copy is charged; logical plan memberships remain exact-once",
         },
