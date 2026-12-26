@@ -53,6 +53,19 @@ def canonical(value: Any) -> bytes:
     ).encode("ascii")
 
 
+def streamed_digest(value: Any, *, sort_keys=True, newline=False) -> str:
+    """Hash compact ASCII JSON without constructing a second document in memory."""
+    hashed = hashlib.sha256()
+    encoder = json.JSONEncoder(
+        ensure_ascii=True, sort_keys=sort_keys, separators=(",", ":"), allow_nan=False
+    )
+    for fragment in encoder.iterencode(value):
+        hashed.update(fragment.encode("ascii"))
+    if newline:
+        hashed.update(b"\n")
+    return hashed.hexdigest()
+
+
 def digest(value: Any) -> str:
     return hashlib.sha256(canonical(value)).hexdigest()
 

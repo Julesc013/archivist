@@ -1,5 +1,6 @@
 """Read-only migration of evidence produced by the actual old application."""
 
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -8,13 +9,35 @@ from unittest import mock
 from test_core import Fixture, ROOT
 from approval_helpers import external_change
 from receipt_helpers import interrupt_write
+from archivist import evidence
 from archivist.inventory import InventoryBuilder
+from archivist.progress import Progress
 from archivist.jobs import Journal
 from archivist.store import Store
-from archivist.util import hash_file
+from archivist.util import Problem, hash_file, streamed_digest
 
 
 class LegacyMigrationTests(Fixture):
+    def test_streamed_membership_digest_preserves_original_order_and_newline(self):
+        value = [{"size": 1, "path": "Z/🍂\\folder"}, {"path": "a/é", "size": 2}]
+        raw = json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode() + b"\n"
+        self.assertEqual(
+            streamed_digest(value, sort_keys=False, newline=True), hashlib.sha256(raw).hexdigest()
+        )
+
+    def test_template_iteration_can_stop_without_decoding_the_rest(self):
+        progress = Progress()
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE packages(ord INTEGER PRIMARY KEY, template TEXT)")
+        db.executemany("INSERT INTO packages VALUES (?, ?)", [(2, "invalid"), (1, '{"id":1}')])
+        rows = evidence._legacy_templates(db, progress)
+        self.assertEqual(next(rows), {"id": 1})
+        progress.cancelled.set()
+        with self.assertRaises(Problem) as stopped:
+            next(rows)
+        self.assertEqual(stopped.exception.code, "CANCELLED")
+
     def test_actual_v13_fixture_preserves_files_and_reuses_identity(self):
         old = self.base / "old-results"
         shutil.copytree(ROOT / "tests/fixtures/legacy-v13", old)

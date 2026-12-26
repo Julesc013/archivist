@@ -9,7 +9,6 @@ qualification. A lost completion record remains uncertain and never eligible.
 from __future__ import annotations
 
 import json
-import hashlib
 import os
 import re
 import sys
@@ -17,19 +16,9 @@ from pathlib import Path
 
 from . import ltfs_publication, recovery
 from .compat import sql_bytes
-from .util import Problem, digest, locked, no_links, now, require, root_identity
+from .util import Problem, digest, locked, no_links, now, require, root_identity, streamed_digest
 
 ADAPTER = "ltfs-sync-xattr-v1"
-
-
-def _stream_digest(value):
-    hashed = hashlib.sha256()
-    encoder = json.JSONEncoder(
-        ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-    for fragment in encoder.iterencode(value):
-        hashed.update(fragment.encode("ascii"))
-    return hashed.hexdigest()
 
 
 def compact_verification(result):
@@ -47,7 +36,7 @@ def compact_verification(result):
     return {
         "format": "ArchivistReadbackSummary/1",
         **{key: result[key] for key in fields if key in result},
-        "complete_result_sha256": _stream_digest(result),
+        "complete_result_sha256": streamed_digest(result),
         "package_results_omitted": True,
     }
 
@@ -55,7 +44,7 @@ def compact_verification(result):
 def compact_post_remount(result):
     value = {**result, "verification": compact_verification(result["verification"])}
     selected = result.get("packages", [])
-    value.update(package_count=len(selected), package_selection_sha256=_stream_digest(selected))
+    value.update(package_count=len(selected), package_selection_sha256=streamed_digest(selected))
     if len(selected) > 100:
         value.update(packages=selected[:100], packages_omitted=True)
     return value

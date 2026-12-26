@@ -46,6 +46,7 @@ from .util import (
     rel_parts,
     require,
     sizes,
+    streamed_digest,
     uid,
     within,
 )
@@ -1039,6 +1040,13 @@ def unpack_legacy(value):
     return json.loads(value)
 
 
+def _legacy_templates(db, progress):
+    """Read one template at a time from the same checked immutable database."""
+    for row in db.execute("SELECT template FROM packages ORDER BY ord"):
+        progress.check()
+        yield unpack_legacy(row[0])
+
+
 def _legacy_match(store, item, fingerprint, proof):
     previous = store.one(
         "SELECT * FROM legacy_refs WHERE kind=? AND legacy_id=?", (item.kind, item.folder.name)
@@ -1184,14 +1192,12 @@ def migrate_legacy(store, source, progress, expected_legacy=None):
                 plans.append({"legacy_id": oldid, "plan_id": prior, "reused": True})
                 continue
             header = unpack_legacy(db.execute("SELECT value FROM document").fetchone()[0])
-            templates = [
-                unpack_legacy(r[0])
-                for r in db.execute("SELECT template FROM packages ORDER BY ord")
-            ]
+            # Check the complete recipe set before creating any plan rows.
+            # A second ordered pass trades rereading headers for bounded live state.
             supported = all(
                 p.get("codec", {}).get("name") in ("none", "gzip", "zstd")
                 and p.get("codec", {}).get("container", "pax") == "pax"
-                for p in templates
+                for p in _legacy_templates(db, progress)
             )
             if not supported:
                 notes.append(
@@ -1228,7 +1234,7 @@ def migrate_legacy(store, source, progress, expected_legacy=None):
             ns_to_inv = {
                 s["source_id"] + "/" + s["run_id"]: s["inventory_id"] for s in header["sources"]
             }
-            for template in templates:
+            for template in _legacy_templates(db, progress):
                 inv = ns_to_inv[template["source_namespace"]]
                 snapshot = mapping[inv]
                 pid = planner.new_package(
@@ -1250,19 +1256,15 @@ def migrate_legacy(store, source, progress, expected_legacy=None):
                     "SELECT value,digest FROM member_blocks WHERE package_id=? ORDER BY first_member",
                     (template["id"],),
                 ):
+                    progress.check()
                     rows = unpack_legacy(block[0])
-                    raw = (
-                        json.dumps(
-                            rows, ensure_ascii=True, allow_nan=False, separators=(",", ":")
-                        ).encode()
-                        + b"\n"
-                    )
                     require(
-                        hashlib.sha256(raw).hexdigest() == block[1],
+                        streamed_digest(rows, sort_keys=False, newline=True) == block[1],
                         "LEGACY_BLOCK",
                         "Legacy plan membership block digest mismatch",
                     )
                     for member in rows:
+                        progress.check()
                         path = member["path"]
                         parent = None
                         node = None
