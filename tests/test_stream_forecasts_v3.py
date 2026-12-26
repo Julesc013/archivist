@@ -98,6 +98,33 @@ class CodecPipes(TestCase):
 
 
 class WholeTrials(Fixture):
+    def test_best_sample_crosses_old_byte_and_member_digit_widths(self):
+        prefix = sampling.composition.sample_key("payload", "namespace", "pax")
+        with Store(self.workspace) as store:
+
+            def add(size, count, kind="partial", level=3):
+                results = [dict(codec="gzip", level=level, projection_method=kind)]
+                key = sampling.composition.ranked_key(prefix, results, size, count, "stamp")
+                store.db.execute(
+                    "INSERT INTO measurements VALUES (?,?,?,?,?)", (key, "plan", "pkg", "now", "{}")
+                )
+                return key
+
+            def best():
+                return next(sampling.composition.matching_samples(store, prefix, "gzip", 3))["id"]
+
+            add(99_999_999, 999)
+            large = add(100_000_000, 123)
+            self.assertEqual(best(), large)
+            many = add(100_000_000, 1000)
+            self.assertEqual(best(), many)
+            larger = add(2**63 - 1, 1)
+            self.assertEqual(best(), larger)
+            add(2**63 - 1, 2000, "complete_tar", level=4)
+            self.assertEqual(best(), larger)
+            complete = add(1024, 2, "complete_tar")
+            self.assertEqual(best(), complete)
+
     def test_recheck_the_actual_selection_before_any_reads(self):
         self.file("a", b"a" * 8192)
         self.file("b", b"b" * 8192)
