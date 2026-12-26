@@ -86,6 +86,23 @@ python archivist.py --workspace /path/to/workspace jobs reconcile JOB_ID --json
 python archivist.py --workspace /path/to/workspace jobs resume JOB_ID --json
 ```
 
+When another tab or process can also control this job, read its
+`control_generation` and `state` with `jobs show JOB_ID --json`. The generation
+changes at every requeue, even if a worker has never started. For example,
+a paused job at generation 3 can be reviewed and retried with these commands.
+
+```sh
+python archivist.py --workspace /path/to/workspace jobs reconcile JOB_ID --expected-generation 3 --expected-state PAUSED --json
+python archivist.py --workspace /path/to/workspace jobs resume JOB_ID --expected-generation 3 --expected-state PAUSED --json
+```
+
+These checks also apply to pause, cancel and retry. A queued job may start
+before its stop arrives. Other state changes or a later queue generation
+return `JOB_CHANGED`. Refresh Jobs and review the new state. Without these
+optional arguments a CLI command targets the current job. The desktop
+sends the displayed generation and state on both the Jobs page and activity
+bar. Confirmation uses the generation shown in the recovery review.
+
 Pause and cancellation first show a request while the worker reaches a safe
 boundary. A blocked drive or kernel call can delay that boundary. Completed
 packages and owned partials stay on disk. Resume starts a new attempt, verifies

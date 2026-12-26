@@ -10,6 +10,10 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Check the displayed job generation on pause, cancel and retry. A delayed
+  control cannot stop a later attempt. [CLI controls](docs/guides/durable-jobs.md#pause-cancel-restart-and-retry)
+  accept the same checks.
+
 - Choose complete compression trials by available memory, member names,
   headers and read allowance. Recheck the approved selection before opening
   files. Rank earlier measurements by bytes and member counts numerically.

@@ -1312,12 +1312,21 @@ function setText(node, value) {
     const text = String(value === undefined || value === null ? '' : value);
     if (node.textContent !== text) node.textContent = text;
 }
+function jobExpectation(record) {
+    if (!record || record.control_generation === undefined) return {};
+    return { expected_generation: record.control_generation, expected_state: record.state };
+}
 function jobCard(id) {
     const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar job-heading'), actions = el('div', undefined, 'toolbar job-actions');
     const nodes = { card, title: el('h2'), state: badge(''), identity: el('p', undefined, 'path job-identity'), facts: el('p', undefined, 'muted job-facts'), evidence: el('p', undefined, 'review-note job-evidence'), wait: el('p', undefined, 'review-note job-wait'), error: el('p', undefined, 'error job-error'), progress: el('p', undefined, 'muted job-progress'), bar: el('progress', undefined, 'job-progress-bar'), actions, controls: new Map() };
     card.setAttribute('data-job-id', id);
     header.append(nodes.title, nodes.state);
-    actions.append(button('Details and events', () => showJob(id)), operationChoicesButton('Job controls', [{ action: 'job', args: { job_id: id }, label: 'Read job evidence' }, { action: 'job_pause', args: { job_id: id }, label: 'Request pause' }, { action: 'job_cancel', args: { job_id: id }, label: 'Request cancellation' }, { action: 'job_reconcile', args: { job_id: id }, label: 'Review stopped-job recovery' }, { action: 'job_resume', args: { job_id: id }, label: 'Resume after current review' }]));
+    const controls = [
+        ['job_pause', 'Request pause'], ['job_cancel', 'Request cancellation'],
+        ['job_reconcile', 'Review stopped-job recovery'], ['job_resume', 'Resume after current review']
+    ].map(([action, label]) => ({ action, label, get args() { return Object.assign({job_id: id}, nodes.expected); } }));
+    controls.unshift({ action: 'job', args: {job_id: id}, label: 'Read job evidence' });
+    actions.append(button('Details and events', () => showJob(id)), operationChoicesButton('Job controls', controls));
     card.append(header, nodes.identity, nodes.facts, nodes.evidence, nodes.wait, nodes.error, nodes.progress, nodes.bar, actions);
     return nodes;
 }
@@ -1335,6 +1344,7 @@ function renderJobs() {
     for (const record of [...pinned, ...jobRows]) {
         let nodes = jobCards.get(record.id);
         if (!nodes) { nodes = jobCard(record.id); jobCards.set(record.id, nodes); }
+        nodes.expected = jobExpectation(record);
         desired.push(nodes.card);
         setText(nodes.title, String(record.action).replace(/_/g, ' ')); setText(nodes.state, record.state);
         nodes.state.className = 'badge ' + (record.state === 'FAILED' ? 'blocked' : ['WAITING', 'INTERRUPTED', 'PAUSED'].includes(record.state) ? 'review' : 'ready');
@@ -1356,9 +1366,9 @@ function renderJobs() {
             else if (['RUNNING', 'QUEUED'].includes(record.state)) nodes.bar.removeAttribute('value');
             else { nodes.bar.max = 1; nodes.bar.value = record.state === 'COMPLETE' ? 1 : 0; }
         }
-        jobControl(nodes, 'Pause', ['RUNNING', 'QUEUED'].includes(record.state), jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL', () => controlJob(record.id, 'pause'));
-        jobControl(nodes, 'Cancel', ['RUNNING', 'QUEUED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(record.state), jobControls.has(record.id) || record.control === 'CANCEL', () => controlJob(record.id, 'cancel'));
-        jobControl(nodes, 'Review recovery…', ['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state), jobControls.has(record.id), () => reviewJobRetry(record.id));
+        jobControl(nodes, 'Pause', ['RUNNING', 'QUEUED'].includes(record.state), jobControls.has(record.id) || record.control === 'PAUSE' || record.control === 'CANCEL', () => controlJob(record.id, 'pause', nodes.expected));
+        jobControl(nodes, 'Cancel', ['RUNNING', 'QUEUED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(record.state), jobControls.has(record.id) || record.control === 'CANCEL', () => controlJob(record.id, 'cancel', nodes.expected));
+        jobControl(nodes, 'Review recovery…', ['PAUSED', 'WAITING', 'INTERRUPTED', 'FAILED', 'CANCELLED'].includes(record.state), jobControls.has(record.id), () => reviewJobRetry(record.id, nodes.expected));
     }
     for (const [id, nodes] of jobCards) if (!desired.includes(nodes.card)) {
         // A new history page must not remove a control while the operator is using it.
@@ -1373,11 +1383,10 @@ function renderJobs() {
     }
     jobPageControls.previous.disabled = jobOffset === 0; jobPageControls.next.disabled = jobRows.length < PAGE_SIZE;
 }
-async function controlJob(id, action) {
+async function controlJob(id, action, expected = {}) {
     if (serviceStopped || workspaceSwitching) throw new Error('Reconnect the active workspace before controlling a job.');
     if (jobControls.has(id)) throw new Error('A control request for this job is still in flight.');
     if (action === 'resume' && unconfirmedResumes.has(id)) throw new Error('The previous retry is unconfirmed. Check Jobs and reconnect the workspace before retrying again; settings autosave remains paused.');
-    if (action === 'resume' && unconfirmedResumes.size >= 64) throw new Error('Unconfirmed retries reached their bounded limit. Check Jobs and reconnect the workspace.');
     const workspace = workspaceVersion, restarting = action === 'resume'; jobControls.add(id); renderJobs();
     // A reviewed retry starts payload work just like a new submission. Drain
     // our own preference writer before requeueing, while pause/cancel retain
@@ -1390,7 +1399,7 @@ async function controlJob(id, action) {
             beginRead('job-status'); unconfirmedResumes.add(id);
         }
         let result;
-        try { result = await request('/api/job-control', { id, action }); }
+        try { result = await request('/api/job-control', Object.assign({ id, action }, expected)); }
         catch (error) {
             // Only named pre-admission refusals prove no retry was queued.
             // Generic I/O errors can occur after a durable queue transition.
@@ -1409,7 +1418,7 @@ async function controlJob(id, action) {
             // Keep the known queued identity until a current poll observes it;
             // otherwise autosave can reopen the writer lane before polling.
             beginRead('job-status');
-            if (['QUEUED', 'RUNNING'].includes(result.state)) S.active = id;
+            if (['QUEUED', 'RUNNING'].includes(result.state)) { S.active = id; S.activeExpectation = jobExpectation(result); }
             notice('A new attempt was queued after recovery checks. Existing completed artifacts remain subject to verification.');
         }
         await openJobs(jobOffset); schedulePolling(0); return result;
@@ -1418,9 +1427,11 @@ async function controlJob(id, action) {
         jobControls.delete(id); if (workspace === workspaceVersion) renderJobs();
     }
 }
-async function reviewJobRetry(id) {
-    const workspace = workspaceVersion, report = await controlJob(id, 'reconcile');
+async function reviewJobRetry(id, expected = {}) {
+    const workspace = workspaceVersion, report = await controlJob(id, 'reconcile', expected);
     if (workspace !== workspaceVersion) return;
+    if (expected.expected_generation !== undefined && report.control_generation !== expected.expected_generation) throw new Error('This job has changed. Refresh Jobs before retrying.');
+    const reviewed = jobExpectation(report);
     const body = [el('strong', [report.action && String(report.action).replace(/_/g, ' '), id].filter(Boolean).join(' · ')),
         el('p', report.guidance || 'Review current evidence before another attempt.')];
     if (report.action === 'copy' && report.review && report.review.target) body.push(el('p', 'Destination · ' + operationVisible(report.review.target), 'path'));
@@ -1434,7 +1445,7 @@ async function reviewJobRetry(id) {
     async function proceed() {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed. Review this job again.');
         if (fresh) return reviewAndRun('build', report.build_arguments, async () => { view('archive'); await archiveView(); });
-        await controlJob(id, 'resume'); closeDialog();
+        await controlJob(id, 'resume', reviewed); closeDialog();
     }
     dialog('Review job recovery', body, fresh ? 'Review build again…' : report.may_retry ? 'Retry this job' : '', fresh || report.may_retry ? proceed : null);
 }
@@ -1519,7 +1530,7 @@ async function showJob(id) {
 $('jobs-refresh').onclick = safe(() => openJobs(0));
 $('job-refresh').onclick = safe(() => selectedJob && showJob(selectedJob));
 $('job-close').onclick = () => { selectedJob = null; beginRead('job-details'); beginRead('job-events'); $('job-details').hidden = true; };
-$('pause-task').onclick = safe(async () => { if (S.active) await controlJob(S.active, 'pause'); });
+$('pause-task').onclick = safe(async () => { if (S.active) await controlJob(S.active, 'pause', S.activeExpectation); });
 async function refresh() {
     const ticket = beginRead('refresh');
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), read('destinations')]);
@@ -5320,6 +5331,7 @@ function renderProgress(t) {
         $('task-package').textContent = ''; return;
     }
     S.active = compact ? null : t.id;
+    S.activeExpectation = jobExpectation(t);
     const p = t.progress, bar = $('task-progress');
     const stale = t.durable_status_stale && t.progress_source !== 'WORKER_MEMORY';
     setText($('task-phase'), (stale ? 'Last report · ' : '') + taskCaption(t));
@@ -5347,7 +5359,7 @@ $('cancel-task').onclick = safe(async () => {
     if (!S.active) return;
     const id = S.active; $('cancel-task').disabled = true;
     try {
-        const result = await request('/api/cancel', { id });
+        const result = await request('/api/cancel', Object.assign({ id }, S.activeExpectation));
         notice(result.cancel_requested ? 'Cancellation requested. The worker will stop at its next safe check; completed packages are retained.' : `Operation already ${String(result.state || 'finished').toLowerCase()}.`);
         schedulePolling(0);
     } catch (error) { $('cancel-task').disabled = false; throw error; }
