@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import hashlib
+import json
 import subprocess
 import sys
 from unittest.mock import patch
@@ -9,6 +10,7 @@ from unittest.mock import patch
 from approval_helpers import approved_call
 from test_core import Fixture, ROOT
 from archivist import artifacts, build_history, recovery
+from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
 
@@ -35,6 +37,27 @@ class CheckpointTests(Fixture):
         self.assertEqual(publish.call_count, 0)
         self.assertEqual(repeated["catalogue_sha256"], result["catalogue_sha256"])
         self.assertEqual(recovery.run(root)["logical_bytes"], 16 * 18000)
+
+    def test_catalogue_changed_during_last_notification_never_marks_complete(self):
+        plan = self.many(2)
+        root = self.base / "build"
+        args = {"plan_id": plan["id"], "output": str(root)}
+        review = self.app.call("preflight_build", args)
+        progress = Progress()
+        notify = progress.set_package
+
+        def change_catalogue(package, *values):
+            notify(package, *values)
+            if package is None:
+                with (root / "ARCHIVE.json").open("ab") as file:
+                    file.write(b" ")
+
+        with patch.object(progress, "set_package", change_catalogue), self.assertRaises(
+            Problem
+        ) as caught:
+            self.app.call("build", dict(args, approval=review["approval"]), progress)
+        self.assertEqual(caught.exception.code, "BUILD_REBIND_GENERATION")
+        self.assertEqual(json.loads((root / "BUILD.json").read_bytes())["state"], "INTERRUPTED")
 
     def interrupt(self, plan):
         root = self.base / "build"

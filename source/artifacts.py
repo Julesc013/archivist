@@ -1477,6 +1477,15 @@ def build(
         progress.set_package(None)
         progress.check()
         check_output()
+        # An observer can change the catalogue after kit validation. Poll for
+        # cancellation during the last read without emitting another notification.
+        require(
+            recovery.file_hash(no_links(catalogue_path), lambda *_: progress.check())
+            == current_hash,
+            "BUILD_REBIND_GENERATION",
+            "Recovery catalogue changed before build completion",
+        )
+        check_output()
         state["state"] = (
             "COMPLETE" if len(refs) == json.loads(plan["counts"])["packages"] else "PARTIAL_PLAN"
         )
