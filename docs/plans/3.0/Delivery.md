@@ -50,7 +50,9 @@ A gate identifies an outcome, not a branch or a serial waterfall. Prove one smal
 Run the [catalogue and revision checks](ScaleArchitecture.md) alongside G1–G6.
 The [20,000,001-member case](../../validation/3.0-beta.1-catalogue.md) must either
 split into independently legal groups or explain the blocker before a source
-payload is opened. Retain the existing independent reader ceilings. Repeat at,
+payload is opened. Retain the individual record and decoder bounds. Use
+[negotiated catalogue paging](../../specs/03-bundle-format.md#paged-recovery-catalogues)
+for larger local reference sets. Repeat at,
 below and above each count and byte boundary for all editing and import routes.
 Repeat native handoffs on beta candidates. Run dense physical trials after the betas.
 

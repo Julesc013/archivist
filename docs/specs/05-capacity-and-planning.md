@@ -10,10 +10,17 @@ used destination additionally budgets the recovery kit and headroom. Measured
 allocation uses validated actual object lengths. Available corrupt evidence fails
 visibly; unavailable builds fall back to explicitly labelled estimates.
 
-**CAP-03.** Charge the measured full source kit plus 4 MiB metadata headroom per
-used destination. This is conservative for subset replicas. Copy preflight uses
-the same bound, and generated metadata MUST fit before publication. Every stored
-object, including sidecars, is subject to max_file.
+**CAP-03.** Reserve 4 MiB for copy metadata per used destination in addition to
+the recovery controls. For inline sets charge the measured full source kit.
+For [paged sets](03-bundle-format.md#paged-recovery-catalogues) charge the
+generated controls for the actual selection, including repeated directory
+packages. Count each reference, escaped HTML row and receipt checksum once
+per physical placement. Include the scope, count digits, publication protocol,
+instructions and retained reader. A rejected placement cannot consume those
+bytes. Fall back to the source kit estimate when a placement includes
+unbuilt packages. Copy preflight rechecks the selected controls. Every object
+must fit the destination file limit and all generated metadata must fit the
+reserved space before publication.
 
 Credit completed owned objects only after checking their bytes and identity.
 On ordinary disk, an interrupted object can receive a separate credit for

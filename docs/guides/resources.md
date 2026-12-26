@@ -154,6 +154,29 @@ file-backed image sequences to 100,000. A mounted directory, mounted LTFS
 and a file-backed tape image have distinct capabilities. Planning a
 capacity never establishes that a drive can write that format.
 
+## Large recovery catalogues
+
+Keep the complete recovery kit together. Use the same restore command for
+small and large sets. For a new set, Archivist switches to
+[paged JSON](../specs/03-bundle-format.md#paged-recovery-catalogues) when
+the encoded catalogue or its HTML companion would exceed 16 MiB. The reader
+checks every receipt, then uses a small table of file offsets and checksums
+to revisit the pages it needs. This saves memory. Initial validation time
+still grows with the number of packages, including for a one-package restore.
+
+For paged kits, allocation and copy preflight count the controls the selected
+packages need on each destination. A disk with a small maximum file size
+can therefore hold one part of a set whose full catalogue would exceed it.
+Inline kits retain the conservative whole-kit reservation. Keep the extra
+copy metadata and any LTFS protocol space in your capacity calculation.
+
+Each header and individual reference must still fit the reader's 16 MiB
+record budget. The dependency map and source list are in the header. A
+single very large record, a filesystem object limit or insufficient scratch
+can still prevent recovery. A new helper cannot be swapped into an existing
+sealed kit. Keep that set intact and build additional packages in a fresh
+stage when the original helper lacks the required capability.
+
 ## Where automatic sizing ends
 
 - Forecasts and folder summaries can total quantities beyond a signed
@@ -168,11 +191,8 @@ capacity never establishes that a drive can write that format.
   settings and free address space can impose smaller limits.
 - A new helper advertises `large-plan-count-v1`. Larger partial plans can
   declare more than 100,000 packages without allocating missing rows. The
-  local JSON catalogue must still fit 16 MiB. The standalone reader keeps
-  the 256 TiB per-object check, decoder and path limits. Older helpers
-  may need smaller independent sets. Preserve their matching recovery kits.
-  When continuation requires a capability the retained reader lacks, use a
-  fresh stage for the additional packages. A newly advertised optional
+  standalone reader keeps the 256 TiB per-object check, decoder and path
+  limits. Older helpers may need smaller independent sets. A newly advertised optional
   capability never substitutes for a required decoder.
 - A protected source, read-only mount, uncertain volume identity, unsupported
   preservation requirement or unavailable decoder can prevent an operation.

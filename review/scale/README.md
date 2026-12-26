@@ -168,6 +168,26 @@ The process limit applies separately to the application and the independent
 reader. A successful run does not establish the minimum physical RAM for
 an operating system, desktop browser or multiple simultaneous jobs.
 
+## Read paged catalogues under a process limit
+
+On Linux, run these from the checkout with assertions enabled. Repeat with
+each supported Python runtime. The receipt fixture creates two filesystem
+entries per synthetic package plus the controls. Allow at least 1 GiB of
+temporary space and 140,000 free inodes for the example on 4 KiB blocks.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python3 -B review/scale/paged_catalogue.py
+PYTHONPATH="$PWD:$PWD/tests" python3 -B review/scale/paged_catalogue.py --receipts 65536
+```
+
+The first builds 17 files, adds 1 MiB of optional test metadata to each
+reference and republishes through the control transaction. It compares
+restored file bytes for the whole set and a one-package selection with
+sources and workspace offline. The second checks only synthetic receipts
+and sealed controls. Both use the copied helper with site imports disabled,
+a 64,000,000-byte child address-space limit and Linux process high-water
+measurements. Fixture preparation is outside that limit.
+
 ## Check many receipts and restore to a small volume
 
 Use a trusted Linux checkout with its matching test helpers. From the

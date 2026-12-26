@@ -16,12 +16,15 @@ contradictory or malformed data that an earlier validator missed.
 
 Archivist reads and writes `AP20Archive/2` and `AP20Package/2` when required
 features change the reader's obligations. `required_features` is a unique list
-exactly matching the declared preservation, parity and publication options:
+exactly matching the features the set uses. The following declarations cover
+catalogue layout, preservation, parity and copy publication.
 
-- `posix-user-xattrs-v1` for the bounded POSIX user-attribute profile;
+- `package-pages-v1` for a [paged recovery catalogue](#paged-recovery-catalogues)
+  in the archive envelope only.
+- `posix-user-xattrs-v1` for the bounded POSIX user-attribute profile.
 - `apple-forks-v1` or `windows-ads-v1`, together with `native-streams-v1`, for
-  the corresponding explicit [native metadata profile](18-native-metadata-streams.md);
-- `par2-sidecars-v1` when parity is declared;
+  the corresponding explicit [native metadata profile](18-native-metadata-streams.md).
+- `par2-sidecars-v1` when parity is declared.
 - `exclusive-copy-v1` for a mounted-LTFS archive publication (archive envelope
   only, with its required copy approval identity and sealed helper capability).
 
@@ -193,10 +196,11 @@ The validator must inspect parser-buffered bytes as well as the underlying
 decoder. Concatenated nonzero TAR data is rejected even when another reader
 could optionally continue beyond the first ending.
 
-**FMT-06.** The standalone reader checks 16 MiB per JSON or ordinary kit
-file, 64 MiB for SHA256SUMS, 128 KiB per manifest line, 20 million members
-per package and 256 TiB per recorded object. Each codec can impose tighter
-bounds. The local catalogue must fit the JSON budget. A planned count
+**FMT-06.** The standalone reader checks 16 MiB per ordinary JSON or kit
+file, 64 MiB for an inline kit's SHA256SUMS, 128 KiB per manifest line,
+20 million members per package and 256 TiB per recorded object. Each codec
+can impose tighter bounds. The paged extension below changes how the
+catalogue and its streaming companions are bounded. A planned count
 above 100,000 requires `large-plan-count-v1` and fits a positive signed
 64-bit integer. Count only the references actually present for coverage.
 Never allocate space for the missing entries based on the count.
@@ -208,6 +212,43 @@ interface. If the interface is uncertain, withhold command suggestions.
 Reject unsupported required features. Check retained helper support before
 extending a partial set and at publication. Preserve a usable sealed set if
 the extension needs a newer helper.
+
+### Paged recovery catalogues
+
+**FMT-06a.** A producer counts the canonical ASCII JSON including the final
+LF. At exactly 16 MiB it can still write the inline representation. Above
+that size, or when the generated HTML exceeds the ordinary file allowance,
+it requires `package-pages-v1` in the sealed helper capabilities. It records
+that token in `required_features` and `catalogue_layout` of `AP20Archive/2`.
+A paged copy retains the layout even for a smaller selection. There is no
+change to package receipts, payloads or the AP2 workspace schema.
+
+`ARCHIVE.json` remains one UTF-8 JSON object. Use LF line endings. In order
+the file contains
+
+1. The literal `{"catalogue_layout":"package-pages-v1",` and LF.
+2. The remaining header fields as JSON object members without outer braces,
+   excluding `catalogue_layout` and `packages`, followed by a comma and LF.
+3. The literal `"packages":[` and LF.
+4. One nonempty line per package reference. Each object is followed by
+   a comma and LF except the last, which is followed by LF alone.
+5. The literal `]}` and LF, with no further bytes.
+
+The header line and each reference line independently fit 16 MiB including
+their delimiters. Check duplicate fields, required features, declared count
+and scope. Require strictly increasing package IDs in string order, with
+each relative receipt path ending in `/<package_id>/receipt.json`. The
+receipt's own ID must match. Check receipt entries in `SHA256SUMS` in that
+same order. Each required control appears exactly once. Hash the exact file
+bytes, including separators and LF. For `n` present references the seal list
+allows at most `n + 4` lines of 128 KiB each. The HTML limit is the greater
+of 16 MiB and `(n + 1) × 128 KiB`. A planned count never supplies this budget.
+
+A reader may index byte ranges at local record boundaries. Revalidate the
+bytes of a range before using it again. A sparse lookup cannot substitute
+for initial validation of the kit and every receipt. The independent
+[framing tests](../../tests/test_catalogue_pages.py) include a byte change
+after indexing, reordered checksums and duplicates across pages.
 
 ## Verification and recovery selection
 

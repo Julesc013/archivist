@@ -10,6 +10,13 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Page [large recovery catalogues](docs/guides/resources.md#large-recovery-catalogues)
+  automatically. Check every receipt and recheck the bytes of each page on
+  reuse. Allocate paged controls per selected destination. Keep the earlier
+  sealed generation recoverable if publication is interrupted.
+- Count native metadata during restore path review and release the receipt
+  for each completed manifest.
+
 - [Automatic resource use](docs/guides/resources.md) sizes queues, caches,
   scans, measurements and AP2 saves. Reopened projects can grow beyond the
   old image limit. Long amendment chains replay one result at a time.
