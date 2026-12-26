@@ -109,6 +109,86 @@ def tab_to(page, target):
     return steps
 
 
+def project_tabs(editor, source):
+    """Measure an unchanged plan while another tab holds a close confirmation."""
+    from playwright.sync_api import expect
+
+    editor.locator("#new-scan").click()
+    editor.get_by_role("textbox", name="Source directory", exact=True).fill(str(source))
+    editor.get_by_label("Keep scan in", exact=True).select_option("memory")
+    editor.get_by_text("Archive settings", exact=True).click()
+    editor.get_by_label("Encoding", exact=True).select_option("gzip")
+    editor.locator("#dialog-submit").click()
+    editor.get_by_role("button", name="Edit on Plan", exact=True).click(timeout=15000)
+    editor.locator("#package-rows tr[data-select]").first.click()
+    selection = editor.locator("#plan-select").input_value()
+    assert selection.startswith("ram:")
+
+    other = editor.context.new_page()
+    other.goto(editor.url)
+    other.locator("#ram-project").click()
+    discard = other.get_by_role("button", name="Discard RAM project…", exact=True)
+    discard.click()
+    expect(other.locator("#dialog-cancel")).to_be_focused()
+    editor.locator("#sample-codec").click()
+    editor.get_by_role("button", name="Review sample", exact=True).click()
+    expect(editor.locator("#dialog-body")).to_contain_text(
+        "Keep measurements in the temporary project"
+    )
+    editor.locator("#dialog-submit").click()
+    expect(editor.locator("#sample-results h3")).to_be_visible(timeout=15000)
+    expect(editor.locator("#plan-select")).to_have_value(selection)
+    expect(other.locator("#dialog-title")).to_have_text("RAM project changed", timeout=15000)
+    expect(other.locator("#dialog-submit")).to_be_hidden()
+    expect(other.locator("#dialog-cancel")).to_be_focused()
+
+    other.locator("#dialog-cancel").click()
+    other.locator("#ram-project").click()
+    discard.click()
+    other.locator("#dialog-submit").click()
+    expect(editor.locator("#ram-project")).to_be_hidden(timeout=15000)
+    expect(editor.locator("#package-rows tr[data-select]")).to_have_count(0)
+    other.close()
+
+
+def check_project_close(browser, root, work, source):
+    from playwright.sync_api import expect
+
+    work.mkdir()
+    errors = []
+    with launch(root, work) as (url, workspace, _):
+        context = browser.new_context(viewport={"width": 1280, "height": 800})
+        context.on(
+            "page", lambda page: page.on("pageerror", lambda error: errors.append(str(error)))
+        )
+        try:
+            editor = context.new_page()
+            editor.goto(url)
+            editor.locator("#workspace-approval-review").click()
+            editor.locator("#workspace-approval-accept").click()
+            project_tabs(editor, source)
+            editor.locator("#file-menu summary").click()
+            editor.get_by_role("button", name="Quit service").click()
+            editor.locator("#dialog-submit").click()
+            expect(editor.locator("#service-closed")).to_be_visible()
+        finally:
+            context.close()
+    assert not errors, errors
+    path = workspace / "workspace.sqlite"
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        jobs = list(db.execute("SELECT action, state FROM jobs ORDER BY rowid"))
+        for table in ("sources", "snapshots", "plans"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+    assert jobs == [(name, "COMPLETE") for name in ("ram_plan", "sample", "ram_discard")], jobs
+    return dict(
+        stale_close_retired=True,
+        same_plan=True,
+        current_closed=True,
+        jobs=[name for name, _ in jobs],
+        persisted_plans=0,
+    )
+
+
 def check(browser, distribution=None):
     from playwright.sync_api import expect
 
@@ -197,6 +277,7 @@ def check(browser, distribution=None):
         with closing(sqlite3.connect(dbpath.as_uri() + "?mode=ro", uri=True)) as db:
             for table in ("sources", "snapshots", "jobs"):
                 assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+        tabs = check_project_close(browser, root, work / "two tabs", source)
         assert original.read_bytes() == b"read only" and list(source.iterdir()) == [original]
         return dict(
             status="PASS",
@@ -208,6 +289,7 @@ def check(browser, distribution=None):
             display=display,
             pending_until_approval=True,
             keyboard_tabs=keyboard,
+            project_tabs=tabs,
             focus_returned=True,
             accessible_review=True,
             cancelled_without_scan=True,

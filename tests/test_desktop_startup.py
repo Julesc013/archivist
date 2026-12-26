@@ -328,6 +328,28 @@ class DesktopStartupTests(unittest.TestCase):
     @unittest.skipUnless(
         os.environ.get("ARCHIVIST_TEST_CHROMIUM"), "Optional actual Chromium check"
     )
+    def test_second_tab_cannot_close_a_newer_measurement(self):
+        from playwright.sync_api import sync_playwright
+        from scripts.portable_desktop import project_tabs
+
+        _, finish = self.launch()
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path=os.environ["ARCHIVIST_TEST_CHROMIUM"], chromium_sandbox=True
+            )
+            try:
+                context = browser.new_context(viewport={"width": 1280, "height": 800})
+                editor = context.new_page()
+                editor.goto(self.url)
+                project_tabs(editor, self.media)
+            finally:
+                browser.close()
+        finish()
+        self.assertEqual((self.media / "data.txt").read_text(), "untouched")
+
+    @unittest.skipUnless(
+        os.environ.get("ARCHIVIST_TEST_CHROMIUM"), "Optional actual Chromium check"
+    )
     def test_confirmed_scan_uses_the_live_review_in_the_extracted_client(self):
         from playwright.sync_api import expect, sync_playwright
 
