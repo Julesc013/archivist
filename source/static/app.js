@@ -4122,8 +4122,42 @@ async function cataloguePackages(id, offset = 0) {
     if (!currentRead('catalogue-packages', ticket) || selectedCatalogue !== id) return;
     $('archive-catalogues').open = true; $('catalogue-details').hidden = false; $('catalogue-title').textContent = 'Recorded packages · ' + id;
     const out = clear($('catalogue-package-list')); out.append(el('p', 'Offline catalogue evidence. No source payloads are read by this view; availability and freshness require a new verification.', 'muted'));
+    out.append(catalogueMemberSearch(id));
     out.append(reportTable(['Package', 'Source namespace', 'Encoding', 'Preservation', 'Members', 'Logical bytes', 'Sealed objects'], (result.rows || []).map(row => [row.package_id, row.source_namespace, row.codec, row.preservation, row.members, size(row.logical_bytes), (row.objects || []).length])));
     pager($('catalogue-package-pages'), result.total || 0, offset, PAGE_SIZE, value => cataloguePackages(id, value)); $('catalogue-details').focus();
+}
+function catalogueMemberSearch(id) {
+    const box = el('section'), results = el('div'), workspace = workspaceVersion;
+    const query = field('Stored path prefix', '', 'text', 'Case sensitive, including the source namespace. Leave empty to browse from the start.');
+    results.setAttribute('aria-live', 'polite');
+    async function search(after = '') {
+        const ticket = beginRead('catalogue-members'), prefix = query.input.value;
+        const result = await read('catalogue_members', { catalogue_id: id, prefix, after, limit: PAGE_SIZE });
+        if (!currentRead('catalogue-members', ticket) || workspace !== workspaceVersion || id !== selectedCatalogue || prefix !== query.input.value) return;
+        clear(results).append(el('p', 'Last recorded at ' + operationVisible(result.root) + ' · ' + operationVisible(result.verified) + ' · ' + operationVisible(result.state), 'path'));
+        results.append(el('p', 'These are recorded names. Check the attached archive before restoring. Package bytes include all sealed objects in that package. Shared packages count once. Other sets may be required.', 'muted'));
+        if (result.rows.length) results.append(reportTable(['Stored path', 'Type', 'File bytes', 'Package', 'Package bytes'], result.rows.map(row => {
+            const path = el('div', operationVisible(row.name), 'path');
+            if (!/[\r\n]/.test(row.name)) path.append(button('Add to collection restore', async () => {
+                if (workspace !== workspaceVersion || id !== selectedCatalogue) throw new Error('Reopen this catalogue before selecting a path.');
+                if ($('collection-mode').value === 'continue') throw new Error('A continuing session keeps its original selection. Choose a new restore session first.');
+                const input = $('collection-members'), paths = restorePaths(input);
+                if (!paths.includes(row.name)) paths.push(row.name);
+                input.value = paths.join('\n');
+                await navigateView('restore');
+                input.focus();
+                notice('Stored path added. Enter the currently attached archive sets and review the selection before restoring.');
+            }));
+            else path.append(el('p', 'Use the command line for paths containing line breaks.'));
+            return [path, row.kind, row.kind === 'directory' ? '—' : byteLabel(row.size), row.package_id, byteLabel(row.package_object_bytes)];
+        })));
+        else results.append(el('p', 'No recorded names match this prefix.'));
+        if (result.next_after) results.append(button('Next recorded names', () => search(result.next_after)));
+        if (after) results.append(button('First recorded names', () => search()));
+    }
+    query.input.addEventListener('input', () => { beginRead('catalogue-members'); clear(results); });
+    box.append(query.label, button('Find recorded names', () => search()), results);
+    return box;
 }
 async function catalogueAdoptDialog(record = {}) {
     const workspace = workspaceVersion, opened = dialogVersion;
@@ -4132,20 +4166,26 @@ async function catalogueAdoptDialog(record = {}) {
         const current = await read('catalogue', { catalogue_id: record.id });
         if (!currentRead('catalogue-reverify', ticket) || opened !== dialogVersion) return;
         if (!current || current.id !== record.id || !current.detail || typeof current.detail.label !== 'string') throw new Error('The current catalogue label could not be checked. Refresh the catalogue before verifying it again.');
-        record = Object.assign({}, current, { label: current.detail.label });
+        record = Object.assign({}, current, { label: current.detail.label, indexMembers: current.detail.indexed_members !== null });
     }
     const root = directoryField('Archive directory to catalogue', record.root || ''), label = field('Catalogue label', record.label || '');
-    taskPage(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
+    const names = checkbox('Keep an offline filename index', record.indexMembers !== false);
+    const argumentsForCatalogue = () => {
+        const args = { bundle: root.input.value.trim(), label: label.input.value.trim() };
+        if (!names.input.checked) args.index_members = false;
+        return args;
+    };
+    taskPage(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, names.label, el('p', 'Indexing stores paths and sizes in the workspace. Clearing this option removes the previous name index for this set after successful verification. Package records remain available.', 'muted'), el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive adoption.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
-        const args = { bundle: root.input.value.trim(), label: label.input.value.trim() }; closeDialog();
+        const args = argumentsForCatalogue(); closeDialog();
         await work('catalogue_adopt', args, async result => {
             view('archive'); await loadCatalogues(0); const out = clear($('catalogue-result'));
             out.append(el('h3', 'Catalogue verified'), el('p', result.catalogue_id, 'path'), el('p', result.packages + ' packages · ' + result.object_count + ' sealed objects recorded. Source files remain unchanged.'), exactRecord(result, 'Adoption verification evidence'));
             await cataloguePackages(result.catalogue_id);
         });
     });
-    setDialogOperation('catalogue_adopt', () => ({ bundle: root.input.value.trim(), label: label.input.value.trim() }));
+    setDialogOperation('catalogue_adopt', argumentsForCatalogue);
 }
 $('new-batch').onclick = safe(() => batchDialog());
 $('import-batch').onclick = safe(savedBatchDialog);

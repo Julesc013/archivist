@@ -2752,6 +2752,31 @@ async function check(name, fn) {
         assert(h.node('catalogue-package-list').textContent.includes('No source payloads are read'));
         assert(h.node('catalogue-package-list').textContent.includes('apple-forks-v1')); assert.equal(posted(h, 'catalogue_adopt').length, 0);
     });
+    await check('Browse offline paths one page at a time without trusting or applying the old location', async () => {
+        const h = harness(), area = 'catalogue-package-list', id = 'offline-set', prefix = 'source/%_', path = prefix + ' one ';
+        h.respond(url => {
+            if (readAction(url) === 'catalogue_packages') return { rows: [], total: 0 };
+            if (readAction(url) === 'catalogue_members') {
+                const args = readArgs(url);
+                assert.equal(args.catalogue_id, id); assert.equal(args.prefix, prefix); assert.equal(args.limit, 100);
+                return { root: '/last-seen', state: 'HISTORICAL', rows: [{ name: args.after ? prefix + 'two' : path, kind: 'file', size: 0, package_id: 'P000012', package_object_bytes: 128 }], next_after: args.after ? null : path };
+            }
+            return baseRead(url);
+        });
+        await h.api.cataloguePackages(id);
+        input(h, 'Stored path prefix', area).value = prefix;
+        await clickIn(h, area, 'Find recorded names');
+        assert(h.node(area).textContent.includes('/last-seen')); assert(h.node(area).textContent.includes('HISTORICAL'));
+        await clickIn(h, area, 'Next recorded names');
+        assert(h.node(area).textContent.includes(prefix + 'two'));
+        await clickIn(h, area, 'First recorded names');
+        h.node('collection-mode').value = 'continue';
+        await clickIn(h, area, 'Add to collection restore'); assert.equal(h.node('collection-members').value, '');
+        h.node('collection-mode').value = 'new'; h.node('collection-roots').value = '/fresh';
+        await clickIn(h, area, 'Add to collection restore');
+        assert.equal(h.node('collection-members').value, path); assert.equal(h.node('collection-roots').value, '/fresh');
+        assert.equal(h.api.S.view, 'restore'); assert.equal(h.requests.some(row => row.url === '/api/task'), false);
+    });
     await check('Partial batch evidence retains successful target and presents reconciliation independently', async () => {
         const h = harness(), record = { id: 'partial', label: 'Partially copied', state: 'PARTIAL', local_authority: 1, needs_reconciliation: true, manifest: { items: [{ source: { bundle: '/source' } }, { source: { bundle: '/other' } }] }, items: [{ ordinal: 0, destination_id: 'one', state: 'COMPLETE', result: { path: '/one/replica', replica_id: 'replica-one', verification: { state: 'CONTENTS_VERIFIED' } } }, { ordinal: 1, destination_id: 'two', state: 'FAILED', error: { code: 'COPY_HASH', message: '<changed contents>' } }] };
         h.respond(url => readAction(url) === 'batch' ? record : readAction(url) === 'batch_history' ? { rows: [], total: 0 } : baseRead(url));
