@@ -26,6 +26,9 @@ import tarfile
 from pathlib import Path
 
 RECORD_BYTES = 1024 * 1024
+MAX_TAPE_FILE_BYTES = 256 * 1024**4
+MAX_GROUPS = 99_999
+MAX_CAPTURE_BYTES = (MAX_GROUPS + 2) * MAX_TAPE_FILE_BYTES
 SG_IO = 0x2285
 MTWEOF, MTREW, MTEOM, MTLOCK, MTUNLOCK = 5, 6, 12, 28, 29
 # The sysfs options mask uses the public Linux MT_ST_* bits.
@@ -734,13 +737,13 @@ def _canonical(value):
 
 def capture_space_required(max_bytes):
     check(
-        type(max_bytes) is int and 10240 <= max_bytes <= 256 * 1024**4,
+        type(max_bytes) is int and 10240 <= max_bytes <= MAX_CAPTURE_BYTES,
         "Choose a bounded positive capture byte budget",
     )
     # Valid tape files are 10240-byte TAR records. The bootstrap permits at
     # most 99999 groups plus bootstrap/terminal. Each mark is bounded below
     # 1 KiB; include control records and an explicit filesystem allowance.
-    maximum_files = min(100001, max_bytes // 10240)
+    maximum_files = min(MAX_GROUPS + 2, max_bytes // 10240)
     return max_bytes + maximum_files * 1024 + 65536
 
 
@@ -855,7 +858,7 @@ def _bootstrap(path):
     groups = value.get("groups")
     check(
         isinstance(groups, list)
-        and 1 <= len(groups) < 100000
+        and 1 <= len(groups) <= MAX_GROUPS
         and all(isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item) for item in groups)
         and len(groups) == len(set(groups)),
         "Invalid bootstrap group inventory",
@@ -895,6 +898,10 @@ def capture(
                     total + len(data) <= max_bytes
                     and (position != 0 or length + len(data) <= 32 * 1024 * 1024),
                     "Capture exceeded its reviewed byte limit; retain the incomplete image",
+                )
+                check(
+                    length + len(data) <= MAX_TAPE_FILE_BYTES,
+                    "Captured tape file exceeds the reader limit; retain the incomplete image",
                 )
                 stream.write(data)
                 total += len(data)

@@ -187,6 +187,8 @@ def desktop_arguments(action, args):
         "preflight_export_review",
     ) and isinstance(args.get("media"), list):
         return {**args, "media": [_desktop_medium(m) for m in args["media"]]}
+    if action in ("preflight_tape_capture", "tape_capture") and "max_bytes" in args:
+        return {**args, "max_bytes": _desktop_amount(args["max_bytes"])}
     if action == "forecast":
         values = dict(args)
         for key in forecast.NUMBERS:

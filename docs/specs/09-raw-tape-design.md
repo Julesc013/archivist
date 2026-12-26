@@ -344,8 +344,16 @@ it is not the logical EOD proof. Linux st SG_IO commands require the host's
 `CAP_SYS_RAWIO` permission. Archivist does not elevate privileges or change that
 permission; a normal tape-device group grant alone may be insufficient.
 
-Native capture budgets include bounded filemark/control sidecars in addition to
-the operator's maximum tape bytes. The bootstrap's maximum group count and
+For native writing, consult all completed transport verifications in the
+workspace. An earlier exact match of volume ID, bootstrap and terminal
+digests remains valid after unrelated work. Recheck the image itself.
+
+The native capture budget covers the whole stream. Its upper bound is the
+bootstrap inventory limit plus two control files, multiplied by the per-file
+limit. Check every record against both the aggregate budget and the 256 TiB
+file limit before appending. A known destination file limit must accommodate
+the largest possible file within the review. Charge bounded filemark and
+control sidecars in addition to the operator's maximum tape bytes. The bootstrap's maximum group count and
 10240-byte TAR record floor bound file-count amplification. A short or
 misaligned completed tape file is retained without a filemark claim. Standalone
 capture applies the same budget before creating its output, and the application

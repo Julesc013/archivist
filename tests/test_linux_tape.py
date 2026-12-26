@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 from test_core import Fixture
-from archivist import linux_tape, native_transport
+from archivist import linux_tape, native_transport, transport_reader, web
 from archivist.jobs import Journal
 from archivist.progress import Progress
 from archivist.store import Store
@@ -395,6 +395,53 @@ int main(void) {
                         session.prove_blank()
                 movement.assert_called_once_with(linux_tape.MTEOM)
                 self.assertTrue(session.uncertain)
+
+    def test_capture_reviews_the_whole_stream_and_bounds_each_file(self):
+        from test_transport_reader import image
+
+        self.assertEqual(linux_tape.MAX_TAPE_FILE_BYTES, transport_reader.MAX_BYTES)
+        budget = 2 * transport_reader.MAX_BYTES + 1
+        self.assertGreater(linux_tape.capture_space_required(budget), budget)
+        for action in ("preflight_tape_capture", "tape_capture"):
+            request = {"max_bytes": str(budget), "device": "1234"}
+            self.assertEqual(
+                web.desktop_arguments(action, request), {"max_bytes": budget, "device": "1234"}
+            )
+        for invalid in (True, 10239, linux_tape.MAX_CAPTURE_BYTES + 1):
+            with self.assertRaises(linux_tape.NativeTapeError):
+                linux_tape.capture_space_required(invalid)
+        original = self.base / "fixture"
+        image(original)
+        for over in (False, True):
+            drive = MemoryDrive()
+            drive.files = [p.read_bytes() for p in sorted((original / "tape").glob("*.tar"))]
+            maximum = max(map(len, drive.files))
+            if over:
+                drive.files[1] += b"x" * maximum
+            session = drive.factory("/dev/nst0")
+            session.bind("DRIVE-A", "MEDIA-A")
+            session.acquire()
+            target = self.base.resolve() / ("oversize" if over else "within")
+            limit = sum(map(len, drive.files))
+            with mock.patch.object(linux_tape, "MAX_TAPE_FILE_BYTES", maximum):
+                review = linux_tape.write_review(session, target, limit)
+                if over:
+                    with self.assertRaisesRegex(linux_tape.NativeTapeError, "tape file"):
+                        linux_tape.capture(
+                            session, target, limit, write_approval=review["approval"]
+                        )
+                    self.assertTrue((target / "tape/000000.mark.json").exists())
+                    self.assertFalse((target / "tape/000001.mark.json").exists())
+                    self.assertLessEqual((target / "tape/000001.tar").stat().st_size, maximum)
+                else:
+                    result = linux_tape.capture(
+                        session, target, limit, write_approval=review["approval"]
+                    )
+                    self.assertEqual(result["state"], "CAPTURED")
+                    self.assertEqual(result["captured_bytes"], limit)
+                    self.assertEqual(
+                        transport_reader.inspect_volume(target)["state"], "READBACK_VERIFIED"
+                    )
 
     def test_native_capture_charges_bounded_sidecars_before_creating_output(self):
         target = self.base.resolve() / "capture-space"

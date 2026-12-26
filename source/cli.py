@@ -1123,7 +1123,7 @@ def parser(*, jobs_only=False):
     s.add_argument("--expected-drive-serial", required=True)
     s.add_argument("--expected-medium-serial", required=True)
     s.add_argument("--output", required=True)
-    s.add_argument("--max-bytes", type=bytes_value, required=True)
+    s.add_argument("--max-bytes", type=aggregate_bytes, required=True)
     s.add_argument("--expected-volume")
     s.add_argument("--rewind", action="store_true")
     s.add_argument("--experimental", action="store_true")

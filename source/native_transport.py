@@ -304,7 +304,7 @@ def preflight_capture(
     require(
         type(rewind) is bool
         and type(max_bytes) is int
-        and 10240 <= max_bytes <= transport_reader.MAX_BYTES,
+        and 10240 <= max_bytes <= linux_tape.MAX_CAPTURE_BYTES,
         "NATIVE_CAPTURE",
         "Use an explicit rewind choice and bounded byte limit",
     )
@@ -333,7 +333,8 @@ def preflight_capture(
     # The current capture format stores complete tape files; no logical-object
     # splitting is silently substituted for a filesystem's maximum file length.
     require(
-        storage["max_file_bytes"] is None or max_bytes <= storage["max_file_bytes"],
+        storage["max_file_bytes"] is None
+        or min(max_bytes, linux_tape.MAX_TAPE_FILE_BYTES) <= storage["max_file_bytes"],
         "NATIVE_CAPTURE_FILE_LIMIT",
         "Choose a capture bound within this filesystem's maximum object size",
     )
