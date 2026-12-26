@@ -2900,6 +2900,8 @@ async function check(name, fn) {
     await check('Worker checkpoint and stale durable evidence remain distinct from a service response', async () => {
         const h = harness(), text = h.api.jobEvidence({ state: 'RUNNING', durable_status_stale: true, coordinator_responded_at: 'now', progress_source: 'WORKER_MEMORY', progress: { liveness: { worker_checkpoint_age_seconds: 15, counter_age_seconds: 31 } } });
         assert(text.includes('service is still responding')); assert(text.includes('current worker')); assert(text.includes('checkpoint age in this snapshot: 15s')); assert(text.includes('Counter age: 31s')); assert(!text.includes('I/O'));
+        const limited = h.api.jobEvidence({ state: 'WAITING', arguments_omitted: true });
+        assert(limited.includes('saved arguments'));
         const terminal = h.api.jobEvidence({ state: 'COMPLETE', details_incomplete: true, progress_source: 'CACHED_DURABLE' }); assert(terminal.includes('completion is awaiting a fresh read')); assert(!terminal.includes('current worker'));
     });
     await check('A terminal cached status cannot resolve a waiter before complete durable details arrive', async () => {

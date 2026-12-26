@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
-from . import forecast, settings
+from . import forecast, settings, resources
 from .folder_picker import choose_archive, choose_folder
 from .jobs import Coordinator, control_options
 from .store import default_workspace
@@ -301,6 +301,7 @@ def make_server(
     token = secrets.token_urlsafe(32)
     lifecycle_lock = threading.RLock()
     picker = threading.Lock()
+    incoming = resources.Capacity()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "Archivist"
@@ -478,18 +479,52 @@ def make_server(
                 self.error_response(exc)
 
         def do_POST(self):
-            nonlocal tasks
-            try:
-                # Consume a bounded request before authenticating its contents.
-                # Closing with an unread POST body can abort the response on
-                # Windows; unauthenticated bytes are never parsed or dispatched.
-                n = int(self.headers.get("Content-Length", "0"))
-                require(
-                    0 < n <= 1024 * 1024, "REQUEST_SIZE", "Request body must be 1 byte to 1 MiB"
-                )
-                self.connection.settimeout(10)
+            with incoming.claim("requests") as request:
+                self._post(request)
+
+        def read_body(self, request, n):
+            require(n > 0, "REQUEST_SIZE", "Request body is empty")
+            self.connection.settimeout(10)
+            if n <= resources.KIB:
+                # Keep small stop requests independent of larger submissions.
                 raw = self.rfile.read(n)
                 self.auth(True)
+                return raw
+            try:
+                self.auth(True)
+                allowance = resources.window(fresh=True).queue
+                require(
+                    request.resize(n, allowance),
+                    "REQUEST_SIZE",
+                    "Request exceeds available memory. Wait for other requests or reduce the selection.",
+                    requested=n,
+                    allowance=allowance,
+                )
+            except Problem:
+                # An unread body can abort the error response on Windows.
+                # Drain ordinary rejected requests without buffering the body.
+                if n <= resources.MIB:
+                    while n:
+                        block = self.rfile.read(min(n, 8192))
+                        if not block:
+                            break
+                        n -= len(block)
+                raise
+            # Grow with received data, never preallocate a claimed length.
+            raw = bytearray()
+            chunk = resources.transfer_bytes()
+            while len(raw) < n:
+                block = self.rfile.read(min(n - len(raw), chunk))
+                if not block:
+                    break
+                raw.extend(block)
+            return raw
+
+        def _post(self, request):
+            nonlocal tasks
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                raw = self.read_body(request, n)
                 require(len(raw) == n, "REQUEST_SIZE", "Incomplete request body")
                 require(
                     self.headers.get("Content-Type", "").split(";")[0] == "application/json",
@@ -497,6 +532,7 @@ def make_server(
                     "JSON body required",
                 )
                 body = json.loads(raw)
+                del raw
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
                 if self.path in ("/api/choose-folder", "/api/choose-archive"):

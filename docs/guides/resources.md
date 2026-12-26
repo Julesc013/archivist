@@ -195,9 +195,15 @@ counts. Inventory size alone cannot reveal what an unattached disk holds.
 
 Identical and mixed rows reach the same allocator. Results are paged by
 100 media. Paging keeps the display small. The request and result still
-grow with the submitted work. Desktop jobs accept 1 MiB of JSON per
-request, including the envelope. For a large list of packages, use a
-stored selection when supported. The standalone transport format limits
+grow with the submitted work. [Job submissions](durable-jobs.md) use
+the queue allowance above. Within one desktop service, concurrent bodies
+larger than 1 KiB share that allowance, including their JSON envelopes.
+Each reservation ends when the request finishes, even on error. A small
+stop request still gets through when the allowance is in use. These byte
+checks do not measure the memory used by decoded Python objects. Prefer
+a stored selection for long lists when supported.
+
+The standalone transport format limits
 file-backed image sequences to 100,000. A mounted directory, mounted LTFS
 and a file-backed tape image have distinct capabilities. Planning a
 capacity never establishes that a drive can write that format.

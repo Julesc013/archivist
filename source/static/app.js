@@ -1302,6 +1302,7 @@ function jobEvidence(record) {
             ' over ' + (space.elapsed_ms / 1000).toLocaleString() + ' s. Scratch and payloads excluded.');
         if (space.post_commit_warning) parts.push(space.post_commit_warning);
     }
+    if (record.arguments_omitted && !record.details_incomplete) parts.push('Free memory and reopen this job to inspect its saved arguments.');
     if (record.details_incomplete) parts.push('Full durable details are unavailable; completion is awaiting a fresh read.');
     return parts.join(' ');
 }

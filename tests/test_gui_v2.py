@@ -249,6 +249,45 @@ class GuiServiceContractTests(Fixture):
         query = urllib.parse.urlencode({"action": action, "args": json.dumps(arguments)})
         return self.request("/api/read?" + query)
 
+    def test_desktop_request_memory_is_shared_until_dispatch_returns(self):
+        from archivist import resources
+
+        self.addCleanup(resources.window, fresh=True)
+        writing, release = threading.Event(), threading.Event()
+
+        def hold(action, args, generation):
+            writing.set()
+            if not release.wait(15):
+                raise AssertionError("Timed out waiting for competing request")
+            return "accepted"
+
+        small = {"action": "verify", "args": {"paths": ["x" * 2500]}}
+        large = {"action": "verify", "args": {"paths": ["x" * 128] * 8192}}
+        with mock.patch.object(
+            resources, "headroom", return_value=65536
+        ) as free, mock.patch.object(
+            self.server.tasks, "submit", side_effect=hold
+        ) as submit, mock.patch.object(
+            self.server.tasks, "cancel", return_value={"cancel_requested": True}
+        ), concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            other = pool.submit(self.request, "/api/task", small)
+            try:
+                self.assertTrue(writing.wait(10))
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    self.request("/api/task", small)
+                with caught.exception as reply:
+                    problem = json.load(reply)["error"]
+                self.assertEqual(problem["code"], "REQUEST_SIZE")
+                self.assertEqual(submit.call_count, 1)
+                self.assertTrue(self.request("/api/cancel", {"id": "running"})["cancel_requested"])
+            finally:
+                release.set()
+            self.assertEqual(other.result(timeout=10)["task_id"], "accepted")
+            self.assertEqual(self.request("/api/task", small)["task_id"], "accepted")
+            free.return_value = 128 << 20
+            self.assertEqual(self.request("/api/task", large)["task_id"], "accepted")
+            self.assertEqual(submit.call_args[0][1], large["args"])
+
     def test_archive_open_agrees_across_http_application_and_copied_intent(self):
         import subprocess
         import zipfile
