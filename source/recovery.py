@@ -71,6 +71,7 @@ LEGACY_PLAN_COUNT = 100_000
 MAX_PACKAGES = (1 << 63) - 1
 LARGE_PLAN_CAPABILITY = "large-plan-count-v1"
 PAGED_CATALOGUE = "package-pages-v1"
+DIRECTORY_GROUPS = "directory-groups-v1"
 CATALOGUE_PREFIX = b'{"catalogue_layout":"package-pages-v1",\n'
 PACKAGE_PREFIX = b'"packages":[\n'
 CATALOGUE_END = b"]}\n"
@@ -94,6 +95,7 @@ HELPER_CAPABILITIES = (
     WRITE_APPROVAL_CAPABILITY,
     LARGE_PLAN_CAPABILITY,
     PAGED_CATALOGUE,
+    DIRECTORY_GROUPS,
 )
 NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
 NATIVE_POLICIES = ("native", "portable", "discard")
@@ -401,6 +403,15 @@ def format_features(document, kind):
         check("copy_approval" not in document, "Undeclared copy publication identity")
     capabilities = document.get("helper_capabilities", [])
     check(valid_helper_capabilities(capabilities), "Invalid helper capability declaration")
+    if "directory_metadata_groups" in document:
+        check(
+            kind == "Archive"
+            and DIRECTORY_GROUPS in capabilities
+            and "directory_metadata_dependencies" not in document
+            and "directory_metadata_packages" not in document,
+            "Conflicting directory declarations or incompatible sealed reader",
+        )
+        expected.add(DIRECTORY_GROUPS)
     if "catalogue_layout" in document:
         check(
             kind == "Archive"
@@ -2891,6 +2902,128 @@ def read_catalogue(path, progress=None):
         return index, digest.hexdigest()
 
 
+class DirectoryGroups:
+    """Resolve a payload number without enumerating a detached volume's packages."""
+
+    def __init__(self, index):
+        self.metadata = {}
+        spans = []
+        planned = index.get("planned_packages")
+        check(type(planned) is int and 0 < planned <= MAX_PACKAGES, "Invalid directory plan count")
+        groups = index["directory_metadata_groups"]
+        sources = index.get("sources")
+        check(
+            isinstance(sources, list)
+            and isinstance(groups, list)
+            and 0 < len(groups) <= len(sources),
+            "Missing source declarations for directory groups",
+        )
+        names = set()
+        for source in sources:
+            check(isinstance(source, dict), "Invalid directory group source")
+            name = source.get("namespace")
+            check(isinstance(name, str) and name and name not in names, "Invalid source namespace")
+            names.add(name)
+        count = 0
+        for group in groups:
+            check(isinstance(group, dict), "Invalid directory group")
+            namespace = group.get("namespace")
+            check(isinstance(namespace, str) and namespace in names, "Unknown or repeated source")
+            names.remove(namespace)
+            directories = group.get("directories")
+            payloads = group.get("payloads")
+            check(
+                isinstance(directories, list)
+                and isinstance(payloads, list)
+                and (directories or payloads),
+                "Invalid directory group members",
+            )
+            for ident in directories:
+                check(
+                    self.ordinal(ident) is not None and ident not in self.metadata,
+                    "Invalid or repeated directory package",
+                )
+                self.metadata[ident] = namespace
+            end = 0
+            for interval in payloads:
+                check(isinstance(interval, list) and len(interval) == 2, "Invalid payload interval")
+                first, last = interval
+                check(
+                    type(first) is int
+                    and type(last) is int
+                    and end < first <= last <= MAX_PACKAGES,
+                    "Unordered or invalid payload interval",
+                )
+                end = last
+                count += last - first + 1
+                spans.append((first, last, group))
+        check(count + len(self.metadata) == planned, "Directory groups disagree with planned count")
+        self.spans = sorted(spans, key=lambda span: span[0])
+        self.starts = []
+        end = 0
+        for first, last, _ in self.spans:
+            check(first > end, "Overlapping payload intervals")
+            self.starts.append(first)
+            end = last
+        for ident in self.metadata:
+            check(self._group(ident) is None, "Directory is also a payload")
+
+    @staticmethod
+    def ordinal(ident):
+        if not isinstance(ident, str) or re.fullmatch(r"P[0-9]{6,19}", ident) is None:
+            return None
+        number = int(ident[1:])
+        if 0 < number <= MAX_PACKAGES and ident == f"P{number:06d}":
+            return number
+        return None
+
+    def _group(self, ident):
+        number = self.ordinal(ident)
+        if number is None:
+            return None
+        pos = bisect.bisect_right(self.starts, number) - 1
+        if pos >= 0 and number <= self.spans[pos][1]:
+            return self.spans[pos][2]
+        return None
+
+    def get(self, ident, default=None):
+        group = self._group(ident)
+        return group["directories"] if group is not None else default
+
+    def namespace(self, ident):
+        group = self._group(ident)
+        return group["namespace"] if group is not None else self.metadata.get(ident)
+
+    def knows(self, ident):
+        return self.namespace(ident) is not None
+
+    def required(self, selected):
+        """A source contributes its directory list only once, even for many payloads."""
+        required = set()
+        seen = set()
+        for ident in selected:
+            group = self._group(ident)
+            if group is not None and group["namespace"] not in seen:
+                seen.add(group["namespace"])
+                required.update(group["directories"])
+        return required
+
+
+def directory_dependencies(index):
+    """Return the declared lookup and metadata IDs, retaining unknown legacy coverage."""
+    if "directory_metadata_groups" in index:
+        check(
+            "directory_metadata_dependencies" not in index
+            and "directory_metadata_packages" not in index,
+            "Conflicting directory metadata declarations",
+        )
+        groups = DirectoryGroups(index)
+        return groups, sorted(groups.metadata)
+    return index.get("directory_metadata_dependencies"), index.get(
+        "directory_metadata_packages", []
+    )
+
+
 def catalogue_references(index):
     """Validate the catalogue's own identity and completeness claims."""
     check(
@@ -3092,6 +3225,7 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         )
     index = stored_index
     refs = catalogue_references(index)
+    groups, _ = directory_dependencies(index)
     seals, seal_digest = _check_seals(controls, index, refs, progress)
     check(catalogue_sha == seals["ARCHIVE.json"], "Recovery-kit checksum mismatch: ARCHIVE.json")
     for name in ("ARCHIVE.html", "README.txt", "RESTORE.py"):
@@ -3117,6 +3251,12 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         )
         check(isinstance(receipt, dict), "Invalid package receipt")
         format_features(receipt, "Package")
+        if isinstance(groups, DirectoryGroups):
+            source = groups.namespace(ref["package_id"])
+            check(
+                source is not None and receipt.get("source_namespace") == source,
+                "Package outside its declared directory group",
+            )
         check(
             receipt.get("package_id") == ref["package_id"],
             "Receipt and catalogue package IDs differ",
