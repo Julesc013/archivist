@@ -22,6 +22,8 @@ from test_tutorial_builder import (
 
 FIXTURE_VERSION = "3.0.0-beta.1"
 FIXTURE_COMMIT = "a" * 40
+PORTABLE = "archivist-" + FIXTURE_VERSION
+PACKAGE = "archivist_archive-3.0.0b1"
 READER = (prepare_release.ROOT / "source/recovery.py").read_bytes()
 
 
@@ -562,10 +564,10 @@ class ReleasePreparationTests(unittest.TestCase):
         qualified = inputs / "qualified-distributions"
         artifacts = []
         for name, directory in (
-            ("portable.zip", "dist"),
-            ("portable.tar.gz", "dist"),
-            ("installed.whl", "python-distribution-check"),
-            ("source.tar.gz", "python-distribution-check"),
+            (PORTABLE + ".zip", "dist"),
+            (PORTABLE + ".tar.gz", "dist"),
+            (PACKAGE + "-py3-none-any.whl", "python-distribution-check"),
+            (PACKAGE + ".tar.gz", "python-distribution-check"),
         ):
             path = qualified / directory / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1175,10 +1177,42 @@ class ReleasePreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             inputs, commit = self.fixture(root)
-            (inputs / "qualified-distributions/dist/portable.zip").write_bytes(b"changed")
+            (inputs / "qualified-distributions/dist" / (PORTABLE + ".zip")).write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                 prepare_release.prepare(inputs, root / "out", commit, "https://example.invalid/run")
             self.assertFalse((root / "out").exists())
+
+    def test_duplicate_qualification_cannot_replace_a_missing_distribution(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs, commit = self.fixture(root)
+            report = inputs / "qualified-distributions/python-distribution-check/qualification.json"
+            package = json.loads(report.read_text())
+            package["artifacts"].append(package["artifacts"][0])
+            report.write_text(json.dumps(package))
+            with self.assertRaisesRegex(ValueError, "four distinct"):
+                prepare_release.prepare(inputs, root / "out", commit, "https://example.invalid/run")
+            self.assertFalse((root / "out").exists())
+
+    def test_corrupt_copy_cannot_become_its_own_expected_download(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs, commit = self.fixture(root)
+            copy = prepare_release.shutil.copyfile
+
+            def damaged(source, target):
+                copy(source, target)
+                if target.suffix == ".whl":
+                    target.write_bytes(b"incomplete")
+
+            with mock.patch.object(prepare_release, "ROOT", root), mock.patch.object(
+                prepare_release.shutil, "copyfile", side_effect=damaged
+            ):
+                with self.assertRaisesRegex(ValueError, "asset mismatch"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+            self.assertFalse((root / "release-notes.md").exists())
 
     def test_stale_commit_evidence_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
 from archivist._version import REVISION
-from scripts import build_tutorial, prepare_ltfs_fixture
+from scripts import build_tutorial, check_downloads, prepare_ltfs_fixture
 from scripts.patch_release_support import (
     adversarial_evidence,
     cross_host_evidence,
@@ -1791,7 +1791,7 @@ def prepare(inputs, output, commit, run_url):
         inputs, commit, __version__, extensions["cross-host"]["source_tree_sha"]
     )
     extensions["handoff"] = handoff_evidence(inputs, commit)
-    assets = []
+    assets = {}
     for row in portable["artifacts"]:
         path = qualified / "dist" / row["file"]
         require(
@@ -1805,7 +1805,7 @@ def prepare(inputs, output, commit, run_url):
             ),
             "Portable qualified bytes do not match the built distribution",
         )
-        assets.append(path)
+        assets[path] = row["sha256"]
     zips = [row for row in portable["artifacts"] if row["file"].endswith(".zip")]
     require(len(zips) == 1, "Expected exactly one qualified portable ZIP")
     for host in usability_hosts:
@@ -1822,10 +1822,11 @@ def prepare(inputs, output, commit, run_url):
             not path.is_symlink() and sha256(path) == row["sha256"],
             "Python distribution checksum mismatch",
         )
-        assets.append(path)
+        assets[path] = row["sha256"]
     require(
-        len(assets) == 4 and len({path.name for path in assets}) == 4,
-        "Expected four distinct, qualified distributions",
+        len(portable["artifacts"]) == len(package["artifacts"]) == 2
+        and {path.name for path in assets} == check_downloads.distribution_names(__version__),
+        "Expected four distinct, qualified distributions for this version",
     )
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     heading = "Unreleased" if channel == "development" else __version__
@@ -1840,6 +1841,9 @@ def prepare(inputs, output, commit, run_url):
         tutorial["browser_report_sha256"] == tutorial_report["sha256"],
         "Tutorial browser report changed after qualification",
     )
+    # A short or damaged copy must not become its own reference digest.
+    approved = {path.name: digest for path, digest in assets.items()}
+    approved[tutorial_name] = tutorial["sha256"]
     for path in assets:
         shutil.copyfile(path, output / path.name)
     receipt = {
@@ -1875,9 +1879,9 @@ def prepare(inputs, output, commit, run_url):
         "physical_tape_qualification": "NOT_PERFORMED",
         "authenticity": "Checksums detect changes; this release is not cryptographically signed.",
     }
-    (output / "release-receipt.json").write_text(
-        json.dumps(receipt, indent=2) + "\n", encoding="utf-8"
-    )
+    receipt_bytes = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
+    approved["release-receipt.json"] = hashlib.sha256(receipt_bytes).hexdigest()
+    (output / "release-receipt.json").write_bytes(receipt_bytes)
     with zipfile.ZipFile(
         output / "qualification-evidence.zip", "x", zipfile.ZIP_DEFLATED
     ) as archive:
@@ -1895,8 +1899,12 @@ def prepare(inputs, output, commit, run_url):
             ):
                 require(not path.is_symlink(), "Linked qualification input")
                 archive.write(path, path.relative_to(inputs).as_posix())
-    seal = "".join(sha256(path) + "  " + path.name + "\n" for path in sorted(output.iterdir()))
-    (output / "SHA256SUMS").write_text(seal, encoding="ascii")
+    approved["qualification-evidence.zip"] = sha256(output / "qualification-evidence.zip")
+    seal = "".join(f"{approved[name]}  {name}\n" for name in sorted(approved)).encode("ascii")
+    (output / "SHA256SUMS").write_bytes(seal)
+    check_downloads.verify_assets(
+        output, hashlib.sha256(seal).hexdigest(), commit, run_url, __version__, channel
+    )
     (ROOT / "release-notes.md").write_text(notes, encoding="utf-8")
     return receipt
 

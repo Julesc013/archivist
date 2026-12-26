@@ -21,22 +21,35 @@ from scripts.check_release import sha256
 from scripts.release_channel import release_channel
 
 
-def asset_names(version):
+def distribution_names(version):
     portable = "archivist-" + version
     package = "archivist_archive-" + package_version(version)
     return {
         portable + ".zip",
         portable + ".tar.gz",
-        portable + "-tutorial.zip",
         package + "-py3-none-any.whl",
         package + ".tar.gz",
+    }
+
+
+def asset_names(version):
+    return distribution_names(version) | {
+        "archivist-" + version + "-tutorial.zip",
         "qualification-evidence.zip",
         "release-receipt.json",
     }
 
 
 def verify(directory, manifest_digest, commit, run_url):
-    assets = asset_names(__version__)
+    """A public download can only belong to a numbered release channel."""
+    return verify_assets(
+        directory, manifest_digest, commit, run_url, __version__, release_channel(__version__)
+    )
+
+
+def verify_assets(directory, manifest_digest, commit, run_url, version, channel):
+    """Check the same eight files after local assembly and independent download."""
+    assets = asset_names(version)
     files = list(directory.iterdir())
     if {item.name for item in files} != assets | {"SHA256SUMS"} or any(
         item.is_symlink() or not item.is_file() for item in files
@@ -56,15 +69,15 @@ def verify(directory, manifest_digest, commit, run_url):
         ):
             raise ValueError("Invalid or duplicate manifest entry")
         if sha256(directory / name) != digest:
-            raise ValueError("Published asset mismatch: " + name)
+            raise ValueError("Release asset mismatch: " + name)
         checked[name] = digest
     if set(checked) != assets:
         raise ValueError("Incomplete release manifest")
     receipt = json.loads((directory / "release-receipt.json").read_text(encoding="utf-8"))
     expected = {
-        "version": __version__,
-        "product_version": __version__,
-        "release_channel": release_channel(__version__),
+        "version": version,
+        "product_version": version,
+        "release_channel": channel,
         "source_commit": commit,
         "workflow_run": run_url,
     }
