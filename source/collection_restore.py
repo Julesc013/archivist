@@ -486,6 +486,7 @@ def _inspect(
         available.append(
             {
                 "root": str(root),
+                "archive_identity": kit["archive_identity"],
                 "catalogue_sha256": kit["catalogue_sha256"],
                 "seal_sha256": kit["seal_sha256"],
                 "index": declaration,
@@ -1055,7 +1056,10 @@ def _review(state, progress):
         "session": str(state["session"]),
         "storage_binding": state["storage"]["binding"],
         "catalogues": [
-            {key: item[key] for key in ("root", "catalogue_sha256", "seal_sha256")}
+            {
+                key: item[key]
+                for key in ("root", "archive_identity", "catalogue_sha256", "seal_sha256")
+            }
             for item in state["available"]
         ],
         "packages": [

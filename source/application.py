@@ -1651,12 +1651,7 @@ class Application:
                 _output_parent_identity=review["output_parent_identity"],
                 _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
                 member_paths=a.get("member_paths"),
-                write_approval=recovery.write_review(
-                    a["bundle"],
-                    a["output"],
-                    member_paths=a.get("member_paths"),
-                    _catalogue_sha256=review["catalogue_sha256"],
-                )["approval"],
+                write_approval=review["reader_approval"],
             )
             if result.get("storage_check"):
                 p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
@@ -1860,9 +1855,18 @@ class Application:
             "Insufficient expanded restore space",
             capacity=capacity,
         )
+        reader = recovery.write_review(
+            root, output, member_paths=member_paths, _catalogue_sha256=kit["catalogue_sha256"]
+        )
+        require(
+            reader["archive_identity"] == kit["archive_identity"],
+            "RESTORE_CHANGED",
+            "Archive directory changed during restore review",
+        )
         value = {
             "operation": "restore",
             "archive_set": str(root),
+            "reader_approval": reader["approval"],
             "catalogue_sha256": kit["catalogue_sha256"],
             "output": str(output),
             "output_parent_identity": root_identity(output.parent),

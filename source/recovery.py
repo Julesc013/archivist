@@ -3649,7 +3649,10 @@ def inspect(root, packages=None, progress=None, *, _pending_copy=None):
 def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
     """Return a selection and its control hashes from a single verified read."""
     root = no_links(Path(root))
+    identity = directory_identity(root)
     kit = validate_kit(root, progress=progress, _pending_copy=_pending_copy)
+    check(directory_identity(root) == identity, "Archive directory changed during inspection")
+    kit["archive_identity"] = identity
     refs = kit["index"]["packages"]
     check(
         packages is None
@@ -3674,9 +3677,19 @@ def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
 
 def same_generation(root, kit, progress=None):
     """Recheck the exact control bytes from inspect_kit before reporting readback."""
+    controls = ("ARCHIVE.json", "SHA256SUMS")
+
+    def observed():
+        return tuple(_native_owner_signature(located(root, name).stat()) for name in controls)
+
+    # A callback on the second file can run after the first has already
+    # passed its digest check. Compare both names once more without callbacks.
+    before = observed()
     return (
-        file_hash(located(root, "ARCHIVE.json"), progress) == kit["catalogue_sha256"]
-        and file_hash(located(root, "SHA256SUMS"), progress) == kit["seal_sha256"]
+        file_hash(located(root, controls[0]), progress) == kit["catalogue_sha256"]
+        and file_hash(located(root, controls[1]), progress) == kit["seal_sha256"]
+        and observed() == before
+        and directory_identity(root) == kit["archive_identity"]
     )
 
 
@@ -5029,7 +5042,8 @@ def run(
     index = kit["index"]
     if output:
         check(
-            kit["catalogue_sha256"] == consent["catalogue_sha256"],
+            kit["catalogue_sha256"] == consent["catalogue_sha256"]
+            and kit["archive_identity"] == consent["archive_identity"],
             "Archive catalogue changed after approval",
         )
     native_policy_check(

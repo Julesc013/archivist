@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from unittest.mock import patch
@@ -152,6 +153,45 @@ class MemberRestoreTests(Fixture):
 
         with patch.object(recovery, "verify_package", changed), self.assertRaisesRegex(
             recovery.RecoveryError, "catalogue changed"
+        ):
+            recovery.run(self.root, self.target, write_approval=consent["approval"])
+        self.assertFalse(self.target.exists())
+
+    def test_control_files_must_stay_stable_during_the_final_pair_of_reads(self):
+        self.prepare()
+        root, kit, _ = recovery.inspect_kit(self.root)
+        for name in ("ARCHIVE.json", "SHA256SUMS"):
+            path = root / name
+            original = path.read_bytes()
+            changed = []
+
+            def after_last_block(phase, done, total, reading):
+                if Path(reading).name == "SHA256SUMS" and done == total and not changed:
+                    path.write_bytes(original + b" ")
+                    changed.append(name)
+
+            with self.subTest(control=name):
+                self.assertFalse(recovery.same_generation(root, kit, after_last_block))
+                self.assertEqual(changed, [name])
+            path.write_bytes(original)
+
+    def test_same_catalogue_at_a_replaced_root_requires_a_new_restore_review(self):
+        self.prepare()
+        consent = recovery.write_review(self.root, self.target)
+        replacement = self.base / "second-copy"
+        shutil.copytree(self.root, replacement)
+        verify = recovery.verify_package
+        last = json.loads((self.root / "ARCHIVE.json").read_bytes())["packages"][-1]["package_id"]
+
+        def change_root(*args, **kwargs):
+            result = verify(*args, **kwargs)
+            if result["package_id"] == last:
+                self.root.rename(self.base / "original")
+                replacement.rename(self.root)
+            return result
+
+        with patch.object(recovery, "verify_package", change_root), self.assertRaisesRegex(
+            recovery.RecoveryError, "changed during readback"
         ):
             recovery.run(self.root, self.target, write_approval=consent["approval"])
         self.assertFalse(self.target.exists())
