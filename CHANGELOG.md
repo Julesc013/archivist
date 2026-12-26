@@ -10,6 +10,10 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Keep unconfirmed desktop requests across reload and show them in pages.
+  Pending receipts no longer block unrelated jobs at 64 entries. A repeat
+  requires a decision for every matching unresolved request.
+
 - Allow more than 32 outer directory levels in plans. Check the actual
   paths, including temporary names, against known stage and disk limits.
   Both depth settings use the inventory path bound.

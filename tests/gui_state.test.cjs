@@ -1271,6 +1271,50 @@ async function check(name, fn) {
         await assert.rejects(reopened.api.work('scan', args), /matching earlier request/);
         assert.equal(posted(reopened, 'scan').length, 0);
     });
+    await check('Unrelated work survives a long queue, with one page rendered and all older receipts intact', async () => {
+        const storage = receiptStorage(), crypto = require('node:crypto').webcrypto;
+        const args = {root: '/new'}, h = harness({storage, crypto});
+        h.respond(url => url === '/api/task' ? Promise.reject(new Error('lost')) : {job: null});
+        await assert.rejects(h.api.work('scan', args), /could not be confirmed/);
+        const old = Array.from(storage.stored.values())[0];
+        const readings = Array.from({length: 101}, (_, i) => ({key: 'gui-legacy-' + i, workspace: '/workspace', action: 'scan', created: 'now'}));
+        storage.setItem('Archivist.PendingSubmissions/1', JSON.stringify(readings));
+        const restored = harness({storage, crypto});
+        restored.respond(url => readAction(url) === 'jobs' ? [] : { error: { code: 'FIXTURE_REFUSED', message: 'Not accepted' } });
+        await restored.api.openJobs(0);
+        const panel = restored.node('submission-recovery-list');
+        assert.equal(descendants(panel, 'ARTICLE').length, 100);
+        assert(!panel.textContent.includes('gui-legacy-100'));
+        await descendants(panel, 'BUTTON').find(b => b.textContent === 'Next').listeners.click[0]();
+        assert.equal(descendants(panel, 'ARTICLE').length, 2);
+        assert(panel.textContent.includes('gui-legacy-100'));
+        await descendants(panel, 'BUTTON').find(b => b.textContent === 'Previous').listeners.click[0]();
+        await assert.rejects(restored.api.work('scan', args), /matching earlier request/);
+        assert(panel.textContent.includes(JSON.parse(old).key));
+        assert.equal(posted(restored, 'scan').length, 0);
+        await assert.rejects(restored.api.work('scan', {root: '/other'}), /FIXTURE_REFUSED/);
+        assert.equal(posted(restored, 'scan').length, 1);
+        assert.equal(storage.stored.size, 2);
+        assert.equal(restored.api.submissionReceipts.size, 102);
+    });
+    await check('A second lost acknowledgement requires a fresh decision for each earlier attempt', async () => {
+        const h = harness(), args = {root: '/one'};
+        h.respond(url => url === '/api/task' ? Promise.reject(new Error('offline')) : {job: null});
+        const allow = async index => {
+            const buttons = descendants(h.node('submission-recovery-list'), 'BUTTON').filter(b => b.textContent === 'Allow a separate request…');
+            await buttons[index].listeners.click[0](); await submit(h);
+        };
+        await assert.rejects(h.api.work('scan', args), /could not be confirmed/);
+        await allow(0);
+        await assert.rejects(h.api.work('scan', args), /could not be confirmed/);
+        await allow(0);
+        await assert.rejects(h.api.work('scan', args), /matching earlier request/);
+        assert.equal(posted(h, 'scan').length, 2);
+        await allow(1);
+        await assert.rejects(h.api.work('scan', args), /could not be confirmed/);
+        assert.equal(posted(h, 'scan').length, 3);
+        assert.equal(h.api.submissionReceipts.size, 3);
+    });
     await check('An inconclusive acceptance lookup retains its receipt without resubmission', async () => {
         const h = harness(); h.respond(url => url === '/api/task' ? Promise.reject(new Error('offline')) : { job: null });
         await assert.rejects(h.api.work('scan', { root: '/source' }), /could not be confirmed/);

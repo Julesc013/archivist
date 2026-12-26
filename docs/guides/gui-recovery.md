@@ -88,7 +88,10 @@ The allowance expires on reload. Each new receipt uses its own storage
 entry. An earlier receipt list remains readable. There is no fixed number
 of pending receipts. If the browser runs out of storage, the affected
 receipt stays in memory. Keep that tab open and check acceptance in Jobs.
-An unrelated request does not evict unresolved evidence.
+An unrelated request does not evict unresolved evidence. Jobs shows one
+page at a time. When a matching request is blocked, open Jobs to see the
+page containing the earlier attempt. If several attempts have an unknown
+outcome, check each before permitting another submission.
 
 ## Collection recovery capacity
 

@@ -1629,10 +1629,28 @@ async function lookupSubmission(record) {
     if (typeof job.id !== 'string' || job.action !== record.action || job.idempotency_key !== record.key) throw new Error('The service returned a different request identity. Keep this receipt and inspect Jobs.');
     return job;
 }
-function renderSubmissionReceipts() {
+function *unconfirmedRequests() {
+    const workspace = submissionWorkspace();
+    for (const record of submissionReceipts.values()) {
+        if (record.uncertain && record.workspace === workspace) yield record;
+    }
+}
+function renderSubmissionReceipts(offset = S.offsets.receipts || 0) {
     const panel = $('submission-recovery'), body = clear($('submission-recovery-list'));
-    const records = Array.from(submissionReceipts.values()).filter(record => record.uncertain && record.workspace === submissionWorkspace());
-    panel.hidden = !records.length;
+    const records = [];
+    let total = 0;
+    for (const record of unconfirmedRequests()) {
+        if (total >= offset && records.length < PAGE_SIZE) records.push(record);
+        total++;
+    }
+    if (offset && offset >= total) return renderSubmissionReceipts(Math.max(0, Math.ceil(total / PAGE_SIZE) - 1) * PAGE_SIZE);
+    S.offsets.receipts = offset;
+    panel.hidden = !total;
+    if (total > PAGE_SIZE) {
+        const pages = el('div', undefined, 'pager');
+        pager(pages, total, offset, PAGE_SIZE, renderSubmissionReceipts);
+        body.append(pages);
+    }
     for (const record of records) {
         const row = el('article', undefined, 'pending-submission'), state = el('p', record.message || 'Acceptance has not been confirmed. A missing lookup is a current observation, not permission to replay the request.', 'review-note');
         row.append(el('h3', record.action.replace(/_/g, ' ') + ' · ' + record.created), el('p', record.key, 'path'), state);
@@ -1655,7 +1673,7 @@ function renderSubmissionReceipts() {
     }
 }
 function work(action, args, completed) {
-    const key = workspaceVersion + ':' + action + ':' + JSON.stringify(args);
+    const key = workspaceVersion + ':' + action + ':' + JSON.stringify(canonicalArguments(args));
     if (submittedWork.has(key)) return submittedWork.get(key);
     const promise = runWork(action, args, completed);
     submittedWork.set(key, promise);
@@ -1678,12 +1696,27 @@ async function runWork(action, args, completed) {
         if (preferenceWrite) await preferenceWrite;
         if (serviceStopped) throw new Error('Reload to confirm the local service and active workspace before submitting more work.');
         if (workspace !== workspaceVersion) throw new Error('Workspace changed before submission. Reopen the operation in the current workspace.');
-        const fingerprint = await submissionFingerprint(action, args), operationKey = action + ':' + JSON.stringify(canonicalArguments(args));
+        const fingerprint = await submissionFingerprint(action, args);
         if (workspace !== workspaceVersion) throw new Error('Workspace changed before submission. Reopen the operation.');
-        const matching = Array.from(submissionReceipts.values()).find(record => record.uncertain && record.workspace === submissionWorkspace() && record.action === action && (record.operationKey === operationKey || fingerprint && record.fingerprint === fingerprint));
-        if (matching && !matching.separateAllowed) { renderSubmissionReceipts(); throw new Error('Acceptance of a matching earlier request is unconfirmed. Open Jobs to check acceptance or explicitly allow one separate request. No operation was resubmitted.'); }
-        if (matching) matching.separateAllowed = false;
-        const receipt = { key: newSubmissionKey(), action, workspace: submissionWorkspace(), created: new Date().toISOString(), fingerprint, operationKey, uncertain: false };
+        // Only retain a full argument string in memory if hashing is unavailable.
+        let operationKey = fingerprint ? null : JSON.stringify(canonicalArguments(args));
+        const matches = [];
+        let index = 0;
+        for (const record of unconfirmedRequests()) {
+            if (record.action === action) {
+                if (record.operationKey && !operationKey) operationKey = JSON.stringify(canonicalArguments(args));
+                if ((record.operationKey && record.operationKey === operationKey) || (fingerprint && record.fingerprint === fingerprint)) {
+                    if (!record.separateAllowed) {
+                        renderSubmissionReceipts(Math.floor(index / PAGE_SIZE) * PAGE_SIZE);
+                        throw new Error('Acceptance of a matching earlier request is unconfirmed. Open Jobs to check acceptance or explicitly allow one separate request. No operation was resubmitted.');
+                    }
+                    matches.push(record);
+                }
+            }
+            index++;
+        }
+        for (const record of matches) record.separateAllowed = false;
+        const receipt = { key: newSubmissionKey(), action, workspace: submissionWorkspace(), created: new Date().toISOString(), fingerprint, operationKey: fingerprint ? null : operationKey, uncertain: false };
         receipt.persisted = saveSubmissionReceipt(receipt);
         submissionReceipts.set(receipt.key, receipt);
         let response;
@@ -5575,8 +5608,9 @@ async function start() {
     if (S.view === 'jobs') await openJobs(0);
     $('workspace-onboarding').hidden = true;
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.ready();
-    const uncertain = Array.from(submissionReceipts.values()).filter(record => record.uncertain && record.workspace === submissionWorkspace());
-    if (uncertain.length) notice(uncertain.length + ' unconfirmed request receipt(s) remain in Jobs. Check acceptance before repeating earlier work.', true);
+    let uncertain = 0;
+    for (const record of unconfirmedRequests()) uncertain++;
+    if (uncertain) notice(uncertain + ' unconfirmed request receipt(s) remain in Jobs. Check acceptance before repeating earlier work.', true);
     schedulePolling(0);
 }
 if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.loaded();
