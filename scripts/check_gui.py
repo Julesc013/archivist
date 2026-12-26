@@ -10,6 +10,7 @@ application content. Every capture records its treatment and original PNG hash.
 """
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import importlib.metadata
 import os
@@ -133,6 +134,32 @@ class ResponseFaultFixture:
         self.release.clear()
         with self.lock:
             self.pending = mode
+
+
+@contextmanager
+def between_fleet_targets(workspace, base):
+    """Put the two real targets on distinct pages without creating extra media."""
+    ids = [f"paging-{i:03}" for i in range(100)]
+    with Store(workspace) as store:
+        store.db.executemany(
+            "INSERT INTO destinations(id,label,path,kind,identity,reserve) VALUES (?,?,?,'disk',?,0)",
+            [
+                (
+                    ident,
+                    "Fleet target 1 · offline",
+                    str(base / ident),
+                    json.dumps({"media_id": ident}),
+                )
+                for ident in ids
+            ],
+        )
+        store.commit()
+    try:
+        yield
+    finally:
+        with Store(workspace) as store:
+            store.db.executemany("DELETE FROM destinations WHERE id=?", [(ident,) for ident in ids])
+            store.commit()
 
 
 def history_fixture(workspace, count=150):
@@ -3009,21 +3036,38 @@ def main():
                     offline_target = base / "fleet-second-offline"
                     fleet_paths[1].rename(offline_target)
                     try:
-                        page.locator("#catalogue-list").get_by_role(
-                            "button", name="Create replication batch…", exact=True
-                        ).first.click()
-                        page.get_by_label("Batch label", exact=True).fill(
-                            "Workshop archive migration"
-                        )
-                        page.get_by_label("Batch purpose", exact=True).select_option("migrate")
-                        expect(page.get_by_label("Batch source kind", exact=True)).to_have_value(
-                            "catalogue_id"
-                        )
-                        for target in fleet_destinations:
-                            page.get_by_label("Batch destination", exact=True).select_option(
-                                target["id"]
+                        with between_fleet_targets(app.workspace, base):
+                            page.locator("#catalogue-list").get_by_role(
+                                "button", name="Create replication batch…", exact=True
+                            ).first.click()
+                            page.get_by_label("Batch label", exact=True).fill(
+                                "Workshop archive migration"
                             )
-                            page.get_by_role("button", name="Add copy target", exact=True).click()
+                            page.get_by_label("Batch purpose", exact=True).select_option("migrate")
+                            expect(
+                                page.get_by_label("Batch source kind", exact=True)
+                            ).to_have_value("catalogue_id")
+                            selected = page.get_by_label("Batch destination", exact=True)
+                            first, second = [target["id"] for target in fleet_destinations]
+                            assert second not in selected.locator("option").evaluate_all(
+                                "items => items.map(item => item.value)"
+                            )
+                            selected.select_option(first)
+                            add = page.get_by_role("button", name="Add copy target", exact=True)
+                            add.click()
+                            dialog = page.locator("#dialog-body")
+                            dialog.get_by_role(
+                                "button", name="Next destinations", exact=True
+                            ).press("Enter")
+                            expect(selected).to_be_focused()
+                            expect(selected).to_have_value(first)
+                            selected.select_option(second)
+                            dialog.get_by_role(
+                                "button", name="Previous destinations", exact=True
+                            ).press("Enter")
+                            expect(selected).to_be_focused()
+                            expect(selected).to_have_value(second)
+                            add.click()
                         before_batch_copies = submitted_actions.count("batch_copy")
                         page.get_by_role("button", name="Plan and review batch", exact=True).click()
                         open_review_evidence()
@@ -3052,6 +3096,10 @@ def main():
                         batch_id = app.call("batches")["rows"][0]["id"]
                         partial_batch = app.call("batch", {"batch_id": batch_id})
                         assert partial_batch["state"] == "PARTIAL"
+                        assert [item["destination_id"] for item in partial_batch["items"]] == [
+                            first,
+                            second,
+                        ]
                         assert [item["state"] for item in partial_batch["items"]] == [
                             "COMPLETE",
                             "WAITING",
@@ -3101,6 +3149,7 @@ def main():
                         "catalogued_packages": adopted_packages["total"],
                         "offline_package_lookup": True,
                         "immutable_selection": True,
+                        "paged_targets_keyboard": True,
                         "target_count": 2,
                         "partial_state": partial_batch["state"],
                         "resumed_state": completed_batch["state"],

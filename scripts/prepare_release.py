@@ -668,6 +668,7 @@ def browser_evidence(row, engine, *, fallback=False):
         "archive_fleet_workflow": {
             "offline_package_lookup": True,
             "immutable_selection": True,
+            "paged_targets_keyboard": True,
             "successful_replica_reused": True,
             "source_retained": True,
             "physical_disconnect_tested": False,
