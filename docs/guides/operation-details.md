@@ -219,7 +219,7 @@ available. The [durable-jobs guide](durable-jobs.md) describes this recovery sta
 ## Large operations
 
 A selection can be too large to paste into a shell even when it fits
-in memory. Use the operation file offered by the review, then
+in memory. Choose **Review file export**, then **Save execution file**. Run
 `python3 archivist.py invoke --intent-file FILE`. Keep that file private
 because it contains local paths. Inspect the new review before approving.
 If the full description or file no longer fits the available memory,

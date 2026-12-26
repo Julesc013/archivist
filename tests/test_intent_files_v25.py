@@ -66,6 +66,11 @@ class IntentFilesTests(Fixture):
             intent = command["decoded_intent"]
             self.assertTrue(command["file_exportable"])
             self.assertFalse(command["copyable"])
+            for alternative in command["alternatives"].values():
+                self.assertFalse(alternative["copyable"])
+                self.assertIsNone(alternative["argv"])
+                self.assertFalse(alternative["text"])
+                self.assertIn("file", alternative["reason"])
             self.assertGreater(len(canonical(intent)), 192 * 1024)
             receipt = approved_call(
                 self.app, "export_intent", {"intent": intent, "output": str(target)}

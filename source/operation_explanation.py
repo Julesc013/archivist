@@ -2130,21 +2130,30 @@ def _command(intent, blockers):
             parse_intent(payload)
         except Problem as exc:
             file_error = str(exc)
-    encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
-    posix_argv = _launcher() + ["invoke", "--intent-json", payload]
-    powershell_argv = _launcher() + ["invoke", "--intent-base64", encoded]
+    if len(payload) + 1 > resources.observed_window().queue:
+        file_error = "Free memory before exporting the complete operation file."
     alternatives = {}
-    for shell, argv in (("posix", posix_argv), ("powershell", powershell_argv)):
-        reason = None
-        try:
-            text = render_posix(argv) if shell == "posix" else render_powershell(argv, legacy=True)
-        except Exception as exc:
-            text, reason = (
-                "",
-                getattr(exc, "message", "Arguments cannot be represented safely in this shell"),
-            )
-        if len(text) > MAX_COMMAND_CHARS:
-            reason = "Complete intent exceeds the bounded copyable command; use explicit CLI inputs or a separately reviewed selection receipt export."
+    for shell in ("posix", "powershell"):
+        argv, text, reason = None, "", None
+        # No supported shell transport can be shorter than its ASCII payload.
+        # Keep the complete structured intent for the separate file workflow.
+        if len(payload) <= MAX_COMMAND_CHARS:
+            if shell == "posix":
+                argv = _launcher() + ["invoke", "--intent-json", payload]
+            else:
+                encoded = base64.urlsafe_b64encode(payload.encode("ascii")).decode("ascii")
+                argv = _launcher() + ["invoke", "--intent-base64", encoded]
+            try:
+                text = (
+                    render_posix(argv) if shell == "posix" else render_powershell(argv, legacy=True)
+                )
+            except Exception as exc:
+                reason = getattr(
+                    exc, "message", "Arguments cannot be represented safely in this shell"
+                )
+        if argv is None or len(text) > MAX_COMMAND_CHARS:
+            argv, text = None, ""
+            reason = "This selection is too large for a shell command. Review a complete operation file instead."
         if blockers:
             reason = "Resolve the displayed missing or incomplete inputs before copying a runnable invocation."
         elif file_error:
