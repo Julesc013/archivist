@@ -2,6 +2,7 @@
 
 import io
 import stat
+import struct
 import zipfile
 from unittest import mock
 
@@ -105,6 +106,79 @@ class ZipReaderTests(Fixture):
             recovery.RecoveryError, "metadata read"
         ):
             self.verify(root)
+
+    def small_zip64(self):
+        # Make the standard writer emit real ZIP64 sizes and offsets in a
+        # tiny artifact, including an empty member with only an extended offset.
+        entries = [("one", b"0" * 256), ("写真/📷", b""), ("last", b"1" * 300)]
+        path = self.base / "test.zip"
+        with mock.patch.object(zipfile, "ZIP64_LIMIT", 100):
+            with zipfile.ZipFile(path, "w", allowZip64=True) as archive:
+                for name, body in entries:
+                    info = zipfile.ZipInfo(name)
+                    info.create_system = 3
+                    info.external_attr = (stat.S_IFREG | 0o600) << 16
+                    archive.writestr(info, body)
+        with zipfile.ZipFile(path) as archive:
+            self.assertEqual([(x.filename, archive.read(x)) for x in archive.infolist()], entries)
+        return path, entries
+
+    @staticmethod
+    def read_members(path, entries):
+        receipt = dict(
+            artifact_bytes=path.stat().st_size, member_count=len(entries), codec="zip-store"
+        )
+        expected = (
+            dict(kind="file", name=name, mtime_ns=0, mode=0o600, size=len(body))
+            for name, body in entries
+        )
+        return [
+            (row["name"], member.read())
+            for row, member in recovery._zip_rows(path, receipt, expected)
+        ]
+
+    def test_central_sizes_offsets_and_utf8_without_retaining_a_member_index(self):
+        path, entries = self.small_zip64()
+        with path.open("rb") as stream:
+            budget = recovery.MetadataBudget(stream, path.stat().st_size, 8192, 16384)
+            with recovery._PackageZip(budget) as archive:
+                self.assertEqual(
+                    [entry.filename for entry in archive.entries()], [name for name, _ in entries]
+                )
+                self.assertEqual(archive.infolist(), [])
+                self.assertEqual(archive.NameToInfo, {})
+        self.assertEqual(self.read_members(path, entries), entries)
+
+    def test_optional_extra_does_not_displace_extended_sizes(self):
+        other = struct.pack("<HH3s", 0xCAFE, 3, b"abc")
+        offsets = struct.pack("<HHQ", 1, 8, 2**40)
+        for extra in (other + offsets, offsets + other):
+            self.assertEqual(recovery._zip_sizes(extra, 2, 2, 0xFFFFFFFF), [2, 2, 2**40])
+        for extra in (other, offsets * 2, offsets[:-1], other[:3]):
+            with self.assertRaises(recovery.RecoveryError):
+                recovery._zip_sizes(extra, 2, 2, 0xFFFFFFFF)
+
+    def test_inconsistent_zip64_records_never_complete(self):
+        path, entries = self.small_zip64()
+        data = path.read_bytes()
+        central = data.index(b"PK\x01\x02")
+        end64 = data.index(b"PK\x06\x06")
+        locator = data.index(b"PK\x06\x07")
+        for field, location, fmt, value in (
+            ("first offset", central + 42, "<I", 1),
+            ("extension length", central + 46 + 3 + 2, "<H", 7),
+            ("disk", central + 34, "<H", 1),
+            ("entry count", end64 + 32, "<Q", 2),
+            ("local overlap", central + 46 + 3 + 4 + 8, "<Q", 257),
+            ("locator", locator + 8, "<Q", end64 - 1),
+            ("trailing comment", len(data) - 2, "<H", 1),
+        ):
+            with self.subTest(field=field):
+                mutated = bytearray(data)
+                struct.pack_into(fmt, mutated, location, value)
+                path.write_bytes(mutated)
+                with self.assertRaises(recovery.RecoveryError):
+                    self.read_members(path, entries)
 
     def test_dos_time_clamps_and_rounds_without_local_timezone(self):
         self.assertEqual(recovery.zip_time(-(2**63) + 1), (1980, 1, 1, 0, 0, 0))

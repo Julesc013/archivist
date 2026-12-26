@@ -88,9 +88,13 @@ coarse timestamps and content SHA-256, with CRC validation by the ZIP decoder.
 The count must be in 1–65,536. Planning allows 46 bytes, the UTF-8 path and
 28 bytes for ZIP64 fields per central record, together at most 8 MiB. The
 independent reader limits each metadata read to 8 MiB and aggregate central
-directory parsing reads to 8 MiB plus 128 KiB. The Python library retains
-the central directory in memory. This contract covers generated packages.
-It does not qualify every interpretation of foreign ZIP metadata.
+directory parsing reads to 8 MiB plus 128 KiB. The reader retains the
+central bytes and decodes two adjacent entries at a time. The first local
+header starts at offset zero. Each compressed stream ends at the next
+header or the central directory. Both end records must agree for ZIP64.
+The Python ZIP library opens each local entry and checks its content CRC.
+These rules cover generated packages. Ordinary ZIP imports still use the
+general library index and may need more memory.
 
 ### Non-solid 7z on dev
 

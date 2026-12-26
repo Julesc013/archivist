@@ -4603,20 +4603,166 @@ def _seven_rows(artifact, receipt, expected):
         check(next(expected, None) is None, "Missing 7z manifest members")
 
 
+# The generated ZIP profile is seekable, single-disk and in manifest order.
+# Ordinary imports may have a different layout and use the general ZIP reader.
+_ZIP_END = struct.Struct("<4s4H2IH")
+_ZIP_LOCATOR = struct.Struct("<4sIQI")
+_ZIP_END64 = struct.Struct("<4sQ2H2I4Q")
+_ZIP_ENTRY = struct.Struct("<4s6H3I5H2I")
+
+
+def _zip_record(source, pos, layout, signature):
+    check(pos >= 0, "Truncated ZIP end record")
+    source.seek(pos)
+    data = source.read(layout.size)
+    check(len(data) == layout.size and data[:4] == signature, "Invalid ZIP end record")
+    return layout.unpack(data)
+
+
+def _zip_directory(source):
+    end = source.size - _ZIP_END.size
+    _, disk, first, here, total, size, offset, comment = _zip_record(
+        source, end, _ZIP_END, b"PK\x05\x06"
+    )
+    check(not (disk or first or comment) and here == total, "Invalid ZIP disk, count or comment")
+    if offset + size != end:
+        # A writer may use ZIP64 before the 32-bit fields saturate. Cross-check
+        # both end records, including the 65,535 vs 65,536 entry boundary.
+        locator = end - _ZIP_LOCATOR.size
+        _, disk, pos, disks = _zip_record(source, locator, _ZIP_LOCATOR, b"PK\x06\x07")
+        check(
+            disk == 0 and disks == 1 and pos + _ZIP_END64.size == locator, "Invalid ZIP64 locator"
+        )
+        _, length, _, _, disk, first, here, count, length64, offset64 = _zip_record(
+            source, pos, _ZIP_END64, b"PK\x06\x06"
+        )
+        check(
+            length == 44
+            and not (disk or first)
+            and here == count
+            and (total, size, offset)
+            == (min(count, 0xFFFF), min(length64, 0xFFFFFFFF), min(offset64, 0xFFFFFFFF))
+            and offset64 + length64 == pos,
+            "Inconsistent ZIP64 end records",
+        )
+        total, size, offset = count, length64, offset64
+    check(
+        0 < total <= MAX_ZIP_MEMBERS and size >= total * _ZIP_ENTRY.size, "Invalid ZIP entry count"
+    )
+    source.seek(offset)
+    directory = source.read(size)
+    check(len(directory) == size, "Truncated ZIP central directory")
+    return offset, total, directory
+
+
+def _zip_sizes(extra, size, packed, offset):
+    fields = [size, packed, offset]
+    extended = [i for i, value in enumerate(fields) if value == 0xFFFFFFFF]
+    pos = 0
+    while pos < len(extra):
+        check(pos + 4 <= len(extra), "Truncated ZIP extension")
+        tag, length = struct.unpack_from("<HH", extra, pos)
+        pos += 4
+        check(pos + length <= len(extra), "Invalid ZIP extension length")
+        if tag == 1:
+            check(extended and length == 8 * len(extended), "Invalid ZIP64 entry sizes or offset")
+            for i, field in enumerate(extended):
+                fields[field] = struct.unpack_from("<Q", extra, pos + 8 * i)[0]
+            extended.clear()
+        pos += length
+    check(not extended, "Missing ZIP64 entry sizes or offset")
+    return fields
+
+
+class _PackageZip(zipfile.ZipFile):
+    """Keep central bytes once. Let ZipFile.open check and decode each local member.
+
+    Override the standard library's eager index hook. No name map, sort or
+    retained ZipInfo instances are needed for a sequential manifest.
+    """
+
+    def _RealGetContents(self):
+        self.start_dir, self.count, self.directory = _zip_directory(self.fp)
+
+    def entries(self):
+        data = self.directory
+        pos = 0
+        for _ in range(self.count):
+            check(pos + _ZIP_ENTRY.size <= len(data), "Truncated ZIP entry")
+            (
+                sig,
+                made,
+                needed,
+                flags,
+                method,
+                time,
+                date,
+                crc,
+                packed,
+                size,
+                names,
+                extras,
+                comment,
+                disk,
+                _,
+                attributes,
+                offset,
+            ) = _ZIP_ENTRY.unpack_from(data, pos)
+            pos += _ZIP_ENTRY.size
+            end = pos + names + extras
+            check(
+                sig == b"PK\x01\x02"
+                and end <= len(data)
+                and not (disk or comment)
+                and needed <= 45
+                and not (flags & ~0x800),
+                "Invalid ZIP entry header",
+            )
+            try:
+                name = data[pos : pos + names].decode("utf-8" if flags & 0x800 else "cp437")
+            except UnicodeError as exc:
+                raise RecoveryError("Invalid ZIP member name encoding") from exc
+            stamp = (
+                1980 + (date >> 9),
+                (date >> 5) & 15,
+                date & 31,
+                time >> 11,
+                (time >> 5) & 63,
+                2 * (time & 31),
+            )
+            info = zipfile.ZipInfo(name, stamp)
+            info.extra = data[pos + names : end]
+            info.file_size, info.compress_size, info.header_offset = _zip_sizes(
+                info.extra, size, packed, offset
+            )
+            info.create_system = made >> 8
+            info.external_attr = attributes
+            info.flag_bits = flags
+            info.compress_type = method
+            info.CRC = crc
+            yield info
+            pos = end
+        check(pos == len(data), "Extra ZIP central directory data")
+
+
 def _zip_rows(artifact, receipt, expected):
-    # ZipFile loads the entire central directory. Bound that read before allocation.
     with artifact.open("rb") as raw:
         source = MetadataBudget(
             raw, receipt["artifact_bytes"], MAX_ZIP_CENTRAL, MAX_ZIP_CENTRAL + 131072
         )
         try:
-            with zipfile.ZipFile(source) as archive:
+            with _PackageZip(source) as archive:
                 source.metadata = False
                 check(
-                    not archive.comment and len(archive.filelist) == receipt["member_count"],
+                    archive.count == receipt["member_count"],
                     "ZIP entry count or comment differs",
                 )
-                for entry in archive.filelist:
+                entries = archive.entries()
+                entry = next(entries)
+                check(entry.header_offset == 0, "Invalid first ZIP offset")
+                while entry is not None:
+                    following = next(entries, None)
+                    boundary = following.header_offset if following else archive.start_dir
                     row = next(expected, None)
                     check(row is not None and row["kind"] == "file", "Unexpected ZIP member")
                     check(
@@ -4625,8 +4771,6 @@ def _zip_rows(artifact, receipt, expected):
                     )
                     check(
                         entry.compress_type == ZIP_METHODS[receipt["codec"]]
-                        and not (entry.flag_bits & ~0x800)
-                        and not entry.comment
                         and not entry.is_dir()
                         and entry.create_system == 3
                         and entry.external_attr == (stat.S_IFREG | row["mode"]) << 16
@@ -4635,7 +4779,14 @@ def _zip_rows(artifact, receipt, expected):
                         "ZIP method or metadata differs: " + row["name"],
                     )
                     with archive.open(entry) as stream:
+                        # open() leaves the cursor at the start of the compressed
+                        # bytes. No data descriptors or intervening gaps are legal.
+                        check(
+                            source.tell() + entry.compress_size == boundary <= archive.start_dir,
+                            "ZIP members overlap or are out of order",
+                        )
                         yield row, stream
+                    entry = following
                 check(next(expected, None) is None, "ZIP archive is missing manifest members")
         except zipfile.BadZipFile as exc:
             raise RecoveryError("Invalid ZIP structure: " + str(exc)) from exc
