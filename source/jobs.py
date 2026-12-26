@@ -260,16 +260,39 @@ def _control_row(store, ident):
     return store.one(f"SELECT {_BINDING},local_authority,progress FROM jobs WHERE id=?", (ident,))
 
 
-def _intent_row(store, ident, *, executing=False, fresh=False):
+def _intent_row(store, ident, *, executing=False):
     """A durable job can outlive the resources available when it was submitted."""
-    limit = resources.window(fresh=executing or fresh).queue
-    fields = _SUMMARY if executing else _SUMMARY + ",settings_origins,result"
+    # A request to read a receipt can follow an abrupt drop in memory.
+    # Do not borrow the short-lived sample used by ordinary path caches.
+    limit = resources.window(fresh=True).queue
+    # Newer SQLite can measure a TEXT column directly from the record
+    # header. The older expression still keeps oversized values out of Python.
+    length = (
+        "octet_length({})"
+        if sqlite3.sqlite_version_info >= (3, 43, 0)
+        else "length(CAST({} AS BLOB))"
+    )
+    fields = (
+        _SUMMARY
+        + f",CASE WHEN {length.format('arguments')}<=:limit THEN arguments END AS arguments"
+    )
+    if not executing:
+        size = length.format("result")
+        fields += (
+            f",settings_origins,{size} AS result_bytes,"
+            f"CASE WHEN {size}<=:limit THEN result END AS result"
+        )
     row = store.one(
-        f"SELECT {fields},CASE WHEN length(CAST(arguments AS BLOB))<=? THEN arguments END"
-        " AS arguments FROM jobs WHERE id=?",
-        (limit, ident),
+        f"SELECT {fields} FROM jobs WHERE id=:ident",
+        {"limit": limit, "ident": ident},
     )
     require(row is not None, "JOB", "Unknown job", job_id=ident)
+    if not executing:
+        if (row["result_bytes"] or 0) > limit:
+            row["result_omitted"] = True
+            del row["result"]
+        else:
+            del row["result_bytes"]
     if row["arguments"] is None:
         del row["arguments"]
         row["arguments_omitted"] = True
@@ -751,9 +774,9 @@ class Journal:
         value["progress"] = progress
         return value
 
-    def show(self, ident, impatient=False, *, fresh=False):
+    def show(self, ident, impatient=False):
         with self.connection(impatient=impatient) as store:
-            row = self.decode(_intent_row(store, ident, fresh=fresh))
+            row = self.decode(_intent_row(store, ident))
             self.overlay_control(row)
             row["attempts"] = store.rows(
                 "SELECT * FROM job_attempts WHERE job_id=? ORDER BY ordinal DESC LIMIT 100",
@@ -1273,7 +1296,7 @@ class Journal:
             self.publish_binding(row)
 
     def reconcile(self, app, ident, *, expected_generation=None, expected_state=None):
-        row = self.show(ident, fresh=True)
+        row = self.show(ident)
         _check_control(row, expected_generation, expected_state)
         require(row["state"] not in ACTIVE, "JOB_ACTIVE", "Active work cannot be reconciled")
         _require_intent(row)
@@ -1389,7 +1412,7 @@ class Journal:
                 (now(), _json(Progress().state()), ident),
             )
             self.event(store, ident, "REQUEUED", {"previous_attempts": report["attempt_count"]})
-            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+            row = _intent_row(store, ident)
             store.db.commit()
             self.publish_binding(row)
         return self.decode(row)

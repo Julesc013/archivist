@@ -164,6 +164,40 @@ class JobTests(Fixture):
         self.assertFalse(reads.intersection({"arguments", "settings_origins", "result"}), reads)
         self.assertEqual(journal.show(job["id"])["result"], receipt)
 
+    def test_completed_job_defers_only_the_oversized_receipt_and_can_reopen(self):
+        from archivist import resources
+
+        journal = Journal(self.workspace)
+        key = "large result"
+        job = self.enqueue_scan(key)
+        attempt = journal.claim(job["id"], "worker")
+        result = {"state": "DONE", "report": "x" * (2 << 20)}
+        journal.finish(job["id"], attempt, "COMPLETE", Progress().state(), result)
+        self.addCleanup(resources.window, fresh=True)
+        with mock.patch.object(resources, "headroom", return_value=128 << 20) as available:
+            resources.window(fresh=True)
+            available.return_value = 8 << 20
+            for record in (
+                journal.show(job["id"]),
+                journal.lookup(key)["job"],
+                self.enqueue_scan(key),
+            ):
+                self.assertEqual(record["state"], "COMPLETE")
+                self.assertEqual(record["attempt_count"], 1)
+                self.assertEqual(record["arguments"], job["arguments"])
+                self.assertTrue(record["result_omitted"])
+                self.assertGreater(record["result_bytes"], 2 << 20)
+                self.assertNotIn("result", record)
+            with mock.patch.object(sqlite3, "sqlite_version_info", (3, 31, 0)):
+                legacy = journal.show(job["id"])
+                self.assertEqual(legacy["result_bytes"], record["result_bytes"])
+                self.assertTrue(legacy["result_omitted"])
+            self.assertFalse(journal.reconcile(self.app, job["id"])["may_retry"])
+            available.return_value = 128 << 20
+            reopened = journal.show(job["id"])
+            self.assertNotIn("result_omitted", reopened)
+            self.assertEqual(reopened["result"], result)
+
     def test_control_poller_keeps_only_the_claim_identity(self):
         row = self.enqueue_scan()
         journal = Journal(self.workspace)
