@@ -21,6 +21,7 @@ from .compat import sql_bytes
 from .progress import Progress
 from . import operations, workspace_access, execution_evidence, resources
 from .store import Store, default_workspace
+from .contracts import Page
 from .util import (
     Problem,
     atomic_json,
@@ -188,18 +189,6 @@ def _error(exc):
             "code": type(exc).__name__,
             "message": str(exc),
         }
-    )
-
-
-def _page(limit, offset=0):
-    require(
-        isinstance(limit, int)
-        and not isinstance(limit, bool)
-        and 1 <= limit <= 1000
-        and isinstance(offset, int)
-        and offset >= 0,
-        "PAGE",
-        "Invalid page range",
     )
 
 
@@ -812,7 +801,7 @@ class Journal:
         impatient=False,
         job_ids=None,
     ):
-        _page(limit, offset)
+        Page(limit, offset)
         require(
             type(compact) is bool and type(include_active) is bool,
             "ARGUMENTS",
@@ -871,7 +860,7 @@ class Journal:
                 )
 
     def events(self, ident, after=0, limit=100, impatient=False):
-        _page(limit, after)
+        Page(limit, after)
         with self.connection(impatient=impatient) as store:
             require(
                 store.one("SELECT id FROM jobs WHERE id=?", (ident,)) is not None,

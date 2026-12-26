@@ -140,9 +140,10 @@ Per-file phase and enumeration updates obey the ordinary observer throttle;
 small files do not force a durable checkpoint per transition. Checkpoint history
 observes bounded progress snapshots, not a complete per-file event ledger.
 
-**JOB-08.** Each event has a monotonic SQLite cursor. A page returns at most
-1,000 events, a `next_cursor` and `has_more`. Job listing defaults to 100 and has a
-1,000-row maximum. Details include at most 100 recent attempts and 100 latest-
+**JOB-08.** Each event has a monotonic SQLite cursor. A page returns
+a `next_cursor` and `has_more`. Job and event pages default to 100.
+The [current page allowance](../guides/resources.md#report-pages)
+applies to larger requests. Details include at most 100 recent attempts and 100 latest-
 attempt steps (`attempt_count` and `steps_truncated` expose those bounds). The
 progress event ring remains bounded. The event journal itself is retained; this
 release has no automatic audit-history deletion or storage reclamation policy.

@@ -224,6 +224,12 @@ class Window:
         return max(MIB, self.working // 2)
 
     @property
+    def report_rows(self):
+        # The 1,000-job control peaked at 4.7 KiB/row including encoding.
+        # Reserve 8 KiB/row for planning a page, not as a record-size limit.
+        return min(ADDRESSABLE, self.database) // (8 * KIB)
+
+    @property
     def queue(self):
         return max(KIB, self.working // 8)
 
@@ -321,6 +327,7 @@ def report():
         "headroom_bytes": budget.available,
         "available_cpus": _cpu_count(),
         "database_allowance_bytes": budget.database,
+        "report_page_rows": budget.report_rows,
         "private_queue_bytes": budget.queue,
         "cache_hint_bytes": budget.cache,
         "transfer_hint_bytes": max(8192, budget.cache // 4),

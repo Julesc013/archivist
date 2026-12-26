@@ -14,6 +14,7 @@ from pathlib import Path
 from . import recovery
 from .artifacts import recovery_progress
 from .destinations import DATA, MARKER
+from .contracts import Page
 from .util import digest, hash_file, json_read, no_links, require, root_identity
 
 VERIFICATION_KINDS = ("readback", "after_remount", "independent_readback")
@@ -148,11 +149,7 @@ def verify(store, replica_id, progress, approval, path=None, kind="readback", no
 
 def history(store, replica_id, limit=100, offset=0):
     _record(store, replica_id)
-    require(
-        type(limit) is int and 1 <= limit <= 1000 and type(offset) is int and offset >= 0,
-        "PAGE",
-        "Invalid verification history page",
-    )
+    Page(limit, offset)
     args = (replica_id,)
     total = store.db.execute(
         "SELECT COUNT(*) FROM replica_verification_events WHERE replica_id=?", args

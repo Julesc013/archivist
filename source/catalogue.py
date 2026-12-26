@@ -12,7 +12,7 @@ import shutil
 from typing import Any
 
 from . import recovery
-from .analytics import Page
+from .contracts import Page
 from .owner_schema import MAX_SPAN
 from .progress import Progress
 from .store import Store
@@ -366,15 +366,8 @@ def diff_plans(
     """Page changes by ID. A cursor detects stale navigation, never grants authority."""
     pair = (plan_id, target_plan_id)
     plans = [store.need("plans", key) for key in pair]
-    require(
-        type(limit) is int
-        and 1 <= limit <= 1000
-        and type(offset) is int
-        and 0 <= offset < 2**63
-        and type(exact_total) is bool,
-        "PAGE",
-        "Invalid page range",
-    )
+    Page(limit, offset)
+    require(type(exact_total) is bool, "PAGE", "Choose whether to count all changes")
     scope = [
         "plan-diff/node-id/1",
         store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],

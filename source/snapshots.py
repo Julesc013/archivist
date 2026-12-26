@@ -17,6 +17,7 @@ from pathlib import Path
 from . import recovery, snapshot_ioctl
 from .tooling import run_tool
 from . import native_command_recipes
+from .contracts import Page
 from .util import (
     Problem,
     atomic_json,
@@ -463,11 +464,7 @@ def inspect(store, snapshot_id, progress=None):
 
 
 def list_snapshots(store, limit=100, offset=0):
-    require(
-        type(limit) is int and 1 <= limit <= 1000 and type(offset) is int and offset >= 0,
-        "PAGE",
-        "Invalid snapshot page",
-    )
+    Page(limit, offset)
     directory = no_links(store.root / RECORDS, missing_ok=True)
     paths = sorted(directory.glob("fsnap-*.json")) if directory.exists() else []
     return {

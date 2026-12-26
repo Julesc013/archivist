@@ -290,3 +290,29 @@ stage when the original helper lacks the required capability.
   See the [AP2/11 results](../validation/3.0-alpha-ap2-11.md) and
   [resource trials](../validation/3.0-alpha-resources.md) for
   process-limit measurements, simulations and remaining coverage.
+
+## Report pages
+
+Request a positive integer `limit` and a nonnegative integer `offset`.
+The default page holds 100 rows. The `types` and `issues` commands now use
+this default and accept `--offset`. Both reports have independent page
+buttons in the desktop. Allocation includes the first page of estimates.
+Use `estimates` for subsequent pages.
+
+The former 1,000-row ceiling on shared report pages is gone. The current
+`report_page_rows` value in the resource report divides the smaller of
+the database working allowance and the addressable size by 8 KiB. The
+working allowance has a 1 MiB floor. No page is preallocated. If a page
+would exceed that estimate, `PAGE` reports `available_rows`. Request that
+many or fewer at the same offset. When changing page size, advance by
+the rows already returned. For live histories, use specific job IDs or
+the event cursor to avoid changes in ordering between reads.
+
+The estimate includes room for temporary encoding. On Linux with Python
+3.12, a generated list of 1,000 terminal jobs peaked at about 4.6 MB of
+traced Python allocations including canonical JSON. At 3,000 jobs the
+observed peak was 13.9 MB. These are observations on that fixture.
+A single row with long names or nested details can cost more than the
+estimate. The page check does not cap record length or catalogue size.
+SQLite accepts positions through 9,223,372,036,854,775,807. Larger values,
+fractions and booleans are rejected before the query.

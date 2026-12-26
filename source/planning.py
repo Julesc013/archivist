@@ -1874,6 +1874,7 @@ def allocate_plan(
     store, plan_id, media, *, bundle=None, preservation=None, progress=None, package_ids=None
 ):
     from .analytics import estimates
+    from .contracts import Page
 
     progress = progress or Progress()
     packages, measurement = allocation_packages(
@@ -1912,7 +1913,8 @@ def allocate_plan(
     result["compression_forecast"] = estimates(
         store,
         plan_id,
-        limit=min(1000, max(1, len(packages))),
+        # Include the ordinary first report page. Further pages use estimates.
+        limit=min(Page.limit, max(1, len(packages))),
         preservation=measurement["preservation"],
         progress=progress,
     )

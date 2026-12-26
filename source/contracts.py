@@ -7,13 +7,13 @@ is intentionally not a claim that every historical application module is typed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from . import compression, recovery
+from . import compression, recovery, resources
 from .util import require
 
 
 @dataclass(frozen=True)
 class Page:
-    """Checked boundary shared by review, estimation and duplicate reports."""
+    """Validate a requested page without silently moving or shortening it."""
 
     limit: int = 100
     offset: int = 0
@@ -21,12 +21,23 @@ class Page:
     def __post_init__(self) -> None:
         require(
             type(self.limit) is int
-            and 1 <= self.limit <= 1000
+            and self.limit > 0
             and type(self.offset) is int
-            and self.offset >= 0,
+            and 0 <= self.offset < (1 << 63),
             "PAGE",
-            "Require an integer limit from 1 to 1000 and a nonnegative offset",
+            "Use a positive integer limit and a nonnegative SQLite offset below 2^63",
         )
+        # The default page fits the minimum window. Descriptions and other
+        # passive requests using it must never trigger a host probe.
+        if self.limit > Page.limit:
+            available = resources.window().report_rows
+            require(
+                self.limit <= available,
+                "PAGE",
+                f"Request up to {available} rows per page with current memory",
+                requested_rows=self.limit,
+                available_rows=available,
+            )
 
 
 @dataclass(frozen=True)

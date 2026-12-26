@@ -39,7 +39,7 @@ storage, reader and individual record bounds still apply. Preserve embedded
 history when opening earlier workspaces. Store no payload data in this index.
 
 `catalogues`, `catalogue` and `catalogue_packages` expose this evidence. Package
-pages are limited by the shared 1–1,000-row paging contract and do not access the
+pages use the [shared page allowance](../guides/resources.md#report-pages) and do not access the
 source medium. Availability and freshness still require a new check; a recorded
 verification timestamp is historical evidence. Reverification replaces package rows and
 the optional member index in one transaction. The decoder checks the exact

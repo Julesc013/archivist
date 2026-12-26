@@ -100,10 +100,24 @@ class AnalyticsTests(Fixture):
     def data_row(self, result):
         return next(row for row in result["rows"] if row["data_basis"]["class"] != "empty")
 
-    def test_page_boundary_rejects_bool_and_excessive_limits(self):
-        for args in ((True, 0), (1001, 0), (10, -1), (10, False)):
-            with self.assertRaises(Problem):
+    def test_page_boundary_tracks_memory_and_sqlite_integers(self):
+        for args in ((True, 0), (1.5, 0), (10, -1), (10, False), (10, 1 << 63), (0, 0)):
+            with self.subTest(args=args), self.assertRaises(Problem) as invalid:
                 analytics.Page(*args)
+            self.assertEqual(invalid.exception.code, "PAGE")
+        high = resources.Window(256 * resources.MIB)
+        low = resources.Window(4 * resources.MIB)
+        self.assertGreater(high.report_rows, 1000)
+        self.assertLess(low.report_rows, high.report_rows)
+        with mock.patch.object(resources, "window", return_value=high):
+            analytics.Page(high.report_rows, (1 << 63) - 1)
+            self.assertEqual(resources.report()["report_page_rows"], high.report_rows)
+        with mock.patch.object(resources, "window", return_value=low):
+            analytics.Page(low.report_rows)
+            with self.assertRaises(Problem) as refused:
+                analytics.Page(low.report_rows + 1)
+            self.assertEqual(refused.exception.code, "PAGE")
+            self.assertEqual(refused.exception.detail["available_rows"], low.report_rows)
 
     def test_unmeasured_future_separates_assumptions_from_capacity(self):
         self.file("Project/report.txt", b"a" * 90000)

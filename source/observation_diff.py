@@ -7,6 +7,7 @@ import json
 
 from .recovery import sha_text
 from .traversal import MAX_PATH_BYTES
+from .contracts import Page
 from .util import require
 
 FIELDS = (
@@ -149,11 +150,7 @@ def _coverage(scan):
 
 def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=0):
     """Compare target (before) to snapshot (after), returning a bounded change page."""
-    require(
-        type(limit) is int and 1 <= limit <= 1000 and type(offset) is int and offset >= 0,
-        "PAGE",
-        "Invalid comparison page",
-    )
+    Page(limit, offset)
     after = store.need("snapshots", snapshot_id)
     before = store.need("snapshots", target_snapshot_id)
     require(

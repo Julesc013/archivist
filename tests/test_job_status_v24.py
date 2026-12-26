@@ -11,6 +11,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_arguments, reviewed_app
+from archivist import resources
 from archivist.jobs import Coordinator, Journal, dispatch
 from archivist.progress import Progress
 from archivist.util import Problem
@@ -110,6 +111,28 @@ class JobStatusTests(Fixture):
             self.assertFalse(contender.is_alive())
             self.assertNotIn("error", outcomes)
             self.assertEqual(app.call("job", {"job_id": ident})["state"], "CANCELLED")
+
+    def test_large_pages_and_out_of_range_positions_share_one_boundary(self):
+        journal = Journal(self.workspace)
+        self.terminal_history(journal, 1103)
+        high = resources.Window(256 * resources.MIB)
+        with mock.patch.object(resources, "window", return_value=high):
+            first = self.app.call("jobs", {"limit": 1100, "compact": True})
+            last = self.app.call("jobs", {"limit": 1100, "compact": True, "offset": 1100})
+            self.assertEqual((len(first), len(last)), (1100, 3))
+            ids = [row["id"] for row in first + last]
+            self.assertEqual(len(set(ids)), 1103)
+            selected = self.app.call("jobs", {"job_ids": ids, "limit": len(ids)})
+            self.assertEqual([row["id"] for row in selected], ids)
+            self.assertEqual(self.app.call("volumes", {"limit": 1100}), [])
+        for action in ("jobs", "volumes"):
+            for args in ({"offset": True}, {"offset": 1.5}, {"limit": 2.5}, {"offset": 1 << 63}):
+                with self.subTest(action=action, args=args), self.assertRaises(Problem) as refused:
+                    self.app.call(action, args)
+                self.assertEqual(refused.exception.code, "PAGE")
+        with self.assertRaises(Problem) as refused:
+            journal.events(ids[0], after=1 << 63)
+        self.assertEqual(refused.exception.code, "PAGE")
 
     def test_selected_summaries_preserve_requested_order_across_history_pages(self):
         journal = Journal(self.workspace)

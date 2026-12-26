@@ -77,6 +77,7 @@ from .compat import platform_description, require_runtime, runtime_capabilities
 from .progress import Progress
 from . import jobs
 from .store import Store, default_workspace
+from .contracts import Page
 from .util import (
     Problem,
     canonical,
@@ -771,9 +772,8 @@ class Application:
             return ordinary.review(s, a, p)
         if action == "archive_verify":
             return ordinary.verify(a, p)
-        limit = int(a.get("limit", 100))
-        offset = int(a.get("offset", 0))
-        require(1 <= limit <= 1000 and offset >= 0, "PAGE", "Invalid page range")
+        limit, offset = a.get("limit", Page.limit), a.get("offset", 0)
+        Page(limit, offset)
         if action == "source_media":
             return source_media.read(self.workspace)
         if action == "preflight_source_media_update":
