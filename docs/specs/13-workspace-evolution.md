@@ -89,6 +89,13 @@ a checked disposable copy. Restore the original backup into a separate
 workspace to use the previous program. Downgrading a version field would
 hide the package records from the older reader.
 
+The optional `archive_member_indexes` and `archive_member_names` tables
+are created during verified adoption. Their absence leaves the AP2/12
+contract intact. Cache revision 2 records times and binary digests in
+addition to paths, kinds, package positions and sizes. Reverify a previous
+catalogue to rebuild the cache. A cache cannot substitute for sealed
+[archive evidence](20-archive-fleet.md#external-catalogue-adoption).
+
 Schemas 1–9 also convert diagnostics inside that transaction. `issue_groups`
 interns the observation, severity, code, exact detail and directory prefix.
 `issue_records` retains one ordered ID, group and optional node per occurrence.

@@ -70,7 +70,8 @@ No descriptor authorizes execution.
 | preflight_batch_copy / batch_copy | Exact manifest or recorded batch_id; current approval for execution | Per-target readiness/shared capacity, durable sequential copy/readback, partial outcomes and reviewed reuse |
 | batches / batch / batch_history | Page or exact batch_id | Bounded summaries, immutable intent and target attempt evidence; recorded RUNNING can require reconciliation |
 | batch_cancel | batch_id | Abandon stopped remaining intent without deleting source/target files or completed evidence; use durable job control for an active worker |
-| catalogue_adopt | bundle and optional label | Full declared-object readback before recording external package/object evidence; no fabricated local source plan |
+| catalogue_adopt | bundle, optional label and index_members | Full declared-object readback before recording external package/object evidence; no fabricated local source plan |
+| catalogue_members | catalogue_id, prefix, after, criteria, limit | Search recorded explicit paths offline and return the continuation and sealed package cost. |
 | catalogues / catalogue / catalogue_packages | Page or catalogue_id | Cached external archive evidence; inspection does not establish present availability |
 | history_review / preflight_history_compact | Optional job_ids (up to 50), keep_steps=100; output required for preflight | Exact bounded old-progress selection for COMPLETE/CANCELLED jobs, export/privacy/preserved-state review |
 | history_compact | output, current approval; optional job_ids/keep_steps | Publish and independently verify private JSONL export before compacting obsolete PHASE events/ENDED steps; authoritative evidence remains retained |

@@ -7,7 +7,7 @@ The original archive and its sealed standalone recovery reader remain unchanged.
 
 ## External catalogue adoption
 
-`catalogue_adopt` takes `bundle` and an optional label. It first checks the sealed
+`catalogue_adopt` takes `bundle`, an optional label and optional `index_members` (default true). It first checks the sealed
 catalogue, recovery kit, package receipts, manifests and complete declared object
 closure. `recovery.package_objects` supplies artifacts, manifests, receipts,
 optional PAR2 and native fork/ADS stream objects. It then performs full encoded
@@ -36,8 +36,26 @@ history when opening earlier workspaces. Store no payload data in this index.
 `catalogues`, `catalogue` and `catalogue_packages` expose this evidence. Package
 pages are limited by the shared 1–1,000-row paging contract and do not access the
 source medium. Availability and freshness still require a new check; a recorded
-verification timestamp is historical evidence. This package/object catalogue is
-not a new inventory of every individual filename inside an unavailable archive.
+verification timestamp is historical evidence. Reverification replaces package rows and
+the optional member index in one transaction. The decoder checks the exact
+compressed manifest bytes and member totals used to populate the cache.
+Removing the first package row invalidates the corresponding derived names.
+
+`catalogue_members` reads a single recorded set. A case-sensitive `prefix`
+seeks directly into binary name order. Optional `criteria` combine a
+case-insensitive `query` substring with `kind`, `min_bytes`, `max_bytes`,
+inclusive `since` and exclusive `before` UTC calendar dates and file `sha256`.
+Directories have no file digest. The result includes the build, plan,
+catalogue seal, recorded root and time, historical state and sealed object
+bytes per package. Modification nanoseconds use decimal text for JavaScript.
+Return `next_after` as `after` with unchanged filters until it is null.
+It marks the last examined name even when there are no matches in a slice.
+The row limit, live memory allowance and a 250 ms cooperative yield keep
+the UI responsive between reads. Slow I/O can exceed that interval.
+
+A missing or earlier cache needs fresh adoption for name lookup. Package
+records remain available. No cached result grants readback, restore or
+write authority. Names and digests may be sensitive even without payloads.
 
 ```sh
 python archivist.py --workspace /new/workspace catalogue adopt /archive/set --label 'Original media'

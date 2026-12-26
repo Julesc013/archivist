@@ -117,8 +117,28 @@ verification does not claim successful adoption.
 Use **Inspect recorded packages** after disconnecting the source. This view is
 cached evidence, with bounded pages and the last verification time. It shows
 package identities, namespace, encoding, preservation profile, member/byte
-counts and sealed object counts. It is not a complete offline filename-search
-index. **Reverify catalogue…** requires the archive to be accessible again.
+counts and sealed object counts. **Reverify catalogue…** needs the archive again.
+
+**Keep an offline filename index** is on for a new catalogue. It stores the
+explicit member paths, kinds, sizes, modification times and recorded file
+hashes in the workspace and saved project. Treat those records as private.
+Clear it when space is scarce or names should stay out of the index. A
+successful verification with the option cleared removes this set’s previous
+index. SQLite can reuse the space. Older copies and backups may retain it.
+
+Use **Find recorded names** to browse, enter a case-insensitive fragment, or
+seek a literal stored prefix including the source namespace. Size limits
+include both endpoints. Dates use UTC, including the first day and excluding
+the end day. SHA-256 requires all 64 hexadecimal digits. Pause a long search
+and continue from the last checked path. A fast prefix lookup can avoid the
+full walk required for a name fragment or recorded digest.
+
+**Add to collection restore** copies the path into a new selection. Supply the
+currently mounted sets and review the destination. The last recorded root is
+only a hint. Package bytes include all sealed objects in one package. Count a
+shared package once and allow separately for other packages, metadata, the
+recovery kit, destination allocations and scratch. A directory in a partial
+set does not prove all descendants are present.
 
 In AP2/12, each newly adopted package has a separate record. Loading a page
 reads only those package records. Existing embedded catalogues are still
@@ -130,6 +150,11 @@ Keep the archive and its reader together. The saved index contains no payloads.
 catalogue ID. The catalogue remains independent of the workspace that built the
 archive. Its original sealed recovery helper is retained.
 
+For CLI searches use `catalogue members`. Repeat the same arguments with
+`--after` and the exact `next_after` string until it is null. A sparse search
+can return an empty page and a continuation. `--no-member-index` on
+`catalogue adopt` keeps only package records.
+
 ## Equivalent CLI sequence
 
 Replace the paths and uppercase IDs below with the actual values returned by
@@ -139,6 +164,7 @@ the commands. The JSON file is data; it grants no execution approval.
 python archivist.py --workspace /work catalogue adopt /archives/original --label "Original media" --json
 python archivist.py --workspace /work catalogue list --json
 python archivist.py --workspace /work catalogue packages CATALOGUE_ID --limit 100 --offset 0 --json
+python archivist.py --workspace /work catalogue members CATALOGUE_ID --query photos --kind file --since 2020-01-01 --min-bytes 1 --json
 ```
 
 Save the intended copies as `copies.json`:

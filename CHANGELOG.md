@@ -10,6 +10,9 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- [Find archived files offline](docs/guides/archive-fleet.md#keep-an-external-archive-catalogue)
+  by path, type, size, date and recorded digest. Review the last location and
+  sealed package size, then carry a selection into collection recovery.
 - Suggest the next missing package during [collection recovery](docs/guides/collection-recovery.md).
   Keep the same verified session across media in any order and distinguish
   a restored selection from the full collection.

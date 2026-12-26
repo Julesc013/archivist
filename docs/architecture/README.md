@@ -58,7 +58,7 @@ or `planner` Python package is installed.
 | health.py / tooling.py | Explicit device observations and bounded optional subprocess lifecycle |
 | replicas.py | Separate marker-bound verification events and history |
 | destinations.py / destination_repair.py | Registered disk/experimental LTFS roots, copy/readback, replica reconciliation and reviewed empty-registration correction |
-| archive_catalogues.py / batches.py | Verified external/offline catalogue evidence and immutable multi-target replication with per-target readback |
+| archive_catalogues.py / catalogue_members.py / batches.py | Verified external/offline catalogue evidence and immutable multi-target replication with per-target readback |
 | recovery.py | Standalone parser, path checks, seals, decoder, validation and extraction |
 | recovery_commands.py | Capability-aware verification/restore argv shared by plan review and generated README/HTML; historical interfaces retained |
 | collection_restore.py | Owned multi-set recovery session, verified coverage and final no-replace publication |
