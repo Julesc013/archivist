@@ -3664,7 +3664,7 @@ def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
     return root, kit, selected
 
 
-def selection_evidence(index, refs):
+def selection_evidence(index, refs, *, include_ids=True):
     """Separate what the set contains from what this operation actually checks."""
     selected_all = len(refs) == len(index["packages"])
     return {
@@ -3675,7 +3675,7 @@ def selection_evidence(index, refs):
         else "SELECTED_PACKAGES",
         "available_packages": len(index["packages"]),
         "planned_packages": index["planned_packages"],
-        "selected_package_ids": [ref["package_id"] for ref in refs],
+        **({"selected_package_ids": [ref["package_id"] for ref in refs]} if include_ids else {}),
     }
 
 
@@ -4942,11 +4942,16 @@ def run(
     native_metadata="native",
     *,
     member_paths=None,
+    _summary=False,
     _pending_copy=None,
     _output_parent_identity=None,
     _max_file_bytes=None,
     write_approval=None,
 ):
+    check(
+        not _summary or (output is None and packages is None),
+        "A compact readback requires verification of all available packages",
+    )
     check(
         _pending_copy is None or output is None,
         "Pending-copy verification cannot restore unpublished output",
@@ -5075,6 +5080,11 @@ def run(
                     relative = RelativeRestore(partial, partial_identity, db)
                 prepare_destination_directories(partial, db, progress, relative=relative)
             results = []
+            parity_states = set()
+            # Match the ordered JSONL digest in catalogue_format.verification_record
+            # without retaining a verification dictionary for every package.
+            summary = hashlib.sha256() if _summary else None
+            verified_count = 0
             for reference in refs:
                 if output:
                     check_parent()
@@ -5082,21 +5092,30 @@ def run(
                         destination_identity(partial) == partial_identity,
                         "Restore partial directory changed",
                     )
-                results.append(
-                    verify_package(
-                        root,
-                        reference,
-                        progress,
-                        partial,
-                        permissions,
-                        discard_xattrs=discard_xattrs,
-                        native_metadata=native_metadata,
-                        _metadata_application=metadata_application,
-                        _restored_files=db if output else None,
-                        _relative=relative,
-                        _selection=selection,
-                    )
+                item = verify_package(
+                    root,
+                    reference,
+                    progress,
+                    partial,
+                    permissions,
+                    discard_xattrs=discard_xattrs,
+                    native_metadata=native_metadata,
+                    _metadata_application=metadata_application,
+                    _restored_files=db if output else None,
+                    _relative=relative,
+                    _selection=selection,
                 )
+                check(
+                    item["package_id"] == reference["package_id"], "Readback package order changed"
+                )
+                parity_states.add(item["parity"]["state"])
+                if summary is None:
+                    results.append(item)
+                else:
+                    summary.update(canonical(item))
+                    summary.update(b"\n")
+                verified_count += 1
+            check(verified_count == len(refs), "Incomplete package readback")
             if partial:
                 check_parent()
                 check(
@@ -5198,11 +5217,7 @@ def run(
                 "metadata_application": metadata_application.result()
                 if metadata_application
                 else {"state": "NOT_REQUESTED"},
-                "xattrs_discarded": bool(
-                    output
-                    and discard_xattrs
-                    and any(item["preservation"] == XATTR_PROFILE for item in results)
-                ),
+                "xattrs_discarded": bool(output and discard_xattrs and XATTR_PROFILE in profiles),
                 "native_metadata_policy": native_metadata if output else None,
                 "native_metadata_applied": bool(
                     output
@@ -5218,10 +5233,10 @@ def run(
                 )
                 if output and index.get("preservation") in NATIVE_PROFILES
                 else "NOT_REQUESTED",
-                "packages": len(results),
+                "packages": verified_count,
                 "members": members,
                 "logical_bytes": total,
-                **selection_evidence(index, refs),
+                **selection_evidence(index, refs, include_ids=not _summary),
                 **(selection.evidence() if selection else {}),
                 "recovery_kit": "KIT_VERIFIED",
                 "publication_state": "INCOMPLETE"
@@ -5230,16 +5245,17 @@ def run(
                 if index.get("publication")
                 else "NOT_REQUIRED",
                 "catalogue_sha256": file_hash(root / "ARCHIVE.json"),
-                "results": results,
+                **(
+                    {"results": results}
+                    if summary is None
+                    else {"package_results_jsonl_sha256": summary.hexdigest()}
+                ),
                 "metadata_loss": bool(
                     output
                     and (
                         metadata_application.timestamp_mismatches
                         or metadata_application.mode_mismatches
-                        or (
-                            discard_xattrs
-                            and any(item["preservation"] == XATTR_PROFILE for item in results)
-                        )
+                        or (discard_xattrs and XATTR_PROFILE in profiles)
                         or (
                             native_metadata == "discard"
                             and index.get("preservation") in NATIVE_PROFILES
@@ -5247,9 +5263,9 @@ def run(
                     )
                 ),
                 "parity_state": "DEGRADED"
-                if any(item["parity"]["state"] == "DEGRADED" for item in results)
+                if "DEGRADED" in parity_states
                 else "VERIFIED"
-                if any(item["parity"]["state"] == "VERIFIED" for item in results)
+                if "VERIFIED" in parity_states
                 else "NOT_PRESENT",
                 "authenticity": "Checksums relative to the supplied catalogue; no signature or external trust anchor",
             }

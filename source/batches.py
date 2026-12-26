@@ -66,16 +66,16 @@ def _source_binding(value):
 def _cached_source(store, intent, progress):
     row = archive_catalogues.get(store, intent["catalogue_id"])
     index = row["detail"]["catalogue"]
-    records = {item["package_id"]: item for item in row["detail"]["packages"]}
+    known = archive_catalogues.package_ids(store, row)
     require(
         not intent.get("selection"),
         "BATCH_CACHED_SELECTION",
         "Use explicit package IDs or the complete cached set when planning an offline external catalogue",
     )
     packages = intent.get("packages")
-    selected = set(records) if packages is None else set(packages)
+    selected = known.copy() if packages is None else set(packages)
     require(
-        selected and selected <= records.keys(),
+        selected and selected <= known,
         "PACKAGE",
         "Cached archive selection is empty or unknown",
     )
@@ -93,15 +93,16 @@ def _cached_source(store, intent, progress):
             for ident in tuple(selected):
                 selected.update(dependencies.get(ident, ()))
         require(
-            selected <= records.keys(),
+            selected <= known,
             "ARCHIVE_METADATA_MISSING",
             "Required metadata is absent from the cached set",
         )
     hasher = hashlib.sha256(b"ArchivistArchiveObjects/1\n")
     objects = byte_count = 0
-    for ident in sorted(selected):
+    for record in archive_catalogues.selected_records(store, row, selected):
         progress.check()
-        for item in sorted(records[ident]["objects"], key=lambda entry: entry["path"]):
+        ident = record["package_id"]
+        for item in sorted(record["objects"], key=lambda entry: entry["path"]):
             require(
                 type(item.get("bytes")) is int and item["bytes"] >= 0,
                 "CATALOGUE_REFRESH_REQUIRED",
@@ -183,9 +184,9 @@ def _current_source(store, intent, progress):
     require(root.is_dir(), "SOURCE_OFFLINE", "Archive source directory is unavailable")
     args = {key: value for key, value in intent.items() if key != "catalogue_id"}
     args, _ = selections.arguments(store, "preflight_copy", args, progress)
-    return archive_catalogues.source_recipe(store, args["bundle"], args.get("packages"), progress)[
-        0
-    ]
+    return archive_catalogues.source_recipe(
+        store, args["bundle"], args.get("packages"), progress, collect=False
+    )[0]
 
 
 def plan(store, copies, progress, label="Archive replication", purpose="duplicate"):

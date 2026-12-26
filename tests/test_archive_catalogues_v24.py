@@ -1,6 +1,7 @@
 """Fresh-workspace archive adoption verifies bytes and keeps external IDs external."""
 
 import json
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -92,6 +93,70 @@ class ArchiveCatalogueTests(Fixture):
         self.assertEqual(shown["state"], "HISTORICAL")
         self.assertEqual(shown["detail"]["verification"]["state"], "CONTENTS_VERIFIED")
         self.assertEqual(app.call("catalogues")["total"], 1)
+
+    def test_indexed_adoption_matches_full_verification_and_decodes_only_one_page(self):
+        root, _, app = self.external_set()
+        with recovery.scratch_scope(self.standalone_scratch()):
+            expected = catalogue_format.verification_record(recovery.run(root))
+        adopted = app.call("catalogue_adopt", {"bundle": str(root)})
+        self.assertEqual(adopted["verification"], expected)
+        args = {"catalogue_id": adopted["catalogue_id"]}
+        details = app.call("catalogue", args)["detail"]
+        self.assertNotIn("packages", details)
+        self.assertNotIn("packages", details["catalogue"])
+        self.assertEqual(details["package_count"], adopted["packages"])
+        expected_rows = app.call("catalogue_packages", args)["rows"]
+        root.rename(self.base / "detached")
+        with patch.object(
+            archive_catalogues, "_decode", wraps=archive_catalogues._decode
+        ) as decode:
+            page = app.call("catalogue_packages", dict(args, offset=1, limit=1))
+            self.assertEqual(page["rows"], expected_rows[1:2])
+            self.assertEqual(decode.call_count, 1)
+            self.assertFalse(
+                app.call("catalogue_packages", dict(args, offset=len(expected_rows)))["rows"]
+            )
+            self.assertEqual(decode.call_count, 1)
+
+    def test_failed_refresh_rolls_back_partial_package_replacement(self):
+        root, _, app = self.external_set()
+        adopted = app.call("catalogue_adopt", {"bundle": str(root), "label": "original"})
+        args = {"catalogue_id": adopted["catalogue_id"]}
+        header = app.call("catalogue", args)
+        rows = app.call("catalogue_packages", args)
+
+        def fail_after_first(opened, packages, progress, append):
+            append(dict(rows["rows"][0], codec="changed"))
+            raise Problem("TEST_STOP", "Stop mid-index")
+
+        with patch.object(archive_catalogues, "_measure", fail_after_first), self.assertRaises(
+            Problem
+        ):
+            app.call("catalogue_adopt", {"bundle": str(root), "label": "replacement"})
+        self.assertEqual(app.call("catalogue", args), header)
+        self.assertEqual(app.call("catalogue_packages", args), rows)
+
+    def test_schema_eleven_catalogue_pages_remain_available_until_refresh(self):
+        root, _, app = self.external_set()
+        adopted = app.call("catalogue_adopt", {"bundle": str(root)})
+        args = {"catalogue_id": adopted["catalogue_id"]}
+        header = app.call("catalogue", args)["detail"]
+        original = app.call("catalogue_packages", args)
+        header["packages"] = original["rows"]
+        del header["package_count"]
+        with sqlite3.connect(app.workspace / "workspace.sqlite") as db:
+            db.execute("DROP TABLE archive_catalogue_packages")
+            db.execute("UPDATE archive_catalogues SET detail=?", (json.dumps(header),))
+            db.execute("PRAGMA user_version=11")
+        db.close()
+        detached = root.rename(self.base / "detached")
+        app = reviewed_app(app.workspace)
+        self.assertEqual(app.call("catalogue_packages", args), original)
+        detached.rename(root)
+        again = app.call("catalogue_adopt", {"bundle": str(root)})
+        self.assertTrue(again["reused"])
+        self.assertNotIn("packages", app.call("catalogue", args)["detail"])
+        self.assertEqual(app.call("catalogue_packages", args), original)
 
     def test_failed_first_readback_cannot_create_verified_catalogue(self):
         root, _, app = self.external_set()

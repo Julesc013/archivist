@@ -4,17 +4,29 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 
-from . import capacity, catalogue_format, recovery, retention, storage_capabilities
+from . import capacity, recovery, retention, storage_capabilities
 from .util import canonical, digest, hash_file, now, require, root_identity
 
 
-def source_recipe(store, bundle, packages, progress):
-    """Bind sealed package/object closure; this is not a payload readback."""
-    root, index, available = recovery.inspect(bundle, progress=progress.recovery_callback())
+def _open(store, bundle, progress):
+    root, kit, available = recovery.inspect_kit(bundle, progress=progress.recovery_callback())
+    index = kit["index"]
     storage_capabilities.require_role(root, "archive_source")
     retention.require_available(store, index["build_id"], root)
+    return root, index, available, kit["catalogue_sha256"]
+
+
+def source_recipe(store, bundle, packages, progress, *, collect=True):
+    """Bind sealed package/object closure without reading payload bytes."""
+    opened = _open(store, bundle, progress)
+    records = []
+    descriptor = _measure(opened, packages, progress, records.append if collect else None)
+    return descriptor, opened[1], records
+
+
+def _measure(opened, packages, progress, record_sink):
+    root, index, available, checksum = opened
     require(
         packages is None
         or (
@@ -66,7 +78,6 @@ def source_recipe(store, bundle, packages, progress):
         )
     hasher = hashlib.sha256(b"ArchivistArchiveObjects/1\n")
     object_count = byte_count = 0
-    package_records = []
     for reference in ordered:
         progress.check()
         ident = reference["package_id"]
@@ -93,24 +104,30 @@ def source_recipe(store, bundle, packages, progress):
             object_count += 1
             byte_count += size
             measured_objects.append({**item, "bytes": size})
-        package_records.append(
-            {
-                "package_id": ident,
-                "logical_package_id": record["logical_package_id"],
-                "source_namespace": record["source_namespace"],
-                "codec": record["codec"],
-                "level": record["level"],
-                "preservation": record.get("preservation", recovery.BASE_PROFILE),
-                "logical_bytes": record["logical_bytes"],
-                "members": record["member_count"],
-                "receipt_sha256": reference["receipt_sha256"],
-                "objects": measured_objects,
-            }
-        )
+        if record_sink is not None:
+            record_sink(
+                {
+                    "package_id": ident,
+                    "logical_package_id": record["logical_package_id"],
+                    "source_namespace": record["source_namespace"],
+                    "codec": record["codec"],
+                    "level": record["level"],
+                    "preservation": record.get("preservation", recovery.BASE_PROFILE),
+                    "logical_bytes": record["logical_bytes"],
+                    "members": record["member_count"],
+                    "receipt_sha256": reference["receipt_sha256"],
+                    "objects": measured_objects,
+                }
+            )
+    require(
+        hash_file(root / "ARCHIVE.json", progress) == checksum,
+        "CATALOGUE_CHANGED",
+        "Sealed catalogue changed while measuring package objects",
+    )
     descriptor = {
         "bundle": str(root),
         "root_identity": root_identity(root),
-        "catalogue_sha256": hash_file(root / "ARCHIVE.json", progress),
+        "catalogue_sha256": checksum,
         "build_id": index["build_id"],
         "plan_id": index["plan_id"],
         "plan_fingerprint": index["plan_fingerprint"],
@@ -129,7 +146,7 @@ def source_recipe(store, bundle, packages, progress):
             else "unknown"
         ),
     }
-    return descriptor, index, package_records
+    return descriptor
 
 
 def adopt(store, bundle, progress, label=""):
@@ -138,9 +155,11 @@ def adopt(store, bundle, progress, label=""):
         "CATALOGUE_LABEL",
         "Catalogue label is too long",
     )
-    before, index, packages = source_recipe(store, bundle, None, progress)
+    opened = _open(store, bundle, progress)
+    root, index, _, checksum = opened
+    identity = root_identity(root)
     try:
-        result = recovery.run(before["bundle"], progress=progress.recovery_callback())
+        result = recovery.run(root, progress=progress.recovery_callback(), _summary=True)
         require(
             result["state"] == "CONTENTS_VERIFIED" and result["parity_state"] != "DEGRADED",
             "CATALOGUE_INCOMPLETE",
@@ -150,90 +169,102 @@ def adopt(store, bundle, progress, label=""):
         try:
             store.db.execute(
                 "UPDATE archive_catalogues SET state='HISTORICAL' WHERE catalogue_sha256=?",
-                (before["catalogue_sha256"],),
+                (checksum,),
             )
             store.commit()
         except Exception as secondary:
             exc.catalogue_journal_error = str(secondary)
         raise
-    root = Path(before["bundle"])
     require(
-        root_identity(root) == before["root_identity"]
-        and hash_file(root / "ARCHIVE.json", progress) == before["catalogue_sha256"]
-        and result["catalogue_sha256"] == before["catalogue_sha256"],
+        root_identity(root) == identity and result["catalogue_sha256"] == checksum,
         "CATALOGUE_CHANGED",
-        "Archive root or sealed catalogue changed during adoption",
+        "Archive changed during verification",
     )
-    ident = "catalogue-" + before["catalogue_sha256"][:24]
+    ident = "catalogue-" + checksum[:24]
     stamp = now()
-    detail = {
-        "label": label or root.name,
-        "catalogue": index,
-        "packages": packages,
-        "object_closure": {
-            key: before[key] for key in ("objects_digest", "object_count", "package_object_bytes")
-        },
-        "verification": result,
-        "local_source_plan_created": False,
-    }
-    if isinstance(index["packages"], recovery.PackagePages):
-        # Offline package rows already have the checked object closure.
-        # Keep the header separately from those rows and the exact wire hash.
-        detail["catalogue"] = {key: value for key, value in index.items() if key != "packages"}
-        detail["catalogue_header_only"] = True
-        detail["verification"] = catalogue_format.verification_record(result)
-    encoded = canonical(detail)
-    require(
-        len(encoded) <= 64 * 1024 * 1024,
-        "CATALOGUE_LIMIT",
-        "Local catalogue evidence exceeds its 64 MiB metadata bound; archive remains unchanged",
-    )
-    encoded = encoded.decode("ascii")
     previous = store.one(
-        "SELECT * FROM archive_catalogues WHERE id=? OR catalogue_sha256=?",
-        (ident, before["catalogue_sha256"]),
+        "SELECT id,catalogue_sha256 FROM archive_catalogues WHERE id=? OR catalogue_sha256=?",
+        (ident, checksum),
     )
     if previous:
         require(
-            previous["id"] == ident and previous["catalogue_sha256"] == before["catalogue_sha256"],
+            previous["id"] == ident and previous["catalogue_sha256"] == checksum,
             "CATALOGUE_CONFLICT",
             "Catalogue identifier belongs to different sealed evidence",
         )
+
+    # Only take the write transaction after independent verification. A failed
+    # refresh rolls both header and rows back to the prior complete generation.
+    count = 0
+
+    def append(record):
+        nonlocal count
+        store.db.execute(
+            "INSERT INTO archive_catalogue_packages(catalogue_id,position,package_id,record) VALUES(?,?,?,?)",
+            (ident, count, record["package_id"], canonical(record).decode("ascii")),
+        )
+        count += 1
+
+    with store.db:
+        if previous:
+            store.db.execute(
+                "DELETE FROM archive_catalogue_packages WHERE catalogue_id=?", (ident,)
+            )
+        else:
+            store.db.execute(
+                "INSERT INTO archive_catalogues VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    ident,
+                    checksum,
+                    index["build_id"],
+                    index["plan_id"],
+                    index["plan_fingerprint"],
+                    str(root),
+                    canonical(identity).decode(),
+                    "VERIFIED",
+                    stamp,
+                    stamp,
+                    "{}",
+                ),
+            )
+        measured = _measure(opened, None, progress, append)
+        require(
+            measured["root_identity"] == identity
+            and measured["catalogue_sha256"] == checksum
+            and count == result["packages"] == measured["package_count"],
+            "CATALOGUE_CHANGED",
+            "Catalogue or package coverage changed during adoption",
+        )
+        detail = {
+            "label": label or root.name,
+            "catalogue": {k: v for k, v in index.items() if k != "packages"},
+            "catalogue_header_only": True,
+            "package_count": count,
+            "object_closure": {
+                key: measured[key]
+                for key in ("objects_digest", "object_count", "package_object_bytes")
+            },
+            "verification": result,
+            "local_source_plan_created": False,
+        }
+        progress.check()
         store.db.execute(
             "UPDATE archive_catalogues SET root=?,root_identity=?,state='VERIFIED',verified=?,detail=? WHERE id=?",
             (
                 str(root),
-                canonical(before["root_identity"]).decode(),
+                canonical(identity).decode(),
                 stamp,
-                encoded,
+                canonical(detail).decode("ascii"),
                 ident,
             ),
         )
-    else:
-        store.db.execute(
-            "INSERT INTO archive_catalogues VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                ident,
-                before["catalogue_sha256"],
-                before["build_id"],
-                before["plan_id"],
-                before["plan_fingerprint"],
-                str(root),
-                canonical(before["root_identity"]).decode(),
-                "VERIFIED",
-                stamp,
-                stamp,
-                encoded,
-            ),
-        )
-    store.commit()
     return {
         "catalogue_id": ident,
         "state": "CATALOGUE_VERIFIED",
-        "catalogue_sha256": before["catalogue_sha256"],
+        "catalogue_sha256": checksum,
         "root": str(root),
-        "packages": len(packages),
-        "object_count": before["object_count"],
+        "packages": count,
+        "object_count": measured["object_count"],
         "verification": result,
         "reused": previous is not None,
         "source_modified": False,
@@ -263,15 +294,81 @@ def listing(store, limit=100, offset=0):
     }
 
 
+def package_ids(store, row):
+    detail = row["detail"]
+    if "packages" in detail:  # AP2/11 and earlier
+        return {record["package_id"] for record in detail["packages"]}
+    ids = {
+        item[0]
+        for item in store.db.execute(
+            "SELECT package_id FROM archive_catalogue_packages WHERE catalogue_id=?", (row["id"],)
+        )
+    }
+    require(
+        len(ids) == detail["package_count"],
+        "CATALOGUE_REFRESH_REQUIRED",
+        "Incomplete offline package index",
+    )
+    return ids
+
+
+def _decode(ident, raw):
+    record = json.loads(raw)
+    require(
+        record["package_id"] == ident,
+        "CATALOGUE_REFRESH_REQUIRED",
+        "Offline package identity changed",
+    )
+    return record
+
+
+def selected_records(store, row, selected):
+    """Read only selected object lists in the catalogue's canonical ID order."""
+    if "packages" in row["detail"]:
+        for record in row["detail"]["packages"]:
+            if record["package_id"] in selected:
+                yield record
+        return
+    for ident in sorted(selected):
+        record = store.db.execute(
+            "SELECT record FROM archive_catalogue_packages WHERE catalogue_id=? AND package_id=?",
+            (row["id"], ident),
+        ).fetchone()
+        require(record is not None, "CATALOGUE_REFRESH_REQUIRED", "Missing offline package")
+        yield _decode(ident, record[0])
+
+
 def package_page(store, catalogue_id, limit=100, offset=0):
     row = get(store, catalogue_id)
-    packages = row["detail"]["packages"]
+    detail = row["detail"]
+    if "packages" in detail:
+        total = len(detail["packages"])
+        rows = detail["packages"][offset : offset + limit]
+    else:
+        total = detail["package_count"]
+        rows = []
+        for position, ident, record in store.db.execute(
+            "SELECT position,package_id,record FROM archive_catalogue_packages "
+            "WHERE catalogue_id=? AND position>=? ORDER BY position LIMIT ?",
+            (catalogue_id, offset, limit),
+        ):
+            require(
+                position == offset + len(rows),
+                "CATALOGUE_REFRESH_REQUIRED",
+                "Offline catalogue page has a gap",
+            )
+            rows.append(_decode(ident, record))
+        require(
+            len(rows) == min(limit, max(0, total - offset)),
+            "CATALOGUE_REFRESH_REQUIRED",
+            "Incomplete offline catalogue page",
+        )
     return {
         "catalogue_id": catalogue_id,
         "catalogue_sha256": row["catalogue_sha256"],
         "state": row["state"],
-        "rows": packages[offset : offset + limit],
-        "total": len(packages),
+        "rows": rows,
+        "total": total,
         "limit": limit,
         "offset": offset,
         "source_accessed": False,
