@@ -2842,6 +2842,59 @@ async function check(name, fn) {
         const h = harness(), selected = { id: 'only', source_id: 'stable-source', state: 'COMPLETE' }; Object.assign(h.api.S, { scan: selected.id, scanRecord: selected, scans: [selected] });
         await h.node('compare-source').onclick(); assert(h.node('notice').textContent.includes('Rescan it or load older scans')); assert.equal(h.requests.length, 0);
     });
+    await check('Pool paging preserves edits and untouched members beyond the visible page', async () => {
+        const h = harness(), disks = Array.from({length:201}, (_, i) => ({
+            id:'disk-' + i, label:'Disk ' + i, path:'/mount/' + i, kind:'disk', enabled:true
+        }));
+        const pool = {id:'pool', label:'Existing', revision:12, members:[0,200].map(i => ({
+            volume_id:disks[i].id, destination_label:disks[i].label, registered_disk:1,
+            subdir:'stage/' + i, reserve:0
+        }))};
+        h.respond(url => {
+            if (readAction(url) !== 'destinations') return baseRead(url);
+            const {offset,limit} = readArgs(url);
+            assert.equal(limit, 101);
+            return disks.slice(offset, offset + limit);
+        });
+        h.respondWork((action,args) => {assert.equal(action, 'staging_pool_save'); return {...args};});
+        await h.api.stagingPoolDialog(pool);
+        input(h, 'Subdirectory for Disk 0').value = 'amended';
+        await clickIn(h, 'dialog-body', 'Next destinations');
+        const chosen = descendants(h.node('dialog-body'), 'INPUT').find(control => control.type === 'checkbox');
+        chosen.checked = true; chosen.listeners.change[0]();
+        input(h, 'Extra reserve for Disk 100 · bytes').value = '9007199254740993';
+        await clickIn(h, 'dialog-body', 'Previous destinations');
+        assert.equal(input(h, 'Subdirectory for Disk 0').value, 'amended');
+        await submit(h);
+        const args = posted(h, 'staging_pool_save')[0].args;
+        assert.equal(args.expected_revision, 12);
+        assert.deepEqual(args.members, [
+            {destination_id:'disk-0', subdir:'amended', reserve:0},
+            {destination_id:'disk-200', subdir:'stage/200', reserve:0},
+            {destination_id:'disk-100', subdir:'Archivist-staging', reserve:'9007199254740993'}
+        ]);
+    });
+    await check('Navigating copy destinations cannot silently select another medium', async () => {
+        const h = harness(), disks = Array.from({length:101}, (_, i) => ({
+            id:'disk-' + i,label:'Disk',path:'/mount/' + i,kind:'disk',enabled:true
+        }));
+        h.respond(url => {
+            if (readAction(url) !== 'destinations') return baseRead(url);
+            const {offset,limit} = readArgs(url);
+            return disks.slice(offset,offset + limit);
+        });
+        await h.api.batchDialog({bundle:'/source'});
+        const select = input(h, 'Batch destination');
+        assert.equal(select.value, 'disk-0');
+        await clickIn(h, 'dialog-body', 'Next destinations');
+        assert.equal(select.value, 'disk-0');
+        assert(select.children.some(option => option.value === 'disk-100'));
+        select.value = 'disk-100';
+        await clickIn(h, 'dialog-body', 'Previous destinations');
+        assert.equal(select.value, 'disk-100');
+        assert(select.children.some(option => option.value === 'disk-100'));
+        assert.equal(posted(h, 'batch_plan').length, 0);
+    });
     await check('Pool creation passes explicit zero reserves and relative subdirectories through the shared service', async () => {
         const h = harness(); h.respond(url => readAction(url) === 'destinations' ? [{ id: 'disk-a', label: 'Stage A', kind: 'disk', enabled: true, path: '/a' }, { id: 'tape', label: 'Tape', kind: 'ltfs', enabled: true, path: '/tape' }] : baseRead(url));
         h.respondWork((action, args) => { assert.equal(action, 'staging_pool_save'); return { id: 'pool-new', ...args }; });

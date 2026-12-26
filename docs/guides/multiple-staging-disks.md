@@ -15,6 +15,14 @@ workspace. LTFS is a later replica destination.
 }
 ```
 
+The destination list is ordered by label and registration ID. For example,
+`python archivist.py list destinations --offset 100 --limit 100` returns
+the second page. The desktop shows the same registrations. Previous and
+Next destinations move through them without changing the selected copy
+target. When editing a pool, changes on other pages stay in the draft.
+Saving includes every selected disk. Verify the ID and path if labels
+repeat. If registrations change, reopen the editor and review them.
+
 The IDs above are placeholders for your actual registration results. Save the
 definition as `pool.json`, then use the printed pool and plan IDs:
 
