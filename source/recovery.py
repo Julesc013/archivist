@@ -245,7 +245,7 @@ def native_write_scope(callback):
         _native_write_check.reset(token)
 
 
-def write_review(root, output):
+def write_review(root, output, *, member_paths=None):
     """Read-only approval binding for independently invoked restored output."""
     archive = no_links(Path(root))
     target = no_links(Path(output), missing=True)
@@ -271,6 +271,8 @@ def write_review(root, output):
         "owned_sibling_prefixes": ["." + target.name + ".partial-", ".archivist-storage-check-"],
         "scope": "This restore and its owned partial/probe files only; no permanent media unlock",
     }
+    if member_paths is not None:
+        value["member_paths"] = MemberSelection(member_paths).paths
     return {**value, "approval": hashlib.sha256(canonical(value)).hexdigest()}
 
 
@@ -1704,6 +1706,44 @@ def parts(path):
     out = path.split("/")
     check(all(p not in ("", ".", "..") for p in out), "Traversing member path: " + repr(path))
     return out
+
+
+class MemberSelection:
+    """Exact archive names or subtrees. Parents carry metadata, never prove a match."""
+
+    def __init__(self, paths):
+        check(isinstance(paths, (list, tuple)) and paths, "Select at least one member path")
+        for path in paths:
+            parts(path)
+        self._requested = set(paths)
+        self.paths = sorted(self._requested)
+        self._unseen = self._requested.copy()
+
+    def includes(self, row, *, observe=False):
+        name = row["name"]
+        matched = False
+        # A directory can be implicit. A descendant then proves its existence.
+        for match in itertools.chain(re.finditer("/", name), (None,)):
+            prefix = name[: match.start()] if match else name
+            if prefix in self._requested:
+                if not observe:
+                    return True
+                self._unseen.discard(prefix)
+                matched = True
+        if matched or row["kind"] != "directory":
+            return matched
+        prefix = name + "/"
+        index = bisect.bisect_left(self.paths, prefix)
+        return index < len(self.paths) and self.paths[index].startswith(prefix)
+
+    def require_matches(self):
+        if self._unseen:
+            raise RecoveryError(
+                "Member path absent from selected packages: " + repr(min(self._unseen))
+            )
+
+    def evidence(self):
+        return {"member_paths": self.paths, "scope": "PARTIAL_PLAN"}
 
 
 def is_link(st):
@@ -3646,24 +3686,30 @@ def create_path_table(db):
     )
 
 
-def prepare_manifest_paths(r, manifest, db, progress=None, allocation=None):
+def prepare_manifest_paths(r, manifest, db, progress=None, allocation=None, *, selection=None):
     """Add one already checksum-bound manifest to the shared collision table."""
-    n = amount = count = native_offset = 0
+    n = amount = chosen = chosen_bytes = native_offset = 0
     profile = r.get("preservation", BASE_PROFILE)
     for row in manifest_rows(manifest):
         check_member_profile(row, profile)
         native_offset = native_manifest_extent(row, profile, native_offset)
         n += 1
-        count += 1
         amount += row["size"]
         segments = parts(row["name"])
         if profile in NATIVE_PROFILES:
-            if allocation is not None:
-                allocation.observe(row)
             check(
                 segments[0].casefold() != NATIVE_EXPORT_ROOT.casefold(),
                 "Archive member uses the reserved native metadata export root",
             )
+        if n % 1000 == 0:
+            pulse(progress, "Check paths", n, None, row["name"])
+            db.commit()
+        if selection and not selection.includes(row, observe=True):
+            continue
+        chosen += 1
+        chosen_bytes += row["size"]
+        if profile in NATIVE_PROFILES and allocation is not None:
+            allocation.observe(row)
         for depth in range(1, len(segments) + 1):
             name = "/".join(segments[:depth])
             explicit = int(depth == len(segments))
@@ -3714,9 +3760,6 @@ def prepare_manifest_paths(r, manifest, db, progress=None, allocation=None):
                     and stem not in reserved,
                     "Name cannot be restored safely on Windows: " + repr(part),
                 )
-        if count % 1000 == 0:
-            pulse(progress, "Check paths", count, None, row["name"])
-            db.commit()
     check(
         n == r["member_count"] and amount == r["logical_bytes"],
         "Manifest counts differ from receipt",
@@ -3726,21 +3769,25 @@ def prepare_manifest_paths(r, manifest, db, progress=None, allocation=None):
             native_offset == r["native_streams"]["bytes"],
             "Native stream manifest coverage differs from its object length",
         )
-    return amount, n
+    return chosen_bytes, chosen
 
 
-def prepare_paths(root, refs, db, progress=None, *, allocation=None):
+def prepare_paths(root, refs, db, progress=None, *, allocation=None, selection=None):
     """Preflight every path into a disk-backed table before creating output files."""
     create_path_table(db)
     profiles = set()
     total = count = 0
     for ref in refs:
         r, _, manifest = validate_receipt(root, ref, progress, hash_payload=False)
-        amount, n = prepare_manifest_paths(r, manifest, db, progress, allocation)
+        amount, n = prepare_manifest_paths(
+            r, manifest, db, progress, allocation, selection=selection
+        )
         total += amount
         count += n
         check(total <= MAX_SELECTION_BYTES, "Selected output exceeds the catalogue")
         profiles.add(r.get("preservation", BASE_PROFILE))
+    if selection:
+        selection.require_matches()
     db.commit()
     return profiles, total, count
 
@@ -4578,6 +4625,7 @@ def verify_package(
     _defer_directory_xattrs=False,
     _restored_files=None,
     _relative=None,
+    _selection=None,
     native_metadata="native",
 ):
     if _transactional_work is not None:
@@ -4599,7 +4647,7 @@ def verify_package(
         native_policy_check(
             native_metadata, (profile,), output=True, filesystem=filesystem_facts(output)
         )
-    xattrs_count = excluded_xattrs = 0
+    xattrs_count = excluded_xattrs = selected_count = selected_bytes = 0
     own_metadata_report = output is not None and _metadata_application is None
     if own_metadata_report:
         _metadata_application = MetadataApplication(permissions)
@@ -4612,9 +4660,13 @@ def verify_package(
                 xattrs_count += len(row["xattrs"])
                 excluded_xattrs += len(row["xattr_excluded"])
             count += 1
-            dst = output.joinpath(*parts(name)) if output else None
+            selected = _selection is None or _selection.includes(row)
+            if selected:
+                selected_count += 1
+                selected_bytes += row["size"]
+            dst = output.joinpath(*parts(name)) if output and selected else None
             if row["kind"] == "directory":
-                if _relative:
+                if dst and _relative:
                     # Precreated and checked by prepare_destination_directories.
                     with _relative.directory(name):
                         pass
@@ -4636,7 +4688,7 @@ def verify_package(
                     progress,
                     _transactional_work,
                 )
-                if _restored_files is not None and profile in NATIVE_PROFILES:
+                if dst and _restored_files is not None and profile in NATIVE_PROFILES:
                     _restored_files.execute(
                         "INSERT INTO restored_native VALUES (?,?)",
                         (name, canonical(row).decode("ascii")),
@@ -4645,7 +4697,7 @@ def verify_package(
             sink = None
             temporary = None
             try:
-                if _relative:
+                if dst and _relative:
                     sink = _relative.create_file(name)
                 elif dst:
                     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -4684,7 +4736,7 @@ def verify_package(
                         sink.write(block)
                     pulse(
                         progress,
-                        "Restore" if output else "Decode verify",
+                        "Restore" if dst else "Decode verify",
                         done,
                         r["logical_bytes"],
                         name,
@@ -4745,7 +4797,7 @@ def verify_package(
                         _transactional_work,
                         existing_file=dst is not None,
                     )
-                if _restored_files is not None and profile in NATIVE_PROFILES:
+                if dst and _restored_files is not None and profile in NATIVE_PROFILES:
                     _restored_files.execute(
                         "INSERT INTO restored_native VALUES (?,?)",
                         (name, canonical(row).decode("ascii")),
@@ -4795,6 +4847,14 @@ def verify_package(
         },
         "parity": sidecar_status(root, r, progress),
     }
+    if _selection:
+        result["selected_members"] = selected_count
+        result["selected_logical_bytes"] = selected_bytes
+        # Profile counters describe the complete decoded package.
+        for key in ("native_metadata", "user_xattrs"):
+            if result[key]["state"] != "NOT_REQUESTED":
+                result[key]["state"] = "VERIFIED"
+                result[key]["scope"] = "PACKAGE_CONTENTS"
     if own_metadata_report:
         result["metadata_application"] = _metadata_application.result()
     return result
@@ -4881,6 +4941,7 @@ def run(
     discard_xattrs=False,
     native_metadata="native",
     *,
+    member_paths=None,
     _pending_copy=None,
     _output_parent_identity=None,
     _max_file_bytes=None,
@@ -4891,6 +4952,8 @@ def run(
         "Pending-copy verification cannot restore unpublished output",
     )
     output = no_links(Path(output), missing=True) if output is not None else None
+    selection = MemberSelection(member_paths) if member_paths is not None else None
+    check(not selection or output is not None, "Member selection needs a restore destination")
     parent_identity = None
     destination_filesystem = None
     maximum_file = None
@@ -4910,7 +4973,7 @@ def run(
         )
 
     if output:
-        consent = write_review(root, output)
+        consent = write_review(root, output, member_paths=member_paths)
         check(
             isinstance(write_approval, str) and write_approval == consent["approval"],
             "Restore writes require the current explicit destination approval",
@@ -4960,7 +5023,7 @@ def run(
         try:
             allocation = RestoreAllocation(output, native_metadata) if output else None
             profiles, total, members = prepare_paths(
-                root, refs, db, progress, allocation=allocation
+                root, refs, db, progress, allocation=allocation, selection=selection
             )
             native_requirements = None
             if output:
@@ -5031,6 +5094,7 @@ def run(
                         _metadata_application=metadata_application,
                         _restored_files=db if output else None,
                         _relative=relative,
+                        _selection=selection,
                     )
                 )
             if partial:
@@ -5158,6 +5222,7 @@ def run(
                 "members": members,
                 "logical_bytes": total,
                 **selection_evidence(index, refs),
+                **(selection.evidence() if selection else {}),
                 "recovery_kit": "KIT_VERIFIED",
                 "publication_state": "INCOMPLETE"
                 if _pending_copy is not None
@@ -5205,6 +5270,11 @@ def main():
     )
     parser.add_argument("--package", action="append", help="Optional package ID; can be repeated")
     parser.add_argument(
+        "--member",
+        action="append",
+        help="Restore this exact archive path or subtree, including its namespace. Repeat for more paths.",
+    )
+    parser.add_argument(
         "--scratch",
         type=Path,
         required=True,
@@ -5240,7 +5310,8 @@ def main():
             paths_disjoint(archive, scratch),
             "Scratch must be separate from the archive set",
         )
-        consent = write_review(archive, args.to) if args.to else None
+        check(not args.member or args.to, "--member requires --to")
+        consent = write_review(archive, args.to, member_paths=args.member) if args.to else None
         if args.to:
             target = no_links(args.to, missing=True)
             check(
@@ -5278,6 +5349,7 @@ def main():
                         permissions=args.permissions,
                         discard_xattrs=args.discard_xattrs,
                         native_metadata=args.native_metadata,
+                        member_paths=args.member,
                         write_approval=consent["approval"] if consent else None,
                     ),
                     indent=2,
