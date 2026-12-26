@@ -355,6 +355,7 @@ async function check(name, fn) {
     });
     await check('Large passive reviews stay out of the URL and retain the last selected path and package', async () => {
         const h = harness(), roots = Array.from({length:640}, (_, i) => '/photos/' + 'é'.repeat(100) + i);
+        roots[roots.length - 1] = '/' + 'photos/'.repeat(640) + 'last';
         const packages = Array.from({length:10000}, (_, i) => 'P' + String(i).padStart(6, '0'));
         h.respond((call, options) => {
             if (call === '/api/workspace-review') {

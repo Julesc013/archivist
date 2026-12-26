@@ -239,6 +239,8 @@ class PendingWorkspaceHttpTests(unittest.TestCase):
 
     def test_passive_review_preserves_large_protection_lists_and_pending_authority(self):
         roots = [str(self.base / ("photos-%04d-" % i + "é" * 54)) for i in range(640)]
+        roots[-1] = str(self.base / ("photos/" * 640 + "last"))
+        self.assertGreater(len(roots[-1]), 4096)
         body = {"path": str(self.workspace), "protected_sources": roots}
         self.assertGreater(len(json.dumps(roots)), 65536)
         self.server.tasks.protected_sources = roots
