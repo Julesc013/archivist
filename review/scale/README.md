@@ -503,3 +503,28 @@ actual use. The program checks every ordered file ID against an expanded
 assignment and verifies both group identities, the plan fingerprint and
 the original project digest. Allow at least 1 GiB and 140,000 inodes for
 the 131,072-file case on a 4 KiB filesystem. It can take many minutes.
+
+## Repeat the detached and sparse workloads
+
+Use Linux with assert checks enabled and the checkout and tests on
+`PYTHONPATH`. Use an existing disposable ext4 directory for `scratch`.
+The sparse scan needs 120,000 free inodes, at least 2 GiB of free space
+and real sparse-file support. Each case checks the planner after moving
+the source aside. The deep Unicode test needs SQLite dbstat and a
+filesystem supporting the generated paths. Start with nine files.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests"
+python review/scale/offline_catalogue.py 9
+python review/scale/offline_catalogue.py 2650
+python review/scale/size_sweep.py "$scratch"
+python review/scale/size_sweep.py --merge "$scratch"
+```
+
+The normal sweep varies level, slack and hard limit. The second varies
+the merge threshold. Both now include the automatic proposal. Count
+package record bytes separately from allocated SQLite table pages.
+The deep test checks one digest and the complete path with the archive
+offline. [Recorded revisions and earlier drivers](../../docs/validation/3.0-alpha-offline-catalogues.md)
+also cover the mixed checkpoint, constrained process and large synthetic
+boundary tests above.

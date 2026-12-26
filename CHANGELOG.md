@@ -10,6 +10,8 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Recheck the approved catalogue and checksum list after the restore storage
+  probe. Stop a changed set before accepting packages from its mount point.
 - [Find archived files offline](docs/guides/archive-fleet.md#keep-an-external-archive-catalogue)
   by path, type, size, date and recorded digest. Review the last location and
   sealed package size, then carry a selection into collection recovery.

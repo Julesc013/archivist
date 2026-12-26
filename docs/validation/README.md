@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Offline recovery and planner boundaries](3.0-alpha-offline-catalogues.md)
+  covers 2,946 packages, detached filename and digest searches, sparse
+  sizing, a mixed million-file save and a simulated change of media.
+
 - [Build checkpoints and small staging volumes](3.0-alpha-build-checkpoints.md)
   compares the previous writer with 65 to 1,025 real packages, two Python
   runtimes and an independently restored 8 MiB staging trial.

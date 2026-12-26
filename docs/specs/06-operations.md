@@ -81,7 +81,7 @@ No descriptor authorizes execution.
 | staging_allocate / preflight_staging_build / staging_build | pool_id, plan_id, selection/recipe; approval for execution | Capacity-domain planning, retained reservations and checked build/reuse |
 | staging_reservations / staging_release | Optional pool/paging or exact reservation IDs | Inspect/release claims without deleting archive files |
 | preflight_staging_retire / staging_retire | build_id, action=retire/undo/reclaim; explicit replica_ids/minimum_copies except undo; approval for execution | Reviewed owned quarantine, conflict-checked undo or irreversible journalled reclaim after fresh independent-domain replica verification |
-| preflight_collection_restore / collection_restore | Exact archive/session/selection arguments; approval for execution | Accumulate selected coverage across separately attached sets; WAITING is incomplete, final output is no-replace |
+| preflight_collection_restore / collection_restore | Exact archive, session, selection, optional catalogue_ids and execution approval | Accumulate selected coverage across separately attached sets; WAITING is incomplete, final output is no-replace |
 | media_compatibility | Explicit drive/cartridge/recording/transport choices | Read/write compatibility result with unknown/unsupported boundaries |
 | preflight_transport_write / transport_write | Explicit staged groups, media and new image output; approval for execution | Whole-group sequential images, native-capacity/framing accounting and independent reader |
 | transport_inspect / preflight_transport_read / transport_read | Image and explicit new output/selection | Bounded read-only inventory or checked independent extraction |

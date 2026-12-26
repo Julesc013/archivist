@@ -6,6 +6,12 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Offline catalogue measurements](docs/validation/3.0-alpha-offline-catalogues.md)
+  cover detached name and digest lookup, optional index cost, sparse
+  planning and independent recovery. A fresh review checks the collection
+  and plan for [paths chosen offline](docs/guides/archive-fleet.md#keep-an-external-archive-catalogue).
+  Recheck a mid-approval media change on each native host.
+
 - [Checkpoints and staging space](docs/validation/3.0-alpha-build-checkpoints.md)
   cover package reuse after a hard stop, measured control allocation, compact
   directory dependencies and complete independent reads. Recheck native flush
@@ -76,11 +82,10 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## Qualification status
 
-[Development run 278](https://github.com/Julesc013/archivist/actions/runs/51786952841)
-on `57b0fcc` had two cancelled macOS jobs on retry. Neither reported a
-runner or any steps. The [local results](docs/validation/3.0-alpha-restore-allocation.md#application-and-distribution-checks)
-cover `5b3fb68` on Linux. Follow the [current dev workflow](https://github.com/Julesc013/archivist/actions?query=branch%3Adev)
-for the native matrix and release rehearsal.
+[Development run 281](https://github.com/Julesc013/archivist/actions/runs/51899973640)
+passed all 42 required jobs on `32c249d`. Publication and download checks
+were skipped on dev. [Run 282](https://github.com/Julesc013/archivist/actions/runs/51906461020)
+covers `3ad3ece`, before the mid-approval media correction.
 For the candidate, record the [software gates](docs/plans/3.0/Delivery.md#decision-gates)
 against the exact revision, including skips and the same-run release receipt.
 
