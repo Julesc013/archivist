@@ -105,7 +105,13 @@ def worker(mode, base):
                         **rss(),
                     )
                 )
-            app.call("ram_discard", dict(project=result["project"]))
+            held = rss()
+            stamp = time.perf_counter()
+            closed = app.call("ram_discard", dict(project=result["project"]))
+            elapsed = time.perf_counter() - stamp
+            record["discard"] = dict(before=held, after=rss(), seconds=elapsed)
+            if not closed["discarded"] or app.call("ram_current")["retained"]:
+                raise ValueError("Temporary project still open after discard")
         elif mode == "disk":
             scan = approved_call(
                 app,
