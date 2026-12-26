@@ -60,17 +60,19 @@ def branches(count):
         yield f"branch-{n:02}", range(start, end)
 
 
-def deep_requests(app, project, count):
-    with app.trials.access_plan(project["plan_ref"], Progress()) as (store, _):
-        directories = dict(
-            store.db.execute(
-                "SELECT name,id FROM nodes WHERE kind='directory' AND name LIKE 'branch-%'"
-            )
+def deep_requests(store, snapshot, count):
+    directories = dict(
+        store.db.execute(
+            "SELECT name,id FROM observed_nodes WHERE snapshot_id=? AND kind='directory' AND name LIKE 'branch-%'",
+            (snapshot,),
         )
-        identities = {
-            int(name[6:-4].split("-", 1)[0]): ident
-            for name, ident in store.db.execute("SELECT name,id FROM nodes WHERE kind='file'")
-        }
+    )
+    identities = {
+        int(name[6:-4].split("-", 1)[0]): ident
+        for name, ident in store.db.execute(
+            "SELECT name,id FROM observed_nodes WHERE snapshot_id=? AND kind='file'", (snapshot,)
+        )
+    }
     assert len(identities) == count and len(directories) == EDITS
     requests = [
         dict(node_ids=[directories[name]], keep_node_ids=[identities[i] for i in entries[1::2]])
@@ -79,8 +81,7 @@ def deep_requests(app, project, count):
     return requests, [identities[i] for i in range(count)]
 
 
-def edit(root, count, *, exceptions=False, long_components=False):
-    source = root / "Source"
+def create_tree(source, count, *, exceptions, long_components):
     folders = branches(count) if exceptions else [("scattered", range(count))]
     suffix = "-" + "é" * 119 if long_components else ""
     for name, entries in folders:
@@ -96,6 +97,11 @@ def edit(root, count, *, exceptions=False, long_components=False):
             if long_components:
                 assert len(os.fsencode(leaf)) == 255
             (folder / leaf).write_bytes(f"{i:08}\n".encode())
+
+
+def edit(root, count, *, exceptions=False, long_components=False):
+    source = root / "Source"
+    create_tree(source, count, exceptions=exceptions, long_components=long_components)
     app = reviewed_app(root / "Control")
     first = submit(
         app,
@@ -114,7 +120,8 @@ def edit(root, count, *, exceptions=False, long_components=False):
     assert ids == sorted(set(ids)) and len(ids) == count
     requests = None
     if exceptions:
-        requests, by_name = deep_requests(app, first, count)
+        with app.trials.access_plan(first["plan_ref"], Progress()) as (store, _):
+            requests, by_name = deep_requests(store, first["scan"]["snapshot_id"], count)
         assert sorted(by_name) == ids
         ids = by_name
     current = first
