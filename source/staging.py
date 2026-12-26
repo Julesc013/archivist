@@ -69,6 +69,40 @@ def _check_roots(members):
         parents.update(chain)
 
 
+def _inspect_disk(dest, target):
+    require(dest["kind"] == "disk", "STAGING_KIND", "Staging members must be disk destinations")
+    report = storage_capabilities.inspect_path(target, "staging")
+    require(report["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only")
+    require(
+        "ltfs" not in str(report["filesystem"]["driver"]).lower(),
+        "STAGING_KIND",
+        "Staging requires a writable ordinary filesystem",
+    )
+    return report
+
+
+def _attached_member(store, member):
+    require(
+        member["enabled"],
+        "STAGING_UNBOUND",
+        "Imported staging member needs explicit re-registration",
+    )
+    dest, root = destinations.check_destination(store, member["volume_id"])
+    target = no_links(Path(member["root"]), missing_ok=True)
+    require(
+        target != root and within(target, root),
+        "STAGING_MOVED",
+        "Staging pool path must be explicitly reconnected after a mount change",
+    )
+    report = _inspect_disk(dest, target)
+    require(
+        capacity_domain(report) == member["capacity_domain"],
+        "STAGING_CHANGED",
+        "The member's capacity domain changed",
+    )
+    return dest, root, report
+
+
 def save_pool(store, label, members, pool_id=None, expected_revision=None, *, progress=None):
     """Leave the change pending for the application's operation receipt."""
     progress = progress or Progress()
@@ -101,7 +135,6 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None, *, pr
             "Select distinct registered disks",
         )
         dest, root = destinations.check_destination(store, ident)
-        require(dest["kind"] == "disk", "STAGING_KIND", "Staging members must be disk destinations")
         subdir = member.get("subdir", "Archivist-staging")
         require(isinstance(subdir, str), "STAGING_PATH", "Staging subdirectory must be relative")
         target = no_links(root.joinpath(*rel_parts(subdir)), missing_ok=True)
@@ -117,13 +150,7 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None, *, pr
             "CAPACITY",
             "Invalid staging reserve",
         )
-        report = storage_capabilities.inspect_path(target, "staging")
-        require(
-            report["read_only"] is not True
-            and "ltfs" not in str(report["filesystem"]["driver"]).lower(),
-            "STAGING_KIND",
-            "Staging requires a writable ordinary filesystem",
-        )
+        report = _inspect_disk(dest, target)
         checked.append(
             {
                 "volume_id": ident,
@@ -147,7 +174,9 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None, *, pr
             progress.check()
             replacement = current.get(row["volume_id"])
             require(
-                replacement and replacement["root"] == previous[row["volume_id"]]["root"],
+                replacement
+                and replacement["root"] == previous[row["volume_id"]]["root"]
+                and replacement["capacity_domain"] == previous[row["volume_id"]]["capacity_domain"],
                 "STAGING_RESERVED",
                 "Resolve interrupted reservations before removing or moving their staging member",
             )
@@ -178,6 +207,11 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None, *, pr
         ],
     )
     pool = get_pool(store, ident)
+    # Earlier media may have detached while later members were being inspected.
+    # A failed recheck still rolls back the entire pending pool revision.
+    for member in pool["members"]:
+        progress.check()
+        _attached_member(store, member)
     progress.check()
     return pool
 
@@ -233,35 +267,23 @@ def _members(store, pool, plan_id, progress):
     for member in pool["members"]:
         progress.check()
         try:
-            require(
-                member["enabled"],
-                "STAGING_UNBOUND",
-                "Imported staging member needs explicit re-registration",
-            )
-            dest, root = destinations.check_destination(store, member["volume_id"])
-            target = no_links(Path(member["root"]), missing_ok=True)
-            require(
-                within(target, root),
-                "STAGING_MOVED",
-                "Staging pool path must be explicitly reconnected after a mount change",
-            )
-            report = storage_capabilities.inspect_path(target, "staging")
-            domain = capacity_domain(report)
-            require(
-                domain == member["capacity_domain"],
-                "STAGING_CHANGED",
-                "The member's capacity domain changed",
-            )
-            require(
-                report["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only"
-            )
+            dest, root, report = _attached_member(store, member)
+            domain = member["capacity_domain"]
             reserve = dest["reserve"] + member["reserve"]
             # Temporary writes compete for physical bytes, outside any
             # smaller quota the operator set on this staging directory.
             inflight = workspace_budget.disk_claims.pending(domain)
             free = max(0, report["free_bytes"] - reserve - inflight)
             if dest["capacity"] is not None:
-                free = min(free, max(0, dest["capacity"] - destinations.tree_size(root) - reserve))
+                free = min(
+                    free,
+                    max(
+                        0,
+                        dest["capacity"]
+                        - destinations.tree_size(root, progress=progress)
+                        - reserve,
+                    ),
+                )
             domains[domain] = min(domains.get(domain, free), free)
             available.append(
                 {
@@ -277,6 +299,8 @@ def _members(store, pool, plan_id, progress):
                 }
             )
         except (Problem, OSError) as exc:
+            if isinstance(exc, Problem) and exc.code in ("PAUSED", "CANCELLED"):
+                raise
             offline.append(
                 {
                     "volume_id": member["volume_id"],

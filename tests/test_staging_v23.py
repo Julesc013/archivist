@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import approved_call
+from approval_helpers import approved_call, external_change
 from receipt_helpers import interrupt_write
 from archivist import build_service, staging
 from archivist.store import Store
@@ -70,6 +70,52 @@ class StagingPoolTests(Fixture):
         review = self.app.call("preflight_staging_build", args)
         result = self.app.call("staging_build", {**args, "approval": review["approval"]})
         return plan, pool, args, result
+
+    def test_edit_rechecks_earlier_media_after_inspecting_the_whole_pool(self):
+        _, pool, disks = self.plan_and_pool()
+        marker = Path(disks[0]["path"]) / staging.destinations.MARKER
+        original = staging._check_roots
+
+        def change_attachment(members):
+            original(members)
+            external_change(lambda: marker.write_bytes(marker.read_bytes() + b" "))
+
+        args = {
+            "pool_id": pool["id"],
+            "expected_revision": pool["revision"],
+            "label": "New label",
+            "members": [{"destination_id": d["id"]} for d in disks],
+        }
+        with mock.patch.object(staging, "_check_roots", change_attachment):
+            self.assert_problem("DEST_CHANGED", "staging_pool_save", args)
+        with Store(self.workspace) as store:
+            self.assertEqual(staging.get_pool(store, pool["id"]), pool)
+
+    def test_edit_cannot_move_a_pending_claim_to_another_domain_at_the_same_path(self):
+        _, pool, _, _ = self.completed_single_disk_pool()
+        with Store(self.workspace) as store:
+            store.db.execute("UPDATE staging_reservations SET state='FAILED'")
+            store.commit()
+        args = {
+            "pool_id": pool["id"],
+            "expected_revision": pool["revision"],
+            "label": "New pool",
+            "members": [{"destination_id": pool["members"][0]["volume_id"]}],
+        }
+        with mock.patch.object(staging, "capacity_domain", return_value="changed"):
+            self.assert_problem("STAGING_RESERVED", "staging_pool_save", args)
+        with Store(self.workspace) as store:
+            self.assertEqual(staging.get_pool(store, pool["id"]), pool)
+
+    def test_stop_during_quota_walk_never_turns_a_member_into_an_offline_disk(self):
+        _, pool, _ = self.plan_and_pool()
+        with Store(self.workspace) as store:
+            for code in ("CANCELLED", "PAUSED"):
+                with mock.patch.object(
+                    staging.destinations, "tree_size", side_effect=Problem(code, "fixture")
+                ), self.assertRaises(Problem) as caught:
+                    staging._members(store, pool, "other", staging.Progress())
+                self.assertEqual(caught.exception.code, code)
 
     def test_existing_packages_cannot_claim_a_different_preservation_profile(self):
         _, _, args, result = self.completed_single_disk_pool()
