@@ -2,7 +2,7 @@
 
 **3.0 Beta 1 · 27 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
-Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. Development builds use [3.0.0 alpha with the Git revision](docs/guides/installation.md#identify-a-development-build).
+Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. The [numbered candidate](docs/plans/3.0/Beta1.md) is unpublished. Match [source and package digests](docs/guides/installation.md#identify-a-development-build) for every result.
 
 ## What works on dev
 
@@ -20,6 +20,12 @@ The active checks below still apply to a new candidate.
 | Run and qualify | [Jobs and cancellation](docs/guides/durable-jobs.md) · [Installation](docs/guides/installation.md) · [Local checks](CONTRIBUTING.md#local-checks) · [Earlier workflow](docs/validation/3.0-beta.1-workflow.md) |
 
 ## Qualification status
+
+Run the [candidate checks](docs/plans/3.0/Beta1.md) on a fresh checkout.
+Retain the [Linux rehearsal](docs/validation/3.0-alpha-release-checks.md)
+as a control. Repeat all nine editable project replays alongside the plan
+and archive handoffs. Record actual reader and touch observations separately.
+Keep publication and the post-download verification open.
 
 [Run 287](https://github.com/Julesc013/archivist/actions/runs/51951388196)
 on `754a33c` passed all three native portable launches and the corrected

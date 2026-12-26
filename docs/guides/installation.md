@@ -75,24 +75,20 @@ other providers, workspace databases, staging sets, replicas or original files.
 
 ## Identify a development build
 
-Use `python archivist.py --version` or the desktop header. A clean development
-build reports `3.0.0-alpha.g` followed by the first twelve hexadecimal characters
-of its Git commit. The **g** keeps an all-digit prefix unambiguous. The desktop
-tooltip and `python archivist.py --json doctor` give the full commit when known.
-The corresponding Python distribution uses `3.0.0a0+g<short-id>`. A commit
-identifies source. Use the artifact SHA-256 in the build receipt to distinguish
-two different packages built from the same commit.
+Run `python archivist.py --version` for the product version. The desktop
+tooltip and `python archivist.py --json doctor` give the full source commit
+when known. The numbered candidate shows `3.0.0-beta.1` and the Python
+distribution uses `3.0.0b1`. Rehearsals can share those identifiers. Match
+the commit and the downloaded package SHA-256 with the receipt. A version
+label by itself does not establish publication or qualification.
 
-A checkout checks Git on startup. A modified checkout appends `.dirty` for
-tracked changes or new application and distribution inputs. That suffix does
-not identify the edits. An unstamped copy without usable Git reports
-`3.0.0-alpha.unknown`. The portable builder, Python distribution build, private
-installer and commit-based `git archive` carry the identity outside the checkout.
-A stamp describes the original build. Validate the package before relying on it.
+Earlier development builds show `3.0.0-alpha.g` followed by twelve Git
+characters, or `3.0.0-alpha.unknown` without a usable revision. An alpha
+checkout can add `.dirty` for tracked changes or new distribution inputs.
+Numbered builds retain their version even when modified. Release checks
+require a clean checkout. The portable kit, Python distribution, private
+installation and commit-based `git archive` retain the original source stamp.
 
-Alpha builds are for development only. The next release target remains
-`3.0.0-beta.1` (`3.0.0b1` for Python). At that point set `BASE_VERSION` in
-`source/_version.py` to the numbered version and add its changelog section.
-Use the same build when replaying version-bound local operations. Review an
-operation again if you change builds. These labels leave workspace and archive
-format numbers unchanged.
+Use the same build when replaying version-bound local operations. Review
+an operation again if you change builds. Product version changes leave
+workspace and archive format numbers independent.

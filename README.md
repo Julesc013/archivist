@@ -71,10 +71,10 @@ python3 archivist.py --help
 
 ### First archive in the GUI
 
-Development builds show **3.0.0-alpha.g** followed by a short Git ID. See the
-[build identity guide](docs/guides/installation.md#identify-a-development-build). Published downloads have
-their own guides. The [development record](docs/validation/workshop-development.md)
-covers the changing interface, remaining gaps and test scope.
+The [Beta 1 candidate](docs/plans/3.0/Beta1.md) is for disposable tests.
+Several builds can show **3.0.0-beta.1**. Check the [exact source and
+package](docs/guides/installation.md#identify-a-development-build) before
+comparing results. Use the guide supplied with each published download.
 
 1. **Prepare a disposable demo.** Create `demo/source`, add sample files, and
    create separate `demo/staging` and `demo/replica` directories. Launch the

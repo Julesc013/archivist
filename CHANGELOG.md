@@ -6,6 +6,10 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
+Subsequent changes will be recorded here.
+
+## [3.0.0-beta.1] — proposed 2026-12-27
+
 Archivist 3.0 brings scanning, offline planning, copying and recovery into
 one workflow. Try it with disposable data in a separate workspace. Keep
 the originals and the independent reader from every archive set.
