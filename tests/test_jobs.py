@@ -934,6 +934,15 @@ with locked(workspace/'.jobs.lock'):
         )
         row = json.loads(queued.stdout)
         self.assertEqual(row["state"], "QUEUED")
+        selection = subprocess.run(
+            base + ["list", "--job-id", "unknown", "--job-id", row["id"]],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        (summary,) = json.loads(selection.stdout)
+        self.assertEqual((summary["id"], summary["state"]), (row["id"], "QUEUED"))
+        self.assertNotIn("arguments", summary)
         subprocess.run(base + ["run"], capture_output=True, text=True, check=True)
         followed = subprocess.run(
             base + ["follow", row["id"]], capture_output=True, text=True, check=True

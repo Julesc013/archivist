@@ -761,7 +761,13 @@ class Journal:
         return {"job": self.show(row["id"]) if row else None}
 
     def list(
-        self, limit=HISTORY_PAGE, offset=0, compact=False, include_active=False, impatient=False
+        self,
+        limit=HISTORY_PAGE,
+        offset=0,
+        compact=False,
+        include_active=False,
+        impatient=False,
+        job_ids=None,
     ):
         _page(limit, offset)
         require(
@@ -769,11 +775,35 @@ class Journal:
             "ARGUMENTS",
             "Job list flags must be booleans",
         )
-        with self.connection(impatient=impatient) as store:
-            rows = store.rows(
-                f"SELECT {_SUMMARY} FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
-                (limit, offset),
+        if job_ids is not None:
+            require(
+                not offset
+                and not include_active
+                and isinstance(job_ids, list)
+                and 0 < len(job_ids) <= limit
+                and all(isinstance(ident, str) and ident for ident in job_ids)
+                and len(set(job_ids)) == len(job_ids),
+                "ARGUMENTS",
+                "Supply one page of distinct job IDs without a history offset or active supplement",
             )
+        with self.connection(impatient=impatient) as store:
+            if job_ids is None:
+                rows = store.rows(
+                    f"SELECT {_SUMMARY} FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+                    (limit, offset),
+                )
+            else:
+                # Preserve requested order. Even a large history page must
+                # work with SQLite builds allowing only 999 bound variables.
+                found = {}
+                for start in range(0, len(job_ids), HISTORY_PAGE):
+                    batch = job_ids[start : start + HISTORY_PAGE]
+                    markers = ",".join("?" for _ in batch)
+                    for row in store.rows(
+                        f"SELECT {_SUMMARY} FROM jobs WHERE id IN ({markers})", batch
+                    ):
+                        found[row["id"]] = row
+                rows = [found[ident] for ident in job_ids if ident in found]
             if include_active:
                 present = {row["id"] for row in rows}
                 rows.extend(

@@ -111,6 +111,31 @@ class JobStatusTests(Fixture):
             self.assertNotIn("error", outcomes)
             self.assertEqual(app.call("job", {"job_id": ident})["state"], "CANCELLED")
 
+    def test_selected_summaries_preserve_requested_order_across_history_pages(self):
+        journal = Journal(self.workspace)
+        self.terminal_history(journal, 1001)
+        ids = [f"fixture-history-{n:04d}" for n in range(1000)]
+        with journal.connection() as store:
+            # Even malformed heavy columns must not be read as part of status.
+            store.db.execute("UPDATE jobs SET arguments='unread',result='unread'")
+            store.db.commit()
+        page = self.app.call("jobs", {"job_ids": ids, "limit": 1000, "compact": True})
+        self.assertEqual([row["id"] for row in page], ids)
+        self.assertTrue(all("arguments" not in row and "result" not in row for row in page))
+        chosen = self.app.call("jobs", {"job_ids": [ids[-1], "missing", ids[0]]})
+        self.assertEqual([row["id"] for row in chosen], [ids[-1], ids[0]])
+        for args in (
+            {"job_ids": ids},
+            {"job_ids": [ids[0]], "offset": 1},
+            {"job_ids": [ids[0]], "include_active": True},
+            {"job_ids": [ids[0], ids[0]]},
+            {"job_ids": [None]},
+            {"job_ids": []},
+            {"job_ids": "any"},
+        ):
+            with self.subTest(args=str(args)[:50]), self.assertRaises(Problem):
+                self.app.call("jobs", args)
+
     def test_queue_beyond_the_live_window_drains_each_intent_once(self):
         ready, release = threading.Event(), threading.Event()
         ran = []

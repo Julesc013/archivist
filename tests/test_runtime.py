@@ -118,6 +118,20 @@ class HttpTests(Fixture):
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(raw)["error"]["code"], "JOB")
 
+    def test_desktop_exact_job_summaries_use_the_bound_workspace(self):
+        args = approved_arguments(
+            self.app, "scan", {"root": str(self.source), "backend": "filesystem"}
+        )
+        job = self.app.call("job_submit", {"action": "scan", "arguments": args})
+        query = {"job_ids": ["missing", job["id"]], "compact": True, "impatient": True}
+        path = "/api/read?action=jobs&args=" + urllib.parse.quote(json.dumps(query))
+        status, raw, _ = self.request(path, headers={"X-AP20-Desktop": "1"})
+        self.assertEqual(status, 200, raw)
+        (summary,) = json.loads(raw)
+        self.assertEqual(summary["id"], job["id"])
+        self.assertTrue(summary["progress"]["events_omitted"])
+        self.assertFalse({"arguments", "attempts", "result"}.intersection(summary))
+
     def test_http_controls_reject_a_stale_generation_on_both_routes(self):
         args = approved_arguments(
             self.app, "scan", {"root": str(self.source), "backend": "filesystem"}

@@ -27,6 +27,12 @@ python archivist.py --workspace /path/to/workspace jobs follow JOB_ID --progress
 python archivist.py --workspace /path/to/workspace jobs events JOB_ID --after 0 --limit 100 --json
 ```
 
+To follow several known IDs in one read, use
+`jobs list --job-id FIRST --job-id SECOND --json`. Matching summaries appear
+in the order requested. Use distinct IDs, up to the page limit, without
+`--offset`. For an omitted ID, check the workspace and use `jobs show`
+before deciding what happened. Never infer success from a missing row.
+
 If the browser service is already running for this workspace, it discovers the
 new queue entry automatically; do not also start `jobs run`. Without a browser,
 `jobs run --watch` keeps a terminal coordinator available. `jobs submit ... --run`

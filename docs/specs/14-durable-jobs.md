@@ -229,7 +229,7 @@ optional publisher cannot fail or complete an archival operation.
 
 | Operation | Arguments | Result |
 |---|---|---|
-| `jobs` | `limit`, `offset` | Bounded durable history |
+| `jobs` | `limit`, `offset` or `job_ids` | History or matching summaries in requested order |
 | `job` | `job_id` | Intent, progress, result/error, attempts, recent steps |
 | `job_lookup` | `idempotency_key` | Committed job or null; observation only, no submission/replay |
 | `job_events` | `job_id`, `after`, `limit` | Cursor page |
@@ -271,7 +271,10 @@ distinct semantics and do not inherit unrelated child failures.
 
 **JOB-10.** The browser MUST NOT infer that a job disappeared merely because it
 is absent from a bounded history page. Awaited and previously active IDs are
-looked up directly. An explicit missing-job lookup remains distinguishable from
+looked up directly. The browser can group exact ID lookups into pages
+using `jobs` with `job_ids` and `compact=true`. A batch contains distinct IDs
+within the page limit. It omits absent IDs and never includes arguments,
+attempt histories or results. An explicit missing-job lookup remains distinguishable from
 a transport failure; neither condition resubmits work.
 
 **JOB-11.** Polling updates existing Jobs cards and controls by durable ID. It

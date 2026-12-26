@@ -148,6 +148,13 @@ def _job_commands(sub):
     s = sub.add_parser("jobs", help="Submit, follow and control persistent local jobs")
     job_commands = s.add_subparsers(dest="job_command", required=True)
     command = job_commands.add_parser("list", help="List durable job history")
+    command.add_argument(
+        "--job-id",
+        dest="job_ids",
+        action="append",
+        default=argparse.SUPPRESS,
+        help="Select an exact ID instead of a history offset (repeat within the page limit)",
+    )
     command.add_argument("--limit", type=int, default=100)
     command.add_argument("--offset", type=int, default=0)
     for name in ("show", "follow", "cancel", "pause", "resume", "retry", "reconcile"):
