@@ -10,6 +10,15 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- [Move a folder with exceptions](docs/guides/quickstart.md#move-files-and-folders-between-planned-archives).
+  Review what will move and what stays in its original package while offline.
+- Share long path prefixes in the optional offline index. Read existing
+  revision 2 caches and update them on the next successful verification.
+- Bind package locations to the archive that passed readback. Reject damaged
+  parity when recording verified locations. Intact files remain recoverable.
+  Recheck the archive before publishing a standalone restore and finish the
+  report without reopening the medium.
+
 - Recheck the approved catalogue and checksum list after the restore storage
   probe. Stop a changed set before accepting packages from its mount point.
 - [Find archived files offline](docs/guides/archive-fleet.md#keep-an-external-archive-catalogue)

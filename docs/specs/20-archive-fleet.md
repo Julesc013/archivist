@@ -31,8 +31,10 @@ metadata in [AP2/12](13-workspace-evolution.md#schema-12-on-dev) uses a
 catalogue header, readback digest and ordered rows. Each row records codec,
 preservation, member and byte counts, source namespace, immutable object paths
 and seals. Verify all available package contents before committing rows. Bind
-the catalogue digest again during measurement. Replace the header and package
-index atomically. The earlier 64 MiB per-set JSON limit is retired. SQLite,
+the catalogue digest and checksum list again during measurement. Store paths
+as UTF-8 JSON text with escapes for unpaired surrogate values. This changes
+neither the object hash input nor the sealed archive. Replace the header and
+package index atomically. The earlier 64 MiB per-set JSON limit is retired. SQLite,
 storage, reader and individual record bounds still apply. Preserve embedded
 history when opening earlier workspaces. Store no payload data in this index.
 
@@ -56,7 +58,7 @@ It marks the last examined name even when there are no matches in a slice.
 The row limit, live memory allowance and a 250 ms cooperative yield keep
 the UI responsive between reads. Slow I/O can exceed that interval.
 
-A missing or earlier cache needs fresh adoption for name lookup. Package
+An absent cache or revision 1 needs fresh adoption for name lookup. Package
 records remain available. No cached result grants readback, restore or
 write authority. Names and digests may be sensitive even without payloads.
 

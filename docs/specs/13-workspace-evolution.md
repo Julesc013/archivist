@@ -89,11 +89,19 @@ a checked disposable copy. Restore the original backup into a separate
 workspace to use the previous program. Downgrading a version field would
 hide the package records from the older reader.
 
-The optional `archive_member_indexes` and `archive_member_names` tables
+The optional `archive_member_indexes` and associated lookup tables
 are created during verified adoption. Their absence leaves the AP2/12
-contract intact. Cache revision 2 records times and binary digests in
-addition to paths, kinds, package positions and sizes. Reverify a previous
-catalogue to rebuild the cache. A cache cannot substitute for sealed
+contract intact. Revision 2 stores full paths in `archive_member_names`.
+Its names, kinds, timestamps, binary file hashes, package positions and sizes
+remain readable. Reverification writes revision 3 to `archive_member_parts`
+and drops the prior rows in the same transaction.
+
+Revision 3 chooses a character count from the SQLite page size and records
+it in `part_chars`. Each complete part identifies one child under the
+current parent. A shorter final part holds the member, including an empty
+part at an exact boundary. This preserves binary ordering across prefixes
+and lets long related paths share branches. Traversal is iterative and
+the part width imposes no path length limit. Reverify to rebuild the cache. A cache cannot substitute for sealed
 [archive evidence](20-archive-fleet.md#external-catalogue-adoption).
 
 Schemas 1–9 also convert diagnostics inside that transaction. `issue_groups`

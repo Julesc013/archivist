@@ -500,9 +500,24 @@ Use `"target":null` to create a new archive using the saved plan policy.
 An existing destination keeps its own encoding. Its source observation must
 match every selected entry.
 
-A folder selects all eligible descendant files across the observation, even
-when they have been split among multiple archives. Never select both a folder
-and one of its descendants. Empty folders and directory records stay in the
+A folder normally selects all eligible descendant files across the observation,
+even when they have been split among multiple archives. To leave files in
+their current packages, select the parent folder and **Choose exceptions…**.
+Open nested folders to keep individual files or tick a whole subfolder.
+Navigate back to check the selection. Clear a nested exception before
+keeping its whole parent. Review the retained and moving byte counts separately.
+
+For the CLI, find children in the recorded scan with
+`browse SNAPSHOT_ID --node-id 41`. For example, if directory 41 contains
+subfolder 52 and file 73, the following edit moves everything else under 41
+into a new package. It does not remove anything from the backup.
+
+```json
+{"move":{"node_ids":[41],"keep_node_ids":[52,73],"target":null}}
+```
+
+Use distinct IDs from this plan. Leave at least one file selected to move.
+Never select both a folder and one of its descendants. Empty folders and directory records stay in the
 directory metadata package. The stored source path, including every parent
 component, stays the same. Space and member limits are checked again. This
 operation only changes a new plan revision.

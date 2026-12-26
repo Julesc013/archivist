@@ -58,6 +58,14 @@ up to the whole-group ceiling; this does not merge every separate top-level
 project. Reasons/anchors/policy remain inspectable. Manual edits preserve
 exact-once membership and lineage.
 
+**Manual move.** Resolve `node_ids` on the frozen observation. The optional
+`keep_node_ids` list consists of non-overlapping, proper descendants of
+selected folders, each containing at least one eligible file. Subtract those
+summaries from the review and encoding choice. Prune those branches for both
+lock checks and execution. Preserve directory records, reject an empty result,
+compare the count for each root with the reviewed count, and check exact
+membership again before publishing a revision. No source access is needed.
+
 **PACK-02b · 3.0 development.** `--group-depth` is a preference for
 intact branches, counting folders below the recorded source root. Zero
 or omission under factory settings uses automatic grouping. Positive
