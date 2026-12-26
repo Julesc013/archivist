@@ -1663,17 +1663,22 @@ def allocate(
     }
 
 
-def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservation=None):
-    """Return stored-object footprints, using a validated saved build when available.
+def _apply_footprint(package, footprint):
+    package["footprint"] = footprint
+    package["allocation_bytes"] = footprint["package_bytes"]
+    package["largest_file_bytes"] = max(
+        footprint[key]
+        for key in (
+            "artifact_bytes",
+            "manifest_bytes",
+            "receipt_bytes",
+            "largest_sidecar_bytes",
+            "native_stream_bytes",
+        )
+    )
 
-    Missing build media is explicitly reported as estimates. A present but invalid
-    build never silently falls back: integrity failures must remain visible.
-    """
-    from . import intent_files, recovery
-    from .analytics import tar_estimate_bound
 
-    progress = progress or Progress()
-    progress.check()
+def check_preservation(preservation):
     require(
         preservation is None
         or preservation
@@ -1681,10 +1686,115 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
         "PRESERVATION",
         "Unknown preservation profile",
     )
+
+
+def measured_packages(plan, by_id, bundle, progress, *, preservation=None, explicit=True):
+    """Validate the sealed set once. Never estimate or access missing sources."""
+    from . import intent_files
+
+    policy = Policy(**json.loads(plan["policy"]))
+    selected_profile = preservation or recovery.BASE_PROFILE
+    measured = {}
+    mismatched_profiles = []
+    with intent_files.checked_archive(bundle, None) as selected_archive:
+        root, kit, refs = recovery.inspect_kit(bundle, progress=progress.recovery_callback())
+    index = kit["index"]
+    paged = index.get("catalogue_layout") == recovery.PAGED_CATALOGUE
+    built_profile = index.get("preservation", recovery.BASE_PROFILE)
+    if preservation is None:
+        selected_profile = built_profile
+    require(
+        not explicit or selected_profile == built_profile,
+        "ALLOCATION_PROFILE",
+        "The selected build uses a different preservation profile; select its profile or omit --preservation to allocate its actual objects",
+    )
+    require(
+        index.get("plan_id") == plan["id"] and index.get("plan_fingerprint") == plan["fingerprint"],
+        "ALLOCATION_PLAN",
+        "Measured archive set belongs to a different plan",
+    )
+    for ref in refs:
+        progress.check()
+        receipt, artifact, manifest = recovery.validate_receipt(
+            root, ref, progress=progress.recovery_callback(), hash_payload=False
+        )
+        package = by_id.get(receipt["package_id"])
+        require(
+            package is not None
+            and receipt["logical_package_id"] == package["logical_id"]
+            and receipt["codec"] == package["codec"]
+            and receipt["level"] == package["level"]
+            and receipt.get("tar_format", "pax") == policy.headers(package),
+            "ALLOCATION_PACKAGE",
+            "Measured artifact does not match the saved package",
+        )
+        if receipt.get("preservation", recovery.BASE_PROFILE) != selected_profile:
+            mismatched_profiles.append(package["id"])
+            continue
+        # An independent replica can have a different kit or parity budget.
+        # Keep the original plan row reusable across all measured locations.
+        package = dict(package)
+        if paged:
+            package["kit_row"] = replica_kit.package_sizes(ref, receipt)
+        receipt_path = recovery.located(root, ref["receipt"])
+        sidecar_sizes = []
+        for item in recovery.package_objects(receipt):
+            if item["role"].startswith("par2-"):
+                progress.check()
+                actual = recovery.located(root, item["path"]).stat().st_size
+                require(
+                    actual == item["bytes"],
+                    "ALLOCATION_SIDECAR",
+                    "Recovery sidecar length differs from its receipt",
+                )
+                sidecar_sizes.append(actual)
+        footprint = capacity.package_footprint(
+            artifact.stat().st_size,
+            manifest.stat().st_size,
+            receipt_path.stat().st_size,
+            sidecar_bytes=sum(sidecar_sizes),
+            largest_sidecar_bytes=max(sidecar_sizes, default=0),
+            native_stream_bytes=receipt.get("native_streams", {}).get("bytes", 0),
+        )
+        package["stored_object_count"] = 3 + len(sidecar_sizes) + int("native_streams" in receipt)
+        _apply_footprint(package, footprint)
+        measured[package["id"]] = package
+    measurement = {
+        "bundle": str(root),
+        "archive_selection": selected_archive,
+        "validation": "Sealed kit and recorded payload/sidecar lengths; payload and sidecar hashes are rechecked during copy",
+        "recovery_kit": capacity.recovery_kit_footprint(root),
+    }
+    if paged:
+        measurement["recovery_kit"]["paged"] = replica_kit.placement_frames(root, index, kit)
+    if mismatched_profiles:
+        measurement["ignored_profile_mismatch_packages"] = mismatched_profiles
+        measurement["reason"] = (
+            "Saved artifacts with another preservation profile were excluded from measured sizes"
+        )
+    measurement["preservation"] = selected_profile
+    intent_files.bind_archive(root, selected_archive)
+    return measured, measurement
+
+
+def allocation_packages(
+    store, plan_id, bundle=None, progress=None, *, preservation=None, package_ids=None
+):
+    """Return stored-object footprints, using a validated saved build when available.
+
+    Missing build media is explicitly reported as estimates. A present but invalid
+    build never silently falls back: integrity failures must remain visible.
+    """
+    from .analytics import tar_estimate_bound
+    from .selections import filter_packages
+
+    progress = progress or Progress()
+    progress.check()
+    check_preservation(preservation)
     selected_profile = preservation or recovery.BASE_PROFILE
     plan = store.need("plans", plan_id)
-    policy = Policy(**json.loads(plan["policy"]))
-    packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
+    recorded = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
+    packages = filter_packages(recorded, package_ids)
     measurement = {"basis": "estimated", "reason": "No completed build is available"}
     explicit = bundle is not None
     if not explicit:
@@ -1699,91 +1809,25 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
                 "reason": "Saved build is unavailable",
                 "bundle": str(bundle),
             }
-    receipts = {}
-    mismatched_profiles = []
+    measured = {}
     if bundle is not None and (explicit or (Path(bundle) / "ARCHIVE.json").is_file()):
-        with intent_files.checked_archive(bundle, None) as selected_archive:
-            root, kit, refs = recovery.inspect_kit(bundle, progress=progress.recovery_callback())
-        index = kit["index"]
-        paged = index.get("catalogue_layout") == recovery.PAGED_CATALOGUE
-        built_profile = index.get("preservation", recovery.BASE_PROFILE)
-        if preservation is None:
-            selected_profile = built_profile
-        require(
-            not explicit or selected_profile == built_profile,
-            "ALLOCATION_PROFILE",
-            "The selected build uses a different preservation profile; select its profile or omit --preservation to allocate its actual objects",
+        measured, measurement = measured_packages(
+            plan,
+            {p["id"]: p for p in recorded},
+            bundle,
+            progress,
+            preservation=preservation,
+            explicit=explicit,
         )
-        require(
-            index.get("plan_id") == plan_id
-            and index.get("plan_fingerprint") == plan["fingerprint"],
-            "ALLOCATION_PLAN",
-            "Measured archive set belongs to a different plan",
+        selected_profile = measurement["preservation"]
+        # Validate the whole sealed set against the plan, then account for
+        # exactly the requested members including required directory metadata.
+        count = sum(p["id"] in measured for p in packages)
+        measurement.update(
+            basis="measured" if count == len(packages) else "mixed" if count else "estimated",
+            measured_packages=count,
+            estimated_packages=len(packages) - count,
         )
-        by_id = {package["id"]: package for package in packages}
-        for ref in refs:
-            progress.check()
-            receipt, artifact, manifest = recovery.validate_receipt(
-                root, ref, progress=progress.recovery_callback(), hash_payload=False
-            )
-            package = by_id.get(receipt["package_id"])
-            require(
-                package is not None
-                and receipt["logical_package_id"] == package["logical_id"]
-                and receipt["codec"] == package["codec"]
-                and receipt["level"] == package["level"]
-                and receipt.get("tar_format", "pax") == policy.headers(package),
-                "ALLOCATION_PACKAGE",
-                "Measured artifact does not match the saved package",
-            )
-            if receipt.get("preservation", recovery.BASE_PROFILE) != selected_profile:
-                mismatched_profiles.append(package["id"])
-                continue
-            if paged:
-                package["kit_row"] = replica_kit.package_sizes(ref, receipt)
-            receipt_path = recovery.located(root, ref["receipt"])
-            sidecar_sizes = []
-            for item in recovery.package_objects(receipt):
-                if item["role"].startswith("par2-"):
-                    progress.check()
-                    actual = recovery.located(root, item["path"]).stat().st_size
-                    require(
-                        actual == item["bytes"],
-                        "ALLOCATION_SIDECAR",
-                        "Recovery sidecar length differs from its receipt",
-                    )
-                    sidecar_sizes.append(actual)
-            receipts[package["id"]] = capacity.package_footprint(
-                artifact.stat().st_size,
-                manifest.stat().st_size,
-                receipt_path.stat().st_size,
-                sidecar_bytes=sum(sidecar_sizes),
-                largest_sidecar_bytes=max(sidecar_sizes, default=0),
-                native_stream_bytes=receipt.get("native_streams", {}).get("bytes", 0),
-            )
-            package["stored_object_count"] = (
-                3 + len(sidecar_sizes) + int("native_streams" in receipt)
-            )
-        measurement = {
-            "basis": "measured"
-            if len(receipts) == len(packages)
-            else "mixed"
-            if receipts
-            else "estimated",
-            "bundle": str(root),
-            "archive_selection": selected_archive,
-            "measured_packages": len(receipts),
-            "estimated_packages": len(packages) - len(receipts),
-            "validation": "Sealed kit and recorded payload/sidecar lengths; payload and sidecar hashes are rechecked during copy",
-            "recovery_kit": capacity.recovery_kit_footprint(root),
-        }
-        if paged:
-            measurement["recovery_kit"]["paged"] = replica_kit.placement_frames(root, index, kit)
-        if mismatched_profiles:
-            measurement["ignored_profile_mismatch_packages"] = mismatched_profiles
-            measurement["reason"] = (
-                "Saved artifacts with another preservation profile were excluded from measured sizes"
-            )
     measurement["preservation"] = selected_profile
     measurement["unbuilt_parity"] = (
         "Unbuilt estimates exclude optional PAR2 sidecars; build preflight budgets requested parity, and completed builds use actual sidecar lengths"
@@ -1792,49 +1836,37 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     if selected_profile in recovery.NATIVE_PROFILES:
         from . import preservation as preservation_profiles
 
-        unbuilt = [package for package in packages if package["id"] not in receipts]
+        unbuilt = [package for package in packages if package["id"] not in measured]
         if unbuilt:
             native_review = preservation_profiles.estimate_for_plan(
                 store, plan_id, unbuilt, progress, profile=selected_profile
             )
             measurement["native_metadata_review"] = native_review
-    for package in packages:
-        footprint = receipts.get(package["id"])
-        if footprint is None:
-            base = capacity.estimated_footprint(package)
-            bound = tar_estimate_bound(package, selected_profile)
-            native_bytes = (
-                native_review["stream_bytes_by_package"][package["id"]] if native_review else 0
-            )
-            footprint = capacity.package_footprint(
-                bound["estimated_artifact_bytes"],
-                base["manifest_bytes"] + bound["extended_manifest_allowance_bytes"],
-                base["receipt_bytes"],
-                basis="estimated",
-                native_stream_bytes=native_bytes,
-            )
-            footprint.update(bound)
-            if native_review:
-                footprint["native_stream_bytes_known"] = True
-                footprint["native_stream_size_basis"] = (
-                    "Current source metadata-only observation; rechecked before build"
-                )
-            footprint["preservation"] = selected_profile
-        package["footprint"] = footprint
-        package.setdefault(
-            "stored_object_count", 3 + int(selected_profile in recovery.NATIVE_PROFILES)
+    for position, package in enumerate(packages):
+        if package["id"] in measured:
+            packages[position] = measured[package["id"]]
+            continue
+        base = capacity.estimated_footprint(package)
+        bound = tar_estimate_bound(package, selected_profile)
+        native_bytes = (
+            native_review["stream_bytes_by_package"][package["id"]] if native_review else 0
         )
-        package["allocation_bytes"] = footprint["package_bytes"]
-        package["largest_file_bytes"] = max(
-            footprint[key]
-            for key in (
-                "artifact_bytes",
-                "manifest_bytes",
-                "receipt_bytes",
-                "largest_sidecar_bytes",
-                "native_stream_bytes",
-            )
+        footprint = capacity.package_footprint(
+            bound["estimated_artifact_bytes"],
+            base["manifest_bytes"] + bound["extended_manifest_allowance_bytes"],
+            base["receipt_bytes"],
+            basis="estimated",
+            native_stream_bytes=native_bytes,
         )
+        footprint.update(bound)
+        if native_review:
+            footprint["native_stream_bytes_known"] = True
+            footprint["native_stream_size_basis"] = (
+                "Current source metadata-only observation; rechecked before build"
+            )
+        footprint["preservation"] = selected_profile
+        package["stored_object_count"] = 3 + int(selected_profile in recovery.NATIVE_PROFILES)
+        _apply_footprint(package, footprint)
     return packages, measurement
 
 
@@ -1845,11 +1877,8 @@ def allocate_plan(
 
     progress = progress or Progress()
     packages, measurement = allocation_packages(
-        store, plan_id, bundle, progress, preservation=preservation
+        store, plan_id, bundle, progress, preservation=preservation, package_ids=package_ids
     )
-    from .selections import filter_packages
-
-    packages = filter_packages(packages, package_ids)
     kit = measurement.get("recovery_kit", {})
     dependencies, metadata_ids = capacity.package_metadata_dependencies(packages)
     result = allocate(

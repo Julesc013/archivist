@@ -171,10 +171,12 @@ def listing(store, plan_id=None, *, limit=100, offset=0):
     return rows
 
 
-def measured_sets(store, plan_id, progress, preservation=None):
+def measured_sets(store, plan, by_id, progress, preservation=None):
     """Inspect all known roots once; keep offline measurements historical only."""
-    from .planning import allocation_packages
+    from .planning import check_preservation, measured_packages
 
+    check_preservation(preservation)
+    plan_id = plan["id"]
     roots = store.rows(
         "SELECT path AS root FROM builds WHERE plan_id=? AND state IN ('COMPLETE','PARTIAL_PLAN') "
         "UNION SELECT root FROM artifact_locations WHERE plan_id=? AND state='VERIFIED' ORDER BY root",
@@ -188,8 +190,8 @@ def measured_sets(store, plan_id, progress, preservation=None):
             unavailable.append({"root": str(path), "reason": "OFFLINE_OR_UNSEALED"})
             continue
         try:
-            packages, measurement = allocation_packages(
-                store, plan_id, str(path), progress, preservation=preservation
+            packages, measurement = measured_packages(
+                plan, by_id, str(path), progress, preservation=preservation
             )
         except Problem as exc:
             if exc.code != "ALLOCATION_PROFILE":
@@ -200,7 +202,7 @@ def measured_sets(store, plan_id, progress, preservation=None):
             {
                 "root": str(path),
                 "measurement": measurement,
-                "packages": {p["id"]: p for p in packages if p["footprint"]["basis"] == "measured"},
+                "packages": packages,
             }
         )
     return available, unavailable
@@ -211,11 +213,12 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
     plan = store.need("plans", plan_id)
     from .selections import filter_packages
 
-    all_packages = filter_packages(
-        store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,)), package_ids
-    )
+    recorded = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
+    all_packages = filter_packages(recorded, package_ids)
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
-    roots, unavailable = measured_sets(store, plan_id, progress, preservation)
+    roots, unavailable = measured_sets(
+        store, plan, {p["id"]: p for p in recorded}, progress, preservation
+    )
     bins = placement.media_bins(media)
     copies = [{} for _ in bins]
     prices = {}

@@ -134,6 +134,46 @@ class NativeCollectionTests(Fixture):
                         root.joinpath(*recovery.parts(row["name"])), row, "portable", root
                     )
 
+    def test_allocate_partial_native_sets_with_both_originals_offline(self):
+        self.prepare_native_sets()
+        plan = json_read(self.sets[0] / "ARCHIVE.json")["plan_id"]
+        self.source.rename(self.base / "offline-source")
+        self.second.rename(self.base / "offline-second")
+        args = {"plan_id": plan, "media": [{"id": "copy", "capacity": 64 << 20}]}
+        result = self.app.call("freeze_allocation", dict(args, collection=True))
+        self.assertEqual(result["unallocated"], [])
+        groups = result["media"][0]["copy_groups"]
+        self.assertEqual({g["bundle"] for g in groups}, set(map(str, self.sets)))
+        self.assertTrue(all(g["copy_ready"] for g in groups))
+        self.sets[0].rename(self.base / "offline-set")
+        partial = self.app.call("collection_allocate", args)
+        self.assertTrue(partial["unallocated"])
+        self.assertEqual(partial["unallocated"], partial["unbuilt_or_unavailable"])
+        self.assertEqual(partial["source_roots"], [str(self.sets[1])])
+
+    def test_selected_native_copy_uses_only_its_set_and_required_directories(self):
+        self.prepare_native_sets()
+        plan = self.plan_record["id"]
+        self.source.rename(self.base / "offline-source")
+        self.second.rename(self.base / "offline-second")
+        recorded = self.app.call("packages", {"plan_id": plan})["packages"]
+        payload = {p["id"] for p in recorded if p["kind"] == "data"}
+        for root in self.sets:
+            members = {r["package_id"] for r in json_read(root / "ARCHIVE.json")["packages"]}
+            args = dict(
+                plan_id=plan,
+                media=[{"id": "copy", "capacity": 64 << 20}],
+                bundle=str(root),
+                packages=sorted(payload & members),
+            )
+            result = self.app.call("freeze_allocation", args)
+            self.assertEqual(result["measurement"]["basis"], "measured")
+            self.assertEqual(result["measurement"]["measured_packages"], len(members))
+            self.assertEqual(result["measurement"]["estimated_packages"], 0)
+            (medium,) = result["media"]
+            self.assertTrue(medium["copy_ready"])
+            self.assertEqual(set(medium["packages"]), members)
+
     def test_portable_collection_continues_with_first_archive_and_sources_offline(self):
         self.prepare_native_sets()
         waiting, first = self.run_restore([self.sets[0]], native_metadata="portable")

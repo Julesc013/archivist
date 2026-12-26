@@ -274,6 +274,11 @@ the intended mounted destination. Every group includes its own recovery kit;
 capacity accounting charges those kits and publication allowance individually.
 The displayed medium number is a plan label, not a detected cartridge identity.
 
+With the originals disconnected, fit can still use the measured objects
+in a sealed set. A single-set selection includes its required directories.
+Unrelated unbuilt packages do not force the originals back online. Asking
+for an estimate of unbuilt native streams can still require the source.
+
 An unavailable staged root is reported. Historical measurements on offline
 disks do not count as copyable data. Packages that have not been built or cannot
 currently be found are listed separately from available packages that exceed
