@@ -85,6 +85,15 @@ focus return, a named scan review in the accessibility tree, cancellation
 without a submitted job and clean shutdown. Use a German browser locale,
 320 CSS pixels and emulated 2× density. Compare the launch receipt with the
 build receipt again during release preparation.
+On both Linux portable formats and the Windows and macOS ZIP, install
+and validate the sealed kit. Use a separate same-version installation
+with a different stylesheet as the prior control. Force exit 71 after
+staging the sealed update and before committing the active version.
+Verify the previous pointer and launch, resume, roll back, reactivate,
+then uninstall with unrelated content present. Match both installation
+digests across formats and hosts. This isolates the switch boundary.
+Test actual prior-version migrations separately.
+
 Browser emulation still leaves human screen-reader, physical touch and
 native zoom observations to be recorded separately.
 

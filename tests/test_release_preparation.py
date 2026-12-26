@@ -21,6 +21,19 @@ from test_tutorial_builder import (
 FIXTURE_VERSION = "3.0.0-beta.1"
 
 
+def synthetic_installation(**changes):
+    return {
+        "active": "1" * 64,
+        "synthetic_previous": "2" * 64,
+        "interrupted_before_switch": 71,
+        "resumed": True,
+        "rolled_back": True,
+        "reactivated": True,
+        "preserved_other_files": True,
+        **changes,
+    }
+
+
 def synthetic_desktop(system, commit):
     return dict(
         status="PASS",
@@ -35,6 +48,7 @@ def synthetic_desktop(system, commit):
         accessible_review=True,
         cancelled_without_scan=True,
         clean_exit=True,
+        installer_lifecycle=synthetic_installation(),
     )
 
 
@@ -502,6 +516,8 @@ class ReleasePreparationTests(unittest.TestCase):
             [
                 {
                     "isolated_launcher": "PASS",
+                    "installer": "PASS",
+                    "installer_lifecycle": synthetic_installation(),
                     "source_commit": commit,
                     "product_version": FIXTURE_VERSION,
                     "archive": row["file"],
@@ -967,6 +983,7 @@ class ReleasePreparationTests(unittest.TestCase):
         for host, change in (
             ("windows-2022", {"sha256": "d" * 64}),
             ("macos-15-intel", {"sealed_files": 449}),
+            ("windows-2022", {"installer_lifecycle": synthetic_installation(active="b" * 64)}),
         ):
             with self.subTest(host=host), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -977,6 +994,31 @@ class ReleasePreparationTests(unittest.TestCase):
                 path.write_text(json.dumps(report))
                 with mock.patch.object(prepare_release, "ROOT", root), self.assertRaisesRegex(
                     ValueError, "first-use ZIP"
+                ):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+
+    def test_qualification_requires_matching_upgrades_from_both_distributions(self):
+        for change in (
+            {"installer": "FAIL"},
+            {"installer_lifecycle": None},
+            {"installer_lifecycle": synthetic_installation(interrupted_before_switch=0)},
+            {"installer_lifecycle": synthetic_installation(preserved_other_files=False)},
+            {"installer_lifecycle": synthetic_installation(rolled_back=False)},
+            {"installer_lifecycle": synthetic_installation(active="2" * 64)},
+            {"installer_lifecycle": synthetic_installation(active="a" * 64)},
+        ):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / "qualified-distributions" / "packaging-validation.json"
+                records = json.loads(path.read_bytes())
+                records[-1].update(change)
+                path.write_text(json.dumps(records))
+                with mock.patch.object(prepare_release, "ROOT", root), self.assertRaisesRegex(
+                    ValueError, "installer"
                 ):
                     prepare_release.prepare(
                         inputs, root / "out", commit, "https://example.invalid/run"

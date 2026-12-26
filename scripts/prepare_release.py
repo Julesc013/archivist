@@ -358,6 +358,26 @@ def provenance(row, commit, label):
     require(row.get("product_version") == __version__, label + " evidence version mismatch")
 
 
+def installer_evidence(row):
+    """Check the active and synthetic control inventories, not just the version."""
+    require(
+        isinstance(row, dict)
+        and all(
+            isinstance(row.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", row[key])
+            for key in ("active", "synthetic_previous")
+        )
+        and row["active"] != row["synthetic_previous"]
+        and type(row.get("interrupted_before_switch")) is int
+        and row["interrupted_before_switch"] == 71
+        and all(
+            row.get(key) is True
+            for key in ("resumed", "rolled_back", "reactivated", "preserved_other_files")
+        ),
+        "Incomplete installer lifecycle evidence",
+    )
+    return row
+
+
 def portable_desktop_evidence(row, system, commit):
     """Require an extracted launcher on each first-use host, separate from the source UI."""
     launcher = {"Windows": "GUI.cmd", "Darwin": "GUI.command", "Linux": "GUI.sh"}[system]
@@ -383,6 +403,7 @@ def portable_desktop_evidence(row, system, commit):
         ),
         "Incomplete or mismatched portable desktop launch evidence",
     )
+    installer_evidence(row.get("installer_lifecycle"))
     display = row.get("display")
     require(
         isinstance(display, dict)
@@ -1704,8 +1725,16 @@ def prepare(inputs, output, commit, run_url):
         isinstance(checks, list) and len(checks) == 2,
         "Portable distribution qualification is incomplete or failed",
     )
+    installation = None
     for row in checks:
         provenance(row, commit, "Portable check")
+        require(row.get("installer") == "PASS", "Portable installer check failed")
+        lifecycle = installer_evidence(row.get("installer_lifecycle"))
+        require(
+            installation is None or installation == lifecycle,
+            "Portable installer results differ between distributions",
+        )
+        installation = lifecycle
         require(row.get("isolated_launcher") == "PASS", "Portable launcher check failed")
     require(len({row.get("archive") for row in checks}) == 2, "Duplicate portable check")
     extensions = extension_evidence(inputs, commit)
@@ -1736,7 +1765,8 @@ def prepare(inputs, output, commit, run_url):
         launched = host["portable_desktop"]
         require(
             launched["sha256"] == zips[0]["sha256"]
-            and launched["sealed_files"] == portable.get("source_files"),
+            and launched["sealed_files"] == portable.get("source_files")
+            and launched["installer_lifecycle"] == installation,
             "The first-use ZIP differs from the qualified distribution on " + host["host"],
         )
     for row in package["artifacts"]:
@@ -1778,6 +1808,7 @@ def prepare(inputs, output, commit, run_url):
         ],
         "browser_workflows": browser_workflows,
         "browser_usability_hosts": usability_hosts,
+        "installer_lifecycle": installation,
         "tutorial": {
             "artifact": tutorial_name,
             "sha256": tutorial["sha256"],
