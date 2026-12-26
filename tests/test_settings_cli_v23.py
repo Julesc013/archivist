@@ -88,6 +88,24 @@ class SettingsCliTests(Fixture):
         )
         self.assertEqual(self.cli("settings", "show"), updated)
 
+    def test_exact_aggregate_workspace_reserve_and_per_job_override(self):
+        parsed = cli.parser()
+        for verb in ("scan", "plan"):
+            args = parsed.parse_args([verb, "item", "--workspace-reserve", "8ZB"])
+            self.assertEqual(args.workspace_reserve, 8 * 10**21)
+        self.file("data")
+        key = "resources.workspace_reserve"
+        amount = 8 * 10**21 + 1
+        saved = self.cli("settings", "set", key, str(amount))
+        self.assertEqual(saved["values"][key], amount)
+        failure = self.cli("scan", str(self.source), code=2)
+        self.assertIn("WORKSPACE_SPACE", json.dumps(failure))
+        self.assertEqual(self.app.call("scans"), [])
+        self.assertEqual(
+            self.cli("scan", str(self.source), "--workspace-reserve", "0")["state"], "COMPLETE"
+        )
+        self.assertEqual(self.cli("settings", "show")["values"][key], amount)
+
     def test_cli_omitted_scan_flags_use_saved_defaults_and_explicit_false_wins(self):
         self.file("payload", b"metadata versus content hash")
         self.cli("settings", "set", "defaults.scan.hash_files", "true")

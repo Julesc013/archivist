@@ -404,7 +404,7 @@ def parser(*, jobs_only=False):
     s.add_argument("--timeout", type=int)
     s.add_argument(
         "--workspace-reserve",
-        type=bytes_value,
+        type=aggregate_bytes,
         help="Stop at this much free control space, e.g. 25GB",
     )
     s.add_argument(
@@ -502,7 +502,7 @@ def parser(*, jobs_only=False):
     s.add_argument("--label", default="Archive plan")
     s.add_argument(
         "--workspace-reserve",
-        type=bytes_value,
+        type=aggregate_bytes,
         help="Stop at this much free control space, e.g. 25GB",
     )
     plan_options(s)

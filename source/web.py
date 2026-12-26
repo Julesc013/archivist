@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
-from . import forecast
+from . import forecast, settings
 from .folder_picker import choose_archive, choose_folder
 from .jobs import Coordinator, control_options
 from .store import default_workspace
@@ -123,6 +123,27 @@ def desktop_arguments(action, args):
     # names, digests and unrelated options must retain their original types.
     if not isinstance(args, dict):
         return args
+    if action in ("settings_update", "preflight_settings_update") and isinstance(
+        args.get("changes"), dict
+    ):
+        changes = {
+            key: _desktop_amount(value)
+            if key in settings.BY_KEY and settings.BY_KEY[key].unit == "bytes"
+            else value
+            for key, value in args["changes"].items()
+        }
+        return {**args, "changes": changes}
+    if (
+        action == "settings_resolve"
+        and args.get("action") in ("scan", "plan", "preflight_scan", "preflight_plan")
+        and "arguments" in args
+    ):
+        return {**args, "arguments": desktop_arguments(args["action"], args["arguments"])}
+    if (
+        action in ("scan", "preflight_scan", "plan", "preflight_plan")
+        and "workspace_reserve" in args
+    ):
+        return {**args, "workspace_reserve": _desktop_amount(args["workspace_reserve"])}
     if action in ("destination", "preflight_destination"):
         values = dict(args)
         for field in ("capacity", "max_file", "reserve"):

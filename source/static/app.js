@@ -1095,7 +1095,10 @@ function renderSettings() {
         let control;
         if (definition.kind === 'choice') control = select(title, definition.choices.map(choice => [choice, definition.key === 'defaults.plan.codec' && choice === 'auto' ? 'Automatic compression heuristic' : labels[choice] || choice]), value);
         else if (definition.kind === 'boolean') control = checkbox(title, value);
-        else control = field(title, value === null ? '' : value, definition.kind === 'string' ? 'text' : 'number');
+        else if (definition.unit === 'bytes') {
+            control = field(title, value === null ? '' : String(value));
+            control.input.inputMode = 'numeric';
+        } else control = field(title, value === null ? '' : value, definition.kind === 'string' ? 'text' : 'number');
         if (value === null) control.input.placeholder = 'Automatic';
         control.input.setAttribute('aria-label', title);
         control.input.setAttribute('data-setting-key', definition.key);
@@ -5600,8 +5603,8 @@ function settingsDraftArguments() {
         if (control.definition.kind === 'integer' || control.definition.kind === 'number') {
             if (!String(value).trim() && settingsRecord.values[key] === null && !(control.input.validity && control.input.validity.badInput)) continue;
             if (!String(value).trim()) throw new Error(control.definition.label + ' requires a numeric value.');
-            value = Number(value);
-            if (!Number.isFinite(value) || control.definition.kind === 'integer' && !Number.isSafeInteger(value)) throw new Error(control.definition.label + ' requires a finite ' + (control.definition.kind === 'integer' ? 'whole number' : 'number') + '.');
+            value = control.definition.unit === 'bytes' ? exactBytes(String(value).trim()) : Number(value);
+            if (control.definition.unit !== 'bytes' && (!Number.isFinite(value) || control.definition.kind === 'integer' && !Number.isSafeInteger(value))) throw new Error(control.definition.label + ' requires a finite ' + (control.definition.kind === 'integer' ? 'whole number' : 'number') + '.');
         }
         if (value !== settingsRecord.values[key]) changes[key] = value;
     }

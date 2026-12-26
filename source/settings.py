@@ -21,7 +21,7 @@ from .planning import (
     package_sizes,
     size_for_inventory,
 )
-from .util import canonical, digest, now, require, root_identity
+from .util import MAX_AGGREGATE, canonical, digest, now, require, root_identity
 
 DOCUMENT_KEY = "operational_settings_v1"
 FORMAT = "ArchivistSettings/1"
@@ -151,7 +151,7 @@ FIELDS = (
         "Resources",
         "Stop scanning or planning when observed free space reaches this threshold. Zero disables the extra margin. Other writers or a transaction may consume space between checks.",
         minimum=0,
-        maximum=2**53 - 1,
+        maximum=MAX_AGGREGATE,
         unit="bytes",
     ),
     Field(

@@ -5,9 +5,9 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call, reviewed_app
-from archivist import acquisition, application
+from archivist import acquisition, application, web
 from archivist.store import Store
-from archivist.util import Problem
+from archivist.util import MAX_AGGREGATE, Problem
 
 
 class PreferenceAtomicityTests(Fixture):
@@ -70,6 +70,46 @@ class OperationalSettingsTests(Fixture):
         return approved_call(
             self.app, "settings_update", {"changes": changes, "expected_revision": revision}
         )
+
+    def test_large_workspace_reserve_previews_persists_and_stops_before_scan(self):
+        key = "resources.workspace_reserve"
+        amount = 8 * 10**21 + 1
+        args = {
+            "changes": {key: str(amount), "tools.everything.instance": "00013"},
+            "expected_revision": 0,
+        }
+        reviewed = web.desktop_arguments("preflight_settings_update", args)
+        self.assertEqual(web.desktop_arguments("settings_update", args), reviewed)
+        self.assertEqual(reviewed["changes"], {key: amount, "tools.everything.instance": "00013"})
+        self.assertEqual(args["changes"][key], str(amount))
+        approved_call(self.app, "settings_update", reviewed)
+        self.assertEqual(web.desktop_values(self.app.call("settings"))["values"][key], str(amount))
+        scan = {"root": str(self.source), "backend": "filesystem"}
+        proposal = self.app.call("preflight_scan", scan)
+        self.assertEqual(proposal["arguments"]["workspace_reserve"], amount)
+        self.assert_problem("WORKSPACE_SPACE", "scan", {**scan, "approval": proposal["approval"]})
+        self.assertEqual(self.app.call("scans"), [])
+        self.assertEqual(self.scan(workspace_reserve=0)["state"], "COMPLETE")
+        self.assertEqual(self.app.call("settings")["values"][key], amount)
+        self.save({key: MAX_AGGREGATE})
+        with self.assertRaises(Problem):
+            self.save({key: MAX_AGGREGATE + 1})
+        self.assertEqual(self.app.call("settings")["values"][key], MAX_AGGREGATE)
+
+    def test_only_typed_reserves_accept_decimal_text_over_the_browser_range(self):
+        for action in ("scan", "preflight_scan", "plan", "preflight_plan"):
+            value = {"workspace_reserve": str(2**53 + 1), "label": "0003"}
+            decoded = web.desktop_arguments(action, value)
+            self.assertEqual(decoded, {"workspace_reserve": 2**53 + 1, "label": "0003"})
+            with self.assertRaises(Problem):
+                web.desktop_arguments(action, decoded)
+            outer = {"action": action, "arguments": value}
+            self.assertEqual(web.desktop_arguments("settings_resolve", outer)["arguments"], decoded)
+        for bad in (2**53, "1e20", "-5", "5.0", str(MAX_AGGREGATE + 1), True):
+            with self.assertRaises(Problem):
+                web.desktop_arguments(
+                    "settings_update", {"changes": {"resources.workspace_reserve": bad}}
+                )
 
     def test_defaults_do_not_enable_installed_everything_on_windows(self):
         self.file("data", b"source")

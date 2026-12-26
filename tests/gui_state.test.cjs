@@ -2223,6 +2223,18 @@ async function check(name, fn) {
         const editing = h.requests.length; await h.api.openSettings();
         assert.equal(h.requests.length, editing); assert.equal(settingInput(h, 'defaults.scan.timeout').value, '99'); assert(h.node('settings-state').textContent.includes('Your draft is retained')); assert.equal(posted(h, 'settings_update').length, 0);
     });
+    await check('Byte settings preserve every digit during review and save', async () => {
+        const h = harness(), key = 'resources.workspace_reserve', value = '8000000000000000000001';
+        const schema = { fields: [{ key, default: 0, label: 'Free space', kind: 'integer', unit: 'bytes', group: 'Resources', description: 'Keep free' }] };
+        let record = workspaceSettings({ [key]: '9007199254740993' });
+        h.respond(url => readAction(url) === 'settings' ? record : readAction(url) === 'settings_schema' ? schema : baseRead(url));
+        h.respondWork((action, args) => { assert.equal(action, 'settings_update'); assert.equal(args.changes[key], value);
+            record = workspaceSettings(args.changes); record.revision = 1; return record; });
+        await h.api.openSettings(); assert.equal(settingInput(h, key).value, '9007199254740993');
+        changeSetting(h, key, value); await h.api.saveSettings(); await submit(h);
+        assert.equal(posted(h, 'settings_update')[0].args.changes[key], value);
+        assert.equal(settingInput(h, key).value, value);
+    });
     await check('Settings Save sends one typed batch and reviewed revision through the shared operation', async () => {
         const h = harness(); let record = workspaceSettings();
         h.respond(url => readAction(url) === 'settings' ? record : readAction(url) === 'settings_schema' ? settingsSchemaFixture : readAction(url) === 'status' ? { workspace: '/workspace', version: 'test', operational_settings: record } : baseRead(url));

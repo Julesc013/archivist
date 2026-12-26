@@ -19,6 +19,16 @@ offers workspace review. Other processes can still consume the remaining
 space. Each later operation checks its own requirements. Windows continues
 to require explicit review of the control path.
 
+## Keeping space free during a scan or plan
+
+The workspace setting `resources.workspace_reserve` accepts a whole number
+of bytes up to the AP2 aggregate range. Large values travel through the
+desktop as decimal text. The shell also accepts a unit with
+`--workspace-reserve`, for example `--workspace-reserve 25GB`. A per-job
+override of zero removes the extra margin for that job only. If observed
+free space reaches the reserve, the operation stops. This setting does
+not reserve blocks against other processes.
+
 ## What to choose
 
 | Work | Default behaviour | When to override |
