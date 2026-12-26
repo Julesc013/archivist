@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import json
+import platform
 from pathlib import Path
 import shutil
 import sqlite3
@@ -15,7 +17,7 @@ import time
 
 from fixture import Application, ROOT, emit, rss
 from layout import check
-from archivist import handoff, planning, recovery
+from archivist import __commit__, __version__, handoff, planning, recovery
 from archivist.inventory import tar_cost
 from archivist.progress import Progress
 from archivist.store import Store
@@ -63,8 +65,14 @@ def header(size):
     return len(raw)
 
 
+# Allow two copies of the synthetic catalogue plus the same live reserve
+# used during generation and SQL work. Prior measured peak was 145 B/row.
+RESERVE = 3 * 1024**3
+ROW_ALLOWANCE = 192
+
+
 def space(path):
-    if shutil.disk_usage(path).free < 3 * 1024**3:
+    if shutil.disk_usage(path).free < RESERVE:
         raise RuntimeError("reserve reached")
     return sum(f.stat().st_size for f in path.iterdir() if f.is_file())
 
@@ -109,6 +117,7 @@ def run(work, n, size, policies):
             metadata_charge=cost - size,
             header_bytes=header(size),
         )
+        results = []
         for policy in policies:
             start, cpu = time.perf_counter(), time.process_time()
             last = [start]
@@ -126,7 +135,7 @@ def run(work, n, size, policies):
 
             # Keep the benchmark's own free-space reserve even during one long INSERT SELECT.
             def stop_if_full():
-                return int(shutil.disk_usage(work).free < 3 * 1024**3)
+                return int(shutil.disk_usage(work).free < RESERVE)
 
             db.set_progress_handler(stop_if_full, 1000000)
             try:
@@ -177,8 +186,9 @@ def run(work, n, size, policies):
                 physical += 1
                 cursor += span
             check(cursor == n + 2 and assigned == expected, "unreconciled membership")
-            emit(
+            result = dict(
                 phase="planner",
+                reconciled_files=cursor - 2,
                 state=plan["state"],
                 maximum=plan["policy"]["maximum"],
                 size=size,
@@ -192,7 +202,19 @@ def run(work, n, size, policies):
                 memory=rss(),
                 reader_count_exceeded=max(counts) > recovery.MAX_MEMBERS,
             )
-    emit(phase="closed", bytes=space(work), memory=rss())
+            emit(**result)
+            results.append(result)
+    closed = space(work)
+    emit(phase="closed", bytes=closed, memory=rss())
+    return dict(rows=n, size=size, closed_bytes=closed, plans=results)
+
+
+def check_checkout():
+    def git(*arguments):
+        return subprocess.check_output(["git", "-C", str(ROOT), *arguments], text=True).strip()
+
+    check(git("rev-parse", "HEAD") == __commit__, "unexpected product revision")
+    check(not git("status", "--porcelain", "-uno"), "modified tracked inputs")
 
 
 def main():
@@ -201,9 +223,14 @@ def main():
     parser.add_argument(
         "--large",
         action="store_true",
-        help="Create 20,000,001 synthetic file rows, needs 15 GB free",
+        help="Create 20,000,001 synthetic file rows with a checked scratch reserve",
     )
+    parser.add_argument("--evidence", type=Path, help="Save a checked large-run release receipt")
     args = parser.parse_args()
+    if args.evidence:
+        if not args.large:
+            parser.error("--evidence requires --large")
+        check_checkout()
     emit(
         phase="limits",
         sqlite=sqlite3.sqlite_version,
@@ -217,10 +244,11 @@ def main():
     with tempfile.TemporaryDirectory(dir=args.scratch.resolve()) as tmp:
         base = Path(tmp)
         n = 20000001
-        emit(phase="receipt", members=n, refused=receipt_probe(base, n))
+        reason = receipt_probe(base, n)
+        emit(phase="receipt", members=n, refused=reason)
         big = 100 * 10**12
         exact = tar_cost(big, 96) + planning.PACKAGE_OVERHEAD
-        run(
+        single = run(
             base / "one",
             1,
             big,
@@ -234,15 +262,34 @@ def main():
             ],
         )
         if args.large:
-            check(shutil.disk_usage(base).free > 15 * 10**9, "need 15 GB free")
+            required = RESERVE + 2 * n * ROW_ALLOWANCE
+            check(shutil.disk_usage(base).free >= required, f"need {required} free scratch bytes")
             # Make member count the sole constraint. Automatic sizing would
             # intentionally choose many smaller independent restore units.
-            run(
+            large = run(
                 base / "many",
                 n,
                 0,
                 [dict(minimum=0, target=recovery.MAX_BYTES, maximum=recovery.MAX_BYTES)],
             )
+    if args.evidence:
+        check_checkout()
+        check(not base.exists(), "temporary catalogue survived cleanup")
+        report = dict(
+            source_commit=__commit__,
+            product_version=__version__,
+            sqlite=sqlite3.sqlite_version,
+            system=platform.platform(),
+            python=platform.python_version(),
+            reader_members=recovery.MAX_MEMBERS,
+            refused_count=n,
+            refusal=reason,
+            single=single,
+            large=large,
+            cleanup_complete=True,
+        )
+        args.evidence.parent.mkdir(parents=True, exist_ok=True)
+        args.evidence.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
