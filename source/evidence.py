@@ -1109,11 +1109,6 @@ def migrate_legacy(store, source, progress):
                 },
                 progress,
             )
-            # Migration never binds an old absolute path as permission to read it.
-            store.db.execute(
-                "UPDATE sources SET identity=? WHERE id=?",
-                (canonical({"unbound": True, "legacy": True}).decode(), builder.sid),
-            )
             progress.phase(
                 "Migrate inventory",
                 old.get("file_count", 0) + old.get("directory_count", 0),
@@ -1153,18 +1148,20 @@ def migrate_legacy(store, source, progress):
                     r.get("detail", ""),
                     r.get("severity", "warning"),
                 )
-            record = builder.finish()
+            record = builder.finish(commit=False)
             mapping[oldid] = record["snapshot_id"]
             store.db.execute(
                 "INSERT INTO legacy_refs VALUES (?,?,?,?)",
                 ("inventory", oldid, record["snapshot_id"], old.get("metadata_fingerprint")),
             )
+            progress.check()
             store.commit()
             results.append(
                 {"legacy_id": oldid, "snapshot_id": record["snapshot_id"], "reused": False}
             )
         except BaseException as exc:
             if builder:
+                store.db.rollback()
                 builder.failed(exc)
             raise
         finally:
@@ -1311,12 +1308,14 @@ def migrate_legacy(store, source, progress):
                     "file_membership_preserved": True,
                     "root_directory_metadata_added": True,
                     "execution_approvals_imported": False,
-                }
+                },
+                commit=False,
             )
             store.db.execute(
                 "INSERT INTO legacy_refs VALUES (?,?,?,?)",
                 ("plan", oldid, migrated["id"], desc["decision_fingerprint"]),
             )
+            progress.check()
             store.commit()
             plans.append({"legacy_id": oldid, "plan_id": migrated["id"], "reused": False})
         except BaseException:

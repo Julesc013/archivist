@@ -211,7 +211,11 @@ class InventoryBuilder:
                 "Source ID is registered to a different root; explicitly bind it first",
             )
         else:
-            identity = root_identity(Path(root)) if Path(root).is_dir() else {"unbound": True}
+            if backend == "legacy-import":
+                # An old record is evidence, never a request to access its source.
+                identity = {"unbound": True, "legacy": True}
+            else:
+                identity = root_identity(Path(root)) if Path(root).is_dir() else {"unbound": True}
             store.db.execute(
                 "INSERT INTO sources VALUES (?,?,?,?,?)",
                 (
@@ -497,7 +501,7 @@ class InventoryBuilder:
                     yield ident, parent, name, folded
                 scratch.execute("DELETE FROM names")
 
-    def finish(self):
+    def finish(self, *, commit=True):
         self.p.phase("Reconcile", None, "entries")
         # All parent IDs precede child IDs, including inferred directories.
         directory_eligibility: PathCache[int, int] = PathCache()
@@ -620,7 +624,8 @@ class InventoryBuilder:
             "UPDATE snapshots SET state=?,completed=?,fingerprint=?,counts=? WHERE id=?",
             (state, now(), fingerprint, canonical(counts).decode(), self.id),
         )
-        self.s.commit()
+        if commit:
+            self.s.commit()
         return scan_receipt(self.s.need("snapshots", self.id))
 
 

@@ -1,8 +1,12 @@
 """Read-only migration of evidence produced by the actual old application."""
 
 import json
+from pathlib import Path
 import shutil
+import sqlite3
+from unittest import mock
 from test_core import Fixture, ROOT
+from receipt_helpers import interrupt_write
 from archivist.store import Store
 from archivist.util import hash_file
 
@@ -45,6 +49,63 @@ class LegacyMigrationTests(Fixture):
             {p.relative_to(old).as_posix(): hash_file(p) for p in old.rglob("*") if p.is_file()},
         )
         self.plan(sid)
+
+    def test_import_does_not_probe_or_bind_the_old_source_path(self):
+        old = self.base / "old-results"
+        shutil.copytree(ROOT / "tests/fixtures/legacy-v13", old)
+        descriptor = next(old.glob("*/inventory.json"))
+        recorded = Path(json.loads(descriptor.read_bytes())["root"])
+        is_dir = Path.is_dir
+
+        def check(path):
+            if path == recorded:
+                self.fail("Migration looked up a recorded source path")
+            return is_dir(path)
+
+        with mock.patch.object(Path, "is_dir", check):
+            self.app.call("migrate", {"input": str(old)})
+        with Store(self.workspace) as store:
+            row = store.one("SELECT identity FROM sources")
+            self.assertEqual(json.loads(row["identity"]), {"unbound": True, "legacy": True})
+
+    def test_cancel_after_reference_insert_cannot_leave_a_completed_inventory(self):
+        old = self.base / "old-results"
+        shutil.copytree(ROOT / "tests/fixtures/legacy-v13", old)
+        args = {"input": str(old)}
+        interrupt_write(self, "migrate", args, "INSERT INTO legacy_refs", "CANCELLED")
+        with Store(self.workspace) as store:
+            self.assertEqual(store.rows("SELECT * FROM legacy_refs"), [])
+            self.assertEqual(store.rows("SELECT id FROM snapshots WHERE state!='FAILED'"), [])
+            self.assertEqual(store.rows("SELECT id FROM plans"), [])
+        result = self.app.call("migrate", args)
+        self.assertFalse(result["inventories"][0]["reused"])
+        self.assertFalse(result["plans"][0]["reused"])
+
+    def test_plan_reference_failure_preserves_only_the_completed_inventory(self):
+        old = self.base / "old-results"
+        shutil.copytree(ROOT / "tests/fixtures/legacy-v13", old)
+        args = {"input": str(old)}
+        operation = Store.operation
+
+        def fail_plan(store, kind, arguments):
+            ident = operation(store, kind, arguments)
+            store.db.execute(
+                "CREATE TEMP TRIGGER fail_ref BEFORE INSERT ON legacy_refs "
+                "WHEN NEW.kind='plan' BEGIN SELECT RAISE(ABORT, 'lost plan receipt'); END"
+            )
+            return ident
+
+        with mock.patch.object(Store, "operation", fail_plan), self.assertRaisesRegex(
+            sqlite3.IntegrityError, "lost plan receipt"
+        ):
+            self.app.call("migrate", args)
+        with Store(self.workspace) as store:
+            self.assertEqual(store.rows("SELECT kind FROM legacy_refs"), [{"kind": "inventory"}])
+            self.assertEqual(store.rows("SELECT id FROM plans"), [])
+        result = self.app.call("migrate", args)
+        self.assertTrue(result["inventories"][0]["reused"])
+        self.assertFalse(result["plans"][0]["reused"])
+        self.assertEqual(len(self.app.call("plans")), 1)
 
     def test_legacy_tampering_is_rejected_before_migration(self):
         old = self.base / "old-results"
