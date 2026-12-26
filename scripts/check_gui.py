@@ -613,6 +613,30 @@ def main():
                     expect(page.locator("#dialog")).not_to_be_visible()
                     expect(page.locator("#new-scan")).to_be_focused()
                     passed("Task navigation retains unsubmitted draft without submission")
+                    before_drafts = list(submitted_actions)
+                    for number in range(1, 13):
+                        page.locator("#new-scan").click()
+                        page.get_by_label("Label (optional)", exact=True).fill(f"Pending {number}")
+                        gui_usability.navigate(page, "Jobs")
+                        gui_usability.navigate(page, "1 Source")
+                    drafts = page.locator("#task-drafts")
+                    expect(drafts.get_by_role("group")).to_have_count(12)
+                    ninth = drafts.get_by_role("group", name="Draft 9", exact=True)
+                    ninth.get_by_role("button", name="Resume Scan source").press("Enter")
+                    expect(page.get_by_label("Label (optional)", exact=True)).to_have_value(
+                        "Pending 9"
+                    )
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#new-scan")).to_be_focused()
+                    expect(page.locator("#dialog-body > *")).to_have_count(0)
+                    for _ in range(11):
+                        drafts.get_by_role("button", name="Discard Scan source").first.click()
+                    expect(drafts).to_be_hidden()
+                    expect(drafts.locator(":scope > *")).to_have_count(0)
+                    assert submitted_actions == before_drafts
+                    passed(
+                        "Twelve draft tasks resume by number and release all controls on discard"
+                    )
                     page.locator("#file-menu summary").click()
                     quit_button = page.locator('[data-file="quit"]')
                     quit_button.focus()
