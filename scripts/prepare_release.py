@@ -354,6 +354,46 @@ def provenance(row, commit, label):
     require(row.get("product_version") == __version__, label + " evidence version mismatch")
 
 
+def portable_desktop_evidence(row, system, commit):
+    """Require an extracted launcher on each first-use host, separate from the source UI."""
+    launcher = {"Windows": "GUI.cmd", "Darwin": "GUI.command", "Linux": "GUI.sh"}[system]
+    require(
+        isinstance(row, dict)
+        and row.get("status") == "PASS"
+        and row.get("launcher") == launcher
+        and row.get("version") == __version__
+        and row.get("source_commit") == commit
+        and isinstance(row.get("sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", row["sha256"])
+        and type(row.get("sealed_files")) is int
+        and row["sealed_files"] > 0
+        and all(
+            row.get(key) is True
+            for key in (
+                "pending_until_approval",
+                "focus_returned",
+                "accessible_review",
+                "cancelled_without_scan",
+                "clean_exit",
+            )
+        ),
+        "Incomplete or mismatched portable desktop launch evidence",
+    )
+    display = row.get("display")
+    require(
+        isinstance(display, dict)
+        and display.get("locale") == "de-DE"
+        and display.get("ratio") == 2
+        and type(display.get("touch")) is int
+        and display["touch"] > 0
+        and display.get("width") == 320
+        and type(display.get("scroll")) is int
+        and 320 <= display["scroll"] <= 321,
+        "Invalid portable desktop display or touch evidence",
+    )
+    return row
+
+
 def browser_evidence(row, engine, *, fallback=False):
     require(
         row.get("status") == "PASS"
@@ -1631,6 +1671,7 @@ def prepare(inputs, output, commit, run_url):
             "First-use browser host evidence is incomplete or failed",
         )
         usability_evidence(row)
+        desktop = portable_desktop_evidence(row.get("portable_desktop"), system, commit)
         usability_hosts.append(
             {
                 "host": host,
@@ -1639,6 +1680,7 @@ def prepare(inputs, output, commit, run_url):
                 "sha256": sha256(path),
                 "browser_version": row["browser_version"],
                 "source_commit": commit,
+                "portable_desktop": desktop,
                 "status": "PASS",
             }
         )

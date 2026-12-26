@@ -75,6 +75,19 @@ The [roadmap](../../../ROADMAP.md) owns the cumulative beta assignments. Beta 1 
 
 The [CLI inventory](commands.psv) assigns 102 verbs to Beta 1, 15 to capability profiles, one to Beta 2 and one isolated legacy path. Count shared operations once and expose only usable capabilities. Later profiles follow the roadmap. Keep the reader ahead of each writer.
 
+### Portable desktop evidence
+
+On each Windows and macOS first-use host, build the ZIP from the checked
+revision and verify the extracted seal. Run the native launcher from outside
+the program directory. Record the local ZIP digest, displayed source and
+version. Require a pending workspace, explicit approval, touch navigation,
+focus return, a named scan review in the accessibility tree, cancellation
+without a submitted job and clean shutdown. Use a German browser locale,
+320 CSS pixels and emulated 2× density. The host-built ZIP is a launch
+control. Retain the separate checks on final distribution bytes.
+Browser emulation still leaves human screen-reader, physical touch and
+native zoom observations to be recorded separately.
+
 ## Qualification matrix
 
 Use [the acquisition protocol](../../../review/acquisition-study/README.md) and [workshop fixtures](../../../review/workshop/README.md). Maintain a stable input manifest and independently generated truth list. Report host OS, driver and version, volume role and filesystem, storage type, controller, runtime and build, provider state, file and directory counts, name lengths, sparse versus allocated bytes, interruptions and exclusions. Record wall time, time to first progress, last source read and handle release, physical bytes where observable, process high-water memory, allocated database, WAL, journal, temp and export sizes, restarts, slowest query, UI stalls and recovery results. Preserve raw runs. Never substitute apparent TB divided by metadata time for throughput.

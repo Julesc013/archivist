@@ -21,6 +21,23 @@ from test_tutorial_builder import (
 FIXTURE_VERSION = "3.0.0-beta.1"
 
 
+def synthetic_desktop(system, commit):
+    return dict(
+        status="PASS",
+        launcher="GUI.cmd" if system == "Windows" else "GUI.command",
+        sha256="3" * 64,
+        sealed_files=450,
+        version=FIXTURE_VERSION,
+        source_commit=commit,
+        display=dict(locale="de-DE", ratio=2, width=320, scroll=320, touch=1),
+        pending_until_approval=True,
+        focus_returned=True,
+        accessible_review=True,
+        cancelled_without_scan=True,
+        clean_exit=True,
+    )
+
+
 def synthetic_additional_filesystems(commit, core):
     """Schema fixtures only: these records never claim an actual native run."""
     report = {
@@ -902,6 +919,7 @@ class ReleasePreparationTests(unittest.TestCase):
             write(
                 "browser-usability-" + host + "/usability.json",
                 {
+                    "portable_desktop": synthetic_desktop(system, commit),
                     **synthetic_usability(),
                     "product_version": FIXTURE_VERSION,
                     "source_commit": commit,
@@ -1047,6 +1065,26 @@ History.
             mutation(broken)
             with self.assertRaisesRegex(ValueError, "usability_workflow"):
                 usability_evidence(broken)
+
+    def test_native_portable_launcher_evidence_binds_source_and_observed_controls(self):
+        check = prepare_release.portable_desktop_evidence
+        for system in ("Windows", "Darwin"):
+            valid = synthetic_desktop(system, "a" * 40)
+            self.assertIs(check(valid, system, "a" * 40), valid)
+            for invalid in (
+                None,
+                {**valid, "launcher": "GUI.sh"},
+                {**valid, "version": "unexpected"},
+                {**valid, "source_commit": "b" * 40},
+                {**valid, "sha256": ""},
+                {**valid, "clean_exit": False},
+                {**valid, "focus_returned": False},
+                {**valid, "cancelled_without_scan": False},
+                {**valid, "display": {**valid["display"], "scroll": 500}},
+                {**valid, "display": {**valid["display"], "touch": 0}},
+            ):
+                with self.assertRaisesRegex(ValueError, "portable desktop"):
+                    check(invalid, system, "a" * 40)
 
     def test_every_browser_path_requires_each_new_completed_workflow(self):
         with tempfile.TemporaryDirectory() as temporary:
