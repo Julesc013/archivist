@@ -322,6 +322,24 @@ def _cross_cell(row, target):
         and oracle.get("policy") == ("portable" if native and policy == "portable" else "native"),
         "Independent cross-host file/directory/native-stream coverage is incomplete",
     )
+    if scenario in ("ordinary", "mixed"):
+        selected = _dict(row.get("selection"), "Independent selective restore")
+        extent = {
+            "requested": 6 if mixed else 3,
+            "ordinary_files": 5 if mixed else 2,
+            "directories": 6 if mixed else 3,
+            "logical_bytes": 184120 if mixed else 19,
+        }
+        require(
+            selected.get("scope") == "PARTIAL_PLAN"
+            and selected.get("state") == "RESTORED_VERIFIED"
+            and selected.get("exact_tree") is True
+            and all(
+                type(selected.get(key)) is int and selected[key] == value
+                for key, value in extent.items()
+            ),
+            "Cross-host partial restore requires the exact selected tree and byte counts",
+        )
     return _metadata(row, 2 * expected["ordinary_files"])
 
 

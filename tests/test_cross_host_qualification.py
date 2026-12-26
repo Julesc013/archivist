@@ -420,6 +420,11 @@ class CrossHostActualLinuxTests(unittest.TestCase):
             )
             self.assertEqual(mixed["oracle"]["directories"], 6)
             self.assertEqual(mixed["oracle"]["ordinary_files"], 7)
+            self.assertEqual(mixed["selection"]["ordinary_files"], 5)
+            self.assertEqual(mixed["selection"]["logical_bytes"], 184120)
+            self.assertTrue(mixed["selection"]["exact_tree"])
+            with self.assertRaises(ValueError):
+                gate._cross_cell({k: v for k, v in mixed.items() if k != "selection"}, sys.platform)
             for row in report["cells"]:
                 # Exercise the independent release validator against real reader output.
                 self.assertEqual(gate._cross_cell(row, sys.platform), row["ordinary_metadata"])

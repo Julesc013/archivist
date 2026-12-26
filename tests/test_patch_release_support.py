@@ -171,6 +171,17 @@ def write_cross_host_evidence(inputs, commit, version):
                                 "boundary": "Ordinary times and mode bits only; directory times, ACLs and ownership are not qualified.",
                             },
                         )
+                    if scenario in ("ordinary", "mixed"):
+                        mixed = scenario == "mixed"
+                        row["selection"] = {
+                            "scope": "PARTIAL_PLAN",
+                            "state": "RESTORED_VERIFIED",
+                            "exact_tree": True,
+                            "requested": 6 if mixed else 3,
+                            "ordinary_files": 5 if mixed else 2,
+                            "directories": 6 if mixed else 3,
+                            "logical_bytes": 184120 if mixed else 19,
+                        }
                     report["cells"].append(row)
         _write(inputs / ("extension-cross-host-" + target) / "cross-host.json", report)
         reports[target] = report
@@ -392,6 +403,10 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
             ("oracle", "ordinary_files", 5),
             ("oracle", "directories", 4),
             ("ordinary_metadata", "fields_checked", 10),
+            ("selection", "scope", "COMPLETE_PLAN"),
+            ("selection", "ordinary_files", 7),
+            ("selection", "exact_tree", False),
+            ("selection", "logical_bytes", 184119),
         ):
             stale = copy.deepcopy(mixed)
             stale[section][field] = old_count

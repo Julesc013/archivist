@@ -751,7 +751,9 @@ def extract(archive_path, target, expected_commit):
     return manifest
 
 
-def _restore(bundle, output, scratch, *, policy="native", discard_xattrs=False, mixed=False):
+def _restore(
+    bundle, output, scratch, *, policy="native", discard_xattrs=False, mixed=False, member_paths=()
+):
     # Never run helper code merely because it arrived inside a ZIP/archive.
     require(
         hash_file(bundle / "RESTORE.py") == hash_file(Path(recovery.__file__)),
@@ -774,10 +776,54 @@ def _restore(bundle, output, scratch, *, policy="native", discard_xattrs=False, 
         "--native-metadata",
         policy,
     ]
+    for name in member_paths:
+        argv.extend(("--member", name))
     if discard_xattrs:
         argv.append("--discard-xattrs")
     result = subprocess.run(argv, capture_output=True, text=True, timeout=120)
     return result, json.loads(result.stdout) if result.returncode == 0 else None, codecs
+
+
+def _verify_selection(bundle, destination, scratch, fixture, *, mixed):
+    """Compare the copied helper's partial output to the producer's source truth."""
+    names = ["zero", "nested", "empty-directory"]
+    if mixed:
+        names.extend(["copy/chunk.bin", "lzma", "stored/boundary.bin"])
+    requested = sorted(fixture["namespace"] + "/" + name for name in names)
+    process, result, _ = _restore(bundle, destination, scratch, mixed=mixed, member_paths=requested)
+    # Deliberately independent of the reader's path and grouping logic. The
+    # ordinary boundary file is only selected in the mixed fixture.
+    omitted = {"plain.txt", "readonly.txt"}
+    if not mixed:
+        omitted.add("boundary.bin")
+    files = {name: record for name, record in fixture["files"].items() if name not in omitted}
+    expected = {**fixture, "files": files}
+    require(
+        process.returncode == 0
+        and result["state"] == "RESTORED_VERIFIED"
+        and result.get("scope") == "PARTIAL_PLAN"
+        and result.get("member_paths") == requested
+        and result.get("logical_bytes") == sum(file["bytes"] for file in files.values()),
+        "CROSS_SELECTION",
+        "Selective recovery failed or reported the wrong extent",
+        stderr=process.stderr[-4096:],
+    )
+    require(
+        [p.name for p in destination.iterdir()] == [fixture["namespace"]],
+        "CROSS_SELECTION",
+        "Unexpected output outside the selected namespace",
+    )
+    _check_mixed_tree(destination, expected)
+    oracle = verify_fixture(destination, expected, policy="native")
+    return {
+        "scope": result["scope"],
+        "state": result["state"],
+        "requested": len(requested),
+        "ordinary_files": oracle["ordinary_files"],
+        "directories": oracle["directories"],
+        "logical_bytes": result["logical_bytes"],
+        "exact_tree": True,
+    }
 
 
 def _mixed_zip_bytes(path, receipt):
@@ -1049,8 +1095,15 @@ def verify(inputs, output, *, allow_dirty=False, expected_hosts=HOSTS):
                                 "Independent cross-host restore failed",
                                 stderr=process.stderr[-4096:],
                             )
-                            if name == "mixed":
+                            if name in ("ordinary", "mixed"):
                                 _check_mixed_tree(destination, fixture)
+                                row["selection"] = _verify_selection(
+                                    bundle,
+                                    destination.with_name(destination.name + "-selection"),
+                                    scratch,
+                                    fixture,
+                                    mixed=name == "mixed",
+                                )
                             oracle_fixture = (
                                 fixture if policy != "discard" else {**fixture, "metadata": {}}
                             )
