@@ -1238,6 +1238,22 @@ async function check(name, fn) {
         assert(!h.node('jobs-list').textContent.includes('older-100'));
         assert(!h.requests.some(r => r.url.startsWith('/api/task/')));
     });
+    await check('A retained result under memory pressure is never passed to the completion callback as empty', async () => {
+        for (const state of ['COMPLETE', 'WAITING']) {
+            const h = harness(), rejected = [], record = { id: 'limited', action: 'scan', state, result_omitted: true, result_bytes: 2000000,
+                progress: { phase: 'Scan', unit: 'items', done: 1, total: 1 } };
+            h.api.waitingTasks.set(record.id, { resolve: assert.fail, reject: error => rejected.push(error) });
+            h.respond(url => {
+                if (url === '/api/tasks') return [record];
+                assert.equal(url, '/api/task/limited'); return record;
+            });
+            await h.api.polling();
+            assert.equal(h.api.waitingTasks.size, 0); assert.equal(rejected.length, 1);
+            assert.equal(rejected[0].code, 'JOB_RESULT_MEMORY'); assert.equal(rejected[0].job_id, 'limited');
+            assert(rejected[0].message.includes(state === 'COMPLETE' ? 'completed' : 'waiting'));
+            assert(h.api.jobEvidence(record).includes('saved result'));
+        }
+    });
     await check('Busy status defers missing waiters and reads only confirmed terminal evidence after refresh', async () => {
         const h = harness(), resolved = [];
         const progress = { phase: 'Scan', unit: 'items', done: 0, total: 1 };

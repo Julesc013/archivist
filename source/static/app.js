@@ -1303,6 +1303,7 @@ function jobEvidence(record) {
         if (space.post_commit_warning) parts.push(space.post_commit_warning);
     }
     if (record.arguments_omitted && !record.details_incomplete) parts.push('Free memory and reopen this job to inspect its saved arguments.');
+    if (record.result_omitted) parts.push('Free memory and reopen this job to inspect its saved result (' + byteLabel(record.result_bytes) + ').');
     if (record.details_incomplete) parts.push('Full durable details are unavailable; completion is awaiting a fresh read.');
     return parts.join(' ');
 }
@@ -5485,6 +5486,11 @@ async function polling() {
             if (detail.details_incomplete || detail.durable_status_stale) { setService('stale', 'Service running · completion awaiting durable details'); continue; }
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state)) continue;
             waitingTasks.delete(id);
+            if (detail.result_omitted && !detail.error && ['COMPLETE', 'WAITING'].includes(detail.state)) {
+                const status = detail.state === 'COMPLETE' ? 'completed' : 'is waiting';
+                const failure = requestProblem('JOB_RESULT_MEMORY', 'Job ' + id + ' ' + status + '. Its saved result needs more memory to display. Free memory and reopen it in Jobs. Do not resubmit the operation.');
+                failure.job_id = id; waiter.reject(failure); continue;
+            }
             if (detail.state === 'COMPLETE' || detail.state === 'WAITING' && !detail.error && detail.result && detail.result.execution_state === 'WAITING') waiter.resolve(detail);
             else {
                 const failure = requestProblem((detail.error && detail.error.code) || detail.state, `${(detail.error && detail.error.code) || detail.state}: ${(detail.error && detail.error.message) || 'Operation stopped'}` + (['PAUSED', 'WAITING', 'INTERRUPTED'].includes(detail.state) ? '. Open Jobs to review recovery before retrying; no work was replayed.' : ''));

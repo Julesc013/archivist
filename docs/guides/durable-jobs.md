@@ -53,6 +53,12 @@ Details can show `arguments_omitted` while memory is scarce. The original
 arguments remain intact. Free memory, inspect the job and explicitly
 resume it. Cancellation still works without loading the arguments.
 
+A job can finish even if its result later exceeds the available display
+budget. In that case `jobs show` retains the job state, reports
+`result_omitted` and gives the encoded size in `result_bytes`. The result
+stays in the workspace. Free memory and reopen the same job in Jobs or
+use `jobs show JOB_ID --json`. A completed job needs no retry.
+
 The optional idempotency key prevents repeating the same request from creating
 another job. Reusing the key with different effective arguments is an error.
 Saved defaults are resolved when the job is accepted, and its settings revision
