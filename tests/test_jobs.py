@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import approved_arguments, approved_call, reviewed_app
+from approval_helpers import approved_arguments, approved_call, external_change, reviewed_app
 from archivist.jobs import Coordinator, Journal
 from archivist.progress import Progress
 from archivist.cli import execute, parser
@@ -95,17 +95,22 @@ class JobTests(Fixture):
         root = Path(self.build()["path"])
         before = self.app.call("artifact_locations")
         journal = Journal(self.workspace)
-        for action, part in (("catalogue_adopt", None), ("register_artifacts", "ARCHIVE.json")):
+        for action, part in (
+            ("catalogue_adopt", None),
+            ("register_artifacts", "ARCHIVE.json"),
+            ("verify", "SHA256SUMS"),
+            ("calibrate", None),
+        ):
             with self.subTest(action=action):
                 arguments = {"bundle": str(root)}
                 job = journal.enqueue(self.app, action, arguments)
                 self.assertEqual(arguments, {"bundle": str(root)})
                 # Even a byte-identical copy is a different attachment.
                 if part is None:
-                    removed = root.rename(self.base / "disconnected")
+                    removed = root.rename(self.base / ("disconnected-" + action))
                     shutil.copytree(removed, root)
                 else:
-                    removed = (root / part).rename(self.base / "old-header")
+                    removed = (root / part).rename(self.base / ("old-header-" + action))
                     shutil.copy2(removed, root / part)
                 reopened = reviewed_app(self.workspace)
                 with self.assertRaises(Problem) as stale:
@@ -128,6 +133,66 @@ class JobTests(Fixture):
             self.assertEqual(reopened.call("catalogues")["total"], 1)
         finally:
             coordinator.close()
+
+    def test_last_read_replacement_does_not_publish_verification_or_calibration(self):
+        from archivist import intent_files, recovery
+
+        self.file("sample.txt", b"same bytes" * 2048)
+        built = self.build()
+        root = Path(built["path"])
+        with Store(self.workspace) as store:
+            store.db.execute("DELETE FROM measurements")
+            store.commit()
+        for action, call in (("verify", "run"), ("calibrate", "verify_package")):
+            with self.subTest(action=action):
+                expected = intent_files.archive_selection(str(root))
+                original = getattr(recovery, call)
+
+                def swap():
+                    old = self.base / ("old-sums-" + action)
+                    if not old.exists():
+                        (root / "SHA256SUMS").rename(old)
+                        shutil.copy2(old, root / "SHA256SUMS")
+
+                def replace_after_read(*args, **kwargs):
+                    result = original(*args, **kwargs)
+                    external_change(swap)
+                    return result
+
+                with mock.patch.object(recovery, call, side_effect=replace_after_read):
+                    with self.assertRaises(Problem) as stale:
+                        self.app.call(action, dict(bundle=str(root), expected_archive=expected))
+                self.assertEqual(stale.exception.code, "ARCHIVE_SELECTION_CHANGED")
+                with Store(self.workspace) as store:
+                    self.assertFalse(store.db.execute("SELECT 1 FROM measurements").fetchone())
+        measured = self.app.call("calibrate", dict(bundle=str(root)))
+        self.assertTrue(measured["payload_verified"])
+        self.assertGreater(measured["recorded"], 0)
+
+    def test_stop_at_last_read_prevents_success_and_discards_provisional_measurements(self):
+        from archivist import recovery
+
+        self.file("sample.txt", b"one package" * 2048)
+        root = self.build()["path"]
+        with Store(self.workspace) as store:
+            store.db.execute("DELETE FROM measurements")
+            store.commit()
+        for action, call in (("verify", "run"), ("calibrate", "verify_package")):
+            with self.subTest(action=action):
+                progress = Progress()
+                original = getattr(recovery, call)
+
+                def stop_after_read(*args, **kwargs):
+                    result = original(*args, **kwargs)
+                    progress.cancelled.set()
+                    return result
+
+                with mock.patch.object(recovery, call, side_effect=stop_after_read):
+                    with self.assertRaises(Problem) as stopped:
+                        self.app.call(action, dict(bundle=root), progress)
+                self.assertEqual(stopped.exception.code, "CANCELLED")
+                with Store(self.workspace) as store:
+                    self.assertFalse(store.db.execute("SELECT 1 FROM measurements").fetchone())
 
     def test_duplicate_desktop_acknowledgement_never_reloads_arguments_or_results(self):
         args = {"paths": ["unchanged"]}

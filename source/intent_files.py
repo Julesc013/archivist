@@ -57,21 +57,24 @@ def archive_selection(bundle):
     return digest({"root": identity, "controls": controls})
 
 
+def bind_archive(bundle, expected=None):
+    """Identify attached media, or check the selection already made by the caller."""
+    selected = archive_selection(bundle)
+    require(
+        expected is None or selected == expected,
+        "ARCHIVE_SELECTION_CHANGED",
+        "The selected archive changed. Check the medium and submit a new job.",
+    )
+    return selected
+
+
 @contextlib.contextmanager
 def checked_archive(bundle, expected):
-    """Bridge the queued path to the reader's verified kit and generation."""
-
-    def check():
-        if expected is not None:
-            require(
-                archive_selection(bundle) == expected,
-                "ARCHIVE_SELECTION_CHANGED",
-                "The selected archive changed after submission. Check the medium and submit a new job.",
-            )
-
-    check()
-    yield
-    check()
+    """Bridge a direct or queued selection to the reader's verified kit."""
+    selected = bind_archive(bundle, expected)
+    yield selected
+    if selected is not None:
+        bind_archive(bundle, selected)
 
 
 @contextlib.contextmanager

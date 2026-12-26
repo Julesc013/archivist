@@ -13,7 +13,7 @@ import math
 import sqlite3
 from typing import Any
 
-from . import capacity, composition, membership, quantities
+from . import capacity, composition, intent_files, membership, quantities
 from . import recovery
 from .contracts import CompressionMeasurement, Page
 from .progress import Progress
@@ -202,7 +202,14 @@ def _validated_check(report, actual):
 
 
 def _record(
-    store: Store, root, index: dict, refs: list, progress: Progress, *, verify: bool
+    store: Store,
+    root,
+    index: dict,
+    refs: list,
+    progress: Progress,
+    *,
+    verify: bool,
+    expected_archive=None,
 ) -> dict[str, Any]:
     from .planning import Policy
 
@@ -320,6 +327,11 @@ def _record(
             )
             recorded += cursor.rowcount
             reused += not cursor.rowcount
+        if verify:
+            # A final package may finish after a remount or a stop request.
+            # Keep every new observation provisional until the selection agrees.
+            intent_files.bind_archive(root, expected_archive)
+            progress.check()
         store.db.execute("RELEASE SAVEPOINT compression_measurements")
     except BaseException as exc:
         try:
@@ -349,12 +361,13 @@ def _record(
 
 
 def record_build_measurements(
-    store: Store, bundle: str, progress: Progress | None = None
+    store: Store, bundle: str, progress: Progress | None = None, *, expected_archive=None
 ) -> dict[str, Any]:
     """Explicit calibration re-verifies payloads; source disks may be offline."""
     p = progress or Progress()
-    root, index, refs = _checked_build(store, bundle, p)
-    return _record(store, root, index, refs, p, verify=True)
+    with intent_files.checked_archive(bundle, expected_archive) as selected:
+        root, index, refs = _checked_build(store, bundle, p)
+    return _record(store, root, index, refs, p, verify=True, expected_archive=selected)
 
 
 def _record_verified_build(

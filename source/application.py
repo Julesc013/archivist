@@ -1571,9 +1571,12 @@ class Application:
         if action == "transport_read":
             return tape_transport.read(s, progress=p, **a)
         if action == "verify":
-            return recovery.run(
-                a["bundle"], packages=a.get("packages"), progress=artifacts.recovery_progress(p)
-            )
+            with intent_files.checked_archive(a["bundle"], a.get("expected_archive")):
+                result = recovery.run(
+                    a["bundle"], packages=a.get("packages"), progress=artifacts.recovery_progress(p)
+                )
+            p.check()
+            return result
         if action == "compare_source":
             return source_compare.execute(s, a["review"], p)
         if action == "replica_verify":
@@ -1597,7 +1600,9 @@ class Application:
         if action == "history_compact":
             return history_maintenance.compact(s, progress=p, **a)
         if action == "calibrate":
-            return analytics.record_build_measurements(s, a["bundle"], p)
+            return analytics.record_build_measurements(
+                s, a["bundle"], p, expected_archive=a.get("expected_archive")
+            )
         if action == "drive_health":
             return health.inspect(progress=p, **a)
         if action == "snapshot_create":
