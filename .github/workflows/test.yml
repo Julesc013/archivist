@@ -214,7 +214,10 @@ jobs:
           if-no-files-found: error
 
   browser-first-use:
-    needs: [preflight]
+    needs: [quality-and-build]
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -235,7 +238,12 @@ jobs:
         run: |
           export ARCHIVIST_TEST_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           python -m unittest -v test_desktop_startup
-      - run: python scripts/gui_usability.py --output browser-usability/usability.json
+      - name: Fetch the checked distribution from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ github.run_id }}" --name qualified-distributions --dir "${{ runner.temp }}/first-use"
+      - name: Launch the exact portable download
+        run: python scripts/gui_usability.py --portable-dist "${{ runner.temp }}/first-use/dist" --output browser-usability/usability.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

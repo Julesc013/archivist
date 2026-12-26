@@ -1723,6 +1723,15 @@ def prepare(inputs, output, commit, run_url):
             "Portable qualified bytes do not match the built distribution",
         )
         assets.append(path)
+    zips = [row for row in portable["artifacts"] if row["file"].endswith(".zip")]
+    require(len(zips) == 1, "Expected exactly one qualified portable ZIP")
+    for host in usability_hosts:
+        launched = host["portable_desktop"]
+        require(
+            launched["sha256"] == zips[0]["sha256"]
+            and launched["sealed_files"] == portable.get("source_files"),
+            "The first-use ZIP differs from the qualified distribution on " + host["host"],
+        )
     for row in package["artifacts"]:
         path = qualified / "python-distribution-check" / Path(row["file"]).name
         require(

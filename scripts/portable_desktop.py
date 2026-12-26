@@ -1,8 +1,9 @@
-"""Start a self-built portable ZIP and exercise its visible, narrow control surface."""
+"""Start a checked portable ZIP and exercise its visible, narrow control surface."""
 
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
+import json
 import os
 from pathlib import Path
 import re
@@ -69,14 +70,36 @@ def launch(root, work):
                     child.wait()
 
 
-def check(browser):
+def qualified_zip(directory):
+    """Bind the exact installed bytes to this run before starting the launcher."""
+    receipt = json.loads((directory / "build-receipt.json").read_bytes())
+    archive = directory / f"archivist-{__version__}.zip"
+    if (
+        receipt["source_commit"] != __commit__
+        or receipt["version"] != __version__
+        or archive.is_symlink()
+    ):
+        raise ValueError("Unexpected portable distribution or source revision")
+    records = [row for row in receipt["artifacts"] if row["file"].endswith(".zip")]
+    if (
+        len(records) != 1
+        or records[0]["file"] != archive.name
+        or records[0]["sha256"] != sha256(archive)
+    ):
+        raise ValueError("Portable ZIP differs from its build receipt")
+    return archive
+
+
+def check(browser, distribution=None):
     from playwright.sync_api import expect
 
     errors = []
     with tempfile.TemporaryDirectory(prefix="archivist-first-") as tmp:
         work = Path(tmp).resolve()
-        build(work / "dist", DEFAULT_EPOCH)
-        (archive,) = (work / "dist").glob("*.zip")
+        if distribution is None:
+            distribution = work / "dist"
+            build(distribution, DEFAULT_EPOCH)
+        archive = qualified_zip(distribution)
         target = work / "Portable program"
         target.mkdir()
         root, sealed = extract_verified(archive, target)

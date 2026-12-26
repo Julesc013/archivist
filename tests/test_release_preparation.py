@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from scripts import build_tutorial, prepare_ltfs_fixture, prepare_release
+from scripts import build_tutorial, portable_desktop, prepare_ltfs_fixture, prepare_release
 from test_patch_release_support import write_adversarial_evidence, write_cross_host_evidence
 from test_tutorial_builder import (
     synthetic_operation_details,
@@ -479,6 +479,7 @@ class ReleasePreparationTests(unittest.TestCase):
             {
                 "version": FIXTURE_VERSION,
                 "artifacts": artifacts[:2],
+                "source_files": 450,
             },
         )
         write(
@@ -919,7 +920,9 @@ class ReleasePreparationTests(unittest.TestCase):
             write(
                 "browser-usability-" + host + "/usability.json",
                 {
-                    "portable_desktop": synthetic_desktop(system, commit),
+                    "portable_desktop": dict(
+                        synthetic_desktop(system, commit), sha256=artifacts[0]["sha256"]
+                    ),
                     **synthetic_usability(),
                     "product_version": FIXTURE_VERSION,
                     "source_commit": commit,
@@ -931,6 +934,54 @@ class ReleasePreparationTests(unittest.TestCase):
                 },
             )
         return inputs, commit
+
+    def test_launch_requires_exactly_one_zip_from_the_selected_revision(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            path = directory / f"archivist-{portable_desktop.__version__}.zip"
+            path.write_bytes(b"fixture")
+            artifact = {"file": path.name, "sha256": hashlib.sha256(b"fixture").hexdigest()}
+            record = dict(
+                version=portable_desktop.__version__,
+                source_commit=portable_desktop.__commit__,
+                artifacts=[artifact],
+            )
+            receipt = directory / "build-receipt.json"
+            for change in (
+                {"source_commit": "other"},
+                {"version": "other"},
+                {"artifacts": []},
+                {"artifacts": [artifact, artifact]},
+                {"artifacts": [dict(artifact, file="other.zip")]},
+            ):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    receipt.write_text(json.dumps(dict(record, **change)))
+                    portable_desktop.qualified_zip(directory)
+            receipt.write_text(json.dumps(record))
+            self.assertEqual(portable_desktop.qualified_zip(directory), path)
+            path.write_bytes(b"edited")
+            with self.assertRaisesRegex(ValueError, "build receipt"):
+                portable_desktop.qualified_zip(directory)
+
+    def test_first_use_must_launch_the_qualified_zip_on_each_host(self):
+        for host, change in (
+            ("windows-2022", {"sha256": "d" * 64}),
+            ("macos-15-intel", {"sealed_files": 449}),
+        ):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / ("browser-usability-" + host) / "usability.json"
+                report = json.loads(path.read_bytes())
+                report["portable_desktop"].update(change)
+                path.write_text(json.dumps(report))
+                with mock.patch.object(prepare_release, "ROOT", root), self.assertRaisesRegex(
+                    ValueError, "first-use ZIP"
+                ):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
 
     def test_changed_distribution_is_rejected_before_assets_are_created(self):
         with tempfile.TemporaryDirectory() as temporary:
