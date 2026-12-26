@@ -123,6 +123,7 @@ READ_ACTIONS = jobs.READ_ACTIONS | frozenset(
         "catalogues",
         "catalogue",
         "catalogue_packages",
+        "catalogue_members",
         "batch_plan",
         "preflight_batch_copy",
         "batches",
@@ -843,6 +844,10 @@ class Application:
             return archive_catalogues.listing(s, limit=limit, offset=offset)
         if action == "catalogue":
             return archive_catalogues.get(s, a["catalogue_id"])
+        if action == "catalogue_members":
+            return archive_catalogues.member_page(
+                s, a["catalogue_id"], a.get("prefix", ""), a.get("after", ""), limit
+            )
         if action == "catalogue_packages":
             return archive_catalogues.package_page(s, a["catalogue_id"], limit=limit, offset=offset)
         if action == "artifact_locations":

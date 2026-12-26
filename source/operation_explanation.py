@@ -34,7 +34,7 @@ MAX_ROLES = 256
 # a classification fails registry validation, rather than acquiring a generic
 # "read-only" explanation from its dispatcher category.
 GROUPS = {
-    "catalogue": "status forecast sources scans browse types issues plans archive_overview packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
+    "catalogue": "status forecast sources scans browse types issues plans archive_overview packages package members plan_diff scan_diff destinations volumes volume_history artifact_locations catalogues catalogue catalogue_packages catalogue_members batches batch batch_history staging_pools staging_reservations builds replicas replica_history filesystem_snapshots history preferences settings settings_schema operations source_media".split(),
     "plan": "plan revise revert package_selection allocate collection_allocate staging_allocate plan_review estimates duplicates batch_plan freeze_allocation".split(),
     "control": "ram_discard bind staging_pool_save staging_release batch_cancel replica_detached set_preferences settings_update settings_reset".split(),
     "acquire": "scan import_efu handoff_bind".split(),
@@ -202,7 +202,15 @@ _arguments("verify", "bundle packages", "bundle")
 _arguments("compare_source", "build_id packages resume_from", "build_id")
 _arguments("calibrate", "bundle", "bundle")
 _arguments("register_artifacts", "bundle packages", "bundle")
-_arguments("catalogue_adopt", "bundle label", "bundle", label="")
+_arguments("catalogue_adopt", "bundle label index_members", "bundle", label="", index_members=True)
+_arguments(
+    "catalogue_members",
+    "catalogue_id prefix after limit",
+    "catalogue_id",
+    prefix="",
+    after="",
+    limit=100,
+)
 _arguments("replica_verify", "replica_id path kind note", "replica_id", kind="readback", note="")
 _arguments(
     "replica_finalize", "replica_id path adapter", "replica_id", adapter="ltfs-sync-xattr-v1"

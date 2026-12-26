@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from test_core import Fixture, ROOT
 from approval_helpers import reviewed_app
-from archivist import archive_catalogues, catalogue_format, recovery
+from archivist import archive_catalogues, catalogue_format, catalogue_members, recovery
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, hash_file
@@ -43,6 +43,90 @@ class ArchiveCatalogueTests(Fixture):
         self.assertEqual(page["total"], adopted["packages"])
         self.assertEqual(len(page["rows"]), 1)
         self.assertFalse(page["source_accessed"])
+
+    def test_offline_name_prefix_uses_literal_keyset_pages_and_recorded_object_cost(self):
+        for suffix in ("01", "02", "03", "04", "10"):
+            self.file("Λ_%/item" + suffix, b"")
+        self.file("Λ-a/item05", b"different")
+        root = Path(self.build()["path"])
+        app = reviewed_app(self.base / "fresh")
+        result = app.call("catalogue_adopt", {"bundle": str(root)})
+        args = {"catalogue_id": result["catalogue_id"]}
+        packages = app.call("catalogue_packages", args)["rows"]
+        costs = {p["package_id"]: sum(obj["bytes"] for obj in p["objects"]) for p in packages}
+        root.rename(self.base / "detached")
+        with patch.object(recovery, "inspect_kit", side_effect=AssertionError("media read")):
+            page = app.call("catalogue_members", args)
+            self.assertEqual(len(page["rows"]), result["indexed_members"])
+            self.assertEqual(page["catalogue_sha256"], result["catalogue_sha256"])
+            self.assertEqual(page["root"], str(root))
+            self.assertFalse(page["source_accessed"])
+            self.assertTrue(any(row["kind"] == "directory" for row in page["rows"]))
+            wanted = [row for row in page["rows"] if "/Λ_%/item" in row["name"]]
+            self.assertEqual(len(wanted), 5)
+            prefix = wanted[0]["name"][:-2]
+            seen = []
+            after = ""
+            while True:
+                page = app.call(
+                    "catalogue_members", dict(args, prefix=prefix, after=after, limit=2)
+                )
+                self.assertLessEqual(len(page["rows"]), 2)
+                seen.extend(page["rows"])
+                after = page["next_after"]
+                if not after:
+                    break
+                self.assertEqual(seen[-1]["name"], after)
+                self.assertLess(len(seen), 5)
+            self.assertEqual(seen, wanted)
+            for row in seen:
+                self.assertEqual((row["kind"], row["size"]), ("file", 0))
+                self.assertEqual(row["package_object_bytes"], costs[row["package_id"]])
+            self.assertFalse(
+                app.call("catalogue_members", dict(args, prefix=prefix.lower()))["rows"]
+            )
+            with self.assertRaises(Problem):
+                app.call("catalogue_members", dict(args, prefix=prefix, after="unrelated"))
+
+    def test_optional_lookup_can_be_omitted_rebuilt_and_released_without_stale_names(self):
+        root, _, app = self.external_set()
+        for enabled in (False, True, True, False):
+            adopted = app.call("catalogue_adopt", {"bundle": str(root), "index_members": enabled})
+            args = {"catalogue_id": adopted["catalogue_id"]}
+            self.assertTrue(app.call("catalogue_packages", args)["rows"])
+            if enabled:
+                self.assertTrue(app.call("catalogue_members", args)["rows"])
+            else:
+                with self.assertRaises(Problem) as error:
+                    app.call("catalogue_members", args)
+                self.assertEqual(error.exception.code, "CATALOGUE_NAMES_UNAVAILABLE")
+        with Store(app.workspace) as store:
+            self.assertEqual(
+                store.db.execute("SELECT count(*) FROM archive_member_names").fetchone()[0], 0
+            )
+            self.assertIsNone(store.db.execute("PRAGMA foreign_key_check").fetchone())
+
+    def test_changed_manifest_rolls_back_new_names_and_preserves_prior_history(self):
+        root, _, app = self.external_set()
+        adopted = app.call("catalogue_adopt", {"bundle": str(root)})
+        args = {"catalogue_id": adopted["catalogue_id"]}
+        rows = app.call("catalogue_members", args)["rows"]
+        original = catalogue_members.append
+
+        def changed(db, cache, position, directory, record, progress):
+            for obj in record["objects"]:
+                if obj["role"] == "manifest":
+                    obj["sha256"] = "0" * 64
+            return original(db, cache, position, directory, record, progress)
+
+        with patch.object(catalogue_members, "append", changed), self.assertRaises(
+            Problem
+        ) as error:
+            app.call("catalogue_adopt", {"bundle": str(root)})
+        self.assertEqual(error.exception.code, "CATALOGUE_CHANGED")
+        history = app.call("catalogue_members", args)
+        self.assertEqual(history["state"], "HISTORICAL")
+        self.assertEqual(history["rows"], rows)
 
     def test_fresh_workspace_adoption_is_read_only_and_does_not_fabricate_local_plans(self):
         root, before, app = self.external_set()
@@ -145,6 +229,8 @@ class ArchiveCatalogueTests(Fixture):
         header["packages"] = original["rows"]
         del header["package_count"]
         with sqlite3.connect(app.workspace / "workspace.sqlite") as db:
+            db.execute("DROP TABLE archive_member_names")
+            db.execute("DROP TABLE archive_member_indexes")
             db.execute("DROP TABLE archive_catalogue_packages")
             db.execute("UPDATE archive_catalogues SET detail=?", (json.dumps(header),))
             db.execute("PRAGMA user_version=11")
@@ -222,3 +308,12 @@ class ArchiveCatalogueTests(Fixture):
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertFalse(json.loads(shown.stdout)["source_accessed"])
         self.assertEqual(len(json.loads(shown.stdout)["rows"]), 1)
+        first = subprocess.run(
+            argv + ["members", ident, "--limit", "1"], capture_output=True, text=True, timeout=10
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        page = json.loads(first.stdout)
+        self.assertFalse(page["source_accessed"])
+        self.assertEqual(page["next_after"], page["rows"][0]["name"])
+        args = {"catalogue_id": ident, "limit": 1}
+        self.assertEqual(page, app.call("catalogue_members", args))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from . import capacity, recovery, retention, storage_capabilities
+from . import capacity, catalogue_members, recovery, retention, storage_capabilities
 from .util import canonical, digest, hash_file, now, require, root_identity
 
 
@@ -149,7 +149,8 @@ def _measure(opened, packages, progress, record_sink):
     return descriptor
 
 
-def adopt(store, bundle, progress, label=""):
+def adopt(store, bundle, progress, label="", index_members=True):
+    require(type(index_members) is bool, "CATALOGUE_INDEX", "Choose whether to index member names")
     require(
         isinstance(label, str) and len(label) <= 256,
         "CATALOGUE_LABEL",
@@ -157,7 +158,7 @@ def adopt(store, bundle, progress, label=""):
     )
     opened = _open(store, bundle, progress)
     try:
-        return _adopt_verified(store, opened, progress, label)
+        return _adopt_verified(store, opened, progress, label, index_members)
     except BaseException as exc:
         try:
             store.db.execute(
@@ -170,7 +171,7 @@ def adopt(store, bundle, progress, label=""):
         raise
 
 
-def _adopt_verified(store, opened, progress, label):
+def _adopt_verified(store, opened, progress, label, index_members):
     root, index, _, checksum = opened
     identity = root_identity(root)
     result = recovery.run(root, progress=progress.recovery_callback(), _summary=True)
@@ -199,14 +200,19 @@ def _adopt_verified(store, opened, progress, label):
 
     # Only take the write transaction after independent verification. A failed
     # refresh rolls both header and rows back to the prior complete generation.
-    count = 0
+    count = members = 0
+    cache = None
 
     def append(record):
-        nonlocal count
+        nonlocal count, members, cache
         store.db.execute(
             "INSERT INTO archive_catalogue_packages(catalogue_id,position,package_id,record) VALUES(?,?,?,?)",
             (ident, count, record["package_id"], canonical(record).decode("ascii")),
         )
+        if index_members:
+            if cache is None:
+                cache = catalogue_members.begin(store.db, ident)
+            members += catalogue_members.append(store.db, cache, count, root, record, progress)
         count += 1
 
     with store.db:
@@ -244,6 +250,7 @@ def _adopt_verified(store, opened, progress, label):
             "catalogue": {k: v for k, v in index.items() if k != "packages"},
             "catalogue_header_only": True,
             "package_count": count,
+            "indexed_members": members if index_members else None,
             "object_closure": {
                 key: measured[key]
                 for key in ("objects_digest", "object_count", "package_object_bytes")
@@ -268,6 +275,7 @@ def _adopt_verified(store, opened, progress, label):
         "catalogue_sha256": checksum,
         "root": str(root),
         "packages": count,
+        "indexed_members": detail["indexed_members"],
         "object_count": measured["object_count"],
         "verification": result,
         "reused": previous is not None,
@@ -376,6 +384,50 @@ def package_page(store, catalogue_id, limit=100, offset=0):
         "limit": limit,
         "offset": offset,
         "source_accessed": False,
+    }
+
+
+def member_page(store, catalogue_id, prefix="", after="", limit=100):
+    """Report recorded placement and full sealed package cost without probing a root."""
+    catalogue = store.one(
+        "SELECT catalogue_sha256,build_id,plan_id,root,state,verified "
+        "FROM archive_catalogues WHERE id=?",
+        (catalogue_id,),
+    )
+    require(catalogue is not None, "CATALOGUE", "Archive catalogue not found")
+    names, following = catalogue_members.page(store, catalogue_id, prefix, after, limit)
+    rows = []
+    packages = {}
+    for name, position, size in names:
+        if position not in packages:
+            entry = store.one(
+                "SELECT package_id,record FROM archive_catalogue_packages "
+                "WHERE catalogue_id=? AND position=?",
+                (catalogue_id, position),
+            )
+            require(entry, "CATALOGUE_REFRESH_REQUIRED", "Missing indexed package")
+            package = _decode(entry["package_id"], entry["record"])
+            packages[position] = {
+                "package_id": package["package_id"],
+                "codec": package["codec"],
+                "package_object_bytes": sum(obj["bytes"] for obj in package["objects"]),
+            }
+        rows.append(
+            {
+                "name": name,
+                "kind": "directory" if size is None else "file",
+                "size": size or 0,
+                **packages[position],
+            }
+        )
+    return {
+        **catalogue,
+        "catalogue_id": catalogue_id,
+        "source_accessed": False,
+        "prefix": prefix,
+        "rows": rows,
+        "next_after": following,
+        "observation": "Recorded location only. Recheck the current media before restoring.",
     }
 
 

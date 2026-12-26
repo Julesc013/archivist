@@ -628,6 +628,19 @@ def parser(*, jobs_only=False):
     )
     command.add_argument("bundle")
     command.add_argument("--label", default="")
+    command.add_argument(
+        "--no-member-index",
+        action="store_false",
+        dest="index_members",
+        help="Skip the offline filename cache, retaining package records only",
+    )
+    command = catalogue_commands.add_parser(
+        "members", help="Find member names with the archive offline"
+    )
+    command.add_argument("catalogue_id")
+    command.add_argument("--prefix", default="", help="Literal case-sensitive stored path prefix")
+    command.add_argument("--after", default="", help="Continue after the previous page's last name")
+    command.add_argument("--limit", type=int, default=100)
     command = catalogue_commands.add_parser("list")
     command.add_argument("--limit", type=int, default=100)
     command.add_argument("--offset", type=int, default=0)
@@ -2270,6 +2283,7 @@ def execute(argv, *, session_app=None):
             "list": "catalogues",
             "show": "catalogue",
             "packages": "catalogue_packages",
+            "members": "catalogue_members",
         }[args.pop("catalogue_command")]
     if command == "history":
         command = {
