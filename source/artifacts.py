@@ -605,6 +605,12 @@ def preflight_build(
     )
     receipt_extras = reads["receipt_lineage_bytes"] if reads else {}
     controls = staging_space.Controls(store, plan_id, outer_depth=policy.outer_depth)
+    if controls.needs_groups and kit_view["index"] is not None and (remaining or pending):
+        require(
+            recovery.DIRECTORY_GROUPS in kit_view["index"].get("helper_capabilities", ()),
+            "CATALOGUE_HELPER",
+            "Directory dependencies need a newer reader. Choose a fresh staging directory.",
+        )
     if remaining or pending or kit_view["pending"]:
         rows = sum(controls.row(pkg) for pkg in remaining)
         rows += sum(controls.row(pkg) for pkg in selected if pkg["id"] in pending)

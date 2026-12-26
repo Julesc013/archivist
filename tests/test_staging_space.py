@@ -6,7 +6,7 @@ import shutil
 
 from approval_helpers import approved_call
 from test_core import Fixture
-from archivist import staging_space
+from archivist import recovery, staging_space
 from archivist.store import Store
 
 
@@ -61,3 +61,35 @@ class StagingSpaceTests(Fixture):
             a = staging_space.Controls(store, small["id"])
             b = staging_space.Controls(store, wide["id"])
         self.assertGreater(b.reserve(1), a.reserve(1))
+
+    def test_repeated_directory_edges_do_not_reserve_their_expanded_cross_product(self):
+        self.file("hello")
+        plan = self.plan()
+        with Store(self.workspace) as store:
+            data = store.one(
+                "SELECT * FROM packages WHERE plan_id=? AND kind='data'", (plan["id"],)
+            )
+
+            def additions():
+                for i in range(3, 5123):
+                    yield dict(
+                        data,
+                        id=f"P{i:06d}",
+                        kind="data" if i <= 4098 else "directories",
+                        logical_id=f"logical-{i}",
+                    )
+
+            columns = list(data.keys())
+            store.db.executemany(
+                "INSERT INTO packages ("
+                + ",".join(columns)
+                + ") VALUES ("
+                + ",".join(":" + key for key in columns)
+                + ")",
+                additions(),
+            )
+            controls = staging_space.Controls(store, plan["id"])
+            self.assertTrue(controls.needs_groups)
+            self.assertLess(controls.frame, recovery.MAX_JSON)
+            self.assertLess(controls.reserve(controls.row(data)), 2 * 1024**2)
+            store.db.rollback()
