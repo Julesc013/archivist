@@ -458,7 +458,47 @@ def review_change(store, action, arguments):
     return {**payload, "approval": digest(payload)}
 
 
-def update(store, changes, expected_revision, reset=(), commit=True):
+def _write_rows(store, values):
+    """The application commits these rows with the enclosing operation receipt."""
+    store.db.executemany(
+        "INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [(key, canonical(value).decode()) for key, value in values.items()],
+    )
+
+
+def save_preferences(store, changes):
+    """Validate the entire batch before writing its presentation and revision rows."""
+    values = dict(changes)
+    for key, value in values.items():
+        require(key in PREFERENCE_KEYS, "SETTING", "Unsupported preference")
+        if key == "appearance":
+            require(
+                value in ("system", "light", "dark"),
+                "APPEARANCE",
+                "Choose system, light or dark",
+            )
+        elif key == "view":
+            require(
+                value in ("sources", "plan", "archive", "restore", "media", "settings", "jobs"),
+                "VIEW",
+                "Unknown view",
+            )
+        else:
+            require(
+                value is None or (isinstance(value, str) and len(value) < 128),
+                "PREFERENCE",
+                "Invalid selection",
+            )
+    if "appearance" in values:
+        current = read(store)
+        if current["values"]["interface.appearance"] != values["appearance"]:
+            # The versioned update also mirrors appearance for preference readers.
+            update(store, {"interface.appearance": values.pop("appearance")}, current["revision"])
+    _write_rows(store, values)
+    return preferences(store)
+
+
+def update(store, changes, expected_revision, reset=()):
     current, overrides, values = _prepare(store, changes, expected_revision, reset)
     if overrides == current["overrides"]:
         return read(store)
@@ -468,15 +508,10 @@ def update(store, changes, expected_revision, reset=(), commit=True):
         "overrides": overrides,
         "updated": now(),
     }
-    writes = [(DOCUMENT_KEY, canonical(document).decode())]
+    writes = {DOCUMENT_KEY: document}
     if "interface.appearance" in changes or "interface.appearance" in reset:
-        writes.append(("appearance", canonical(values["interface.appearance"]).decode()))
-    store.db.executemany(
-        "INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        writes,
-    )
-    if commit:
-        store.commit()
+        writes["appearance"] = values["interface.appearance"]
+    _write_rows(store, writes)
     return read(store)
 
 

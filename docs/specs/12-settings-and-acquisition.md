@@ -23,7 +23,8 @@ remain subject to the independent reader's single-package bound.
 candidate and cross-field policy before writing. They require the revision
 reviewed by the caller. A stale revision fails without overwriting another
 client's changes. Application writes hold the workspace writer lock; the
-settings document and any mirrored appearance preference commit together.
+settings document, mirrored appearance preference and operation receipt commit
+together. A stop before the receipt leaves the previous revision intact.
 Required verification, source protection and publication rules are not settings.
 
 **SET-03.** `settings_resolve` returns detached effective arguments, the settings

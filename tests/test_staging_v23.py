@@ -6,6 +6,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call
+from receipt_helpers import interrupt_write
 from archivist import build_service, staging
 from archivist.store import Store
 from archivist.util import Problem
@@ -426,8 +427,6 @@ class StagingPoolTests(Fixture):
             )
 
     def test_staging_metadata_changes_are_atomic_with_operation_receipts(self):
-        from archivist.progress import Progress
-
         _, pool, _, _ = self.completed_single_disk_pool()
         claims = self.app.call("staging_reservations")
         self.assertGreater(len(claims), 1)
@@ -438,46 +437,16 @@ class StagingPoolTests(Fixture):
             label="Changed name",
         )
         release = dict(reservation_ids=[row["id"] for row in claims])
-        finish, operation = Store.finish, Store.operation
-
-        def full(store, op, result=None, error=None):
-            if error is None:
-                raise OSError("No space for operation receipt")
-            return finish(store, op, result=result, error=error)
-
-        def watch(store, kind, arguments):
-            ident = operation(store, kind, arguments)
-            store.db.set_trace_callback(observe)
-            return ident
-
-        def observe(sql):
-            if sql.startswith(statement):
-                progress.cancelled.set()
-
         for action, args, statement in (
             ("staging_pool_save", edit, "INSERT INTO staging_pools"),
             ("staging_release", release, "UPDATE staging_reservations"),
         ):
-            for state in ("FAILED", "CANCELLED"):
+            for state in ("FAILED", "CANCELLED", "PAUSED"):
                 with self.subTest(action=action, state=state):
-                    progress = Progress()
-                    if state == "FAILED":
-                        with mock.patch.object(Store, "finish", full):
-                            with self.assertRaisesRegex(OSError, "No space for operation receipt"):
-                                self.app.call(action, args, progress)
-                    else:
-                        with mock.patch.object(Store, "operation", watch):
-                            with self.assertRaises(Problem) as cancelled:
-                                self.app.call(action, args, progress)
-                        self.assertTrue(progress.cancelled.is_set())
-                        self.assertEqual(cancelled.exception.code, state)
+                    interrupt_write(self, action, args, statement, state)
                     with Store(self.workspace) as store:
                         self.assertEqual(staging.get_pool(store, pool["id"]), pool)
                         self.assertEqual(staging.reservations(store), claims)
-                        row = store.one(
-                            "SELECT state FROM operations WHERE id=?", (progress.operation_id,)
-                        )
-                        self.assertEqual(row["state"], state)
 
     def test_release_changes_reservations_only_and_requires_valid_state(self):
         with mock.patch.object(staging, "capacity_domain", self.distinct_domains):

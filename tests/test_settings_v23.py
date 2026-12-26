@@ -4,13 +4,36 @@ from types import SimpleNamespace
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import approved_call, reviewed_app
+from approval_helpers import approved_arguments, approved_call, reviewed_app
+from receipt_helpers import interrupt_write
 from archivist import acquisition, application, web
 from archivist.store import Store
 from archivist.util import MAX_AGGREGATE, Problem
 
 
 class PreferenceAtomicityTests(Fixture):
+    def test_preferences_and_reviewed_settings_commit_with_their_receipts(self):
+        self.app.call("set_preferences", {"appearance": "light", "view": "sources"})
+        before = self.app.call("settings")
+        preferences = self.app.call("preferences")
+        revision = before["revision"]
+        for action, args in (
+            ("set_preferences", {"appearance": "dark", "view": "jobs"}),
+            (
+                "settings_update",
+                dict(changes={"interface.appearance": "dark"}, expected_revision=revision),
+            ),
+            ("settings_reset", dict(keys=["interface.appearance"], expected_revision=revision)),
+        ):
+            if action != "set_preferences":
+                args = approved_arguments(self.app, action, args)
+            for state in ("FAILED", "CANCELLED", "PAUSED"):
+                with self.subTest(action=action, state=state):
+                    interrupt_write(self, action, args, "INSERT INTO settings", state)
+                    reopened = reviewed_app(self.workspace)
+                    self.assertEqual(reopened.call("settings"), before)
+                    self.assertEqual(reopened.call("preferences"), preferences)
+
     def test_invalid_later_preference_does_not_persist_earlier_field(self):
         self.app.call("set_preferences", {"appearance": "light", "view": "sources"})
         self.assert_problem(

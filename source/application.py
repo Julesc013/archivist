@@ -530,9 +530,6 @@ class Application:
                         self._explanation_settings = copy.deepcopy(result)
                     elif action == "status":
                         self._explanation_settings = copy.deepcopy(result["operational_settings"])
-                    elif action == "set_preferences":
-                        with Store(self.workspace, create=False) as store:
-                            self._explanation_settings = configuration.read(store)
                     if action in ("source_media", "source_media_update"):
                         self._explanation_source_policy = copy.deepcopy(result)
                     execution_evidence.returned(result)
@@ -646,7 +643,14 @@ class Application:
                             else:
                                 result = self._write(s, action, execution, p)
                         result = selections.result(action, result, selection)
+                    if action == "set_preferences":
+                        # Resolve under the same lock and snapshot as the updated appearance.
+                        settings = configuration.read(s)
+                    if action == "set_preferences" or action in operations.SETTINGS_WRITES:
+                        p.check()
                     s.finish(op, result=result)
+                    if action == "set_preferences":
+                        self._explanation_settings = settings
                     return result
                 except BaseException as exc:
                     secondary = []
@@ -1373,6 +1377,8 @@ class Application:
             )
         if action == "freeze_allocation":
             return allocation_freeze.run(s, progress=p, **a)
+        if action == "set_preferences":
+            return configuration.save_preferences(s, a)
         if action == "settings_update":
             return configuration.update(s, a.get("changes"), a.get("expected_revision"))
         if action == "settings_reset":
@@ -1687,51 +1693,6 @@ class Application:
                     a.get("_checked_source"),
                 )
             return evidence.export_inventory(s, a["snapshot_id"], a["output"], p)
-        if action == "set_preferences":
-            # Validate the complete update before touching the settings table.
-            # Store.set_setting commits one value and cannot make a batch atomic.
-            for key, value in a.items():
-                require(
-                    key in ("appearance", "view", "selected_plan", "selected_snapshot"),
-                    "SETTING",
-                    "Unsupported preference",
-                )
-                if key == "appearance":
-                    require(
-                        value in ("system", "light", "dark"),
-                        "APPEARANCE",
-                        "Choose system, light or dark",
-                    )
-                elif key == "view":
-                    require(
-                        value
-                        in ("sources", "plan", "archive", "restore", "media", "settings", "jobs"),
-                        "VIEW",
-                        "Unknown view",
-                    )
-                else:
-                    require(
-                        value is None or (isinstance(value, str) and len(value) < 128),
-                        "PREFERENCE",
-                        "Invalid selection",
-                    )
-            values = [(key, canonical(value).decode()) for key, value in a.items()]
-            if "appearance" in a:
-                current = configuration.read(s)
-                if current["values"]["interface.appearance"] != a["appearance"]:
-                    configuration.update(
-                        s,
-                        {"interface.appearance": a["appearance"]},
-                        current["revision"],
-                        commit=False,
-                    )
-            s.db.executemany(
-                "INSERT INTO settings VALUES (?,?) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                values,
-            )
-            s.commit()
-            return configuration.preferences(s)
         raise Problem("ACTION", "Unknown write operation")
 
     @staticmethod
