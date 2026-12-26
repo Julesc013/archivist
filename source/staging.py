@@ -25,6 +25,7 @@ from . import (
     storage_capabilities,
     workspace_budget,
 )
+from .progress import Progress
 from .util import (
     Problem,
     canonical,
@@ -68,7 +69,9 @@ def _check_roots(members):
         parents.update(chain)
 
 
-def save_pool(store, label, members, pool_id=None, expected_revision=None):
+def save_pool(store, label, members, pool_id=None, expected_revision=None, *, progress=None):
+    """Leave the change pending for the application's operation receipt."""
+    progress = progress or Progress()
     require(isinstance(label, str) and 0 < len(label) <= 256, "STAGING_POOL", "Supply a pool label")
     require(
         isinstance(members, list) and len(members) > 0,
@@ -85,6 +88,7 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
         )
     checked, seen = [], set()
     for member in members:
+        progress.check()
         require(
             isinstance(member, dict) and set(member) <= {"destination_id", "subdir", "reserve"},
             "STAGING_MEMBER",
@@ -140,6 +144,7 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
             "SELECT * FROM staging_reservations WHERE pool_id=? AND state IN ('RESERVED','BUILDING','FAILED')",
             (pool_id,),
         ):
+            progress.check()
             replacement = current.get(row["volume_id"])
             require(
                 replacement and replacement["root"] == previous[row["volume_id"]]["root"],
@@ -172,8 +177,9 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None):
             for m in checked
         ],
     )
-    store.commit()
-    return get_pool(store, ident)
+    pool = get_pool(store, ident)
+    progress.check()
+    return pool
 
 
 def get_pool(store, ident):
@@ -771,7 +777,9 @@ def reservations(store, pool_id=None, *, limit=100, offset=0):
     return rows
 
 
-def release_reservations(store, reservation_ids):
+def release_reservations(store, reservation_ids, *, progress=None):
+    """Release all claims together with the operation receipt or none."""
+    progress = progress or Progress()
     require(
         isinstance(reservation_ids, list)
         and reservation_ids
@@ -781,6 +789,7 @@ def release_reservations(store, reservation_ids):
         "Choose distinct reservation IDs",
     )
     for ident in reservation_ids:
+        progress.check()
         row = store.one("SELECT * FROM staging_reservations WHERE id=?", (ident,))
         require(
             row is not None,
@@ -793,10 +802,11 @@ def release_reservations(store, reservation_ids):
             "A running reservation cannot be released",
         )
     for ident in reservation_ids:
+        progress.check()
         store.db.execute(
             "UPDATE staging_reservations SET state='RELEASED',updated=? WHERE id=?", (now(), ident)
         )
-    store.commit()
+    progress.check()
     return {
         "released": reservation_ids,
         "files_deleted": False,

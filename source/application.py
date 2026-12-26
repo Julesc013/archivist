@@ -1553,9 +1553,9 @@ class Application:
         if action == "catalogue_adopt":
             return archive_catalogues.adopt(s, progress=p, **a)
         if action == "staging_pool_save":
-            return staging.save_pool(s, **a)
+            return staging.save_pool(s, progress=p, **a)
         if action == "staging_release":
-            return staging.release_reservations(s, a["reservation_ids"])
+            return staging.release_reservations(s, a["reservation_ids"], progress=p)
         if action == "staging_build":
             return staging.build(s, progress=p, **a)
         if action == "staging_retire":
