@@ -7,7 +7,8 @@ import heapq
 import json
 import zipfile
 
-from . import membership, seven
+from . import membership, resources, seven
+from .compat import sql_bytes
 from .inventory import classify
 from .util import canonical, now, require
 
@@ -652,24 +653,47 @@ def ranked_key(prefix, results, size, count, stamp):
     return f"{prefix}{rank}{size:08d}-{count:03d}-{stamp}|{recipes}|"
 
 
-def matching_samples(store, prefix, codec, level):
+def saved_measurement(store, ident, *, optional=False):
+    """Price one saved body before SQLite transfers it to Python."""
+    row = store.one(
+        f"SELECT id, CASE WHEN {sql_bytes('report')}<=? THEN report END AS report "
+        "FROM measurements WHERE id=?",
+        (resources.window().queue, ident),
+    )
+    if row is None and optional:
+        return None
+    require(row is not None, "MEASUREMENT", "Saved measurement is no longer available")
+    require(
+        row["report"] is not None,
+        "MEASUREMENT_MEMORY",
+        "Not enough memory to read a saved measurement. Free memory and retry.",
+    )
+    return row
+
+
+def matching_samples(store, prefix, codec, level, progress=None):
     # Rank matching index keys before fetching a single report. Read the
     # byte and member counts numerically, including existing wider IDs.
     # SQLite positions start at one. The first byte-count digit follows W/P.
+    def read(ident):
+        if progress is not None:
+            progress.check()
+        return saved_measurement(store, ident)
+
     row = store.one(
-        """SELECT id,report FROM measurements WHERE id=(
-            SELECT id FROM measurements WHERE id GLOB ?1
+        """SELECT id FROM measurements WHERE id GLOB ?1
             ORDER BY substr(id,?2,1) DESC,
                      CAST(substr(id,?3) AS INTEGER) DESC,
                      CAST(substr(id,?3+instr(substr(id,?3),'-')) AS INTEGER) DESC,
-                     id DESC LIMIT 1
-        )""",
+                     id DESC LIMIT 1""",
         (f"{prefix}[WP]*|{codec}.{level}|*", len(prefix) + 1, len(prefix) + 2),
     )
     if row:
-        yield row
-    # Older keys start with an ISO date and contain no coverage information.
-    yield from store.db.execute(
-        "SELECT id,report FROM measurements WHERE id GLOB ? ORDER BY id DESC LIMIT 8",
+        yield read(row["id"])
+    # An ISO-date key has no recipe or coverage fields. Stream just those
+    # older IDs until the caller has a complete match or the range ends.
+    for (ident,) in store.db.execute(
+        "SELECT id FROM measurements WHERE id GLOB ? ORDER BY id DESC",
         (prefix + "[0-9]*",),
-    )
+    ):
+        yield read(ident)

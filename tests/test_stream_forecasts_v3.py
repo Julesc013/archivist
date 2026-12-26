@@ -9,7 +9,7 @@ from unittest import TestCase, mock
 
 from approval_helpers import approved_call
 from test_core import Fixture
-from archivist import sampling, recovery
+from archivist import sampling, recovery, resources
 from archivist.store import Store
 from archivist.util import canonical
 
@@ -124,6 +124,67 @@ class WholeTrials(Fixture):
             self.assertEqual(best(), larger)
             complete = add(1024, 2, "complete_tar")
             self.assertEqual(best(), complete)
+
+    def test_legacy_sample_keys_find_a_complete_trial_behind_unrelated_recipes(self):
+        self.file("example.txt", b"trial" * 2048)
+        plan = self.plan(codec="gzip", level=6)
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True)
+        approved_call(self.app, "sample", args)
+        with Store(self.workspace) as store:
+            row = store.db.execute("SELECT * FROM measurements WHERE id GLOB 'sample-*'").fetchone()
+            report = json.loads(row["report"])
+            prefix = sampling.composition.sample_key(
+                report["logical_id"], report["namespace"], "pax"
+            )
+            store.db.execute("DELETE FROM measurements WHERE id=?", (row["id"],))
+            for day in range(1, 12):
+                report["id"] = prefix + f"2025-12-{day:02}T00:00:00Z"
+                if day == 1:
+                    wanted = report["id"]
+                else:
+                    report["results"][0]["level"] = 3
+                store.db.execute(
+                    "INSERT INTO measurements VALUES(?,?,?,?,?)",
+                    (
+                        report["id"],
+                        row["plan_id"],
+                        row["package_id"],
+                        row["created"],
+                        canonical(report).decode(),
+                    ),
+                )
+            store.commit()
+        self.source.rename(self.base / "offline")
+        result = self.app.call("estimates", dict(plan_id=plan["id"], package_id="P000001"))
+        self.assertEqual(result["rows"][0].get("sample_id"), wanted)
+
+    def test_old_sample_scan_checks_each_read_and_reprices_reports(self):
+        from archivist.progress import Progress
+        from archivist.util import Problem
+
+        prefix = sampling.composition.sample_key("payload", "namespace", "pax")
+        with Store(self.workspace) as store:
+
+            def candidates(progress):
+                return sampling.composition.matching_samples(store, prefix, "gzip", 3, progress)
+
+            for n in range(3):
+                store.db.execute(
+                    "INSERT INTO measurements VALUES(?,?,?,?,?)",
+                    (prefix + str(n), "plan", "package", "now", " " * 4096 + "{}"),
+                )
+            progress = Progress()
+            rows = candidates(progress)
+            with mock.patch.object(resources, "window", return_value=resources.Window(1 << 24)):
+                self.assertEqual(next(rows)["id"], prefix + "2")
+            with mock.patch.object(resources, "window", return_value=resources.Window(0)):
+                with self.assertRaises(Problem) as low:
+                    next(rows)
+                self.assertEqual(low.exception.code, "MEASUREMENT_MEMORY")
+            progress.cancelled.set()
+            with self.assertRaises(Problem) as stopped:
+                next(candidates(progress))
+            self.assertEqual(stopped.exception.code, "CANCELLED")
 
     def test_recheck_the_actual_selection_before_any_reads(self):
         self.file("a", b"a" * 8192)

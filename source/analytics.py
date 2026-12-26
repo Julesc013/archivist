@@ -553,14 +553,8 @@ def _history(store, progress):
             scope = canonical([package["logical_id"], _namespace(store, package)])
             for ident in _history_ids(scratch, groups, canonical(kind), scope):
                 progress.check()
-                row = store.db.execute(
-                    f"SELECT {report} FROM measurements WHERE id=?",
-                    (resources.window().queue, ident),
-                ).fetchone()
-                require(
-                    row is not None, "MEASUREMENT", "Saved measurement disappeared during review"
-                )
-                actual, item, data = _measurement(row[0])
+                row = composition.saved_measurement(store, ident)
+                actual, item, data = _measurement(row["report"])
                 require(actual == kind, "MEASUREMENT", "Saved measurement changed during review")
                 yield item, data
 
@@ -589,13 +583,15 @@ def _container_key(store, package):
     )
 
 
-def _sample(store, package, basis, dialect, layout=None):
+def _sample(store, package, basis, dialect, layout, progress):
     namespace = _namespace(store, package)
     key = composition.sample_key(package["logical_id"], namespace, dialect)
     # Seek directly into the measurement primary key. Do not parse every path in
     # every sample in the project just to display one page of estimates.
     partial = None
-    for row in composition.matching_samples(store, key, package["codec"], package["level"]):
+    for row in composition.matching_samples(
+        store, key, package["codec"], package["level"], progress
+    ):
         report = json.loads(row["report"])
         require(
             report.get("format") in ("ArchivistSample/2", "ArchivistProjection/1")
@@ -717,7 +713,7 @@ def _sample(store, package, basis, dialect, layout=None):
 
 
 def _observed_container(store, package):
-    row = store.one("SELECT report FROM measurements WHERE id=?", (_container_key(store, package),))
+    row = composition.saved_measurement(store, _container_key(store, package), optional=True)
     if row:
         report = json.loads(row["report"])
         require(
@@ -828,7 +824,7 @@ def _estimate(store, package, profile, policy, history, p):
             exact = observed["artifact_bytes"]
             comparison = _validated_check(observed, exact)
     trial = (
-        _sample(store, package, basis, policy.tar_format, layout)
+        _sample(store, package, basis, policy.tar_format, layout, p)
         if baseline and exact is None
         else None
     )

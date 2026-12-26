@@ -225,9 +225,10 @@ sources or unknown files as workspace cleanup.
    sum of per-file 512-byte padding. Large memberships of 64 files or more can
    reuse the saved mix. Names are hints.
 2. [The estimator](../../../source/analytics.py) prefers a verified size for the
-   same observation, paths and recipe. Then it tries a matching experiment
-   among the eight recent matching sample records, favouring complete coverage
-   for the selected recipe. Next come comparable verified
+   same observation, paths and recipe. Then it looks for a matching experiment,
+   favouring complete coverage for the selected recipe. For date-based
+   keys, stream matching records until a complete match or the end of
+   that membership. Next come comparable verified
    TAR history, then the offline assumptions. TAR history requires compatible
    method, level, headers, preservation profile, dominant class, size within
    a factor of 16 and at least half the byte shares in common. ZIP and 7z

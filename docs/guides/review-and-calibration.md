@@ -237,7 +237,7 @@ Plan estimates pick the first applicable evidence for each archive.
 | Priority | Output | Meaning |
 | --- | --- | --- |
 | 1 | `CALIBRATED` with `exact_observation` | Measured bytes from a verified build of the same recorded paths, membership, setting and profile. This includes ordinary ZIP and 7z. |
-| 2 | `SAMPLED` | A reviewed trial matching the observation, membership, namespace, TAR policy, method and level. The eight most recent matching-membership experiments are eligible for ordinary files. |
+| 2 | `SAMPLED` | A reviewed trial matching the observation, membership, namespace, TAR policy, method and level. Prefer complete trials for the requested recipe. For older date-based IDs, continue through the matching membership until a complete match or the end of the records. |
 | 3 | `CALIBRATED` from history | Weighted encoded to decoded TAR ratio for comparable builds. ZIP and 7z lengths never enter this ratio. |
 | 4 | `HEURISTIC` | Assumed ratios and framing for ordinary files. Directory metadata and unmodelled profiles retain planning allowances. |
 
