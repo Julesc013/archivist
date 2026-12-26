@@ -14,7 +14,7 @@ import time
 from unittest.mock import patch
 
 from approval_helpers import approved_arguments, reviewed_app
-from archivist import __commit__, __version__, membership, ram_recovery
+from archivist import __commit__, __version__, membership, ram_recovery, resources
 from archivist.jobs import Journal
 from archivist.progress import Progress
 from archivist.util import canonical, hash_file
@@ -167,12 +167,40 @@ def reopen(root, mode):
     observed = []
     seal = ram_recovery._ReplayFiles.seal
 
+    pressure = {}
+    packages = 0
+    budget = ram_recovery._ReplayFiles.check_budget
+
+    def constrain(cache):
+        nonlocal packages
+        if not cache.ready:
+            return budget(cache)
+        packages += 1
+        # Let the first package finish on the normal cache. Keep the new soft
+        # limit for all remaining revisions in this disposable child.
+        if packages == 1:
+            return budget(cache)
+        assert packages == 2
+        used = cache.allowance - cache.remaining
+        current = int(Path("/proc/self/statm").read_text().split()[0]) * os.sysconf("SC_PAGE_SIZE")
+        limit = current + 8 * used
+        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        assert soft == resource.RLIM_INFINITY or limit < soft
+        resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+        room = resources.window(fresh=True)
+        pressure.update(cache_bytes=used, address_limit=limit, headroom=room.available)
+        assert room.working // 8 < used
+        budget(cache)
+        assert not cache.ready and cache.files is None
+
     def observe(cache, expected):
         seal(cache, expected)
         observed.append(cache.ready)
 
     with patch.object(ram_recovery._ReplayFiles, "seal", observe), patch.object(
         ram_recovery, "FRAME_ENTRIES", 0 if mode == "stream" else ram_recovery.FRAME_ENTRIES
+    ), patch.object(
+        ram_recovery._ReplayFiles, "check_budget", constrain if mode == "pressure" else budget
     ):
         value = app.call("ram_plan", dict(retain=True, recover_job=job))
     seconds = time.monotonic() - before
@@ -184,12 +212,21 @@ def reopen(root, mode):
     if mode == "automatic":
         result = submit(app, "export", project=value["project"], output=str(root / "Latest.ap2"))
         (root / "new.json").write_bytes(canonical(dict(job=result["checkpoint"]["job"])))
+    elif mode == "pressure":
+        assert pressure and observed == [True] and packages == 2
     else:
         assert not observed
     app.trials.close()
     print(
         json.dumps(
-            dict(mode=mode, cached=any(observed), seconds=seconds, peak_rss_kib=peak, **proof)
+            dict(
+                mode=mode,
+                cached=any(observed),
+                seconds=seconds,
+                peak_rss_kib=peak,
+                pressure=pressure,
+                **proof,
+            )
         ),
         flush=True,
     )
@@ -207,6 +244,11 @@ def main():
         "--long-components",
         action="store_true",
         help="Use 255-byte UTF-8 filenames and four equally long nested names per subtree",
+    )
+    parser.add_argument(
+        "--pressure",
+        action="store_true",
+        help="Also shrink the Linux child address limit after a cached package and check the remaining edits",
     )
     args = parser.parse_args()
     n = args.files
@@ -228,6 +270,7 @@ def main():
                 changes=EDITS,
                 folder_exceptions=args.folder_exceptions,
                 long_components=args.long_components,
+                pressure=args.pressure,
                 python=sys.version.split()[0],
                 sqlite=sqlite3.sqlite_version,
             )
@@ -240,6 +283,7 @@ def main():
         for action, arg, expected in [
             (edit, n, 71),
             (reopen, "automatic", 0),
+            *([(reopen, "pressure", 0)] if args.pressure else []),
             (reopen, "stream", 0),
             (reopen, "saved", 0),
         ]:

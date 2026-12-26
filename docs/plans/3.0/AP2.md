@@ -145,8 +145,11 @@ result again when replaying that link. Every link must agree with the
 checked branch. A replay with at least two non-measurement changes can
 cache facts using at most one eighth of both the project allowance and
 the current working allowance. Sparse IDs, insufficient room or incomplete
-coverage leave the SQL reader in use. The replay releases its cache on
-completion or failure.
+coverage leave the SQL reader in use. Recheck available room as records
+arrive and before each package. A drop below the current footprint frees
+the records and slots together. Finish an active ID stream before switching
+to the inventory reader. Never rebuild a partial cache from a later
+assignment. Release all remaining records on completion or failure.
 
 Each cached file holds size, TAR cost, mtime and absence flag, a sharing
 flag, two lengths, optional UTF-8 path, category and the original digest
