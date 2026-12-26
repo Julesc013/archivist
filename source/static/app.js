@@ -3772,9 +3772,15 @@ function renderReplicas() {
         // An archive refresh can finish between pointer down and pointer up.
         // Keep unchanged controls attached, but never retain an old record or binding.
         if (!rendered || rendered.key !== key) {
-            const row = el('tr'), state = el('td'), actions = el('td'); state.append(badge(r.state));
-            if (ltfs) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
-            actions.append(button('Verify copy…', () => replicaVerifyDialog(r)), button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path); }));
+            const row = el('tr'), state = el('td'), actions = el('td');
+            if (r.readback_recorded === true) {
+                state.append(badge(r.state));
+                if (ltfs) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
+                actions.append(button('Verify copy…', () => replicaVerifyDialog(r)));
+            } else {
+                state.append(badge('Readback unconfirmed'), el('p', 'Keep staging. Check the original receipt with the matching reader.'));
+            }
+            actions.append(button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path); }));
             row.append(state, el('td', r.id), el('td', r.path, 'path'), el('td', r.created), actions);
             rendered = { row, key }; replicaRowViews.set(r.id, rendered);
         }
@@ -3784,7 +3790,7 @@ function renderReplicas() {
     }
     for (const id of replicaRowViews.keys()) if (!ids.has(id)) replicaRowViews.delete(id);
     archiveStorageMap(rows, 'copy-space', 'Readback logical bytes', S.replicas.map((r, i) => ({
-        key: r.id, label: r.path, bytes: r.detail && r.detail.verification && r.detail.verification.logical_bytes, row: desired[i]
+        key: r.id, label: r.path, bytes: r.readback_recorded === true && r.detail && r.detail.verification ? r.detail.verification.logical_bytes : null, row: desired[i]
     })), 'Loaded copies · Repeated copies count separately');
     $('stored-copies').hidden = !S.replicas.length;
     if (!S.replicas.length) { const row = el('tr'), cell = el('td', 'No stored copies recorded yet.', 'empty'); cell.colSpan = 5; row.append(cell); rows.append(row); }

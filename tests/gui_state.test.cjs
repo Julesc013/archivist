@@ -713,7 +713,7 @@ async function check(name, fn) {
             const render = copy ? h.api.renderReplicas : h.api.renderBuilds;
             const bar = h.node(copy ? 'copy-space' : 'stage-space');
             const rows = h.node(copy ? 'replica-rows' : 'build-rows');
-            const record = (id, bytes) => ({ id, path: '/media/' + id, state: 'COMPLETE', plan_id: plan.id,
+            const record = (id, bytes) => ({ id, path: '/media/' + id, state: 'COMPLETE', readback_recorded: copy, plan_id: plan.id,
                 detail: { archive_bytes: bytes, verification: { logical_bytes: bytes } } });
             h.api.S[records] = [record('first', 10), record('second', 20)]; render();
             const before = descendants(bar, 'BUTTON')[1];
@@ -1888,8 +1888,25 @@ async function check(name, fn) {
         h.respond(() => ({ total: 2, rows: [{ kind: 'replica_finalize', state: 'FAILED', error: { message: 'Read-only LTFS mount' }, arguments: {} }, { kind: 'replica_detached', state: 'COMPLETE', result: { state: 'REPLICA_DETACHED_OBSERVED' }, arguments: {} }] }));
         await h.api.replicaHistory('replica-ltfs'); assert(h.node('replica-history-panel').textContent.includes('Index finalization')); assert(h.node('replica-history-panel').textContent.includes('Read-only LTFS mount')); assert(h.node('replica-history-panel').textContent.includes('Previous mount absence observed'));
     });
+    await check('An unchecked placement cannot borrow a verified sibling’s readback or lifecycle actions', async () => {
+        const h = harness();
+        const record = { destination_id: 'tape', state: 'COPY_READBACK', detail: { verification: { logical_bytes: 1048576 } } };
+        h.api.S.destinations = [{ id: 'tape', kind: 'ltfs' }];
+        h.api.S.replicas = [
+            { ...record, id: 'read', path: '/set/first', readback_recorded: true },
+            { ...record, id: 'written', path: '/set/second', readback_recorded: false },
+            { ...record, id: 'unknown', path: '/set/third' }
+        ];
+        h.api.renderReplicas();
+        const [verified, ...pending] = h.node('replica-rows').children;
+        assert(verified.textContent.includes('Verify copy…'));
+        for (const row of pending) {
+            assert(row.textContent.includes('Readback unconfirmed')); assert(row.textContent.includes('Keep staging'));
+            assert.deepEqual(descendants(row, 'BUTTON').map(item => item.textContent), ['History', 'Recover']);
+        }
+    });
     await check('Archive refresh preserves an unchanged replica control through a pending click', async () => {
-        const h = harness(), replica = { id: 'disk-copy', destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' }; let release;
+        const h = harness(), replica = { id: 'disk-copy', readback_recorded: true, destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' }; let release;
         h.api.S.destinations = [{ id: 'disk', kind: 'disk' }]; h.api.S.replicas = [replica]; h.api.renderReplicas();
         const rows = h.node('replica-rows'), row = rows.children[0], verify = descendants(row, 'BUTTON').find(item => item.textContent === 'Verify copy…');
         verify.focus();
@@ -1901,7 +1918,7 @@ async function check(name, fn) {
         assert.equal(h.requests.filter(item => item.url === '/api/task').length, 0);
     });
     await check('Replica controls refresh changed records and adapter bindings and discard removed rows', async () => {
-        const h = harness(), replica = { id: 'disk-copy', destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' };
+        const h = harness(), replica = { id: 'disk-copy', readback_recorded: true, destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' };
         h.api.S.destinations = [{ id: 'disk', kind: 'disk' }]; h.api.S.replicas = [replica]; h.api.renderReplicas();
         const rows = h.node('replica-rows'), original = rows.children[0];
         h.api.S.replicas = [{ ...replica, path: '/reconnected/set', state: 'VERIFIED' }]; h.api.renderReplicas();
@@ -1914,7 +1931,7 @@ async function check(name, fn) {
         h.api.S.replicas = current; h.api.renderReplicas(); assert(rows.children[0] !== mountedRow, 'Removed rows must leave the displayed-row cache');
     });
     await check('Replica controls cannot carry an unchanged record across a confirmed workspace transition', async () => {
-        const h = harness(), replica = { id: 'same-copy-id', path: '/disk/set', state: 'COMPLETE' };
+        const h = harness(), replica = { id: 'same-copy-id', readback_recorded: true, path: '/disk/set', state: 'COMPLETE' };
         h.api.S.replicas = [replica]; h.api.renderReplicas(); const original = h.node('replica-rows').children[0];
         h.respond(url => url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : baseRead(url));
         await h.api.activateWorkspace('/next', 'workspace-review'); assert.equal(h.node('replica-rows').children.length, 0);
@@ -1922,7 +1939,7 @@ async function check(name, fn) {
     });
     await check('A late archive response cannot restore old replica controls after a newer read or workspace switch', async () => {
         for (const switchWorkspace of [false, true]) {
-            const h = harness(), old = { id: 'same-copy-id', path: '/old/set', state: 'COMPLETE' }, current = { ...old, path: '/current/set' }; let release, reads = 0;
+            const h = harness(), old = { id: 'same-copy-id', readback_recorded: true, path: '/old/set', state: 'COMPLETE' }, current = { ...old, path: '/current/set' }; let release, reads = 0;
             h.api.S.replicas = [old]; h.api.renderReplicas();
             h.respond(url => url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : readAction(url) === 'replicas' ? ++reads === 1 ? new Promise(resolve => { release = resolve; }) : [{ ...current }] : baseRead(url));
             const stale = h.api.archiveView();
@@ -1934,7 +1951,7 @@ async function check(name, fn) {
         }
     });
     await check('LTFS lifecycle controls are absent for ordinary disk replicas and refuse an unchanged mount', async () => {
-        const h = harness(), disk = { id: 'disk-copy', destination_id: 'disk', path: '/disk/set' }, tape = { id: 'ltfs-copy', destination_id: 'ltfs', path: '/ltfs/set' };
+        const h = harness(), disk = { id: 'disk-copy', readback_recorded: true, destination_id: 'disk', path: '/disk/set' }, tape = { id: 'ltfs-copy', readback_recorded: true, destination_id: 'ltfs', path: '/ltfs/set' };
         h.api.S.destinations = [{ id: 'disk', kind: 'disk' }, { id: 'ltfs', kind: 'ltfs' }]; h.api.S.replicas = [disk, tape]; h.api.renderReplicas();
         assert.equal(descendants(h.node('replica-rows'), 'BUTTON').filter(item => item.textContent === 'LTFS lifecycle…').length, 1); assert.throws(() => h.api.replicaLifecycleDialog(disk), /mounted LTFS adapter/);
         h.respond(baseRead); h.respondWork(() => { const error = new Error('The finalized mount is still present'); error.code = 'LTFS_STILL_MOUNTED'; throw error; }); h.api.replicaLifecycleDialog(tape);

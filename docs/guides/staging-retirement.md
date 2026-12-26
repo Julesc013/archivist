@@ -12,6 +12,13 @@ disk space.
 
 ## 1. Review your copies and pending work
 
+**Readback unconfirmed** means Archivist cannot match a completed content
+check to the recorded copy, build and destination. Keep the staged set.
+History and recovery inspection remain available. Use the matching reader
+to check the original receipt. A checked sibling cannot supply missing
+evidence for this copy. A recorded readback still needs fresh verification
+for retirement.
+
 Finish the staged selection and copy the whole selection to the intended replica
 destinations. Record the replica IDs returned by the copy operations. Attach all
 replica destinations you intend to count. A directory containing a partial copy of

@@ -43,6 +43,12 @@ For each later wave add a small fixture and independent assertion now. These are
 | Beta 4 · protection and spanning | Reference a required protection profile and ordered parts. Remove a part, swap its identity or omit recovery material. | No secret stored in a manifest, no plaintext fallback, no false success, no overwrite. Record dependency closure and require a reader before enabling a writer. |
 | Stable · additions and rollbacks | Replay every beta's golden projects, commands, results and kits. Include a future schema and an interrupted upgrade. | Recover supported inputs, or clearly refuse unsupported pre-stable data with a matching reader route. Once stable, prior stable 3.x support is mandatory. |
 
+The [unchecked sibling fixture](../../../tests/test_retention_v23.py)
+models a written copy beside a real checked copy. Reopening twice must
+leave both the staging catalogue and the unchecked receipt intact. It
+exercises refusal and independent recovery. The deferred writer and
+promotion after a later readback remain Beta 2 work.
+
 Keep schema versions for portable entries, manifests, settings, jobs and receipts independent of the program version. Record required versus optional capabilities explicitly. Never reinterpret an existing identifier. If a fixture requires a breaking change, resolve that specific representation during beta and record the upgrade and reader path. Do not use indefinite compatibility speculation to postpone the first functioning workflow.
 
 ## Runtime and dependency decision
