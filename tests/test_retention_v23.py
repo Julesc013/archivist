@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_core import Fixture, ROOT
 from approval_helpers import approved_call
-from archivist import retention, recovery
+from archivist import catalogue_format, retention, recovery
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, locked, hash_file
@@ -70,6 +70,20 @@ class RetentionTests(Fixture):
             return retention.run(
                 store, self.built["build_id"], progress or Progress(), report["approval"], **args
             )
+
+    def test_paged_retirement_binds_every_reference_after_move(self):
+        with mock.patch.object(catalogue_format, "_fits_inline", return_value=False):
+            self.prepare()
+        checked = recovery.validate_kit(self.root)["index"]
+        bound = retention._journal_index(checked)
+        self.assertNotIn("packages", bound)
+        self.assertTrue(retention._same_packages(checked, bound))
+        for changed in (dict(retained_packages_sha256="0" * 64), dict(retained_package_count=0)):
+            self.assertFalse(retention._same_packages(checked, dict(bound, **changed)))
+        with self.domains:
+            self.assertEqual(self.execute()["state"], "RETIRED")
+            self.assertEqual(self.execute("undo")["state"], "RESTORED_STAGING")
+        self.assertEqual(recovery.run(self.root)["state"], "CONTENTS_VERIFIED")
 
     def test_same_filesystem_copies_do_not_authorize_retirement(self):
         self.prepare()

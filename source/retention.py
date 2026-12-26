@@ -22,6 +22,7 @@ from pathlib import Path
 from . import (
     artifacts,
     build_rebind,
+    catalogue_format,
     destinations,
     ltfs_lifecycle,
     recovery,
@@ -475,6 +476,34 @@ def _tree(root, rows, identity, mount, progress, *, partial=False, root_state="P
         )
 
 
+def _journal_index(index):
+    """Keep the complete reference binding after a staged root is moved."""
+    if not isinstance(index["packages"], recovery.PackagePages):
+        return index
+    header = dict(index)
+    refs = header.pop("packages")
+    header["retained_package_count"] = len(refs)
+    header["retained_packages_sha256"] = catalogue_format.selection_digest({"packages": refs})
+    return header
+
+
+def _same_packages(index, expected):
+    refs = index["packages"]
+    if "packages" in expected:
+
+        def ordered(items):
+            return sorted(items, key=lambda item: item["package_id"])
+
+        return ordered(refs) == ordered(expected["packages"])
+    return (
+        expected.get("catalogue_layout") == recovery.PAGED_CATALOGUE
+        and isinstance(refs, recovery.PackagePages)
+        and expected.get("retained_package_count") == len(refs)
+        and expected.get("retained_packages_sha256")
+        == catalogue_format.selection_digest({"packages": refs})
+    )
+
+
 def _initial(store, row, progress):
     root = no_links(Path(row["path"]))
     require(
@@ -488,6 +517,11 @@ def _initial(store, row, progress):
     artifacts.check_staging_location(marker["staging_location"])
     kit = recovery.validate_kit(root, progress=progress.recovery_callback())
     index = kit["index"]
+    require(
+        len(kit["files"]) + 2 <= MAX_OBJECTS,
+        "RETENTION_LIMIT",
+        "Staging set exceeds the bounded retirement inventory",
+    )
     expected = {name: {"sha256": sha, "bytes": None} for name, sha in kit["files"].items()}
     expected.update(
         {
@@ -501,11 +535,11 @@ def _initial(store, row, progress):
         )
         for item in recovery.package_objects(receipt, ref):
             expected[item["path"]] = item
-    require(
-        len(expected) <= MAX_OBJECTS,
-        "RETENTION_LIMIT",
-        "Staging set exceeds the bounded retirement inventory",
-    )
+        require(
+            len(expected) <= MAX_OBJECTS,
+            "RETENTION_LIMIT",
+            "Staging set exceeds the bounded retirement inventory",
+        )
     rows = {}
     for name, item in expected.items():
         identity, size = _file_identity(root.joinpath(*recovery.parts(name)), "file")
@@ -551,7 +585,7 @@ def _initial(store, row, progress):
         "root_identity": identity,
         "mount": mount,
         "catalogue_sha256": kit["catalogue_sha256"],
-        "index": index,
+        "index": _journal_index(index),
         "inventory_digest": _inventory_digest(rows),
         "build_record": row,
         "reservation_records": [
@@ -688,8 +722,7 @@ def _replica_reviews(store, marker, replica_ids, minimum_copies, progress):
                     "parity_percent",
                 )
             )
-            and sorted(index["packages"], key=lambda item: item["package_id"])
-            == sorted(expected["packages"], key=lambda item: item["package_id"]),
+            and _same_packages(index, expected),
             "RETENTION_REPLICA",
             "Replica does not contain this exact complete staged selection",
         )
