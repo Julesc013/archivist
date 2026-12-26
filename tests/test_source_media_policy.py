@@ -14,8 +14,8 @@ import struct
 import uuid
 from unittest import mock
 
-from archivist import source_media, source_media_native, workspace_access, write_access
-from archivist.util import Problem, root_identity
+from archivist import resources, source_media, source_media_native, workspace_access, write_access
+from archivist.util import Problem, canonical, root_identity
 
 
 class SourceMediaPolicyTests(unittest.TestCase):
@@ -307,13 +307,63 @@ class SourceMediaPolicyTests(unittest.TestCase):
             "SOURCE_MEDIA_TRANSFER", lambda: source_media.require_transfer_supported(self.control)
         )
 
+    def test_large_policy_reopens_only_with_room_for_every_assignment(self):
+        self.approve_control([str(self.source)])
+        policy = source_media.read(self.control)
+        identity = policy["assignments"][0]["identity"]
+        policy["assignments"] = [
+            {"root": str(self.source / ("é" * 80 + str(i))), "identity": identity}
+            for i in range(640)
+        ]
+        raw = canonical(policy) + b"\n"
+        self.assertGreater(len(raw), 256 * 1024)
+        path = self.control / source_media.FILENAME
+        path.write_bytes(raw)
+        with mock.patch.object(resources, "window") as window:
+            window.return_value.queue = len(raw)
+            self.assertEqual(source_media.read(self.control), policy)
+            window.return_value.queue -= 1
+            with mock.patch.object(source_media.json, "loads", side_effect=AssertionError):
+                self.assert_code("SOURCE_MEDIA_MEMORY", lambda: source_media.read(self.control))
+                self.assert_code("SOURCE_MEDIA_MEMORY", lambda: source_media.validate(policy))
+            self.assertEqual(path.read_bytes(), raw)
+            self.assertTrue((self.control / source_media.MARKER).exists())
+            window.return_value.queue += 1
+            self.assertEqual(source_media.read(self.control), policy)
+            self.assert_code(
+                "SOURCE_MEDIA_PROTECTED",
+                lambda: source_media.require_targets(
+                    [{"path": str(self.source), "role": "staging"}],
+                    policy,
+                    recheck_sources=False,
+                ),
+            )
+
+    def test_short_policy_budget_refuses_before_the_first_marker(self):
+        self.control.mkdir()
+        policy = source_media.empty()
+        with mock.patch.object(resources, "window") as window:
+            window.return_value.queue = len(canonical(policy))
+            self.assert_code(
+                "SOURCE_MEDIA_MEMORY",
+                lambda: source_media._persist_control(self.control, policy),
+            )
+        self.assertEqual(list(self.control.iterdir()), [])
+
+    def test_large_allowance_does_not_allocate_the_allowance_on_read(self):
+        self.approve_control([str(self.source)])
+        with mock.patch.object(resources, "window") as window:
+            window.return_value.queue = 4 * 1024**5
+            observed = source_media.read(self.control)
+        self.assertEqual(observed["assignments"][0]["root"], str(self.source))
+
     def test_bounded_and_unambiguous_policy_parser(self):
         self.approve_control([str(self.source)])
         path = self.control / source_media.FILENAME
         saved = path.read_bytes()
         for malicious in (
             b'{"revision":1,"revision":2}',
-            b"x" * (source_media.MAX_BYTES + 1),
+            b"x" * (256 * 1024 + 1),
             b"[]",
             b"{bad",
         ):

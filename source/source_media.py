@@ -13,14 +13,13 @@ import os
 from pathlib import Path
 import stat
 
-from . import source_media_native
+from . import resources, source_media_native
 from .util import Problem, atomic_json, canonical, digest, fsync_dir, is_link, no_links, require
 
 FORMAT = "ArchivistSourceMediaPolicy/1"
 FILENAME = "source-media-policy.json"
 MARKER = "source-media-policy.required"
 MARKER_BYTES = b"ArchivistSourceMediaPolicyRequired/1\n"
-MAX_BYTES = 256 * 1024
 
 
 def empty():
@@ -31,6 +30,19 @@ def empty():
         "scope": "OBSERVED_VOLUME_AND_BACKING",
         "os_read_only_changed": False,
     }
+
+
+def _admit_policy(size, *, fresh=False):
+    # Use the same budget for stored bytes and the canonical file we would publish.
+    # A refusal must leave the entire protection policy in force.
+    allowance = min(resources.ADDRESSABLE - 1, resources.window(fresh=fresh).queue)
+    require(
+        size <= allowance,
+        "SOURCE_MEDIA_MEMORY",
+        "Free memory before reopening the complete source-media policy. Keep both policy files.",
+        requested=size,
+        allowance=allowance,
+    )
 
 
 def validate(value):
@@ -54,7 +66,7 @@ def validate(value):
     require(
         isinstance(assignments, list),
         "SOURCE_MEDIA_POLICY",
-        "Source-media assignments must be a bounded list",
+        "Source-media assignments must be a list",
     )
     roots = set()
     for item in assignments:
@@ -66,7 +78,7 @@ def validate(value):
         root, identity = item.get("root"), item.get("identity")
         require(
             isinstance(root, str)
-            and 0 < len(root) <= 4096
+            and root
             and "\0" not in root
             and Path(root).is_absolute()
             and root not in roots,
@@ -110,12 +122,9 @@ def validate(value):
             "SOURCE_MEDIA_POLICY",
             "Missing or unbounded backing identity",
         )
-    require(
-        len(canonical(value)) <= MAX_BYTES,
-        "SOURCE_MEDIA_POLICY",
-        "Source-media policy exceeds its byte limit",
-    )
-    return json.loads(canonical(value))
+    encoded = canonical(value)
+    _admit_policy(len(encoded) + 1)  # atomic_json terminates its document with LF.
+    return json.loads(encoded)
 
 
 def _fingerprint(path):
@@ -132,14 +141,17 @@ def _fingerprint(path):
     return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
 
 
-def _bytes(path, maximum):
+def _bytes(path, maximum=None):
     before = _fingerprint(path)
     require(
-        before is not None and before[2] <= maximum,
+        before is not None and (maximum is None or before[2] <= maximum),
         "SOURCE_MEDIA_POLICY",
         "Missing or oversized source-media policy file",
         path=str(path),
     )
+    size = before[2]
+    if maximum is None:
+        _admit_policy(size, fresh=True)
     with path.open("rb") as stream:
         opened = os.fstat(stream.fileno())
         require(
@@ -147,9 +159,9 @@ def _bytes(path, maximum):
             "SOURCE_MEDIA_CHANGED",
             "Source-media policy changed while opening",
         )
-        value = stream.read(maximum + 1)
+        value = stream.read(size + 1)
     require(
-        len(value) <= maximum and _fingerprint(path) == before,
+        len(value) == size and _fingerprint(path) == before,
         "SOURCE_MEDIA_CHANGED",
         "Source-media policy changed while reading",
     )
@@ -181,10 +193,12 @@ def read(workspace):
         "Invalid source-media presence marker",
     )
     try:
-        value = json.loads(_bytes(path, MAX_BYTES), object_pairs_hook=_unique)
-    except (ValueError, UnicodeError) as exc:
+        value = json.loads(_bytes(path), object_pairs_hook=_unique)
+        return validate(value)
+    except MemoryError as exc:
+        raise Problem("SOURCE_MEDIA_MEMORY", "Free memory and reopen the complete policy") from exc
+    except (ValueError, RecursionError) as exc:
         raise Problem("SOURCE_MEDIA_POLICY", "Malformed source-media policy") from exc
-    return validate(value)
 
 
 def watch(workspace):
@@ -291,11 +305,9 @@ def require_targets(targets, policy, *, recheck_sources=True):
 def _roots(roots):
     require(
         isinstance(roots, (list, tuple))
-        and all(
-            isinstance(root, str) and 0 < len(root) <= 4096 and "\0" not in root for root in roots
-        ),
+        and all(isinstance(root, str) and root and "\0" not in root for root in roots),
         "SOURCE_MEDIA_POLICY",
-        "Choose a bounded explicit list of protected source directories",
+        "Choose an explicit list of protected source directories",
     )
     resolved = [str(no_links(Path(root))) for root in roots]
     require(
@@ -356,6 +368,8 @@ def _persist(workspace, policy):
 
 def _persist_control(workspace, policy):
     root = no_links(Path(workspace))
+    # Check the whole replacement before the first durable change.
+    policy = validate(policy)
     marker = root / MARKER
     if _fingerprint(marker) is None:
         # This durable marker must precede the policy, including on first use.
@@ -371,7 +385,7 @@ def _persist_control(workspace, policy):
             "SOURCE_MEDIA_POLICY",
             "Invalid source-media presence marker",
         )
-    atomic_json(root / FILENAME, validate(policy))
+    atomic_json(root / FILENAME, policy)
     require(
         read(root) == policy,
         "SOURCE_MEDIA_CHANGED",

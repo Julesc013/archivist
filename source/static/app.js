@@ -5620,7 +5620,7 @@ function showWorkspaceApproval(session) {
 }
 function protectedSourceRoots(value) {
     const roots = value.split(/\r?\n/).filter(root => root !== '');
-    if (roots.some(root => root.length > 4096)) throw new Error('Each protected root can contain at most 4,096 characters.');
+    if (roots.some(root => root.includes('\0'))) throw new Error('A protected root contains a null character.');
     if (new Set(roots).size !== roots.length) throw new Error('List each protected source root once.');
     return roots;
 }

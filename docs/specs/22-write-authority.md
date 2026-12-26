@@ -88,9 +88,13 @@ is also explicit and leaves recorded-source folder exclusions intact.
 The bounded sidecar `source-media-policy.json` is preceded by
 `source-media-policy.required`. A present marker with a missing, malformed or
 changed policy refuses; interruption MUST NOT downgrade protection silently.
-The maximum is 64 designated roots and 256 KiB of canonical policy data. Stored
-and observable current relationships both constrain output grants. This adds no
-workspace-schema or archive-format version.
+The complete policy must fit the current JSON queue allowance before reading
+or publishing. Measure the file on disk and include the final newline when
+pricing its canonical replacement. Read only the observed file length plus
+one change-detection byte. If memory is insufficient, retain the policy and
+refuse writes until every assignment can be checked. Never truncate the list.
+Stored and observable current relationships both constrain output grants.
+The workspace schema and archive format are unchanged.
 
 Native observations use Linux selected block dependencies and supported Btrfs
 identities, Windows volume extents and macOS disk/APFS physical stores. They are
@@ -105,7 +109,7 @@ An `ArchivistWriteAccess/1` review contains a bounded target list and an approva
 digest. Each entry has an explicit path, role and kind; existing object identity;
 the nearest existing directory anchor and its identity; containing filesystem
 identity; observed read-only state; and any permitted owned sibling prefixes or
-ancestral directory creation. The maximum is 256 targets per review.
+ancestral directory creation. Review every target, including the last one, before granting access.
 
 | Kind | Allowed authority | Refusals and limits |
 |---|---|---|
