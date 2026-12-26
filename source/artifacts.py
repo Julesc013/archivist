@@ -15,7 +15,6 @@ import stat
 import subprocess
 import tarfile
 import threading
-import uuid
 import zipfile
 from decimal import Decimal
 from pathlib import Path
@@ -43,11 +42,13 @@ from .util import (
     canonical,
     digest,
     disjoint,
+    ensure_directories,
     fsync_dir,
     hash_file,
     json_read,
     no_links,
     now,
+    partial_sibling,
     regular_source,
     require,
     root_identity,
@@ -350,6 +351,22 @@ def _require_reader(index, planned, features):
         )
 
 
+def _staged_paths(output, packages, namespaces, depth, preservation, progress):
+    for package in packages:
+        progress.check()
+        relative = package_path(namespaces[package["snapshot_id"]], package, depth)
+        # Check the reader contract as well as the longer, private writer path.
+        longest = max(
+            "members.jsonl.gz",
+            "payload" + EXTENSIONS[package["codec"]],
+            "native-streams.bin" if preservation in preservation_profiles.NATIVE else "",
+            key=len,
+        )
+        folder = output.joinpath(*recovery.parts(relative + "/" + longest)[:-1])
+        temporary = partial_sibling(folder, hidden=True, preview=True)
+        yield partial_sibling(temporary / "receipt.json", preview=True)
+
+
 def preflight_build(
     store,
     plan_id,
@@ -550,11 +567,17 @@ def preflight_build(
         if remaining:
             features, _ = _archive_features(all_packages, policy, preservation, parity_percent)
             _require_reader(old, len(all_packages), features)
+    namespaces = {src["snapshot_id"]: src["namespace"] for src in sources}
+    storage_capabilities.check_archive_paths(
+        storage,
+        output,
+        _staged_paths(output, remaining, namespaces, policy.outer_depth, preservation, progress),
+    )
     unsealed = build_history.pending_packages(
         output,
         plan_id,
         remaining,
-        {src["snapshot_id"]: src["namespace"] for src in sources},
+        namespaces,
         policy,
         preservation,
         parity_percent,
@@ -851,7 +874,7 @@ def build_package(
     parity.check_options(parity_percent)
     if output_guard is not None:
         output_guard()
-    temp = folder.with_name("." + folder.name + ".partial-" + uuid.uuid4().hex[:8])
+    temp = partial_sibling(folder, hidden=True)
     temp.mkdir(parents=True, mode=0o700)
     artifact = temp / ("payload" + EXTENSIONS[package["codec"]])
     manifest = temp / "members.jsonl.gz"
@@ -1368,8 +1391,8 @@ def build(
                 )
                 rel = package_path(src["namespace"], p, policy.outer_depth)
                 folder = output.joinpath(*rel.split("/"))
+                ensure_directories(folder.parent)
                 no_links(folder, missing_ok=True)
-                folder.parent.mkdir(parents=True, exist_ok=True)
                 retained = pid in refs or pid in review["unsealed_package_receipts"]
                 require(
                     folder.exists() == retained,

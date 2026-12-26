@@ -99,9 +99,15 @@ def fsync_dir(path: Path) -> None:
             os.close(fd)
 
 
+def partial_sibling(path: Path, *, hidden=False, preview=False) -> Path:
+    """Reserve the same basename width in preflight as in the writer."""
+    suffix = "00000000" if preview else uuid.uuid4().hex[:8]
+    return path.with_name(("." if hidden else "") + path.name + ".partial-" + suffix)
+
+
 def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".partial-" + uuid.uuid4().hex[:8])
+    temp = partial_sibling(path)
     try:
         with temp.open("xb") as out:
             out.write(canonical(value) + b"\n")
@@ -330,6 +336,23 @@ def no_links(path: Path, missing_ok: bool = False) -> Path:
             path=str(p),
         )
     return path
+
+
+def ensure_directories(path: Path) -> None:
+    """Create missing directories in order, independent of the Python recursion limit."""
+    path = normalize_system_path(path)
+    for directory in root_to_leaf(path):
+        try:
+            info = directory.lstat()
+        except FileNotFoundError:
+            directory.mkdir(exist_ok=True)
+            info = directory.lstat()
+        require(
+            stat.S_ISDIR(info.st_mode) and not is_link(info),
+            "LINK_PATH",
+            "Expected a directory without links or reparse points",
+            path=str(directory),
+        )
 
 
 def within(path: Path, root: Path) -> bool:

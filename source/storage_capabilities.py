@@ -109,6 +109,20 @@ def restore_path_facts(storage):
     }
 
 
+def check_archive_paths(storage, root, paths):
+    """Check archive objects and unpublished names with the reader's native rules."""
+    try:
+        recovery.check_destination_paths(
+            None, restore_path_facts(storage), root, control_paths=paths
+        )
+    except recovery.RecoveryError as error:
+        raise Problem(
+            "ARCHIVE_LAYOUT",
+            "Archive layout does not fit this destination. Choose a shorter root, reduce outer depth or use another volume.",
+            reason=str(error),
+        ) from error
+
+
 def inspect_path(path, role="source", *, inspect_pool=True):
     """Inspect one named directory without creating files or discovering devices.
 

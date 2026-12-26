@@ -3975,7 +3975,7 @@ def check_destination_paths(
                 % (path_limit["value"], path_limit["unit"], str(path)),
             )
 
-    for root in (*roots, *(Path(path) for path in control_paths)):
+    for root in itertools.chain(roots, map(Path, control_paths)):
         try:
             new_components = root.relative_to(Path(output).parent).parts
         except ValueError:
@@ -3984,7 +3984,8 @@ def check_destination_paths(
             component(name)
         full_path(root)
     count = 0
-    for (path,) in db.execute("SELECT path FROM paths ORDER BY path"):
+    paths = db.execute("SELECT path FROM paths ORDER BY path") if db is not None else ()
+    for (path,) in paths:
         # Each ancestor has its own row, so check each component just once.
         component(path.rsplit("/", 1)[-1])
         for root in roots:

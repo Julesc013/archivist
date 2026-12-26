@@ -81,6 +81,10 @@ class DiskStream:
         self.claim = None
         self.length = 0
 
+    def scratch_example(self):
+        """Representative sibling for read-only destination name checks."""
+        return self._path("0" * 32)
+
     def _path(self, token):
         require(
             isinstance(token, str) and re.fullmatch("[0-9a-f]{32}", token),

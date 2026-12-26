@@ -32,6 +32,7 @@ from .util import (
     canonical,
     digest,
     disjoint,
+    ensure_directories,
     fsync_dir,
     hash_file,
     json_read,
@@ -603,6 +604,19 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
     exclusive = dest["kind"] == "ltfs"
     if exclusive:
         ltfs_publication.require_available()
+    # Direct LTFS creation uses the final root. Disk publication uses a
+    # longer private sibling, with the same components below it.
+    work = final if exclusive else partial
+    stream = DiskStream(partial)
+
+    def write_paths():
+        if not exclusive:
+            yield stream.scratch_example()
+        for name in files:
+            progress.check()
+            yield work / name
+
+    storage_capabilities.check_archive_paths(storage, work, write_paths())
     expected_index = selected_index(index, refs, kit, exclusive=exclusive, approval=key)
     if paged:
         frame = replica_kit.frame(root, expected_index, kit)
@@ -616,7 +630,6 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
             path=name,
         )
     protocol_bytes = ltfs_publication.metadata_budget(len(files) + 7) if exclusive else 0
-    stream = DiskStream(partial)
     credit = (
         exclusive_copy_credit(store, root, final, files, expected_index, kit, key, dest, progress)
         if exclusive
@@ -704,8 +717,7 @@ def preflight_copy(store, bundle, destination, progress, packages=None, expected
 
 
 def copy_file(source, target, expected, progress, *, stream=None, state=None):
-    target.parent.mkdir(parents=True, exist_ok=True)
-    no_links(target.parent)
+    ensure_directories(target.parent)
     no_links(target, missing_ok=True)
     if target.exists():
         progress.phase("Check copied object", expected["size"], "bytes")

@@ -110,6 +110,42 @@ class StoragePreflightTests(Fixture):
         )
         return {"bundle": built["path"], "destination": medium["id"]}
 
+    def test_full_staging_path_charges_private_directory_receipt_and_terminator(self):
+        self.file("outer/group/data")
+        plan = self.plan(group_depth=2, outer_depth=2)
+        output = self.base / "store"
+        page = self.app.call("packages", {"plan_id": plan["id"], "kind": "data"})
+        layout = next(iter(page["layout"].values()))
+        folder = output / layout
+        temporary = folder.with_name("." + folder.name + ".partial-00000000")
+        size = len(os.fsencode(temporary / "receipt.json.partial-00000000"))
+        args = dict(plan_id=plan["id"], output=str(output))
+        with self.facts(path_max={"value": size, "unit": "bytes"}):
+            self.assert_problem("ARCHIVE_LAYOUT", "preflight_build", args)
+        with self.facts(path_max={"value": size + 1, "unit": "bytes"}):
+            self.assertTrue(self.app.call("preflight_build", args)["approval"])
+        self.assertFalse(output.exists())
+
+    def test_copy_path_checks_unpublished_tree_before_any_replica_is_created(self):
+        args = self.copy_args()
+        root = Path(args["bundle"])
+        index = recovery.read_json(root / "ARCHIVE.json")
+        longest = max(len(ref["receipt"]) for ref in index["packages"])
+        directory = self.base / "disk" / "AP20-archives"
+        bound = len(os.fsencode(directory / ("replica-" + "0" * 20))) + 1 + longest + 5
+        with self.facts(path_max={"value": bound, "unit": "bytes"}):
+            self.assert_problem("ARCHIVE_LAYOUT", "preflight_copy", args)
+        self.assertFalse(directory.exists())
+
+    def test_disk_copy_charges_the_scratch_sibling_component(self):
+        args = self.copy_args()
+        size = len(".replica-" + "0" * 20 + ".partial-" + "0" * 32)
+        with self.facts(name_max={"value": size - 1, "unit": "bytes"}):
+            self.assert_problem("ARCHIVE_LAYOUT", "preflight_copy", args)
+        with self.facts(name_max={"value": size, "unit": "bytes"}):
+            self.assertTrue(self.app.call("preflight_copy", args)["approval"])
+        self.assertFalse((self.base / "disk" / "AP20-archives").exists())
+
     def test_native_copy_file_limit_cannot_be_relaxed_by_configuration(self):
         args = self.copy_args()
         with self.facts(max_file_bytes=100000):
