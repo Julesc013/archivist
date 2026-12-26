@@ -249,7 +249,7 @@ class IndexTests(Fixture):
             "d": [half] * count + [remainder],
             "e": [half + 1, half],
         }
-        with closing(sqlite3.connect(":memory:")) as db:
+        with closing(sqlite3.connect(":memory:")) as db, Store(self.workspace) as owner:
             db.execute(
                 "CREATE TABLE observed_nodes(extension, size, class, eligible, kind, snapshot_id)"
             )
@@ -257,7 +257,11 @@ class IndexTests(Fixture):
                 "INSERT INTO observed_nodes VALUES(?,?,'other',1,'file','scan')",
                 ((suffix, size) for suffix, sizes in cases.items() for size in sizes),
             )
-            store = SimpleNamespace(db=db, need=lambda *_: {"provenance": "{}"})
+            store = SimpleNamespace(
+                db=db,
+                need=lambda *_: {"provenance": "{}"},
+                temporary_database=owner.temporary_database,
+            )
             expected = [(k, sum(cases[k])) for k in ("d", "b", "e", "a", "c")]
             for budget in (0, 1024, 1 << 20):
                 with self.subTest(budget=budget), mock.patch.object(
@@ -276,7 +280,7 @@ class IndexTests(Fixture):
         from types import SimpleNamespace
         from archivist import analytics, recovery, resources
 
-        with closing(sqlite3.connect(":memory:")) as db:
+        with closing(sqlite3.connect(":memory:")) as db, Store(self.workspace) as owner:
             db.execute(
                 "CREATE TABLE observed_nodes(extension, size, class, eligible, kind, snapshot_id)"
             )
@@ -284,7 +288,11 @@ class IndexTests(Fixture):
                 "INSERT INTO observed_nodes VALUES(?,1,'other',1,'file','scan')",
                 ((str(i),) for i in range(5000)),
             )
-            store = SimpleNamespace(db=db, need=lambda *_: {"provenance": "{}"})
+            store = SimpleNamespace(
+                db=db,
+                need=lambda *_: {"provenance": "{}"},
+                temporary_database=owner.temporary_database,
+            )
             with mock.patch.object(
                 resources, "window", return_value=resources.Window(1 << 34)
             ), mock.patch.object(
@@ -309,6 +317,21 @@ class IndexTests(Fixture):
                 self.assertEqual(analytics.file_types(store, "scan", progress, 5, 4095), expected)
                 scratch.assert_called_once()
             self.assertFalse(list(self.workspace.glob("archivist-types-*")))
+
+    def test_private_type_report_never_opens_disk_scratch_on_pressure(self):
+        from archivist import analytics, recovery
+
+        self.file("file.txt", b"content")
+        with Store.in_memory(8 << 20) as store:
+            scan = inventory.scan_filesystem(store, self.source, "private", Progress())
+            with mock.patch.object(analytics, "_type_budget", return_value=0), mock.patch.object(
+                recovery,
+                "temporary_database",
+                side_effect=AssertionError("Unexpected disk scratch"),
+            ):
+                result = analytics.file_types(store, scan["snapshot_id"], Progress(), 5, 0)
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["rows"][0]["bytes"], 7)
 
     def test_diverse_type_pages_cross_spills_and_preserve_equal_size_order(self):
         from archivist import analytics, recovery

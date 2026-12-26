@@ -49,7 +49,7 @@ def file_types(store, snapshot_id, progress, limit, offset):
         def flush():
             nonlocal db, retained
             if db is None:
-                db = contexts.enter_context(recovery.temporary_database("archivist-types-"))
+                db = contexts.enter_context(store.temporary_database("archivist-types-"))
                 contexts.enter_context(progress.sqlite(db))
                 db.execute(
                     "CREATE TABLE totals(extension TEXT PRIMARY KEY, class TEXT, files INTEGER, bytes INTEGER, excluded INTEGER) WITHOUT ROWID"
@@ -1027,15 +1027,10 @@ def duplicates(
     )
     plan = store.need("plans", plan_id)
     files = membership.file_count(store, plan_id)
-    scratch = recovery.temporary_database("archivist-duplicates-")
-    db = scratch.__enter__()
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA cache_size=-4096")
-    db.execute("PRAGMA temp_store=MEMORY")
-    db.execute("CREATE TABLE content(sha TEXT,size INTEGER,package TEXT,path TEXT)")
-    db.set_progress_handler(lambda: int(p.cancelled.is_set()), 10000)
-    hashed = 0
-    try:
+    with store.temporary_database("archivist-duplicates-") as db, p.sqlite(db):
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE content(sha TEXT,size INTEGER,package TEXT,path TEXT)")
+        hashed = 0
         p.phase("Read content-hash evidence", None, "files")
         if bundle is None:
             with membership.recorded_hashes(store, plan_id) as member_rows:
@@ -1165,8 +1160,3 @@ def duplicates(
             "membership_changed": False,
             "interpretation": "Equal recorded SHA-256 and length; logical redundancy is not guaranteed encoded-media savings. Independent packages remain intact.",
         }
-    except sqlite3.OperationalError:
-        p.check()
-        raise
-    finally:
-        scratch.__exit__(None, None, None)

@@ -385,6 +385,19 @@ class AnalyticsTests(Fixture):
                 store.db = connection
                 connection.rollback()
 
+    def test_duplicate_index_setup_failure_closes_the_owned_scratch_context(self):
+        self.file("A/file", b"same")
+        plan = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        scratch = mock.MagicMock()
+        scratch.__exit__.return_value = False
+        scratch.__enter__.return_value.execute.side_effect = sqlite3.OperationalError("disk full")
+        with Store(self.workspace) as store, mock.patch.object(
+            recovery, "temporary_database", return_value=scratch
+        ):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "disk full"):
+                analytics.duplicates(store, plan["id"])
+        scratch.__exit__.assert_called_once()
+
     def test_duplicate_report_honors_cancellation_before_returning_success(self):
         self.file("A/file", b"same")
         self.file("B/file", b"same")
