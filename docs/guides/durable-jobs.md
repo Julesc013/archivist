@@ -77,6 +77,19 @@ sets. Job records add execution history; they do not replace `ARCHIVE.json`,
 `SHA256SUMS`, member manifests, receipts or `RESTORE.py`. Copy and restore jobs
 retain their existing checked/no-replace behavior.
 
+## Longer queues
+
+A workspace can hold more than 16 waiting jobs. Each submission consumes
+control storage for its arguments, settings, status, binding and events.
+One worker runs the queue and prepares one successor. Further jobs stay in
+SQLite. The activity view prioritises the running job and the front of
+the queue. Use **Older jobs** or `jobs show JOB_ID` to inspect the rest.
+
+Closing the tab leaves the service running. An orderly service shutdown
+requests cancellation, waits for its worker and checks the remaining
+queue. If the control volume becomes unavailable, check Jobs after
+reconnecting before assuming that waiting jobs were cancelled.
+
 ## Pause, cancel, restart and retry
 
 ```sh

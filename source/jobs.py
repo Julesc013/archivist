@@ -851,10 +851,6 @@ class Journal:
                         "The key already identifies a different immutable job",
                     )
                     return self.decode(old)
-            count = store.db.execute(
-                "SELECT COUNT(*) FROM jobs WHERE state IN ('QUEUED','RUNNING')"
-            ).fetchone()[0]
-            require(count < 16, "QUEUE_FULL", "Queue limit reached")
             progress = Progress()
             store.db.execute(
                 "INSERT INTO jobs(id,action,arguments,settings_revision,settings_origins,"
@@ -981,13 +977,15 @@ class Journal:
                 if self.inbox(row):
                     full = store.one("SELECT * FROM jobs WHERE id=?", (row["id"],))
                     self.apply_inbox(store, full)
-            for row in store.rows("SELECT id,progress FROM jobs WHERE state='RUNNING'"):
+            for row in _bindings(store, "RUNNING"):
                 error = {
                     "code": "INTERRUPTED",
                     "message": "The previous coordinator stopped without a durable outcome. "
                     "Reconcile owned outputs before explicitly retrying.",
                 }
-                progress = json.loads(row["progress"])
+                progress = json.loads(
+                    store.one("SELECT progress FROM jobs WHERE id=?", (row["id"],))["progress"]
+                )
                 progress["finished"] = True
                 progress["eta_seconds"] = None
                 store.db.execute(
@@ -1299,10 +1297,6 @@ class Journal:
                 "JOB_CHANGED",
                 "Job changed during reconciliation; refresh before retrying",
             )
-            count = store.db.execute(
-                "SELECT COUNT(*) FROM jobs WHERE state IN ('QUEUED','RUNNING')"
-            ).fetchone()[0]
-            require(count < 16, "QUEUE_FULL", "Queue limit reached")
             store.db.execute(
                 "UPDATE jobs SET state='QUEUED',control=NULL,control_generation=control_generation+1,updated=?,completed=NULL,error=NULL,"
                 "wait_reason=NULL,progress=? WHERE id=?",
@@ -1365,6 +1359,7 @@ class Coordinator:
         )
         self.items = {}
         self._rows = {}
+        self._backlog = False
         self._bound_requests = 0
         self._shutdown_lock = threading.Lock()
         self._last_observation = 0.0
@@ -1416,19 +1411,30 @@ class Coordinator:
             # generation already read from the authoritative journal.
             return
         self._rows[row["id"]] = self.journal.compact(row)
-        if len(self._rows) > 116:
+        capacity = HISTORY_PAGE + LIVE_JOBS
+        if len(self._rows) > capacity:
             for ident in sorted(self._rows, key=lambda key: self._rows[key]["created"]):
-                if len(self._rows) <= 116:
+                if len(self._rows) <= capacity:
                     break
-                if self._rows[ident]["state"] not in ACTIVE:
+                if self._rows[ident]["state"] not in ACTIVE or ident not in self.items:
                     del self._rows[ident]
+
+    def _can_schedule(self):
+        # One local writer and one successor suffice. Further requests wait
+        # in SQLite, without a Future or a second copy of their arguments.
+        return sum(not item["future"].done() for item in self.items.values()) < 2
 
     def submit(self, action, args, workspace_generation=None, idempotency_key=None):
         with self._binding(workspace_generation, mutation=True) as (app, journal):
             row = journal.enqueue(app, action, args, idempotency_key)
             with self.lock:
                 if row["state"] == "QUEUED" and not self.closed:
-                    self._schedule(row)
+                    if not self._backlog and self._can_schedule():
+                        self._schedule(row)
+                    else:
+                        self._backlog = True
+                        self._remember(row)
+                        self._wake.set()
                 else:
                     self._remember(row)
             return row["id"]
@@ -1447,11 +1453,16 @@ class Coordinator:
                 # worker finishes. A refused claim that now observes QUEUED
                 # retry work is still schedulable once that Future has ended.
                 return
-        record = {"id": row["id"], "progress": Progress(), "app": self.app, "row": row}
+        record = {
+            "id": row["id"],
+            "progress": Progress(),
+            "app": self.app,
+            "row": self.journal.compact(row),
+        }
         self.items[row["id"]] = record
         self._remember(row)
         try:
-            record["future"] = self.executor.submit(self.run, record, row["arguments"])
+            record["future"] = self.executor.submit(self.run, record)
         except BaseException:
             del self.items[row["id"]]
             raise
@@ -1459,7 +1470,7 @@ class Coordinator:
 
     def _prune_items(self):
         for key in list(self.items):
-            if len(self.items) <= 100:
+            if len(self.items) <= HISTORY_PAGE:
                 break
             record = self.items[key]
             if record["future"].done() and record["row"]["state"] not in ACTIVE:
@@ -1523,9 +1534,8 @@ class Coordinator:
             self._poll_controls(journal, records)
             try:
                 with journal.connection(impatient=True) as store:
-                    rows = store.rows(
-                        "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
-                    )
+                    query = f"SELECT {_SUMMARY} FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT ?"
+                    rows = store.rows(query, (LIVE_JOBS,))
                     controlled = [
                         row["id"] for row in rows if journal.inbox_request(journal.inbox(row))
                     ]
@@ -1538,15 +1548,17 @@ class Coordinator:
                             row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
                             journal.apply_inbox(store, row)
                         store.db.commit()
-                        rows = store.rows(
-                            "SELECT * FROM jobs WHERE state='QUEUED' ORDER BY created,id LIMIT 16"
-                        )
+                        rows = store.rows(query, (LIVE_JOBS,))
                 with self.lock:
                     if self.closed:
                         return
                     if journal is not self.journal:
                         continue
+                    self._backlog = False
                     for row in rows:
+                        if not self._can_schedule():
+                            self._backlog = True
+                            break
                         self._schedule(journal.decode(row))
             except Exception as exc:
                 # SQL may be busy while an owned payload runs. This does not
@@ -1614,7 +1626,7 @@ class Coordinator:
                 with self.lock:
                     self._bound_requests -= 1
 
-    def run(self, record, args):
+    def run(self, record):
         journal = Journal(record["app"].workspace)
         attempt = journal.claim(record["id"], self.owner)
         if attempt is None:
@@ -1626,8 +1638,9 @@ class Coordinator:
             # the observed row, never infer CANCELLED merely from refusal.
             row = journal.show(record["id"])
             with self.lock:
-                record["row"] = row
+                record["row"] = journal.compact(row)
                 self._remember(row)
+            self._wake.set()
             return
         p = record["progress"]
         # Retention must exclude only this exact durable attempt when checking
@@ -1639,7 +1652,7 @@ class Coordinator:
         try:
             row = journal.show(record["id"])
             with self.lock:
-                record["row"] = row
+                record["row"] = journal.compact(row)
                 self._remember(row)
             p.control_poll = journal.poller(row, row["control_generation"])
             record["control_row"] = row
@@ -1650,7 +1663,7 @@ class Coordinator:
                 self._publish_observation()
             except Exception as exc:
                 self.monitor_error = _error(exc)
-            result = record["app"].call(row["action"], args, p)
+            result = record["app"].call(row["action"], row["arguments"], p)
             if isinstance(result, dict) and result.get("execution_state") == "WAITING":
                 terminal = "WAITING"
         except BaseException as exc:
@@ -1669,8 +1682,12 @@ class Coordinator:
             raise
         with self.lock:
             # This cache changes to a stopped state only after durable finish.
-            record["row"].update(state=terminal, progress=p.state(), result=result, error=error)
+            record["row"].update(state=terminal, progress=p.state(), error=error)
+            record["row"] = journal.compact(record["row"])
+            record.pop("control_row", None)
+            p.control_poll = p.callback = None
             self._remember(record["row"])
+        self._wake.set()
 
     def list(self, details=None, workspace_generation=None):
         with self._binding(workspace_generation) as (_, journal):
@@ -1711,8 +1728,8 @@ class Coordinator:
                     self._remember(row)
                 active = dict(self.items)
                 present = {row["id"] for row in rows}
-                # A successful journal read already includes every durable
-                # active job (the queue admits at most 16). Cached QUEUED
+                # A successful journal read includes the running job and
+                # the head of the durable queue. Cached QUEUED
                 # records may have been cancelled while waiting for a worker;
                 # appending them would resurrect work and unbound this page.
                 # Keep memory observations only when the journal is busy,
@@ -1724,7 +1741,7 @@ class Coordinator:
                         if ident not in present and record["row"]["state"] in ACTIVE
                     )
                 require(
-                    details or len(rows) <= 116,
+                    details or len(rows) <= HISTORY_PAGE + LIVE_JOBS,
                     "JOB_STATUS_BUSY",
                     "The journal is busy and current queue controls could not be reconciled",
                 )
@@ -1831,6 +1848,7 @@ class Coordinator:
         self.app, self.journal, self._ownership = app, journal, ownership
         self.items.clear()
         self._rows.clear()
+        self._backlog = False
         previous.__exit__(None, None, None)
         self._wake.set()
 
@@ -1842,33 +1860,45 @@ class Coordinator:
                 self.closed = True
                 journal = self.journal
                 records = list(self.items.values())
-                known = {row["id"] for row in self._rows.values() if row["state"] in ACTIVE}
-            try:
-                known.update(
-                    row["id"]
-                    for row in journal.list(include_active=True, impatient=True)
-                    if row["state"] in ACTIVE
-                )
-            except sqlite3.OperationalError as exc:
-                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
-                    raise
-            except (Problem, OSError) as exc:
-                # Losing control storage must stop the local workers without
-                # writing a heartbeat or reacquiring authority for its replacement.
-                self.monitor_error = _error(exc)
-            for ident in known:
+
+            def stop(row):
                 try:
-                    journal.control(ident, "CANCEL")
+                    journal.control(
+                        row["id"],
+                        "CANCEL",
+                        expected_generation=row["control_generation"],
+                        expected_state=row["state"],
+                    )
                 except Exception as exc:
                     self.monitor_error = _error(exc)
+
+            # Stop the executor's successor before it can take the next
+            # claim. A payload may be holding SQLite EXCLUSIVE, so cancel
+            # bound workers through the independently published inbox first.
+            running = []
             for record in records:
-                if not record["future"].done():
-                    record["progress"].cancelled.set()
-                    if record["future"].cancel():
-                        record["progress"].finish()
+                future = record["future"]
+                if future.cancel():
+                    record["progress"].finish()
+                elif not future.done():
+                    running.append(record)
+            for record in running:
+                stop(record["row"])
+                record["progress"].cancelled.set()
             self._wake.set()
             self._monitor.join()
             self.executor.shutdown(wait=True)
+
+            # The payload has released its transaction. Read all waiting
+            # generations in bounded pages while we still own the workspace.
+            try:
+                with journal.connection() as store:
+                    for row in _bindings(store, "QUEUED"):
+                        stop(row)
+            except (Problem, OSError, sqlite3.Error) as exc:
+                # If control storage was lost, never reacquire write authority
+                # for its replacement or report a successful cancellation.
+                self.monitor_error = _error(exc)
             trials = getattr(self.app, "trials", None)
             if trials is not None:
                 trials.close()

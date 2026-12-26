@@ -68,14 +68,21 @@ its requested action was only a scan or review.
 they MUST NOT be automatically replayed. Never-started `QUEUED` intents may run.
 Evidence import must revoke queued execution authority and live approvals, as
 specified by the workspace import contract. Closing a browser tab does not cancel
-a job. Graceful service shutdown requests cancellation and waits for owned workers;
-it cannot promise a bounded wait for a blocked kernel/device call.
+a job. Graceful service shutdown stops the executor, waits for its worker,
+then visits remaining queued jobs in pages to request cancellation. The
+workspace lock stays held throughout. A blocked kernel call can delay
+shutdown and lost control storage can prevent cancellation.
 
 **JOB-05.** Pause/cancel controls are durable and observable by another CLI or
 browser client. Acceptance first atomically writes and flushes a bounded inbox
 record beneath the guarded workspace. It binds the job ID, immutable intent
 digest and control generation; resume increments the generation so an earlier
-request cannot stop a later attempt. Each inbox contains at most one pause and
+request cannot stop a later attempt. A client can supply
+`expected_generation` and `expected_state` on pause, cancel, reconcile
+or resume. The generation must match. The only allowed state transition
+between display and acceptance is from queued to running. Reconciliation
+returns the generation, which resume checks again inside its transaction.
+Each inbox contains at most one pause and
 one cancel request, with request IDs and timestamps, and is limited to 16 KiB.
 A small published binding allows a stop request even while SQLite is exclusively
 locked. That binding conveys no execution authority. The normal database remains
@@ -176,9 +183,11 @@ progress, explicitly marked `durable_status_stale`. An uncached unavailable row
 returns `JOB_STATUS_BUSY`, not a fabricated absence or completed result. Detail
 fallback is labeled `details_incomplete`.
 
-Task lists include active jobs independently of the newest-100 history page and
-omit historical event rings (`events_omitted=true`); details and cursor events
-remain explicit reads. Cached completion is recorded only after durable outcome
+Task lists supplement the newest 100 history rows with up to 16 active
+jobs, prioritising running work and then the oldest waiting requests.
+Page through history or read an ID to inspect any other job. The list
+omits historical event rings (`events_omitted=true`). Details and cursor
+events remain explicit reads. Cached completion is recorded only after durable outcome
 journaling succeeds. Failed terminal journaling retains a running/interrupted
 uncertainty with `terminal_outcome_recorded=false`, never a success claim.
 
@@ -191,7 +200,11 @@ SQLite are waiting; accepted controls remain requests until the worker stops.
 **JOB-14.** A coordinator publishes one replaceable `ArchivistLiveJobs/1`
 observation in its guarded workspace, at most every 500 ms during ordinary
 monitoring and before entering an operation. The file is limited to 256 KiB and
-16 active jobs; arguments, results and event history are excluded. Paths are
+16 active jobs. This bounds the observation, independently of how many
+intents SQLite holds. The local executor admits one running operation and
+one successor. It reads frozen arguments on claim and releases its detailed
+record after durable completion. Arguments, results and event history are
+excluded from the live file. Paths are
 bounded to 2,048 characters with explicit truncation. Its owner and each job's
 intent digest, control generation, attempt and active state identify the
 observation. Only the durable journal establishes a terminal result, attempt

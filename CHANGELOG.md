@@ -10,6 +10,10 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Keep longer queues on disk. The live status window no longer limits the
+  number of pending jobs. Read arguments when claiming work and cancel
+  pending jobs across the entire queue on a clean shutdown.
+
 - Check the displayed job generation on pause, cancel and retry. A delayed
   control cannot stop a later attempt. [CLI controls](docs/guides/durable-jobs.md#pause-cancel-restart-and-retry)
   accept the same checks.

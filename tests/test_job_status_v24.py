@@ -111,6 +111,123 @@ class JobStatusTests(Fixture):
             self.assertNotIn("error", outcomes)
             self.assertEqual(app.call("job", {"job_id": ident})["state"], "CANCELLED")
 
+    def test_queue_beyond_the_live_window_drains_each_intent_once(self):
+        ready, release = threading.Event(), threading.Event()
+        ran = []
+        app = self.app
+
+        class Waiting:
+            workspace = self.workspace
+
+            def call(self, action, args, progress):
+                if action != "scan":
+                    return app.call(action, args, progress)
+                ran.append(progress.job_id)
+                ready.set()
+                if not release.wait(45):
+                    raise RuntimeError("worker release timed out")
+                return {"verified": True}
+
+        args = approved_arguments(self.app, "scan", {"root": str(self.source)})
+        coordinator = Coordinator(Waiting())
+        try:
+            first = coordinator.submit("scan", args)
+            self.assertTrue(ready.wait(5))
+            ids = [first]
+            for n in range(24):
+                ids.append(coordinator.submit("scan", args, idempotency_key=f"waiting-{n}"))
+            self.assertEqual(
+                coordinator.submit("scan", args, idempotency_key="waiting-23"), ids[-1]
+            )
+            self.assertLessEqual(len(coordinator.items), 16)
+            pending = ids.pop()
+            coordinator.control(pending, "pause", expected_generation=1)
+            resumed = coordinator.control(pending, "resume", expected_generation=1)
+            self.assertEqual(resumed["control_generation"], 2)
+            ids.append(pending)
+            omitted = ids.pop(-2)
+            coordinator.control(omitted, "cancel", expected_generation=1)
+            coordinator._publish_observation()
+            live = coordinator.journal.live_observation()
+            self.assertLessEqual(len(live["jobs"]), 16)
+            self.assertIn(first, {row["id"] for row in live["jobs"]})
+            self.terminal_history(coordinator.journal)
+            self.assertIn(first, {row["id"] for row in coordinator.list()})
+            self.assertEqual(coordinator.list(pending)[0]["state"], "QUEUED")
+            release.set()
+            deadline = time.monotonic() + 40
+            while coordinator.busy() and time.monotonic() < deadline:
+                time.sleep(0.03)
+            self.assertFalse(coordinator.busy())
+            self.assertCountEqual(ran, ids)
+            self.assertEqual(coordinator.journal.show(omitted)["state"], "CANCELLED")
+            self.assertEqual(coordinator.journal.show(pending)["result"], {"verified": True})
+            with coordinator.lock:
+                for record in coordinator.items.values():
+                    self.assertNotIn("arguments", record["row"])
+                    self.assertNotIn("result", record["row"])
+        finally:
+            release.set()
+            coordinator.close()
+
+    def test_shutdown_revisits_disk_backlog_after_writer_releases_exclusive_lock(self):
+        locked = threading.Event()
+        journal = Journal(self.workspace)
+        args = approved_arguments(self.app, "scan", {"root": str(self.source)})
+        ids = [journal.enqueue(self.app, "scan", args)["id"] for _ in range(20)]
+
+        class Waiting:
+            workspace = self.workspace
+
+            def call(self, action, args, progress):
+                with journal.connection() as writer:
+                    writer.db.execute("BEGIN EXCLUSIVE")
+                    locked.set()
+                    try:
+                        if not progress.cancelled.wait(20):
+                            raise RuntimeError("stop never arrived")
+                    finally:
+                        writer.db.rollback()
+                    progress.check()
+
+        coordinator = Coordinator(Waiting())
+        try:
+            self.assertTrue(locked.wait(10))
+        finally:
+            coordinator.close()
+        rows = journal.list()
+        self.assertCountEqual([r["id"] for r in rows], ids)
+        self.assertEqual({r["state"] for r in rows}, {"CANCELLED"})
+        self.assertEqual(sum(r["attempt_count"] for r in rows), 1)
+
+    def test_shutdown_cancels_unclaimed_work_past_a_full_history_page(self):
+        journal = Journal(self.workspace)
+        prototype = journal.enqueue(
+            self.app, "scan", approved_arguments(self.app, "scan", {"root": str(self.source)})
+        )
+        with journal.connection() as store:
+            store.db.executemany(
+                "INSERT INTO jobs(id,action,arguments,settings_origins,intent_digest,state,"
+                "created,updated,progress) SELECT ?,action,arguments,settings_origins,intent_digest,"
+                "state,created,updated,progress FROM jobs WHERE id=?",
+                [(f"task-{number:016x}", prototype["id"]) for number in range(131)],
+            )
+            store.db.commit()
+        with mock.patch.object(Coordinator, "_watch"):
+            coordinator = Coordinator(self.app)
+        try:
+            self.assertEqual(len(coordinator.list()), 116)
+            with coordinator.lock:
+                for row in journal.list(offset=100):
+                    coordinator._remember(row)
+            self.assertLessEqual(len(coordinator._rows), 116)
+            self.assertTrue(coordinator.busy())
+        finally:
+            coordinator.close()
+        with journal.connection() as store:
+            states = dict(store.db.execute("SELECT state,COUNT(*) FROM jobs GROUP BY state"))
+        self.assertEqual(states, {"CANCELLED": 132})
+
     def test_older_active_job_is_included_beyond_history_page_and_events_are_explicit(self):
         ready, release = threading.Event(), threading.Event()
 
@@ -163,7 +280,7 @@ class JobStatusTests(Fixture):
             self.assertEqual(record["row"]["state"], "QUEUED")
             self.assertTrue(future.set_running_or_notify_cancel())
             try:
-                coordinator.run(record, record["row"]["arguments"])
+                coordinator.run(record)
             finally:
                 future.set_result(None)
             self.assertEqual(coordinator.journal.show(ident)["state"], "CANCELLED")
@@ -222,7 +339,7 @@ class JobStatusTests(Fixture):
             self.assertTrue(future.set_running_or_notify_cancel())
             try:
                 with mock.patch.object(Journal, "claim", retry_after_refusal):
-                    coordinator.run(record, record["row"]["arguments"])
+                    coordinator.run(record)
             finally:
                 future.set_result(None)
             self.assertEqual(record["row"]["state"], "QUEUED")
@@ -473,7 +590,7 @@ class JobStatusTests(Fixture):
             self.assertTrue(future.set_running_or_notify_cancel())
             coordinator._poll_controls(coordinator.journal, [record])
             try:
-                coordinator.run(record, record["row"]["arguments"])
+                coordinator.run(record)
             finally:
                 future.set_result(None)
             saved = coordinator.journal.show(ident)
@@ -511,7 +628,7 @@ class JobStatusTests(Fixture):
 
                     def execute(record, future):
                         try:
-                            coordinator.run(record, record["row"]["arguments"])
+                            coordinator.run(record)
                         except BaseException as exc:
                             future.set_exception(exc)
                         else:
