@@ -210,6 +210,77 @@
         }
       ],
       "scratch_removed": true
+    },
+    {
+      "commit": "efc0f446634a239cce76aa4b12e215535295a3ac",
+      "tree": "12449a6e81c38de182f2e59c15a230ddadaa7277",
+      "metadata": {
+        "commit": "efc0f446634a239cce76aa4b12e215535295a3ac",
+        "version": "3.0.0-alpha.gefc0f446634a",
+        "files": 262144,
+        "changes": 64,
+        "folder_exceptions": true,
+        "long_components": true,
+        "pressure": false,
+        "python": "3.12.16",
+        "sqlite": "3.55.0"
+      },
+      "edits": {
+        "edit_seconds": 1697.6179130000019,
+        "largest_branch": 133120,
+        "retained_exceptions": 131072
+      },
+      "runs": [
+        {
+          "mode": "automatic",
+          "cached": true,
+          "admission": {
+            "allowance": 270791168,
+            "share": 956,
+            "eligible": 262144,
+            "accepted": 262144,
+            "retained": 73330640
+          },
+          "seconds": 1187.4897554729978,
+          "peak_rss_kib": 409916,
+          "pressure": {},
+          "assignment": "672d1c85341bc2e498572b59a5c02b6016b173926e119c93a8009744d00208b7",
+          "fingerprint": "25e44c8fcff7d445a8a5d7fab7063560b70639ef0ee292e999bc58b935afd75a",
+          "groups": {
+            "P000001": 131072,
+            "P000003": 131072
+          }
+        },
+        {
+          "mode": "stream",
+          "cached": false,
+          "admission": {},
+          "seconds": 1747.080562193998,
+          "peak_rss_kib": 410176,
+          "pressure": {},
+          "assignment": "672d1c85341bc2e498572b59a5c02b6016b173926e119c93a8009744d00208b7",
+          "fingerprint": "25e44c8fcff7d445a8a5d7fab7063560b70639ef0ee292e999bc58b935afd75a",
+          "groups": {
+            "P000001": 131072,
+            "P000003": 131072
+          }
+        },
+        {
+          "mode": "saved",
+          "cached": false,
+          "admission": {},
+          "seconds": 78.43411491000006,
+          "peak_rss_kib": 427312,
+          "pressure": {},
+          "assignment": "672d1c85341bc2e498572b59a5c02b6016b173926e119c93a8009744d00208b7",
+          "fingerprint": "25e44c8fcff7d445a8a5d7fab7063560b70639ef0ee292e999bc58b935afd75a",
+          "groups": {
+            "P000001": 131072,
+            "P000003": 131072
+          }
+        }
+      ],
+      "scratch_removed": true
     }
   ],
   "scope": "Linux generated files on one host. Per-run process RSS sampled before independent traversal. All 65 proposals checked."
