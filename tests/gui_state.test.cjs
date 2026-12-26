@@ -421,12 +421,31 @@ async function check(name, fn) {
         h.respond(url => { assert(url.startsWith('/api/workspace-review?')); return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', anchor: '/', scope: 'subtree', read_only: false }] }; });
         h.api.showWorkspaceApproval({ workspace: '/control', workspace_approved: false });
         assert.equal(h.node('app-shell').hidden, true); assert.equal(h.node('workspace-onboarding').hidden, false); assert.equal(h.node('workspace-approval-accept').disabled, true); assert.equal(h.requests.length, 0);
+        h.node('workspace-approval-review').focus();
         await h.node('workspace-approval-review').onclick();
+        assert(h.document.activeElement === h.node('workspace-approval-state'));
         assert.equal(h.requests.length, 1); assert.equal(h.requests[0].options.method, undefined); assert.equal(h.node('workspace-approval-accept').disabled, false);
         assert(h.node('workspace-approval-report').textContent.includes('/control'));
         h.node('workspace-approval-path').value = '/different'; h.node('workspace-approval-path').listeners.input[0]();
         assert.equal(h.node('workspace-approval-accept').disabled, true); await h.node('workspace-approval-accept').onclick();
         assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0);
+    });
+    await check('A slow location review leaves focus on a later edit with no approval', async () => {
+        const h = harness();
+        let respond;
+        h.respond(() => new Promise(resolve => { respond = resolve; }));
+        h.api.showWorkspaceApproval({ workspace: '/control', workspace_approved: false });
+        const inspect = h.node('workspace-approval-review');
+        inspect.focus();
+        const pending = inspect.onclick();
+        await new Promise(resolve => setImmediate(resolve));
+        const location = h.node('workspace-approval-path');
+        location.focus(); location.value = '/new'; location.listeners.input[0]();
+        respond({ approval:'old', write_targets:[] });
+        await pending;
+        assert(h.document.activeElement === location);
+        assert(h.node('workspace-approval-accept').disabled);
+        assert(!inspect.disabled);
     });
     await check('A lost initial workspace acknowledgement cannot be replayed from the approval button', async () => {
         const h = harness(); h.respond(url => { if (url.startsWith('/api/workspace-review?')) return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', scope: 'subtree' }] }; if (url === '/api/workspace') throw new Error('Response lost'); return baseRead(url); });

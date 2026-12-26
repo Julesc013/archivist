@@ -5572,8 +5572,10 @@ function showWorkspaceApproval(session) {
     $('workspace-approval-details').onclick = handle(() => showOperationDetails('workspace', () => ({ path: path.value.trim(), protected_sources: protectedSourceRoots(protectedRoots.value) })));
     inspect.onclick = handle(async () => {
         const selected = path.value.trim(), sources = protectedSourceRoots(protectedRoots.value), sourceKey = JSON.stringify(sources); if (!selected) throw new Error('Choose a control workspace directory.');
-        inspect.disabled = true; accept.disabled = true; reviewed = null; clear(report);
         step('review', 'Reviewing the selected location and protected source media…');
+        // A disabled button drops keyboard focus. Move it before waiting for I/O.
+        if (document.activeElement === inspect) state.focus();
+        inspect.disabled = true; accept.disabled = true; reviewed = null; clear(report);
         try {
             const review = await request('/api/workspace-review?path=' + encodeURIComponent(selected) + (sources.length ? '&protected_sources=' + encodeURIComponent(sourceKey) : ''));
             if (path.value.trim() !== selected || sourceKey !== JSON.stringify(protectedSourceRoots(protectedRoots.value))) return;
@@ -5583,7 +5585,7 @@ function showWorkspaceApproval(session) {
             if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(report);
             accept.disabled = false; inspect.classList.remove('primary');
             step('approve', 'Review the exact control workspace below, then choose Approve control workspace. No files have been created.');
-            if (typeof state.scrollIntoView === 'function') state.scrollIntoView({ block: 'nearest' });
+            if (document.activeElement === state && typeof state.scrollIntoView === 'function') state.scrollIntoView({ block: 'nearest' });
         } finally { inspect.disabled = false; }
     });
     accept.onclick = handle(async () => {
@@ -5591,8 +5593,10 @@ function showWorkspaceApproval(session) {
             if (!opening) throw new Error('Review the selected workspace before approving it.');
             return;
         }
-        const chosen = reviewed; reviewed = null; opening = true; accept.disabled = inspect.disabled = true; path.disabled = protectedRoots.disabled = true;
+        const chosen = reviewed; reviewed = null; opening = true;
         step('approve', 'Opening the approved control workspace…');
+        if (document.activeElement === accept) state.focus();
+        accept.disabled = inspect.disabled = true; path.disabled = protectedRoots.disabled = true;
         try {
             const opened = await request('/api/workspace', chosen);
             if (!opened || typeof opened.workspace_generation !== 'string' || !opened.workspace_generation) throw new Error('The service did not confirm the workspace binding.');
