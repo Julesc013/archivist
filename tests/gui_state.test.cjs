@@ -3364,6 +3364,54 @@ async function check(name, fn) {
         await clickIn(h, area, 'Continue search');
         assert(h.node(area).textContent.includes('P1000000')); assert.equal(pages, 3);
     });
+    await check('Large reviews and results keep each target accessible with bounded rendering', async () => {
+        const h = harness();
+        const items = Array.from({length:201}, (_, ordinal) => ({
+            ordinal, destination_id:'disk-' + ordinal, state:'COMPLETE',
+            result:{replica_id:'copy-' + ordinal},
+            source_evidence:{bundle:'/sealed-' + ordinal, package_count:1}
+        }));
+        const record = {id:'copies', label:'Real targets', local_authority:1, state:'COMPLETE', items};
+        const review = {
+            batch_id:'copies', label:record.label, items, ready:201, waiting:0, failed:0, approval:'current',
+            write_targets:items.map(item => ({role:'archive', path:'/disk/' + item.ordinal, scope:'subtree'}))
+        };
+        h.respond(url => readAction(url) === 'batch' ? record : readAction(url) === 'batch_history' ? { rows:[], total:0 } : baseRead(url));
+        h.respondWork(action => action === 'preflight_batch_copy' ? review : {});
+        const manifest = { id:record.id, items:items.map(item => ({destination:item.destination_id})) };
+        await h.api.reviewBatch({manifest});
+        const body = h.node('dialog-body');
+        assert.equal(descendants(body, 'H4').filter(el => el.textContent.startsWith('Target ')).length, 100);
+        assert(!body.textContent.includes('/disk/200'));
+        await clickIn(h, 'dialog-body', 'Next write targets');
+        await clickIn(h, 'dialog-body', 'Next write targets');
+        assert(body.textContent.includes('/disk/200'));
+        assert(body.textContent.includes('Target 1 · disk-0'));
+        await clickIn(h, 'dialog-body', 'Next copy targets');
+        await clickIn(h, 'dialog-body', 'Next copy targets');
+        assert(body.textContent.includes('Target 201 · disk-200'));
+        assert.equal(posted(h, 'batch_copy').length, 0);
+        await submit(h);
+        const calls = posted(h, 'batch_copy');
+        assert.equal(calls.length, 1);
+        assert.deepEqual(calls[0].args.manifest, manifest);
+        assert.equal(calls[0].args.approval, 'current');
+        await h.api.showBatch('copies');
+        const panels = h.node('batch-items');
+        assert.equal(descendants(panels, 'H4').length, 100);
+        assert(h.node('batch-facts').textContent.includes('201 of 201'));
+        const detail = descendants(h.node('batch-facts'), 'DETAILS')[0];
+        assert.equal(descendants(detail, 'PRE')[0].textContent, '');
+        detail.open = true; detail.listeners.toggle[0]();
+        assert.equal(JSON.parse(descendants(detail, 'PRE')[0].textContent).items.length, 201);
+        detail.open = false; detail.listeners.toggle[0]();
+        assert.equal(descendants(detail, 'PRE')[0].textContent, '');
+        await clickIn(h, 'batch-items', 'Next recorded targets');
+        await clickIn(h, 'batch-items', 'Next recorded targets');
+        assert.equal(descendants(panels, 'H4').length, 1);
+        assert(panels.textContent.includes('copy-200'));
+        assert.equal(posted(h, 'batch_copy').length, 1);
+    });
     await check('Partial batch evidence retains successful target and presents reconciliation independently', async () => {
         const h = harness(), record = { id: 'partial', label: 'Partially copied', state: 'PARTIAL', local_authority: 1, needs_reconciliation: true, manifest: { items: [{ source: { bundle: '/source' } }, { source: { bundle: '/other' } }] }, items: [{ ordinal: 0, destination_id: 'one', state: 'COMPLETE', result: { path: '/one/replica', replica_id: 'replica-one', verification: { state: 'CONTENTS_VERIFIED' } } }, { ordinal: 1, destination_id: 'two', state: 'FAILED', error: { code: 'COPY_HASH', message: '<changed contents>' } }] };
         h.respond(url => readAction(url) === 'batch' ? record : readAction(url) === 'batch_history' ? { rows: [], total: 0 } : baseRead(url));

@@ -970,7 +970,32 @@ function operationDetailsButton(action, args, options = {}) {
     control.setAttribute('aria-label', 'Operation details · ' + (options.label || action.replace(/_/g, ' '))); return control;
 }
 
-function pager(container, total, offset, step, fn) { clear(container); container.append(el('span', total ? `${offset + 1}–${Math.min(total, offset + step)} of ${total.toLocaleString()}` : '0 records')); const prev = button('Previous', () => fn(Math.max(0, offset - step))), next = button('Next', () => fn(offset + step)); prev.disabled = offset === 0; next.disabled = offset + step >= total; container.append(prev, next); }
+function pager(container, total, offset, step, fn, noun = '') {
+    clear(container);
+    const count = total ? (offset + 1) + '–' + Math.min(total, offset + step) + ' of ' + total.toLocaleString() : '0 records';
+    const suffix = noun ? ' ' + noun : '', range = el('span', count + suffix);
+    const prev = button('Previous' + suffix, () => fn(Math.max(0, offset - step)));
+    const next = button('Next' + suffix, () => fn(offset + step));
+    prev.disabled = offset === 0; next.disabled = offset + step >= total;
+    container.append(range, prev, next);
+    return range;
+}
+function targetPanels(container, entries, noun, build) {
+    if (entries.length <= PAGE_SIZE) {
+        for (const item of entries) container.append(build(item));
+        return;
+    }
+    const pages = el('div', undefined, 'pager'), panels = el('div');
+    container.append(pages, panels);
+    function render(offset) {
+        const navigating = pages.contains(document.activeElement);
+        const range = pager(pages, entries.length, offset, PAGE_SIZE, render, noun);
+        clear(panels);
+        for (const item of entries.slice(offset, offset + PAGE_SIZE)) panels.append(build(item));
+        if (navigating) { range.tabIndex = -1; range.focus(); }
+    }
+    render(0);
+}
 let preferenceTimer = null, preferenceWrite = null, preferencePending = false;
 let pendingSubmissions = 0, preferenceFailure = null, workspaceSwitching = false;
 function preferenceDiagnostic(error, workspace) {
@@ -1997,7 +2022,8 @@ function writeTargetsReview(review, workspace = false) {
         return panel;
     }
     if (!targets.length) panel.append(el('p', 'No additional media write target is requested. The approved control workspace retains operation evidence.', 'muted'));
-    for (const target of targets) {
+    if (targets.length > PAGE_SIZE) panel.append(el('p', 'Confirmation covers all ' + targets.length + ' write targets across all pages.', 'review-note'));
+    targetPanels(panel, targets, 'write targets', target => {
         const entry = el('section'), facts = el('dl', undefined, 'review-facts');
         entry.append(el('h4', operationRoleLabel(target.role || 'Unspecified role')), el('p', operationVisible(target.path || 'Missing path'), 'path'));
         const fs = target.filesystem || {};
@@ -2007,8 +2033,8 @@ function writeTargetsReview(review, workspace = false) {
         const detail = el('details'); detail.append(el('summary', 'Scope, identity and protection evidence'), facts);
         if (target.storage_identity || target.identity) detail.append(exactRecord({ identity: target.identity, storage_identity: target.storage_identity }, 'Bound storage identity'));
         entry.append(detail);
-        panel.append(entry);
-    }
+        return entry;
+    });
     if (workspace && review.source_protection && Array.isArray(review.source_protection.assignments)) {
         const protectedRoots = review.source_protection.assignments;
         panel.append(el('h4', 'Protected original media'), el('p', protectedRoots.length ? protectedRoots.length + ' explicitly designated source root(s).' : 'No additional whole-media designation. Ordinary recorded-source folder protection remains.', protectedRoots.length ? 'muted' : 'review-note'));
@@ -2146,7 +2172,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     const explanation = await describeOperation({ action, arguments: args, draft: {} });
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
-    const pre = exactRecord(r, 'Exact review record', action === 'collection_restore'), facts = el('dl', undefined, 'review-facts');
+    const pre = exactRecord(r, 'Exact review record', action === 'collection_restore' || action === 'batch_copy'), facts = el('dl', undefined, 'review-facts');
     const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: args.project || args.root ? 'RAM project save' : 'workspace save', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
     const selected = r.selected_package_ids || (Array.isArray(r.packages) && r.packages.every(id => typeof id === 'string') ? r.packages : null);
     for (const [title, value] of [['Action', label], ['Source', r.archive_set || r.plan_id || r.source], ['Build', r.build_id], ['Snapshot', r.id || r.reuse_snapshot_id], ['Replica', r.replica_id], ['Medium', r.media_id], ['Packages', selected && packagePreview(selected)], ['Excluded observations', r.excluded_observations], ['Preservation', r.preservation], ['PAR2 redundancy (%)', r.parity_percent], ['Operator note', r.note]]) {
@@ -4272,7 +4298,7 @@ function batchReviewReport(review) {
     out.append(el('h3', review.label || 'Replication batch'), el('p', review.batch_id, 'path'));
     out.append(el('p', `${review.ready} ready · ${review.waiting} waiting · ${review.failed} failed · sequential execution`, review.waiting || review.failed ? 'review-note' : 'muted'));
     out.append(el('p', review.purpose === 'migrate' ? 'Byte-preserving migration: sealed package objects keep their encoding and metadata. Source archives remain retained.' : 'Duplicate sealed package objects. Every target has a separate readback; source archives remain retained.'));
-    for (const item of review.items || []) {
+    targetPanels(out, review.items || [], 'copy targets', item => {
         const source = item.source_evidence || {}, details = item.review || {}, panel = el('section', undefined, 'fleet-item');
         panel.append(el('h4', 'Target ' + (item.ordinal + 1) + ' · ' + destinationName(item.destination_id)), badge(item.state));
         panel.append(el('p', source.bundle || 'Recorded archive source', 'path'));
@@ -4281,8 +4307,8 @@ function batchReviewReport(review) {
         if (item.required_bytes !== undefined) panel.append(el('p', 'Additional space: ' + size(item.required_bytes)));
         if (item.mode === 'verify') panel.append(el('p', 'Previously completed target: fresh readback is required before reuse. The original source may remain offline.', 'muted'));
         if (item.error) panel.append(el('p', item.error.code + ': ' + item.error.message, item.state === 'FAILED' ? 'error' : 'review-note'));
-        out.append(panel);
-    }
+        return panel;
+    });
     out.append(el('p', 'Missing resources retain waiting work. A target failure preserves completed copies and per-target evidence. Continuation requires another current review. Mounted LTFS copies need separate finalization and post-remount readback before retention eligibility.', 'muted'));
     return out;
 }
@@ -4318,15 +4344,14 @@ async function showBatch(id) {
     else facts.append(el('p', `${entries.filter(item => item.state === 'COMPLETE').length} of ${entries.length} targets recorded complete. Each result retains its own verification evidence.`));
     if (record.needs_reconciliation || record.state === 'RUNNING') facts.append(el('p', 'Recorded running work may be interrupted. Check Jobs for the current worker; a historical state does not prove that an operation is still executing.', 'review-note'));
     if (record.local_authority !== 1) facts.append(el('p', 'Imported historical evidence. Create a new local batch with current destination registrations before copying.', 'review-note'));
-    facts.append(exactRecord(record, 'Exact batch and immutable manifest'));
-    const items = clear($('batch-items'));
-    for (const item of entries) {
+    if (!record.details_omitted) facts.append(exactRecord(record, 'Exact batch and immutable manifest', true));
+    targetPanels(clear($('batch-items')), entries, 'recorded targets', item => {
         const original = (manifest.items || [])[item.ordinal] || {}, source = original.source || {}, panel = el('section', undefined, 'fleet-item');
         panel.append(el('h4', 'Target ' + (item.ordinal + 1) + ' · ' + destinationName(item.destination_id)), badge(item.state), el('p', source.bundle || (original.intent || {}).bundle || '', 'path'));
         if (item.result) panel.append(el('p', item.result.path || '', 'path'), el('p', 'Copy: ' + (item.result.replica_id || 'see exact evidence') + ' · ' + ((item.result.verification || {}).state || 'inspect recorded verification'), 'muted'));
         if (item.error) panel.append(el('p', item.error.code + ': ' + item.error.message, item.state === 'FAILED' ? 'error' : 'review-note'));
-        items.append(panel);
-    }
+        return panel;
+    });
     const actions = clear($('batch-actions'));
     actions.append(button('Refresh this batch', () => showBatch(id)), button('Open Jobs', async () => { view('jobs'); await openJobs(); }));
     if (record.local_authority === 1) {
