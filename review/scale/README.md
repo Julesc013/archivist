@@ -2,6 +2,7 @@
 
 [Workspace exports, RAM, retained depth and compression accuracy](retention.md)
 
+Compare [full coverage, additional reads and controlled partial errors](forecast-complete.md).
 Compare [read limits and compression ties on application files](forecast-trials.md).
 
 See the [binary and hybrid measurements, deep paths and planner limits](observations.md).
