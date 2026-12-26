@@ -1657,6 +1657,12 @@ class Coordinator:
                     self._bound_requests -= 1
 
     def run(self, record):
+        with self.lock:
+            if self.closed:
+                # A predecessor may finish while shutdown is journalling a
+                # pending stop. Leave the queued claim to the shutdown sweep.
+                record["progress"].finish()
+                return
         journal = Journal(record["app"].workspace)
         attempt = journal.claim(record["id"], self.owner)
         if attempt is None:
@@ -1902,19 +1908,18 @@ class Coordinator:
                 except Exception as exc:
                     self.monitor_error = _error(exc)
 
-            # Stop the executor's successor before it can take the next
-            # claim. A payload may be holding SQLite EXCLUSIVE, so cancel
-            # bound workers through the independently published inbox first.
-            running = []
+            # Record the stop before exposing a cancelled Future. Even
+            # under an exclusive payload lock, the independent inbox can
+            # accept it. Revisit uncommitted queue rows after shutdown.
             for record in records:
                 future = record["future"]
+                if future.done():
+                    continue
+                stop(record["row"])
                 if future.cancel():
                     record["progress"].finish()
                 elif not future.done():
-                    running.append(record)
-            for record in running:
-                stop(record["row"])
-                record["progress"].cancelled.set()
+                    record["progress"].cancelled.set()
             self._wake.set()
             self._monitor.join()
             self.executor.shutdown(wait=True)

@@ -129,6 +129,45 @@ class ProgressLifecycleTests(unittest.TestCase):
                 tasks.close()
         self.assertFalse(closer.is_alive())
 
+    def test_successor_cannot_claim_when_predecessor_exits_mid_shutdown(self):
+        entered, release, started = threading.Event(), threading.Event(), []
+
+        class WaitingApplication:
+            def call(self, action, arguments, progress):
+                started.append(progress.job_id)
+                entered.set()
+                if not release.wait(timeout=5):
+                    raise RuntimeError("Test worker was not released")
+                progress.check()
+
+        tasks = self.tasks(WaitingApplication())
+        try:
+            first = tasks.submit("scan", {"approval": "fixture-model-only"})
+            self.assertTrue(entered.wait(timeout=2))
+            queued = tasks.submit("scan", {"approval": "fixture-model-only"})
+            control = tasks.journal.control
+            advanced = threading.Event()
+
+            def stop(ident, *args, **kwargs):
+                result = control(ident, *args, **kwargs)
+                if ident == first:
+                    # Force the executor to take its successor before close
+                    # can cancel that Future. The durable job must not start.
+                    release.set()
+                    tasks.items[queued]["future"].result(timeout=5)
+                    advanced.set()
+                return result
+
+            with mock.patch.object(tasks.journal, "control", stop):
+                tasks.close()
+            self.assertTrue(advanced.is_set())
+            self.assertEqual(started, [first])
+            row = tasks.journal.show(queued)
+            self.assertEqual((row["state"], row["attempt_count"]), ("CANCELLED", 0))
+        finally:
+            release.set()
+            tasks.close()
+
     def test_terminal_timing_is_frozen_and_finish_is_idempotent(self):
         with mock.patch("archivist.progress.time.monotonic", return_value=100) as clock:
             progress = Progress()
