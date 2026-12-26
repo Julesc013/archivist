@@ -104,23 +104,21 @@ An explanation MUST either retain the complete selected intent or refuse/disable
 runnable representation. It MUST NOT truncate IDs, silently save an intent file,
 create a selection receipt, or read the source to resolve the draft.
 
-Current bounds are explicit implementation limits:
+In 3.0, a passive description uses the latest observed memory window.
+When there is no observation, use the standard unknown-host allowance.
+Opening details performs no source, device, workspace or memory probe.
+The current queue budget applies to canonical inputs, each intent and
+the complete response. The working budget also accounts for the input
+objects as the validator walks them. Refuse an incomplete description.
+Never silently trim selections, storage roles or overlapping path pairs.
 
-| Resource | Limit |
-|---|---:|
-| Canonical argument JSON | 128 KiB |
-| Structural depth | 16 |
-| Visited JSON nodes | 12,000 |
-| Fields in an object | 512 |
-| Individual string | 65,536 characters |
-| Role records | 256 |
-| Complete explanation response | 1 MiB |
-| Copyable shell command | 24,000 characters |
-
-The command limit disables runnable copying; other structural/response limits
-refuse with a stated bound. Narrowing a separately reviewed selection is an
-operator choice, not an automatic fallback. Action/service limits can be stricter
-than these transport bounds.
+Keep the input nesting guard at 16 levels for the recursive typed
+validator. The 24,000-character command-copy guard keeps long shell
+representations out of the clipboard workflow. A valid selection that
+outgrows the copyable command can use an explicit operation file.
+Recheck memory and current approval when using that file. The path
+comparison uses lexical components only. Actual volume identity and
+writability still require current review.
 
 ## 5. Frozen invocation and shell rendering
 

@@ -216,6 +216,16 @@ does not replay the retry. Inspect Jobs and explicitly reconnect the workspace;
 only a confirmed binding clears that uncertainty hold. Pause and cancel remain
 available. The [durable-jobs guide](durable-jobs.md) describes this recovery state.
 
+## Large operations
+
+A selection can be too large to paste into a shell even when it fits
+in memory. Use the operation file offered by the review, then
+`python3 archivist.py invoke --intent-file FILE`. Keep that file private
+because it contains local paths. Inspect the new review before approving.
+If the full description or file no longer fits the available memory,
+free memory and retry with the same selection. Never assume a missing
+item was implicitly included.
+
 ## Storage and platform limits
 
 Descriptions explain application policy. They do not install filesystem

@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import ntpath
+import posixpath
 import os
 import shutil
 import subprocess
@@ -22,6 +23,7 @@ from archivist import (
     application,
     health,
     operation_explanation as explanation,
+    resources,
     staging,
 )
 from archivist.application import Application
@@ -200,8 +202,11 @@ class PassiveExplanationTests(Fixture):
 
     def test_path_role_and_nested_input_bounds_refuse_without_resource_access(self):
         for arguments in ({"bundles": [str(self.source)] * 257, "output": str(self.base / "out")},):
-            with self.no_operational_io(), self.assertRaises(Problem):
+            with self.no_operational_io(), mock.patch.object(
+                resources, "_last", resources.Window(16 << 20)
+            ), self.assertRaises(Problem) as caught:
                 self.app.describe_operation("collection_restore", arguments)
+            self.assertEqual(caught.exception.code, "EXPLANATION_LIMIT")
         nested = {}
         current = nested
         for _ in range(explanation.MAX_DEPTH + 1):
@@ -237,6 +242,65 @@ class PassiveExplanationTests(Fixture):
         self.assertFalse(chosen.exists())
         self.assertEqual(result["scope"]["settings_basis"], "built-in defaults only")
         self.assertFalse(result["command"]["copyable"])
+
+    def test_indexed_path_relationships_match_all_pairs_in_input_order(self):
+        for paths, names in (
+            (posixpath, ["/a/b", "/ab", "/a", "/c", "/", "/a/.", "/a/b/c", "//a", "relative"]),
+            (
+                ntpath,
+                [
+                    r"C:\one\child",
+                    r"D:\one",
+                    r"C:\one",
+                    r"c:\One",
+                    r"C:\one\child",
+                    r"\\server\share\root",
+                    r"\\server\share\root\child",
+                    "C:\\",
+                    "relative",
+                ],
+            ),
+        ):
+            with self.subTest(module=paths.__name__):
+                roles = [{"id": str(i), "path": path} for i, path in enumerate(names)]
+                expected = []
+                for i, first in enumerate(names):
+                    for j in range(i + 1, len(names)):
+                        left, right = paths.normpath(first), paths.normpath(names[j])
+                        if not paths.isabs(left) or not paths.isabs(right):
+                            continue
+                        try:
+                            shared = paths.commonpath((left, right))
+                        except ValueError:
+                            continue
+                        if left == right or shared in (left, right):
+                            relation = (
+                                "same_path"
+                                if left == right
+                                else "contains"
+                                if shared == left
+                                else "within"
+                            )
+                            expected.append((str(i), str(j), relation))
+                with mock.patch.object(explanation, "os", SimpleNamespace(path=paths)):
+                    actual = explanation._relationships(roles)
+                self.assertEqual([(r["left"], r["right"], r["relation"]) for r in actual], expected)
+
+    def test_unrelated_role_paths_do_not_require_pairwise_comparisons(self):
+        roles = [{"id": str(i), "path": str(self.base / str(i))} for i in range(4000)]
+        with mock.patch.object(os.path, "commonpath", side_effect=AssertionError):
+            self.assertEqual(explanation._relationships(roles), [])
+
+    def test_many_disjoint_roots_retain_every_role_without_operational_io(self):
+        paths = [str(self.base / "source" / str(i)) for i in range(640)]
+        with self.no_operational_io(), mock.patch.object(
+            resources, "_last", resources.Window(512 << 20)
+        ):
+            report = self.app.describe_operation(
+                "workspace", {"path": str(self.workspace), "protected_sources": paths}
+            )
+        self.assertEqual([row["path"] for row in report["roles"]][1:], paths)
+        self.assertEqual(report["relationships"], [])
 
     def test_workspace_lifecycle_preserves_edited_choices_without_observation_or_share_leak(self):
         chosen = self.base / "private-edited-workspace"

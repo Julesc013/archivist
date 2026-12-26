@@ -256,6 +256,11 @@ def window(*, fresh=False):
     return _last
 
 
+def observed_window():
+    """Reuse the latest sample in passive code that must not probe the host."""
+    return _last if _last is not None else Window(None)
+
+
 def fits_database(value):
     # Actual page size and minimum schema footprint are checked on open.
     return type(value) is int and 512 <= value <= ADDRESSABLE

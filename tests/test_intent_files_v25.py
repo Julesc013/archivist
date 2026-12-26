@@ -9,7 +9,7 @@ import subprocess
 import sys
 from unittest import mock
 
-from archivist import cli, intent_files
+from archivist import cli, intent_files, resources
 from archivist.util import canonical, Problem
 from approval_helpers import approved_call
 from test_core import Fixture, ROOT
@@ -57,13 +57,34 @@ class IntentFilesTests(Fixture):
             approved_call(self.app, "export_intent", {"intent": value, "output": str(target)})
         self.assertEqual(original, target.read_bytes())
 
+    def test_large_package_selection_round_trips_in_a_file_without_approval(self):
+        packages = ["group-%012d" % i for i in range(13000)]
+        args = {"plan_id": "plan-test", "output": str(self.base / "archive"), "packages": packages}
+        target = self.base / "all.intent.json"
+        with mock.patch.object(resources, "_last", resources.Window(1024**3)):
+            command = self.app.describe_operation("build", args)["command"]
+            intent = command["decoded_intent"]
+            self.assertTrue(command["file_exportable"])
+            self.assertFalse(command["copyable"])
+            self.assertGreater(len(canonical(intent)), 192 * 1024)
+            receipt = approved_call(
+                self.app, "export_intent", {"intent": intent, "output": str(target)}
+            )
+            self.assertFalse(receipt["execution_approved"])
+            self.assertEqual(intent_files.read(target)["arguments"]["packages"], packages)
+        with mock.patch.object(resources, "window", return_value=resources.Window(64 * 1024)):
+            with self.assertRaises(Problem):
+                intent_files.read(target)
+        self.assertEqual(intent_files.read(target), intent)
+        self.assertFalse((self.base / "archive").exists())
+
     def test_rejects_invalid_file_before_opening_workspace(self):
         path = self.base / "invalid.json"
         destination = self.base / "absent"
         for data in (
             b'{"format":"bad","format":"other"}',
             b"\xff",
-            b"x" * (intent_files.MAX_BYTES + 1),
+            b"x" * (192 * 1024 + 1),
         ):
             path.write_bytes(data)
             result = subprocess.run(

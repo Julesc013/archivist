@@ -7,7 +7,10 @@ sealed-reader interface, or runtime floors.
 
 `invoke --intent-file FILE` accepts the same complete `ArchivistOperationIntent/1`
 as inline JSON/base64, not a review report or executable shell text. The adapter
-reads a bounded ordinary UTF-8 file (192 KiB maximum) before workspace approval,
+reads an ordinary UTF-8 file before workspace approval. In 3.0 it checks
+the file size against the current queue budget, including the terminating
+newline on export. It reads the observed length plus one change-detection
+byte. The reader
 rejects links, changed file identity, duplicate/unknown fields, incomplete input,
 foreign platform/version, malformed digests and copied authority. The existing
 typed parser, settings, current write review, and shared dispatcher remain

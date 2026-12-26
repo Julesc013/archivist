@@ -8,7 +8,7 @@ import sys
 import stat
 from pathlib import Path
 
-from . import operation_explanation, source_media
+from . import operation_explanation, resources, source_media
 from .recovery import publish_new
 from .util import (
     canonical,
@@ -20,8 +20,6 @@ from .util import (
     root_identity,
     uid,
 )
-
-MAX_BYTES = 192 * 1024
 
 
 def _identity(value):
@@ -141,7 +139,7 @@ def read_regular(path, maximum, *, code="INTENT_FILE"):
 
 
 def read(path):
-    raw = read_regular(path, MAX_BYTES)
+    raw = read_regular(path, resources.window(fresh=True).queue)
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
@@ -172,7 +170,15 @@ def validate(store, intent):
 
 
 def publish(store, output, intent, progress):
+    budget = resources.window(fresh=True).queue
     data = canonical(validate(store, intent)) + b"\n"
+    require(
+        len(data) <= budget,
+        "INTENT_LIMIT",
+        "Free memory before exporting the complete operation file",
+        requested=len(data),
+        allowance=budget,
+    )
     output = no_links(Path(output), missing_ok=True)
     require(
         not output.exists() and output.parent.is_dir(),
@@ -186,7 +192,7 @@ def publish(store, output, intent, progress):
         stream.flush()
         os.fsync(stream.fileno())
     require(
-        read_regular(partial, MAX_BYTES) == data,
+        read_regular(partial, budget) == data,
         "INTENT_READBACK",
         "Operation file readback differs from the reviewed intent",
     )

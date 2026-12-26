@@ -17,18 +17,14 @@ import shlex
 import sys
 
 from . import __version__, forecast, native_command_recipes, operations, settings
-from . import recovery
+from . import recovery, resources
 from .planning import MAX_GROUP_DEPTH
 from .util import Problem, canonical, require
 
 FORMAT = "ArchivistOperationExplanation/1"
 INTENT_FORMAT = "ArchivistOperationIntent/1"
-MAX_ARGUMENT_BYTES = 128 * 1024
-MAX_EXPLANATION_BYTES = 1024 * 1024
 MAX_COMMAND_CHARS = 24000
-MAX_NODES = 12000
 MAX_DEPTH = 16
-MAX_ROLES = 256
 
 # This inventory is deliberately explicit. Adding an Application action without
 # a classification fails registry validation, rather than acquiring a generic
@@ -943,17 +939,18 @@ def _base(action):
 
 
 def _validate_json(value, *, secrets=False):
-    count = [0]
+    window = resources.observed_window()
+    remaining = window.working
 
     def visit(item, depth):
-        count[0] += 1
+        nonlocal remaining
+        remaining -= sys.getsizeof(item, 0)
         require(
-            depth <= MAX_DEPTH and count[0] <= MAX_NODES,
+            depth <= MAX_DEPTH and remaining >= 0,
             "EXPLANATION_LIMIT",
             "Operation input exceeds structural bounds",
         )
         if isinstance(item, dict):
-            require(len(item) <= 512, "EXPLANATION_LIMIT", "Too many object fields")
             for key, child in item.items():
                 require(
                     isinstance(key, str) and 0 < len(key) <= 128 and "\0" not in key,
@@ -973,13 +970,10 @@ def _validate_json(value, *, secrets=False):
                     )
                 visit(child, depth + 1)
         elif isinstance(item, list):
-            require(len(item) <= MAX_NODES, "EXPLANATION_LIMIT", "Too many selected values")
             for child in item:
                 visit(child, depth + 1)
         elif isinstance(item, str):
-            require(
-                "\0" not in item and len(item) <= 65536, "ARGUMENTS", "Invalid or oversized string"
-            )
+            require("\0" not in item, "ARGUMENTS", "Invalid string")
         else:
             require(
                 item is None or type(item) in (bool, int, float),
@@ -994,9 +988,9 @@ def _validate_json(value, *, secrets=False):
 
     visit(value, 0)
     require(
-        len(canonical(value)) <= MAX_ARGUMENT_BYTES,
+        len(canonical(value)) <= window.queue,
         "EXPLANATION_LIMIT",
-        "Operation input exceeds the bounded explanation size",
+        "Free memory to describe the entire selection",
     )
 
 
@@ -1052,7 +1046,7 @@ def _typed_arguments(action, arguments):
             "roots",
         ):
             require(
-                all(isinstance(item, str) and 0 < len(item) <= 4096 for item in value),
+                all(isinstance(item, str) and item for item in value),
                 "ARGUMENTS",
                 "Selected identifiers and paths must be nonempty strings",
                 argument=key,
@@ -1371,11 +1365,6 @@ def _roles(action, arguments, workspace):
             "ARGUMENTS",
             "Storage paths and references must be strings",
         )
-        require(
-            len(result) < MAX_ROLES,
-            "EXPLANATION_LIMIT",
-            "Too many storage roles for one bounded explanation",
-        )
         result.append(
             {
                 "id": "resource-" + str(len(result) + 1),
@@ -1499,44 +1488,60 @@ def _roles(action, arguments, workspace):
     return result
 
 
-def _relationships(roles):
-    """Preserve known lexical overlap in redacted reviews without stat calls."""
-    result = []
-    for index, left in enumerate(roles):
-        for right in roles[index + 1 :]:
-            first, second = left.get("path"), right.get("path")
-            if not first or not second or not os.path.isabs(first) or not os.path.isabs(second):
-                continue
-            try:
-                first, second = os.path.normpath(first), os.path.normpath(second)
-                common = os.path.commonpath((first, second))
-            except ValueError:
-                relation = "different_lexical_roots"
+def _related_paths(roles):
+    """Generate only equal or ancestor candidates, keeping original role positions."""
+    paths = []
+    for index, role in enumerate(roles):
+        path = role.get("path")
+        if path and os.path.isabs(path):
+            path = os.path.normpath(path)
+            drive, tail = os.path.splitdrive(os.path.normcase(path))
+            key = (drive, *filter(None, tail.split(os.path.sep)))
+            paths.append((key, index, path))
+    parents = []
+    for key, index, path in sorted(paths):
+        while parents and key[: len(parents[-1][0])] != parents[-1][0]:
+            parents.pop()
+        for _, other, candidate in parents:
+            if other < index:
+                yield other, index, candidate, path
             else:
-                relation = (
-                    "same_path"
-                    if first == second
-                    else "contains"
-                    if common == first
-                    else "within"
-                    if common == second
-                    else "separate_paths"
-                )
-            if relation in ("same_path", "contains", "within"):
-                require(
-                    len(result) < 512,
-                    "EXPLANATION_LIMIT",
-                    "Too many overlapping storage roles for one bounded explanation",
-                )
-                result.append(
-                    {
-                        "left": left["id"],
-                        "right": right["id"],
-                        "relation": relation,
-                        "basis": "lexical paths only; aliases, volumes and physical backing unobserved",
-                    }
-                )
-    return result
+                yield index, other, path, candidate
+        parents.append((key, index, path))
+
+
+def _relationships(roles):
+    """Keep the original pair order and lexical semantics without probing storage."""
+    result = []
+    remaining = resources.observed_window().queue
+    for i, j, first, second in _related_paths(roles):
+        try:
+            common = os.path.commonpath((first, second))
+        except ValueError:
+            continue
+        if first == second:
+            relation = "same_path"
+        elif common == first:
+            relation = "contains"
+        elif common == second:
+            relation = "within"
+        else:
+            continue
+        row = {
+            "left": roles[i]["id"],
+            "right": roles[j]["id"],
+            "relation": relation,
+            "basis": "lexical paths only; aliases, volumes and physical backing unobserved",
+        }
+        remaining -= len(canonical(row)) + 1
+        require(
+            remaining >= 0,
+            "EXPLANATION_LIMIT",
+            "Free memory to describe every overlapping storage role",
+        )
+        result.append((i, j, row))
+    result.sort()
+    return [row for _, _, row in result]
 
 
 def _parameters(action, arguments, supplied, resolved):
@@ -1940,8 +1945,10 @@ def parse_intent(text, *, encoded=False):
     Nothing in this document is accepted as an approval, internal service hook,
     arbitrary Python expression or shell command.
     """
+    budget = resources.observed_window().queue
+    limit = 4 * ((budget + 2) // 3) if encoded else budget
     require(
-        isinstance(text, str) and 0 < len(text) <= 256 * 1024,
+        isinstance(text, str) and 0 < len(text) <= limit,
         "INTENT_LIMIT",
         "Frozen intent exceeds the input bound",
     )
@@ -1954,7 +1961,7 @@ def parse_intent(text, *, encoded=False):
             raise_problem = "Frozen intent is not valid UTF-8 base64"
             require(False, "INTENT_FORMAT", raise_problem)
     require(
-        len(text.encode("utf-8")) <= 192 * 1024,
+        len(text.encode("utf-8")) <= budget,
         "INTENT_LIMIT",
         "Frozen intent exceeds the decoded input bound",
     )
@@ -2032,7 +2039,6 @@ def parse_intent(text, *, encoded=False):
     workspace = value["workspace"]
     require(
         isinstance(workspace, str)
-        and len(workspace) <= 4096
         and _fully_qualified_path(workspace)
         and not _unsafe_controls(workspace),
         "INTENT_WORKSPACE",
@@ -2041,10 +2047,9 @@ def parse_intent(text, *, encoded=False):
     protected = value["protected_sources"]
     require(
         isinstance(protected, list)
-        and len(protected) <= 256
         and all(
             isinstance(path, str)
-            and 0 < len(path) <= 4096
+            and path
             and _fully_qualified_path(path)
             and not _unsafe_controls(path)
             for path in protected
@@ -2096,7 +2101,7 @@ def parse_intent(text, *, encoded=False):
 def parse_arguments(text):
     """Read bounded, unambiguous JSON inputs for the passive CLI adapter."""
     require(
-        isinstance(text, str) and len(text.encode("utf-8")) <= MAX_ARGUMENT_BYTES,
+        isinstance(text, str) and len(text.encode("utf-8")) <= resources.observed_window().queue,
         "EXPLANATION_LIMIT",
         "Explanation inputs exceed the byte bound",
     )
@@ -2256,16 +2261,16 @@ def describe(
     current_directory = cwd or os.getcwd()
     if workspace is not None:
         require(
-            isinstance(workspace, str) and "\0" not in workspace and len(workspace) <= 4096,
+            isinstance(workspace, str) and "\0" not in workspace,
             "ARGUMENTS",
             "Choose a bounded workspace path",
         )
         workspace = _absolute_path(workspace, current_directory)
     if protected_sources is not None:
         require(
-            isinstance(protected_sources, list) and len(protected_sources) <= 256,
+            isinstance(protected_sources, list),
             "ARGUMENTS",
-            "Protected sources must be a bounded explicit list",
+            "Protected sources must be an explicit list",
         )
         _validate_json(protected_sources)
         protected_sources = [_absolute_path(path, current_directory) for path in protected_sources]
@@ -2355,7 +2360,7 @@ def describe(
             }
         )
     if (workspace and not _fully_qualified_path(workspace)) or any(
-        not isinstance(path, str) or not path or len(path) > 4096 or not _fully_qualified_path(path)
+        not isinstance(path, str) or not path or not _fully_qualified_path(path)
         for path in protected_sources or ()
     ):
         blockers.append(
@@ -2607,7 +2612,7 @@ def describe(
         "structured": json.dumps(redacted, ensure_ascii=True, indent=2),
     }
     require(
-        len(canonical(result)) <= MAX_EXPLANATION_BYTES,
+        len(canonical(result)) <= resources.observed_window().queue,
         "EXPLANATION_LIMIT",
         "Complete explanation exceeds its bounded response; narrow the request without truncating its selection",
     )
@@ -2644,10 +2649,9 @@ def describe_lifecycle(
         sources = supplied.get("protected_sources", protected_sources or [])
         require(
             isinstance(sources, list)
-            and len(sources) < MAX_ROLES
             and all(isinstance(path, str) and bool(path) for path in sources),
             "ARGUMENTS",
-            "Protected source choices must be a bounded explicit path list",
+            "Protected source choices must be an explicit path list",
         )
         sources = [_absolute_path(path, cwd or os.getcwd()) for path in sources]
         values = {"path": workspace, "protected_sources": sources}
@@ -2774,7 +2778,7 @@ def describe_lifecycle(
         "structured": json.dumps(redacted, ensure_ascii=True, indent=2),
     }
     require(
-        len(canonical(value)) <= MAX_EXPLANATION_BYTES,
+        len(canonical(value)) <= resources.observed_window().queue,
         "EXPLANATION_LIMIT",
         "Lifecycle explanation exceeds its bounded response",
     )
