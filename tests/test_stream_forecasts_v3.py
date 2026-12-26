@@ -230,7 +230,9 @@ class WholeTrials(Fixture):
                     self.assertIn("294,140 bytes", str(too_small))
                     self.assertIn("1,024-byte", str(too_small))
                     self.assert_problem("SAMPLE_WHOLE", "preflight_sample", dict(request, whole=1))
-                    with mock.patch.object(sampling, "NAME_BYTES", 10):
+                    with mock.patch.object(
+                        sampling, "_trial_room", return_value=sampling._trial_bytes(294140, 220)
+                    ):
                         self.assert_problem("SAMPLE_WHOLE", "preflight_sample", request)
                 with mock.patch.object(
                     sampling, "regular_source", wraps=sampling.regular_source
@@ -300,7 +302,9 @@ class WholeTrials(Fixture):
                 self.assertEqual(result["sample_bytes"], before["read_bytes"])
                 self.assertFalse(result["content_signatures"] or result["recommendation"])
                 self.assertEqual([r["level"] for r in result["results"]], [7])
-        with mock.patch.object(sampling, "NAME_BYTES", 128):
+        with mock.patch.object(
+            sampling, "_trial_room", return_value=sampling._trial_bytes(65536, 64, 128)
+        ):
             self.assertFalse(self.app.call("preflight_sample", args)["whole"])
         first = self.app.call("preflight_sample", args)
         self.assert_problem(
@@ -331,18 +335,26 @@ class WholeTrials(Fixture):
         self.assertTrue(report["recommendation"])
         self.file("extra", b"x")
         other = self.plan(codec="gzip")
-        over = self.assert_problem(
-            "SAMPLE_WHOLE", "preflight_sample", dict(args, plan_id=other["id"], max_bytes=2048)
-        )
-        self.assertIn("513 files", str(over))
-        self.assertIn("512", str(over))
-        self.assertNotIn("Increase", str(over))
-        auto = self.app.call(
-            "preflight_sample",
-            dict(args, plan_id=other["id"], max_bytes=2048, whole=False, planned=True),
-        )
-        self.assertFalse(auto["whole"])
-        self.assertLessEqual(auto["files"], 48)
+        request = dict(args, plan_id=other["id"], max_bytes=2048)
+        measured = approved_call(self.app, "sample", request)
+        self.assertEqual(measured["sampled_files"], 513)
+        auto = dict(request, whole=False, planned=True)
+        before = self.app.call("preflight_sample", auto)
+        self.assertTrue(before["whole"])
+        self.assertEqual(before["files"], 513)
+        with mock.patch.object(
+            sampling, "_trial_room", return_value=before["estimated_working_bytes"] - 1
+        ):
+            partial = self.app.call("preflight_sample", auto)
+            self.assertFalse(partial["whole"])
+            self.assertLessEqual(partial["files"], 48)
+            self.assert_problem("SAMPLE_WHOLE", "preflight_sample", request)
+            with mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
+                self.assert_problem("APPROVAL", "sample", dict(auto, approval=before["approval"]))
+        with mock.patch.object(
+            sampling, "_trial_room", return_value=before["estimated_working_bytes"]
+        ):
+            self.assertTrue(self.app.call("preflight_sample", auto)["whole"])
 
     def test_empty_headers_do_not_spend_payload_slots_or_escape_the_frame_bound(self):
         for n in range(512):
@@ -370,12 +382,37 @@ class WholeTrials(Fixture):
         self.assertEqual(result["forecast_encoded_bytes"], path.stat().st_size)
         self.file("empty-one-more", b"")
         args["plan_id"] = self.plan(codec="gzip")["id"]
-        fallback = self.app.call("preflight_sample", args)
-        self.assertFalse(fallback["whole"])
-        self.assertLessEqual(fallback["files"], 48)
-        self.assert_problem(
-            "SAMPLE_WHOLE", "preflight_sample", dict(args, planned=False, whole=True)
-        )
+        expanded = self.app.call("preflight_sample", args)
+        self.assertTrue(expanded["whole"])
+        self.assertGreater(expanded["estimated_working_bytes"], info["estimated_working_bytes"])
+        with mock.patch.object(
+            sampling, "_trial_room", return_value=info["estimated_working_bytes"]
+        ):
+            fallback = self.app.call("preflight_sample", args)
+            self.assertFalse(fallback["whole"])
+            self.assertLessEqual(fallback["files"], 48)
+            self.assert_problem(
+                "SAMPLE_WHOLE", "preflight_sample", dict(args, planned=False, whole=True)
+            )
+
+    def test_trial_claim_covers_framing_and_releases_on_read_failure(self):
+        self.file("file", b"ab" * 4096)
+        args = dict(plan_id=self.plan(codec="gzip")["id"], package_id="P000001", whole=True)
+        ledger = sampling.resources.Capacity()
+        with mock.patch.object(sampling.resources, "image_claims", ledger):
+            before = self.app.call("preflight_sample", args)
+            self.assertEqual(ledger.pending("ram"), 0)
+
+            def fail(*args, **kwargs):
+                self.assertEqual(ledger.pending("ram"), before["estimated_working_bytes"])
+                raise sampling.Problem("STOP", "interrupted")
+
+            with mock.patch.object(sampling, "regular_source", fail):
+                self.assert_problem("STOP", "sample", dict(args, approval=before["approval"]))
+            self.assertEqual(ledger.pending("ram"), 0)
+            result = approved_call(self.app, "sample", args)
+            self.assertTrue(result["whole"])
+            self.assertEqual(ledger.pending("ram"), 0)
 
     def test_nearly_complete_tar_keeps_order_without_charging_for_another_read(self):
         self.file("empty", b"")

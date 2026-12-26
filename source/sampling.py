@@ -123,11 +123,23 @@ def run_codec(arguments, payload, progress, *, expected=None):
                 proc.kill()
 
 
-# Budget payload opens separately from empty headers. Even at the
-# maximum name budget the extra headers must fit the 2 MiB framing allowance.
-WHOLE_FILES = 512
-WHOLE_MEMBERS = 768
-NAME_BYTES = 256 * 1024
+# Model the input, Python rows, framing, encoder output and verification
+# buffers together. This is an admission estimate, never a preallocation.
+_TRIAL_COPIES = 8
+
+
+def _trial_bytes(payload, files, names=0):
+    # Allow a TAR record, end blocks, per-entry header, extended records,
+    # rounding and data padding. Container entries also retain name tables.
+    overhead = tarfile.RECORDSIZE + (2 + 5 * files) * tarfile.BLOCKSIZE + 2 * names
+    return _TRIAL_COPIES * (payload + overhead)
+
+
+def _trial_room():
+    budget = resources.window(fresh=True)
+    return max(
+        0, min(resources.ADDRESSABLE, budget.working) - resources.image_claims.pending("ram")
+    )
 
 
 def automatic_read():
@@ -139,22 +151,26 @@ def automatic_read():
 def _whole_windows(store, package, maximum, progress, *, optional=False):
     """A bounded metadata pass replaces the candidate heaps for an explicit full read."""
     files, length = package["file_count"], package["logical_bytes"]
-    if files > WHOLE_MEMBERS or length > maximum:
+    room = _trial_room()
+
+    def insufficient(reason):
         if optional:
             return None
-        if files > WHOLE_MEMBERS:
-            reason = f"This package has {files:,} files. The limit including empty entries is {WHOLE_MEMBERS:,}."
-        else:
-            reason = (
-                f"This package needs {length:,} bytes. Increase the {maximum:,}-byte read limit."
-            )
         raise Problem(
             "SAMPLE_WHOLE",
             reason + " You can also choose a sample.",
             files=files,
             bytes=length,
             limit=maximum,
+            available_trial_bytes=room,
         )
+
+    if length > maximum:
+        return insufficient(
+            f"This package needs {length:,} bytes. Increase the {maximum:,}-byte read limit."
+        )
+    if _trial_bytes(length, files) > room:
+        return insufficient(f"The data and headers for {files:,} files exceed available memory.")
     prefix = store.one(
         "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
         (package["plan_id"], package["snapshot_id"]),
@@ -170,26 +186,11 @@ def _whole_windows(store, package, maximum, progress, *, optional=False):
             count += 1
             total += size
             names += prefix_size + len(store.observed_path(row).encode())
-            if size and len(windows) == WHOLE_FILES:
-                if optional:
-                    return None
-                raise Problem(
-                    "SAMPLE_WHOLE",
-                    f"This package has {files:,} files. At most {WHOLE_FILES:,} can be nonempty. Choose a sample.",
-                    files=files,
-                    bytes=length,
-                    limit=maximum,
-                )
-            if optional and (names > NAME_BYTES or row["mtime_ns"] is None):
-                return None
-            require(
-                count <= WHOLE_MEMBERS
-                and total <= maximum
-                and names <= NAME_BYTES
-                and row["mtime_ns"] is not None,
-                "SAMPLE_WHOLE",
-                "A full trial needs known modification times and up to 256 KiB of member names. Choose a sample.",
-            )
+            require(count <= files and total <= length, "SAMPLE_WHOLE", "Package totals changed")
+            if _trial_bytes(length, files, names) > room:
+                return insufficient("The data, headers and member names exceed available memory.")
+            if row["mtime_ns"] is None:
+                return insufficient("A full trial needs known modification times.")
             band = composition.include(groups, size, row["class"], row["extension"], row["name"])
             if size:
                 windows.append((dict(row, band=band), [(0, size)]))
@@ -201,7 +202,7 @@ def _whole_windows(store, package, maximum, progress, *, optional=False):
     # The measurement buffer uses contiguous bands. The TAR framer restores
     # writer order from node IDs and adds headers for the empty files.
     windows.sort(key=lambda item: item[0]["band"])
-    return composition.describe(groups), windows
+    return composition.describe(groups), windows, _trial_bytes(length, files, names)
 
 
 @dataclass(frozen=True)
@@ -281,14 +282,19 @@ def _inputs(
         if compare_common
         else _whole_windows(store, package, max_bytes, progress, optional=planned)
     )
-    basis, windows = complete or composition.selection(
-        store,
-        plan_id,
-        package_id,
-        max_bytes,
-        progress,
-        linked=selected[0] in composition.LINKED,
-    )
+    if complete:
+        basis, windows, required = complete
+    else:
+        basis, windows = composition.selection(
+            store,
+            plan_id,
+            package_id,
+            max_bytes,
+            progress,
+            linked=selected[0] in composition.LINKED,
+        )
+        amount = sum(n for _, regions in windows for _, n in regions)
+        required = _trial_bytes(amount, len(windows))
     require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
     return (
         package,
@@ -297,6 +303,7 @@ def _inputs(
         _Methods(exe, experiments, selected, extra),
         basis,
         complete is not None,
+        required,
     )
 
 
@@ -327,7 +334,7 @@ def _prepare(store, args, progress, *, session):
     )
     allowance = args["max_bytes"] if "max_bytes" in args else automatic_read()
     require(type(allowance) is int, "SAMPLE_LIMIT", "Supply a whole-byte read allowance")
-    package, src, windows, methods, basis, whole = _inputs(
+    package, src, windows, methods, basis, whole, required = _inputs(
         store,
         args.get("plan_id"),
         args.get("package_id"),
@@ -368,7 +375,12 @@ def _prepare(store, args, progress, *, session):
         )
     # Approval binds the exact regions and decisions. An allowance that still
     # produces those same reads may change with memory pressure.
-    reviewed = {**value, "approval": digest(value), "read_allowance_bytes": allowance}
+    reviewed = {
+        **value,
+        "approval": digest(value),
+        "read_allowance_bytes": allowance,
+        "estimated_working_bytes": required,
+    }
     return reviewed, (package, src, windows, methods, basis, whole)
 
 
@@ -508,17 +520,21 @@ def _pax(nodes, block):
     return out.getvalue()
 
 
-def _ordered_frame(store, package, namespace, data, bands, dialect, progress, *, need_tar):
+def _ordered_frame(
+    store, package, namespace, data, bands, dialect, progress, *, need_tar, claim, working
+):
     """Reassemble approved bytes in writer order. Omit gaps and use the observed lengths."""
     count = package["file_count"]
-    if count > WHOLE_MEMBERS or not composition.stream_coverage(
-        len(data), package["logical_bytes"]
-    ):
+    if not composition.stream_coverage(len(data), package["logical_bytes"]):
+        return None
+    names = sum(band["paths"] for band in bands.values())
+    if not claim.resize(max(claim.amount, _trial_bytes(len(data), count, names)), working):
         return None
     entries = {}
     offset = 0
     for band in bands.values():
         for (name, node), length in zip(band["nodes"], band["lengths"]):
+            progress.check()
             if not composition.stream_coverage(length, node["size"]):
                 return None
             entries[node["id"]] = name, dict(node, size=length), offset
@@ -530,12 +546,13 @@ def _ordered_frame(store, package, namespace, data, bands, dialect, progress, *,
             for item in rows:
                 progress.check()
                 if item["size"] == 0:
-                    node = dict(item)
-                    entries[node["id"]] = (namespace + "/" + store.observed_path(node), node, None)
-    if (
-        len(entries) != count
-        or sum(len(name.encode()) for name, _, _ in entries.values()) > NAME_BYTES
-    ):
+                    name = namespace + "/" + store.observed_path(item)
+                    names += len(name.encode())
+                    need = _trial_bytes(len(data), count, names)
+                    if need > claim.amount and not claim.resize(need, working):
+                        return None
+                    entries[item["id"]] = (name, dict(item), None)
+    if len(entries) != count:
         return None
     members = [(name, node["size"]) for name, node, _ in entries.values()]
     if not need_tar:
@@ -565,11 +582,12 @@ def _ordered_frame(store, package, namespace, data, bands, dialect, progress, *,
             frame.write(bytes((-size) % 512))
     frame.write(bytes(1024))
     frame.write(bytes((-frame.tell()) % tarfile.RECORDSIZE))
-    if frame.tell() > len(data) + 2 * 1024**2:
+    if frame.tell() * _TRIAL_COPIES > claim.amount:
         return None
     framed = frame.getvalue()
     checked = hashlib.sha256()
     for start, pos, size in sorted(slices):
+        progress.check()
         block = memoryview(framed)[pos : pos + size]
         require(
             block == payload[start : start + size],
@@ -862,14 +880,26 @@ def apply(store, args, progress, *, commit=True, session=None):
         "APPROVAL",
         "The selected regions, project or settings changed. Review the measurement again.",
     )
-    report = _sample(
-        store,
-        request["plan_id"],
-        request["package_id"],
-        progress,
-        inputs,
-        request.get("planned", False),
-    )
+    with resources.image_claims.claim("ram") as claim:
+        budget = resources.window(fresh=True)
+        working = min(resources.ADDRESSABLE, budget.working)
+        require(
+            claim.resize(reviewed["estimated_working_bytes"], working),
+            "SAMPLE_LIMIT",
+            "The reviewed trial no longer fits in memory. Review a smaller read or free memory.",
+            selected_bytes=reviewed["read_bytes"],
+            available_bytes=budget.available,
+        )
+        report = _sample(
+            store,
+            request["plan_id"],
+            request["package_id"],
+            progress,
+            inputs,
+            request.get("planned", False),
+            claim,
+            working,
+        )
     remember(store, args["plan_id"], observation(report))
     if commit:
         store.commit()
@@ -903,19 +933,8 @@ def remember(store, plan_id, observation):
     )
 
 
-def _sample(store, plan_id, package_id, progress, inputs, planned):
+def _sample(store, plan_id, package_id, progress, inputs, planned, claim, working):
     package, src, windows, methods, basis, whole = inputs
-    # A selection can be much smaller than its requested maximum. Check
-    # actual bytes before reading or framing several copies in memory.
-    amount = sum(length for _, regions in windows for _, length in regions)
-    budget = resources.window(fresh=True)
-    require(
-        amount <= budget.working // 8,
-        "SAMPLE_LIMIT",
-        "The reviewed sample no longer fits in memory. Review a smaller read or free memory.",
-        selected_bytes=amount,
-        available_bytes=budget.available,
-    )
     experiments, exe = methods.choices, methods.executable
     from .planning import Policy
 
@@ -1009,6 +1028,8 @@ def _sample(store, plan_id, package_id, progress, inputs, planned):
             policy.tar_format,
             progress,
             need_tar=bool(filters) or ("none", 0) in experiments,
+            claim=claim,
+            working=working,
         )
     require(
         not whole or frame is not None,
