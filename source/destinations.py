@@ -529,7 +529,8 @@ def partial_copy_credit(
 
 
 def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id=None):
-    root, index, refs = recovery.inspect(bundle, packages, recovery_progress(progress))
+    root, kit, refs = recovery.inspect_kit(bundle, packages, recovery_progress(progress))
+    index = kit["index"]
     require(
         expected_plan_id is None
         or (isinstance(expected_plan_id, str) and expected_plan_id == index.get("plan_id")),
@@ -538,7 +539,6 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         expected_plan_id=expected_plan_id,
         archive_plan_id=index.get("plan_id"),
     )
-    kit = recovery.validate_kit(root, index, progress=recovery_progress(progress))
     kit_footprint = capacity.recovery_kit_footprint(root)
     dest, path = check_destination(store, destination)
     storage = storage_capabilities.inspect_path(path, "destination")

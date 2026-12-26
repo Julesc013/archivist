@@ -1819,10 +1819,8 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     receipts = {}
     mismatched_profiles = []
     if bundle is not None and (explicit or (Path(bundle) / "ARCHIVE.json").is_file()):
-        root = recovery.no_links(Path(bundle))
-        kit = recovery.validate_kit(root, progress=progress.recovery_callback())
+        root, kit, refs = recovery.inspect_kit(bundle, progress=progress.recovery_callback())
         index = kit["index"]
-        refs = index["packages"]
         paged = index.get("catalogue_layout") == recovery.PAGED_CATALOGUE
         built_profile = index.get("preservation", recovery.BASE_PROFILE)
         if preservation is None:

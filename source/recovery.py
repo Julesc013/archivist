@@ -3438,9 +3438,15 @@ def sidecar_status(root, receipt, progress=None, required=False):
 
 
 def inspect(root, packages=None, progress=None, *, _pending_copy=None):
+    root, kit, refs = inspect_kit(root, packages, progress, _pending_copy=_pending_copy)
+    return root, kit["index"], refs
+
+
+def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
+    """Return a selection and its control hashes from a single verified read."""
     root = no_links(Path(root))
-    index = validate_kit(root, progress=progress, _pending_copy=_pending_copy)["index"]
-    refs = index["packages"]
+    kit = validate_kit(root, progress=progress, _pending_copy=_pending_copy)
+    refs = kit["index"]["packages"]
     check(
         packages is None
         or (isinstance(packages, (list, tuple)) and all(isinstance(p, str) for p in packages)),
@@ -3449,7 +3455,7 @@ def inspect(root, packages=None, progress=None, *, _pending_copy=None):
     requested = set(packages or [])
     # catalogue_references has already checked identity, uniqueness and count.
     if not requested:
-        return root, index, refs
+        return root, kit, refs
     selected = []
     candidates = refs.select(requested) if isinstance(refs, PackagePages) else refs
     for ref in candidates:
@@ -3459,7 +3465,7 @@ def inspect(root, packages=None, progress=None, *, _pending_copy=None):
             if not requested:
                 break
     check(not requested, "Unknown requested packages: " + str(sorted(requested)))
-    return root, index, selected
+    return root, kit, selected
 
 
 def selection_evidence(index, refs):

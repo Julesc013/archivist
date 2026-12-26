@@ -16,21 +16,30 @@ def validate(store, index, catalogue_sha256, *, allow_extension=False):
     anchor = latest(store, index["build_id"])
     if anchor is None or anchor["catalogue_sha256"] == catalogue_sha256:
         return anchor
-    refs = {row["package_id"]: row for row in index["packages"]}
-    accepted = store.rows(
-        "SELECT * FROM build_accepted_packages WHERE build_id=?", (index["build_id"],)
-    )
-    # Publication can precede its catalogue transaction. Only a strict extension
-    # of every recorded immutable receipt can be reconciled at the bound path.
-    extension = (
-        allow_extension and len(refs) > anchor["packages"] and len(accepted) == anchor["packages"]
-    )
-    extension = extension and all(
-        row["package_id"] in refs
-        and refs[row["package_id"]]["receipt_sha256"] == row["receipt_sha256"]
-        and refs[row["package_id"]]["artifact_sha256"] == row["artifact_sha256"]
-        for row in accepted
-    )
+    # Reconcile a strict extension after a crash between publication and the
+    # catalogue transaction. Paged references already have the required order.
+    refs = index["packages"]
+    extension = allow_extension and len(refs) > anchor["packages"]
+    if extension:
+        if isinstance(refs, list):
+            refs = sorted(refs, key=lambda row: row["package_id"])
+        accepted = store.db.execute(
+            "SELECT package_id,receipt_sha256,artifact_sha256 FROM build_accepted_packages "
+            "WHERE build_id=? ORDER BY package_id",
+            (index["build_id"],),
+        )
+        row = next(accepted, None)
+        matched = 0
+        for ref in refs:
+            if row is None:
+                break
+            if ref["package_id"] < row["package_id"]:
+                continue
+            if any(ref.get(key) != row[key] for key in row.keys()):
+                break
+            matched += 1
+            row = next(accepted, None)
+        extension = row is None and matched == anchor["packages"]
     require(
         extension,
         "BUILD_REBIND_GENERATION",

@@ -223,8 +223,8 @@ class FileTape:
 def group_recipe(bundle, package_ids, progress, validated=None):
     """Build only small controls; payloads remain immutable streamed inputs."""
     if validated is None:
-        root, index, refs = recovery.inspect(bundle, package_ids, progress.recovery_callback())
-        kit = recovery.validate_kit(root, index, progress.recovery_callback())
+        root, kit, refs = recovery.inspect_kit(bundle, package_ids, progress.recovery_callback())
+        index = kit["index"]
     else:
         root, index, kit = validated
         refs = [ref for ref in index["packages"] if ref["package_id"] in package_ids]

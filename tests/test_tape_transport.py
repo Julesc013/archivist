@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 from test_core import Fixture, ROOT
 from archivist import (
+    catalogue_format,
     cli,
     linux_tape,
     recovery,
@@ -131,6 +132,10 @@ class TapeTransportTests(Fixture):
                     self.assertNotIn(relative, found)
                     found[relative] = path.read_bytes()
         self.assertEqual(found, expected)
+
+    def test_paged_catalogues_roundtrip_through_transport_images(self):
+        with mock.patch.object(catalogue_format, "_fits_inline", return_value=False):
+            self.portable_roundtrip()
 
     def test_portable_anchor_paths_and_pax_headers_roundtrip_with_exact_byte_budget(self):
         self.portable_roundtrip()
