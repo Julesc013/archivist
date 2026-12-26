@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Large scan and legacy import](3.0-alpha-field-and-migration.md) compares
+  time overflows and restoration on two builds, traced memory and CPU costs,
+  and native browser zoom on the same distribution.
 - [Long-name folder replay](3.0-alpha-long-folder-replay.md) checks 131,072
   exceptions across 64 edits and a separate pressure run.
 - [Mount and desktop checks](3.0-alpha-mounts-and-first-use.md) separate Linux
