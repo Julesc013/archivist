@@ -254,6 +254,11 @@ _SUMMARY = (
 _BINDING = "id,intent_digest,control_generation,attempt_count,state,control,created"
 
 
+def _control_row(store, ident):
+    """Controls need authority and progress, never a second copy of the payload."""
+    return store.one(f"SELECT {_BINDING},local_authority,progress FROM jobs WHERE id=?", (ident,))
+
+
 def active_rows(store, columns, limit):
     """Always surface running work, then the front of the waiting queue."""
     for state in ("RUNNING", "QUEUED"):
@@ -546,7 +551,7 @@ class Journal:
         cached = self.read_binding(ident)
         try:
             with self.connection(impatient=True) as store:
-                row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+                row = store.one(f"SELECT {_BINDING} FROM jobs WHERE id=?", (ident,))
                 require(row is not None, "JOB", "Unknown job", job_id=ident)
                 return row
         except sqlite3.OperationalError as exc:
@@ -681,7 +686,7 @@ class Journal:
                         "reason": "Explicitly abandoned interrupted intent; outputs and attempt evidence retained",
                     },
                 )
-            return store.one("SELECT * FROM jobs WHERE id=?", (row["id"],))
+            return _control_row(store, row["id"])
         return row
 
     @staticmethod
@@ -936,7 +941,7 @@ class Journal:
     def claim(self, ident, owner):
         with self.control_lock(), self.connection(impatient=True) as store:
             store.db.execute("BEGIN IMMEDIATE")
-            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+            row = _control_row(store, ident)
             if row is None or row["state"] != "QUEUED":
                 return None
             if not row["local_authority"]:
@@ -958,7 +963,7 @@ class Journal:
                 return None
             attempt = uid("attempt")
             self._start(store, ident, row["attempt_count"] + 1, attempt, owner)
-            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+            row = _control_row(store, ident)
             store.db.commit()
             self.publish_binding(row)
             return attempt
@@ -1016,8 +1021,7 @@ class Journal:
             store.db.execute("BEGIN IMMEDIATE")
             for row in _bindings(store, "QUEUED", "RUNNING", "INTERRUPTED"):
                 if self.inbox(row):
-                    full = store.one("SELECT * FROM jobs WHERE id=?", (row["id"],))
-                    self.apply_inbox(store, full)
+                    self.apply_inbox(store, _control_row(store, row["id"]))
             for row in _bindings(store, "RUNNING"):
                 error = {
                     "code": "INTERRUPTED",
@@ -1168,7 +1172,7 @@ class Journal:
         try:
             with self.connection(impatient=True) as store:
                 store.db.execute("BEGIN IMMEDIATE")
-                current = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+                current = _control_row(store, ident)
                 self.apply_inbox(store, current)
                 store.db.commit()
         except sqlite3.OperationalError as exc:
@@ -1195,7 +1199,7 @@ class Journal:
     def finish(self, ident, attempt, state, progress, result=None, error=None):
         with self.control_lock(), self.connection() as store:
             store.db.execute("BEGIN IMMEDIATE")
-            self.apply_inbox(store, store.one("SELECT * FROM jobs WHERE id=?", (ident,)))
+            self.apply_inbox(store, _control_row(store, ident))
             store.db.execute(
                 "UPDATE jobs SET state=?,updated=?,completed=?,progress=?,result=?,error=?,"
                 "wait_reason=? WHERE id=?",
@@ -1224,7 +1228,7 @@ class Journal:
                 ("ENDED" if state == "COMPLETE" else state, now(), attempt),
             )
             self.event(store, ident, state, {"error": error}, attempt)
-            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+            row = _control_row(store, ident)
             store.db.commit()
             self.publish_binding(row)
 
@@ -1329,7 +1333,7 @@ class Journal:
         require(report["may_retry"], "JOB_REVIEW", report["guidance"], reconciliation=report)
         with self.control_lock(), self.connection(impatient=True) as store:
             store.db.execute("BEGIN IMMEDIATE")
-            current = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+            current = _control_row(store, ident)
             current = self.apply_inbox(store, current)
             require(
                 current["state"] == report["state"]
@@ -1586,8 +1590,7 @@ class Coordinator:
                         # current generation before adopting queue rows again.
                         store.db.execute("BEGIN IMMEDIATE")
                         for ident in controlled:
-                            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
-                            journal.apply_inbox(store, row)
+                            journal.apply_inbox(store, _control_row(store, ident))
                         store.db.commit()
                         rows = store.rows(query, (LIVE_JOBS,))
                 with self.lock:

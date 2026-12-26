@@ -44,6 +44,37 @@ class JobTests(Fixture):
             },
         )
 
+    def test_job_control_and_completion_do_not_select_intent_or_receipt(self):
+        journal = Journal(self.workspace)
+        queued = self.enqueue_scan()["id"]
+        active = self.enqueue_scan()["id"]
+        connection = journal.connection
+        reads = set()
+
+        def observe(operation, table, column, *_):
+            if operation == sqlite3.SQLITE_READ and table == "jobs":
+                reads.add(column)
+            return sqlite3.SQLITE_OK
+
+        @contextlib.contextmanager
+        def monitor(*args, **kwargs):
+            with connection(*args, **kwargs) as store:
+                store.db.set_authorizer(observe)
+                yield store
+
+        result = {"report": "a" * (2 << 20)}
+        with mock.patch.object(journal, "connection", monitor):
+            journal.control(queued, "CANCEL")
+            attempt = journal.claim(active, "worker")
+            self.assertIsNotNone(attempt)
+            journal.finish(active, attempt, "COMPLETE", Progress().state(), result)
+            self.assertFalse(journal.control(active, "CANCEL")["cancel_requested"])
+            journal.recover()
+        self.assertIn("state", reads)
+        self.assertFalse(reads.intersection({"arguments", "settings_origins", "result"}), reads)
+        self.assertEqual(journal.show(active)["result"], result)
+        self.assertEqual(journal.show(queued)["state"], "CANCELLED")
+
     def test_queued_intent_survives_new_application_and_keeps_id(self):
         self.file("kept.txt", b"durable")
         job = self.enqueue_scan()
