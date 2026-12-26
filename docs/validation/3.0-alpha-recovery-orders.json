@@ -1,0 +1,1828 @@
+{
+  "software": [
+    {
+      "commit": "eb8f43b002e5065e59177ff00f13b19087a95068",
+      "tree": "62a0da579c5e42dbac2dd4babf549aa374790c5c",
+      "python312": {
+        "product_version": "3.0.0-alpha.geb8f43b002e5",
+        "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+        "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+        "sqlite": "3.55.0",
+        "run": 2044,
+        "passed": 2025,
+        "skipped": 19,
+        "failed": 0,
+        "errors": 0,
+        "workers": 4,
+        "seconds": 381.07961487099965,
+        "created_utc": "2026-12-26T09:03:10.284226+00:00",
+        "skips": {
+          "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+          "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+          "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+          "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+        }
+      },
+      "python38": {
+        "product_version": "3.0.0-alpha.geb8f43b002e5",
+        "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+        "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+        "sqlite": "3.46.0",
+        "run": 2044,
+        "passed": 2011,
+        "skipped": 33,
+        "failed": 0,
+        "errors": 0,
+        "workers": 4,
+        "seconds": 409.3456853789994,
+        "created_utc": "2026-12-26T09:03:38.367375+00:00",
+        "skips": {
+          "test_ap2_projects.ProjectFormats.test_ram_reader_accepts_exact_schema_ten_receipts_offline": "SQLite RAM reader required",
+          "test_ap2_projects.ProjectFormats.test_ram_reader_checks_the_receipt_descriptor_and_original_image_together": "SQLite RAM reader required",
+          "test_ap2_projects.ProjectFormats.test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion": "SQLite RAM reader",
+          "test_build_identity_v3.BuildIdentity.test_reused_build_backend_does_not_cache_a_previous_revision": "Optional Python build dependencies unavailable",
+          "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client": "Optional actual Chromium check",
+          "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan": "Optional actual Chromium check",
+          "test_issue_storage_v3.Diagnostics.test_old_save_upgrades_only_in_private_memory": "RAM restore unavailable",
+          "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+          "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+          "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+          "test_ram_recovery_v3.Checkpoints.test_history_cannot_run_commands_or_silently_accept_different_decisions": "needs SQLite deserialize",
+          "test_ram_recovery_v3.Checkpoints.test_missing_changed_partial_and_cancelled_work_leave_an_empty_session": "needs SQLite deserialize",
+          "test_ram_recovery_v3.Checkpoints.test_reopen_with_source_offline_and_replay_branched_changes": "needs SQLite deserialize",
+          "test_resource_claims.ImageTests.test_strict_and_automatic_save_compete_for_temporary_copies": "Needs SQLite serialize",
+          "test_resource_policy.AutomaticBudgets.test_strict_export_stops_on_known_shortfall_and_keeps_project": "needs SQLite serialize",
+          "test_resource_policy.ReopenedStore.test_cancel_copy_before_install": "SQLite image support",
+          "test_resource_policy.ReopenedStore.test_copy_releases_loader_and_keeps_verified_pages": "SQLite image support",
+          "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+        }
+      },
+      "linux_handoffs": [
+        {
+          "source_host": "linux",
+          "target_host": "linux",
+          "scenario": "ordinary",
+          "outcome": "RESTORED_VERIFIED",
+          "state": "PASS",
+          "selection": {
+            "directories": 3,
+            "exact_tree": true,
+            "logical_bytes": 19,
+            "ordinary_files": 2,
+            "requested": 3,
+            "scope": "PARTIAL_PLAN",
+            "state": "RESTORED_VERIFIED"
+          }
+        },
+        {
+          "source_host": "linux",
+          "target_host": "linux",
+          "scenario": "mixed",
+          "outcome": "RESTORED_VERIFIED",
+          "state": "PASS",
+          "selection": {
+            "directories": 6,
+            "exact_tree": true,
+            "logical_bytes": 184120,
+            "ordinary_files": 5,
+            "requested": 6,
+            "scope": "PARTIAL_PLAN",
+            "state": "RESTORED_VERIFIED"
+          }
+        },
+        {
+          "source_host": "linux",
+          "target_host": "linux",
+          "scenario": "xattrs",
+          "outcome": "RESTORED_VERIFIED",
+          "state": "PASS",
+          "selection": null
+        }
+      ],
+      "portable": [
+        {
+          "archive": "archivist-3.0.0-alpha.geb8f43b002e5.zip",
+          "sha256": "14e35605893ae41a854c0eef86db4c0a7d1ab5b22a253c9f8d7ac6cebcae2928",
+          "bytes": 3095717
+        },
+        {
+          "archive": "archivist-3.0.0-alpha.geb8f43b002e5.tar.gz",
+          "sha256": "09f6a3b6d93b5c54f11e30784ff305c20a6f27c5e986cc196f6ce5b260020895",
+          "bytes": 2661449
+        }
+      ],
+      "distributions": [
+        {
+          "file": "archivist_archive-3.0.0a0+geb8f43b002e5-py3-none-any.whl",
+          "bytes": 853920,
+          "sha256": "d3592557547243bf04d86cfcfdff91831b2f49f8f0e7fa585b082e84b7117aa6"
+        },
+        {
+          "file": "archivist_archive-3.0.0a0+geb8f43b002e5.tar.gz",
+          "bytes": 2669946,
+          "sha256": "df638e82b5de339778b986549f7826e3d5bf39e7e27ddb6c2a628e0a46fbe1c4"
+        }
+      ],
+      "browser": {
+        "playwright_version": "1.62.0",
+        "browser": "chromium",
+        "browser_version": "158.0.8127.0",
+        "count": 74,
+        "javascript_errors": [],
+        "status": "PASS",
+        "user_xattrs_requested": true,
+        "parity_percent": 5,
+        "screenshots": 36
+      },
+      "first_use": {
+        "status": "PASS",
+        "launcher": "GUI.sh",
+        "sha256": "14e35605893ae41a854c0eef86db4c0a7d1ab5b22a253c9f8d7ac6cebcae2928",
+        "sealed_files": 632,
+        "version": "3.0.0-alpha.geb8f43b002e5",
+        "source_commit": "eb8f43b002e5065e59177ff00f13b19087a95068",
+        "display": {
+          "locale": "de-DE",
+          "touch": 1,
+          "ratio": 2,
+          "width": 320,
+          "scroll": 320
+        },
+        "pending_until_approval": true,
+        "focus_returned": true,
+        "accessible_review": true,
+        "cancelled_without_scan": true,
+        "clean_exit": true
+      }
+    },
+    {
+      "commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+      "tree": "d680daf99b7ae0029f7cce1858b38c0af1d2235d",
+      "python312": {
+        "product_version": "3.0.0-alpha.ga55aceed30aa",
+        "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+        "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+        "sqlite": "3.55.0",
+        "run": 2046,
+        "passed": 2027,
+        "skipped": 19,
+        "failed": 0,
+        "errors": 0,
+        "workers": 4,
+        "seconds": 314.8182028059982,
+        "created_utc": "2026-12-26T09:11:57.414266+00:00",
+        "skips": {
+          "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+          "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+          "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+          "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+        }
+      },
+      "python38": {
+        "product_version": "3.0.0-alpha.ga55aceed30aa",
+        "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+        "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+        "sqlite": "3.46.0",
+        "run": 2046,
+        "passed": 2013,
+        "skipped": 33,
+        "failed": 0,
+        "errors": 0,
+        "workers": 4,
+        "seconds": 358.4612951759991,
+        "created_utc": "2026-12-26T09:12:40.950204+00:00",
+        "skips": {
+          "test_ap2_projects.ProjectFormats.test_ram_reader_accepts_exact_schema_ten_receipts_offline": "SQLite RAM reader required",
+          "test_ap2_projects.ProjectFormats.test_ram_reader_checks_the_receipt_descriptor_and_original_image_together": "SQLite RAM reader required",
+          "test_ap2_projects.ProjectFormats.test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion": "SQLite RAM reader",
+          "test_build_identity_v3.BuildIdentity.test_reused_build_backend_does_not_cache_a_previous_revision": "Optional Python build dependencies unavailable",
+          "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client": "Optional actual Chromium check",
+          "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan": "Optional actual Chromium check",
+          "test_issue_storage_v3.Diagnostics.test_old_save_upgrades_only_in_private_memory": "RAM restore unavailable",
+          "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+          "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+          "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+          "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+          "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+          "test_ram_recovery_v3.Checkpoints.test_history_cannot_run_commands_or_silently_accept_different_decisions": "needs SQLite deserialize",
+          "test_ram_recovery_v3.Checkpoints.test_missing_changed_partial_and_cancelled_work_leave_an_empty_session": "needs SQLite deserialize",
+          "test_ram_recovery_v3.Checkpoints.test_reopen_with_source_offline_and_replay_branched_changes": "needs SQLite deserialize",
+          "test_resource_claims.ImageTests.test_strict_and_automatic_save_compete_for_temporary_copies": "Needs SQLite serialize",
+          "test_resource_policy.AutomaticBudgets.test_strict_export_stops_on_known_shortfall_and_keeps_project": "needs SQLite serialize",
+          "test_resource_policy.ReopenedStore.test_cancel_copy_before_install": "SQLite image support",
+          "test_resource_policy.ReopenedStore.test_copy_releases_loader_and_keeps_verified_pages": "SQLite image support",
+          "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+          "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+          "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+          "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+          "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+        }
+      },
+      "linux_handoffs": [
+        {
+          "source_host": "linux",
+          "target_host": "linux",
+          "scenario": "ordinary",
+          "outcome": "RESTORED_VERIFIED",
+          "state": "PASS",
+          "selection": {
+            "directories": 3,
+            "exact_tree": true,
+            "logical_bytes": 19,
+            "ordinary_files": 2,
+            "requested": 3,
+            "scope": "PARTIAL_PLAN",
+            "state": "RESTORED_VERIFIED"
+          }
+        },
+        {
+          "source_host": "linux",
+          "target_host": "linux",
+          "scenario": "mixed",
+          "outcome": "RESTORED_VERIFIED",
+          "state": "PASS",
+          "selection": {
+            "directories": 6,
+            "exact_tree": true,
+            "logical_bytes": 184120,
+            "ordinary_files": 5,
+            "requested": 6,
+            "scope": "PARTIAL_PLAN",
+            "state": "RESTORED_VERIFIED"
+          }
+        },
+        {
+          "source_host": "linux",
+          "target_host": "linux",
+          "scenario": "xattrs",
+          "outcome": "RESTORED_VERIFIED",
+          "state": "PASS",
+          "selection": null
+        }
+      ],
+      "portable": [
+        {
+          "archive": "archivist-3.0.0-alpha.ga55aceed30aa.zip",
+          "sha256": "8f9eed935fced555ec3bbb7601d213be1dcbe1de9303e66dc632482ca7442f94",
+          "bytes": 3107615
+        },
+        {
+          "archive": "archivist-3.0.0-alpha.ga55aceed30aa.tar.gz",
+          "sha256": "cfc2b49e64fa72a04e366a278e1ac725f954ec183e125fb4c0eadc86e57514a4",
+          "bytes": 2669520
+        }
+      ],
+      "distributions": [
+        {
+          "file": "archivist_archive-3.0.0a0+ga55aceed30aa-py3-none-any.whl",
+          "bytes": 854087,
+          "sha256": "46159573e640cb462bcae9e3b6ece7d87fd906b81e47481696ba184ab05f4068"
+        },
+        {
+          "file": "archivist_archive-3.0.0a0+ga55aceed30aa.tar.gz",
+          "bytes": 2679066,
+          "sha256": "e7663b89a2fdc2b3bbde179de9ff69c676092d40dea8f1fc25d1d3a4f48a3c47"
+        }
+      ],
+      "browser": {
+        "playwright_version": "1.62.0",
+        "browser": "chromium",
+        "browser_version": "158.0.8127.0",
+        "count": 74,
+        "javascript_errors": [],
+        "status": "PASS",
+        "user_xattrs_requested": true,
+        "parity_percent": 5,
+        "screenshots": 36
+      },
+      "first_use": {
+        "status": "PASS",
+        "launcher": "GUI.sh",
+        "sha256": "8f9eed935fced555ec3bbb7601d213be1dcbe1de9303e66dc632482ca7442f94",
+        "sealed_files": 634,
+        "version": "3.0.0-alpha.ga55aceed30aa",
+        "source_commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+        "display": {
+          "locale": "de-DE",
+          "touch": 1,
+          "ratio": 2,
+          "width": 320,
+          "scroll": 320
+        },
+        "pending_until_approval": true,
+        "focus_returned": true,
+        "accessible_review": true,
+        "cancelled_without_scan": true,
+        "clean_exit": true
+      }
+    }
+  ],
+  "first_run": {
+    "source_commit": "c5591e47985c7d64f21b237febd66c57e8e7ace8",
+    "product_version": "3.0.0-alpha.gc5591e47985c",
+    "source_tree_sha": "86a27f165b8e53015c500ea342234f4002b3f75a",
+    "state": "PASS",
+    "host": "linux",
+    "cleanup_complete": true,
+    "raw_sha256": "28c6272433cc22a04d9d32b92cc88958e44404a0409e2a52d416e028e93d3d78",
+    "turns": [
+      {
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "state": "PASS",
+        "standalone_restores": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216,
+        "output_partials": 0
+      },
+      {
+        "order": [
+          0,
+          2,
+          1
+        ],
+        "state": "PASS",
+        "standalone_restores": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216,
+        "output_partials": 0
+      },
+      {
+        "order": [
+          1,
+          0,
+          2
+        ],
+        "state": "PASS",
+        "standalone_restores": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216,
+        "output_partials": 0
+      },
+      {
+        "order": [
+          1,
+          2,
+          0
+        ],
+        "state": "PASS",
+        "standalone_restores": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216,
+        "output_partials": 0
+      },
+      {
+        "order": [
+          2,
+          0,
+          1
+        ],
+        "state": "PASS",
+        "standalone_restores": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216,
+        "output_partials": 0
+      },
+      {
+        "order": [
+          2,
+          1,
+          0
+        ],
+        "state": "PASS",
+        "standalone_restores": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216,
+        "output_partials": 0
+      }
+    ]
+  },
+  "orders_report": {
+    "source_commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+    "product_version": "3.0.0-alpha.ga55aceed30aa",
+    "source_head_sha": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+    "source_tree_sha": "d680daf99b7ae0029f7cce1858b38c0af1d2235d",
+    "source_dirty": false,
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "host": "linux",
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "format": "ArchivistRecoveryOrders/1",
+    "state": "PASS",
+    "cleanup_complete": true,
+    "orders": [
+      {
+        "commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+        "version": "3.0.0-alpha.ga55aceed30aa",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 2,
+              "missing_packages": 4,
+              "missing_package_ids": [
+                "P000003",
+                "P000004",
+                "P000005",
+                "P000006"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 0,
+            "review": {
+              "reusable": 0,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 0,
+                "logical_bytes": 0,
+                "allocated_bytes": 0,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 0,
+              "logical_bytes": 0,
+              "allocated_bytes": 0,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 0,
+            "intact_files": 3,
+            "work_partials": 0,
+            "work_partial_bytes": 0,
+            "work_allocated_bytes": 0
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 3,
+            "intact_files": 5,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 5,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 4,
+              "missing_packages": 2,
+              "missing_package_ids": [
+                "P000005",
+                "P000006"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 2,
+            "review": {
+              "reusable": 6314689,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 1,
+                "logical_bytes": 196608,
+                "allocated_bytes": 196608,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 1,
+              "logical_bytes": 196608,
+              "allocated_bytes": 196608,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 6,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 6,
+            "intact_files": 8,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 8,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true,
+            "result": {
+              "state": "RESTORED_VERIFIED",
+              "published": true,
+              "packages": 6,
+              "missing_packages": 0,
+              "missing_package_ids": [],
+              "expected_packages": 6
+            },
+            "previously_checked": 6,
+            "review": {
+              "reusable": 9472035,
+              "enough_media": true,
+              "can_finish": true,
+              "partials": {
+                "files": 2,
+                "logical_bytes": 393216,
+                "allocated_bytes": 393216,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 2,
+              "logical_bytes": 393216,
+              "allocated_bytes": 393216,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+        "version": "3.0.0-alpha.ga55aceed30aa",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 2,
+              "missing_packages": 4,
+              "missing_package_ids": [
+                "P000003",
+                "P000004",
+                "P000005",
+                "P000006"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 0,
+            "review": {
+              "reusable": 0,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 0,
+                "logical_bytes": 0,
+                "allocated_bytes": 0,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 0,
+              "logical_bytes": 0,
+              "allocated_bytes": 0,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 0,
+            "intact_files": 3,
+            "work_partials": 0,
+            "work_partial_bytes": 0,
+            "work_allocated_bytes": 0
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 3,
+            "intact_files": 5,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 5,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 4,
+              "missing_packages": 2,
+              "missing_package_ids": [
+                "P000003",
+                "P000004"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 2,
+            "review": {
+              "reusable": 6314690,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 1,
+                "logical_bytes": 196608,
+                "allocated_bytes": 196608,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 1,
+              "logical_bytes": 196608,
+              "allocated_bytes": 196608,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 6,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 6,
+            "intact_files": 8,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 8,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true,
+            "result": {
+              "state": "RESTORED_VERIFIED",
+              "published": true,
+              "packages": 6,
+              "missing_packages": 0,
+              "missing_package_ids": [],
+              "expected_packages": 6
+            },
+            "previously_checked": 6,
+            "review": {
+              "reusable": 9472035,
+              "enough_media": true,
+              "can_finish": true,
+              "partials": {
+                "files": 2,
+                "logical_bytes": 393216,
+                "allocated_bytes": 393216,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 2,
+              "logical_bytes": 393216,
+              "allocated_bytes": 393216,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          0,
+          2,
+          1
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+        "version": "3.0.0-alpha.ga55aceed30aa",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 2,
+              "missing_packages": 4,
+              "missing_package_ids": [
+                "P000001",
+                "P000002",
+                "P000005",
+                "P000006"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 0,
+            "review": {
+              "reusable": 0,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 0,
+                "logical_bytes": 0,
+                "allocated_bytes": 0,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 0,
+              "logical_bytes": 0,
+              "allocated_bytes": 0,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 0,
+            "intact_files": 3,
+            "work_partials": 0,
+            "work_partial_bytes": 0,
+            "work_allocated_bytes": 0
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 3,
+            "intact_files": 5,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 5,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 4,
+              "missing_packages": 2,
+              "missing_package_ids": [
+                "P000005",
+                "P000006"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 2,
+            "review": {
+              "reusable": 6314689,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 1,
+                "logical_bytes": 196608,
+                "allocated_bytes": 196608,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 1,
+              "logical_bytes": 196608,
+              "allocated_bytes": 196608,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 6,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 6,
+            "intact_files": 8,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 8,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 2,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true,
+            "result": {
+              "state": "RESTORED_VERIFIED",
+              "published": true,
+              "packages": 6,
+              "missing_packages": 0,
+              "missing_package_ids": [],
+              "expected_packages": 6
+            },
+            "previously_checked": 6,
+            "review": {
+              "reusable": 9472035,
+              "enough_media": true,
+              "can_finish": true,
+              "partials": {
+                "files": 2,
+                "logical_bytes": 393216,
+                "allocated_bytes": 393216,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 2,
+              "logical_bytes": 393216,
+              "allocated_bytes": 393216,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          1,
+          0,
+          2
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+        "version": "3.0.0-alpha.ga55aceed30aa",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 2,
+              "missing_packages": 4,
+              "missing_package_ids": [
+                "P000001",
+                "P000002",
+                "P000005",
+                "P000006"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 0,
+            "review": {
+              "reusable": 0,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 0,
+                "logical_bytes": 0,
+                "allocated_bytes": 0,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 0,
+              "logical_bytes": 0,
+              "allocated_bytes": 0,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 0,
+            "intact_files": 3,
+            "work_partials": 0,
+            "work_partial_bytes": 0,
+            "work_allocated_bytes": 0
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 3,
+            "intact_files": 5,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 5,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 4,
+              "missing_packages": 2,
+              "missing_package_ids": [
+                "P000001",
+                "P000002"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 2,
+            "review": {
+              "reusable": 6314691,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 1,
+                "logical_bytes": 196608,
+                "allocated_bytes": 196608,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 1,
+              "logical_bytes": 196608,
+              "allocated_bytes": 196608,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 6,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 6,
+            "intact_files": 8,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 8,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true,
+            "result": {
+              "state": "RESTORED_VERIFIED",
+              "published": true,
+              "packages": 6,
+              "missing_packages": 0,
+              "missing_package_ids": [],
+              "expected_packages": 6
+            },
+            "previously_checked": 6,
+            "review": {
+              "reusable": 9472035,
+              "enough_media": true,
+              "can_finish": true,
+              "partials": {
+                "files": 2,
+                "logical_bytes": 393216,
+                "allocated_bytes": 393216,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 2,
+              "logical_bytes": 393216,
+              "allocated_bytes": 393216,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          1,
+          2,
+          0
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+        "version": "3.0.0-alpha.ga55aceed30aa",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 2,
+              "missing_packages": 4,
+              "missing_package_ids": [
+                "P000001",
+                "P000002",
+                "P000003",
+                "P000004"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 0,
+            "review": {
+              "reusable": 0,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 0,
+                "logical_bytes": 0,
+                "allocated_bytes": 0,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 0,
+              "logical_bytes": 0,
+              "allocated_bytes": 0,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 0,
+            "intact_files": 3,
+            "work_partials": 0,
+            "work_partial_bytes": 0,
+            "work_allocated_bytes": 0
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 3,
+            "intact_files": 5,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 5,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 4,
+              "missing_packages": 2,
+              "missing_package_ids": [
+                "P000003",
+                "P000004"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 2,
+            "review": {
+              "reusable": 6314690,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 1,
+                "logical_bytes": 196608,
+                "allocated_bytes": 196608,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 1,
+              "logical_bytes": 196608,
+              "allocated_bytes": 196608,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 6,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 6,
+            "intact_files": 8,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 8,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 1,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true,
+            "result": {
+              "state": "RESTORED_VERIFIED",
+              "published": true,
+              "packages": 6,
+              "missing_packages": 0,
+              "missing_package_ids": [],
+              "expected_packages": 6
+            },
+            "previously_checked": 6,
+            "review": {
+              "reusable": 9472035,
+              "enough_media": true,
+              "can_finish": true,
+              "partials": {
+                "files": 2,
+                "logical_bytes": 393216,
+                "allocated_bytes": 393216,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 2,
+              "logical_bytes": 393216,
+              "allocated_bytes": 393216,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          2,
+          0,
+          1
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "a55aceed30aa6ba10783ae71f59c9a390270aee5",
+        "version": "3.0.0-alpha.ga55aceed30aa",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 2,
+              "missing_packages": 4,
+              "missing_package_ids": [
+                "P000001",
+                "P000002",
+                "P000003",
+                "P000004"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 0,
+            "review": {
+              "reusable": 0,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 0,
+                "logical_bytes": 0,
+                "allocated_bytes": 0,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 0,
+              "logical_bytes": 0,
+              "allocated_bytes": 0,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 0,
+            "intact_files": 3,
+            "work_partials": 0,
+            "work_partial_bytes": 0,
+            "work_allocated_bytes": 0
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 3,
+            "intact_files": 5,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 5,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false,
+            "result": {
+              "state": "WAITING_MEDIA",
+              "published": false,
+              "packages": 4,
+              "missing_packages": 2,
+              "missing_package_ids": [
+                "P000001",
+                "P000002"
+              ],
+              "expected_packages": 6
+            },
+            "previously_checked": 2,
+            "review": {
+              "reusable": 6314691,
+              "enough_media": false,
+              "can_finish": false,
+              "partials": {
+                "files": 1,
+                "logical_bytes": 196608,
+                "allocated_bytes": 196608,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 1,
+              "logical_bytes": 196608,
+              "allocated_bytes": 196608,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 6,
+            "intact_files": 6,
+            "work_partials": 1,
+            "work_partial_bytes": 196608,
+            "work_allocated_bytes": 196608
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false,
+            "preserved_inodes": 6,
+            "intact_files": 8,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false,
+            "preserved_inodes": 8,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          },
+          {
+            "volume": 0,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true,
+            "result": {
+              "state": "RESTORED_VERIFIED",
+              "published": true,
+              "packages": 6,
+              "missing_packages": 0,
+              "missing_package_ids": [],
+              "expected_packages": 6
+            },
+            "previously_checked": 6,
+            "review": {
+              "reusable": 9472035,
+              "enough_media": true,
+              "can_finish": true,
+              "partials": {
+                "files": 2,
+                "logical_bytes": 393216,
+                "allocated_bytes": 393216,
+                "complete": true
+              }
+            },
+            "retained_partials": {
+              "files": 2,
+              "logical_bytes": 393216,
+              "allocated_bytes": 393216,
+              "complete": true
+            },
+            "metadata_loss": false,
+            "preserved_inodes": 9,
+            "intact_files": 9,
+            "work_partials": 2,
+            "work_partial_bytes": 393216,
+            "work_allocated_bytes": 393216
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          2,
+          1,
+          0
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      }
+    ]
+  }
+}

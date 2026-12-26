@@ -6,6 +6,11 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Interrupted collection recovery](docs/validation/3.0-alpha-recovery-orders.md)
+  checked six orders, 36 forced stops and 18 independent restores on
+  Linux. Check both logical and allocated retained work where available.
+  Repeat on native hosts and the exact candidate.
+
 - [Planning limits and first launch](docs/validation/3.0-alpha-portable-and-scale.md)
   records 20,000,001 synthetic entries, the exact 100 TB TAR boundary and
   a separately built Linux ZIP. Compare the same download on Windows and

@@ -77,14 +77,14 @@ The [CLI inventory](commands.psv) assigns 102 verbs to Beta 1, 15 to capability 
 
 ### Portable desktop evidence
 
-On each Windows and macOS first-use host, build the ZIP from the checked
-revision and verify the extracted seal. Run the native launcher from outside
+On each Windows and macOS first-use host, download the qualified ZIP from
+the same workflow run. Check its source, size, digest and extracted seal. Run the native launcher from outside
 the program directory. Record the local ZIP digest, displayed source and
 version. Require a pending workspace, explicit approval, touch navigation,
 focus return, a named scan review in the accessibility tree, cancellation
 without a submitted job and clean shutdown. Use a German browser locale,
-320 CSS pixels and emulated 2× density. The host-built ZIP is a launch
-control. Retain the separate checks on final distribution bytes.
+320 CSS pixels and emulated 2× density. Compare the launch receipt with the
+build receipt again during release preparation.
 Browser emulation still leaves human screen-reader, physical touch and
 native zoom observations to be recorded separately.
 
