@@ -49,12 +49,48 @@ def check(app, value, expected):
     )
 
 
-def edit(root, count):
+def branches(count):
+    # One large folder can cover many ownership spans. Keep every range
+    # even so a filename alone tells the independent oracle where it belongs.
+    smaller = max(2, 2 * (count // (4 * EDITS)))
+    end = 0
+    for n in range(EDITS):
+        start = end
+        end = start + (smaller if n else count - smaller * (EDITS - 1))
+        yield f"branch-{n:02}", range(start, end)
+
+
+def deep_requests(app, project, count):
+    with app.trials.access_plan(project["plan_ref"], Progress()) as (store, _):
+        directories = dict(
+            store.db.execute(
+                "SELECT name,id FROM nodes WHERE kind='directory' AND name LIKE 'branch-%'"
+            )
+        )
+        identities = {
+            int(name[6:-4]): ident
+            for name, ident in store.db.execute("SELECT name,id FROM nodes WHERE kind='file'")
+        }
+    assert len(identities) == count and len(directories) == EDITS
+    requests = [
+        dict(node_ids=[directories[name]], keep_node_ids=[identities[i] for i in entries[1::2]])
+        for name, entries in branches(count)
+    ]
+    return requests, [identities[i] for i in range(count)]
+
+
+def edit(root, count, *, exceptions=False):
     source = root / "Source"
-    folder = source / "scattered"
-    folder.mkdir(parents=True)
-    for i in range(count):
-        (folder / f"entry-{i:06}.txt").write_bytes(f"{i:08}\n".encode())
+    folders = branches(count) if exceptions else [("scattered", range(count))]
+    for name, entries in folders:
+        folder = source / name
+        if exceptions:
+            folder = (source / "collection" / name).joinpath(
+                *(["nested"] * (96 if not entries.start else 4))
+            )
+        folder.mkdir(parents=True)
+        for i in entries:
+            (folder / f"entry-{i:06}.txt").write_bytes(f"{i:08}\n".encode())
     app = reviewed_app(root / "Control")
     first = submit(
         app,
@@ -62,24 +98,47 @@ def edit(root, count):
         root=str(source),
         retain=True,
         output=str(root / "Start.ap2"),
-        policy=dict(minimum=0, target=200_000_000, maximum=800_000_000, codec="none"),
+        policy=dict(
+            minimum=0, target=4_000_000_000, maximum=4_000_000_000, codec="none", group_depth=1
+        )
+        if exceptions
+        else dict(minimum=0, target=200_000_000, maximum=800_000_000, codec="none"),
     )
     source.rename(root / "Detached")
     ((initial, ids),) = groups(app, first).items()
     assert ids == sorted(set(ids)) and len(ids) == count
+    requests = None
+    if exceptions:
+        requests, by_name = deep_requests(app, first, count)
+        assert sorted(by_name) == ids
+        ids = by_name
     current = first
     other = None
+    start = time.monotonic()
     for n in range(EDITS):
         current = submit(
             app,
             "revise",
             plan_id=current["plan_ref"],
-            move=dict(node_ids=ids[2 * n :: 2 * EDITS], target=other),
+            move=dict(requests[n], target=other)
+            if exceptions
+            else dict(node_ids=ids[2 * n :: 2 * EDITS], target=other),
         )
         assert current["checkpoint"]["changes"] == n + 1
         if n == 0:
             (other,) = set(groups(app, current)) - {initial}
-    expected = {initial: ids[1::2], other: ids[::2]}
+    if exceptions:
+        print(
+            json.dumps(
+                dict(
+                    edit_seconds=time.monotonic() - start,
+                    largest_branch=len(requests[0]["keep_node_ids"]) * 2,
+                    retained_exceptions=sum(len(x["keep_node_ids"]) for x in requests),
+                )
+            ),
+            flush=True,
+        )
+    expected = {initial: sorted(ids[1::2]), other: sorted(ids[::2])}
     result = check(app, current, expected)
     (root / "expected.json").write_bytes(
         canonical(
@@ -134,7 +193,13 @@ def reopen(root, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--files", type=int, default=4096)
-    n = parser.parse_args().files
+    parser.add_argument(
+        "--folder-exceptions",
+        action="store_true",
+        help="Move 64 subtrees and retain alternate filenames at depths up to 96",
+    )
+    args = parser.parse_args()
+    n = args.files
     if (
         not __debug__
         or not 128 <= n <= 262144
@@ -151,6 +216,7 @@ def main():
                 version=__version__,
                 files=n,
                 changes=EDITS,
+                folder_exceptions=args.folder_exceptions,
                 python=sys.version.split()[0],
                 sqlite=sqlite3.sqlite_version,
             )
@@ -166,7 +232,8 @@ def main():
             (reopen, "stream", 0),
             (reopen, "saved", 0),
         ]:
-            child = get_context("spawn").Process(target=action, args=(root, arg))
+            kwargs = {"exceptions": args.folder_exceptions} if action is edit else {}
+            child = get_context("spawn").Process(target=action, args=(root, arg), kwargs=kwargs)
             child.start()
             child.join()
             assert child.exitcode == expected, (arg, child.exitcode)

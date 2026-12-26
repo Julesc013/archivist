@@ -550,6 +550,21 @@ Linux write counts include journal activity. They cannot measure device wear.
 
 ## Compare offline replay and a fresh save
 
+Use `--folder-exceptions` to keep alternating filenames in the original
+package while moving 64 subtrees. The largest branch has 96 nested folders.
+At 262,144 files it covers 133,120 payloads, well beyond a single 8,192-entry
+membership span. Give the fixture space for all files, directories, both
+project saves and local history. Run on disposable Linux storage.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -B review/scale/replay_edits.py --folder-exceptions --files 262144
+```
+
+The filename suffix determines the expected final group independently of
+the filesystem's enumeration order. Every resume compares all ordered IDs
+and the initial project hash. A temporary directory holds the expected ID
+lists. This oracle uses memory proportional to the number of files.
+
 On Linux, use Python with SQLite deserialization. Start at 4,096 files
 and repeat with 65,536 and 131,072 to measure the effect of the cache.
 
