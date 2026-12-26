@@ -8,7 +8,7 @@ from approval_helpers import approved_call
 from archivist import inventory
 from archivist.progress import Progress
 from archivist.store import Store
-from archivist.util import Problem
+from archivist.util import MAX_AGGREGATE, Problem
 
 
 class WorkspaceSpaceTests(Fixture):
@@ -136,7 +136,13 @@ class WorkspaceSpaceTests(Fixture):
         self.assertEqual(prepared["workspace_reserve"], 1234)
         approved_call(self.app, "settings_reset", {"expected_revision": 1})
         self.assertEqual(self.app.resolve_arguments("scan", prepared)["workspace_reserve"], 1234)
-        for invalid in (-1, True, "42", 2**53):
+        for value in (0, 2**53, 2**53 + 1, MAX_AGGREGATE):
+            with self.subTest(accepted=value):
+                args = {"root": str(self.source), "workspace_reserve": value}
+                self.assertEqual(
+                    self.app.resolve_arguments("scan", args)["workspace_reserve"], value
+                )
+        for invalid in (-1, True, "42", 1.5, MAX_AGGREGATE + 1):
             self.assert_problem(
                 "SETTINGS_VALUE",
                 "preflight_scan",
