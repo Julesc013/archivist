@@ -144,6 +144,56 @@ class JobTests(Fixture):
         )
         self.assertEqual(len(self.app.call("jobs")), 1)
 
+    def test_job_admission_and_restart_follow_available_memory(self):
+        from archivist import resources
+
+        class Worker:
+            workspace = self.workspace
+            executed = []
+
+            def call(self, action, arguments, progress):
+                self.executed.append(arguments["paths"])
+                return {"seen": len(arguments["paths"])}
+
+        app = Worker()
+        journal = Journal(self.workspace)
+        batch = {"paths": ["entry/" + "x" * 128] * 8192}
+        self.addCleanup(resources.window, fresh=True)
+        with mock.patch.object(resources, "headroom", return_value=8 << 20) as free:
+            with self.assertRaises(Problem) as small:
+                journal.enqueue(app, "verify", batch)
+            self.assertEqual(small.exception.code, "REQUEST_SIZE")
+            self.assertEqual(journal.list(), [])
+            free.return_value = 128 << 20
+            job = journal.enqueue(app, "verify", batch)
+            self.assertEqual(job["arguments"], batch)
+            free.return_value = 8 << 20
+            coordinator = Coordinator(app)
+            try:
+                waited = coordinator.list(job["id"])[0]
+                deadline = time.monotonic() + 10
+                while waited["state"] in ("RUNNING", "QUEUED") and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                    waited = coordinator.list(job["id"])[0]
+                self.assertEqual(waited["state"], "WAITING")
+                self.assertEqual(waited["error"]["code"], "JOB_MEMORY")
+                self.assertTrue(waited["arguments_omitted"])
+                self.assertNotIn("arguments", waited)
+                self.assertEqual(app.executed, [])
+                with self.assertRaises(Problem) as stopped:
+                    journal.resume(app, job["id"])
+                self.assertEqual(stopped.exception.code, "JOB_MEMORY")
+                free.return_value = 128 << 20
+                self.assertEqual(
+                    journal.resume(app, job["id"])["intent_digest"], job["intent_digest"]
+                )
+                done = self.wait(self.app, job["id"], timeout=10)
+                self.assertEqual(done["arguments"], batch)
+                self.assertEqual(done["result"], {"seen": len(batch["paths"])})
+                self.assertEqual(app.executed, [batch["paths"]])
+            finally:
+                coordinator.close()
+
     def test_effective_arguments_are_deep_frozen_with_provenance(self):
         class Configured:
             workspace = self.workspace
@@ -982,6 +1032,29 @@ with locked(workspace/'.jobs.lock'):
         finally:
             first.close()
             second.close()
+
+    def test_cli_job_file_tracks_headroom_and_reads_only_the_observed_length(self):
+        from archivist import resources
+        from archivist.cli import execute_jobs
+
+        path = self.base / "selection.json"
+        path.write_bytes(b"\xef\xbb\xbf" + b" " * 65536 + b'{"paths":["one"]}')
+        options = dict(job_command="submit", arguments=str(path), action="verify", run=False)
+        self.addCleanup(resources.window, fresh=True)
+        with mock.patch.object(resources, "headroom", return_value=1 << 20) as free:
+            with self.assertRaises(Problem) as small:
+                execute_jobs(self.app, options.copy(), None)
+            self.assertEqual(small.exception.code, "REQUEST_SIZE")
+            self.assertEqual(self.app.call("jobs"), [])
+            # A naive read(allowance) could try to allocate hundreds of TB.
+            free.return_value = 4 * 10**15
+            job = execute_jobs(self.app, options.copy(), None)
+            self.assertEqual(job["arguments"], {"paths": ["one"]})
+            path.write_text('{"paths":[],"paths":["two"]}', encoding="utf-8")
+            with self.assertRaises(Problem) as duplicate:
+                execute_jobs(self.app, options.copy(), None)
+            self.assertEqual(duplicate.exception.code, "JSON_DUPLICATE")
+            self.assertEqual(len(self.app.call("jobs")), 1)
 
     def test_cli_subprocess_submission_follow_and_control_share_the_queue(self):
         self.file("cli.txt", b"CLI")

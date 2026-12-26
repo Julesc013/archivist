@@ -129,7 +129,9 @@ def checked_input(path, maximum, *, code="INTENT_FILE", nonempty=False):
 
 def read_regular(path, maximum, *, code="INTENT_FILE"):
     with checked_input(path, maximum, code=code) as (stream, before):
-        data = stream.read(maximum + 1)
+        # A working allowance can be much larger than this file. Read the
+        # observed length plus one byte to catch growth without reserving it.
+        data = stream.read(before.st_size + 1)
         require(
             len(data) <= maximum and len(data) == before.st_size,
             code,

@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 from .progress import Progress
-from . import operations, workspace_access, execution_evidence
+from . import operations, workspace_access, execution_evidence, resources
 from .store import Store, default_workspace
 from .util import (
     Problem,
@@ -40,6 +40,7 @@ STOPPED = ("COMPLETE", "FAILED", "CANCELLED", "PAUSED", "WAITING", "INTERRUPTED"
 # Compatibility alias for callers; one policy supplies all client paths.
 APPROVED = frozenset(operations.APPROVALS)
 WAIT_CODES = {
+    "JOB_MEMORY": "Free memory, then review and resume the same frozen job.",
     "STAGING_SPACE": "Free staging space, then retry with the same reviewed identities.",
     "DEST_SPACE": "Free destination space or select a new reviewed destination.",
     "BUSY": "Wait for the current workspace or destination owner to finish.",
@@ -257,6 +258,26 @@ _BINDING = "id,intent_digest,control_generation,attempt_count,state,control,crea
 def _control_row(store, ident):
     """Controls need authority and progress, never a second copy of the payload."""
     return store.one(f"SELECT {_BINDING},local_authority,progress FROM jobs WHERE id=?", (ident,))
+
+
+def _intent_row(store, ident, *, executing=False, fresh=False):
+    """A durable job can outlive the resources available when it was submitted."""
+    limit = resources.window(fresh=executing or fresh).queue
+    fields = _SUMMARY if executing else _SUMMARY + ",settings_origins,result"
+    row = store.one(
+        f"SELECT {fields},CASE WHEN length(CAST(arguments AS BLOB))<=? THEN arguments END"
+        " AS arguments FROM jobs WHERE id=?",
+        (limit, ident),
+    )
+    require(row is not None, "JOB", "Unknown job", job_id=ident)
+    if row["arguments"] is None:
+        del row["arguments"]
+        row["arguments_omitted"] = True
+    return row
+
+
+def _require_intent(row):
+    require(not row.get("arguments_omitted"), "JOB_MEMORY", WAIT_CODES["JOB_MEMORY"])
 
 
 def active_rows(store, columns, limit):
@@ -727,11 +748,9 @@ class Journal:
         value["progress"] = progress
         return value
 
-    def show(self, ident, impatient=False):
+    def show(self, ident, impatient=False, *, fresh=False):
         with self.connection(impatient=impatient) as store:
-            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
-            require(row is not None, "JOB", "Unknown job", job_id=ident)
-            row = self.decode(row)
+            row = self.decode(_intent_row(store, ident, fresh=fresh))
             self.overlay_control(row)
             row["attempts"] = store.rows(
                 "SELECT * FROM job_attempts WHERE job_id=? ORDER BY ordinal DESC LIMIT 100",
@@ -883,7 +902,15 @@ class Journal:
                 )
                 frozen["expected_archive"] = selected
         operations.require_approval(action, frozen)
-        require(len(canonical(frozen)) <= 1024 * 1024, "REQUEST_SIZE", "Job arguments exceed 1 MiB")
+        encoded = _json(frozen)  # Canonical JSON is ASCII, so length counts bytes.
+        allowance = resources.window(fresh=True).queue
+        require(
+            len(encoded) <= allowance,
+            "REQUEST_SIZE",
+            "Job arguments exceed available memory. Free memory or submit a smaller selection.",
+            requested=len(encoded),
+            allowance=allowance,
+        )
         fingerprint = digest({"action": action, "arguments": frozen})
         ident, timestamp = uid("task"), now()
         with self.connection() as store:
@@ -905,7 +932,7 @@ class Journal:
                 (
                     ident,
                     action,
-                    _json(frozen),
+                    encoded,
                     resolved.get("settings_revision"),
                     _json(resolved.get("origins", {})),
                     fingerprint,
@@ -1233,9 +1260,10 @@ class Journal:
             self.publish_binding(row)
 
     def reconcile(self, app, ident, *, expected_generation=None, expected_state=None):
-        row = self.show(ident)
+        row = self.show(ident, fresh=True)
         _check_control(row, expected_generation, expected_state)
         require(row["state"] not in ACTIVE, "JOB_ACTIVE", "Active work cannot be reconciled")
+        _require_intent(row)
         report = {
             "job_id": ident,
             "state": row["state"],
@@ -1700,13 +1728,15 @@ class Coordinator:
         p.callback = lambda state: journal.checkpoint(record["id"], attempt, state)
         result, error, terminal = None, None, "COMPLETE"
         try:
-            row = journal.show(record["id"])
+            with journal.connection() as store:
+                row = journal.decode(_intent_row(store, record["id"], executing=True))
             with self.lock:
                 record["row"] = journal.compact(row)
                 self._remember(row)
             p.control_poll = journal.poller(row, row["control_generation"])
             record["control_row"] = row
             p.check()
+            _require_intent(row)
             try:
                 # Publish the first bounded observation before an operation can
                 # hold the database; later heartbeats belong to the monitor.

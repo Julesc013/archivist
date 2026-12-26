@@ -39,6 +39,20 @@ new queue entry automatically; do not also start `jobs run`. Without a browser,
 queues and drains available work in the foreground. With plain `jobs run`, the
 coordinator exits once no runnable work remains; waiting/paused jobs stay recorded.
 
+The CLI checks the size of the ordinary JSON arguments file before
+reading it. The queue checks the size again after applying settings,
+freezing paths and encoding the effective arguments as canonical JSON.
+Each check uses the current [queue allowance](resources.md). Whitespace
+counts in the file and Unicode escapes count in the stored version.
+`REQUEST_SIZE` at submission means the request did not fit. If delivery was
+interrupted, check the job before submitting it again.
+
+A worker checks memory again before reading stored arguments. If they no
+longer fit, the job waits with `JOB_MEMORY` before the operation starts.
+Details can show `arguments_omitted` while memory is scarce. The original
+arguments remain intact. Free memory, inspect the job and explicitly
+resume it. Cancellation still works without loading the arguments.
+
 The optional idempotency key prevents repeating the same request from creating
 another job. Reusing the key with different effective arguments is an error.
 Saved defaults are resolved when the job is accepted, and its settings revision

@@ -20,7 +20,16 @@ from . import (
     workspace_access,
 )
 from .progress import ConsoleProgress
-from .util import Problem, aggregate_bytes, bytes_value, digest, json_read, require, sizes
+from .util import (
+    Problem,
+    aggregate_bytes,
+    bytes_value,
+    digest,
+    json_read,
+    parse_json,
+    require,
+    sizes,
+)
 
 
 class JobOutcome(Problem):
@@ -2460,8 +2469,14 @@ def execute_jobs(app, args, options):
 
     command = args.pop("job_command")
     if command == "submit":
+        from . import intent_files, resources
+
         action = args["action"]
-        arguments = json_read(Path(args["arguments"]))
+        raw = intent_files.read_regular(
+            Path(args["arguments"]), resources.window(fresh=True).queue, code="REQUEST_SIZE"
+        )
+        arguments = parse_json(raw.decode("utf-8-sig"))
+        del raw
         require(isinstance(arguments, dict), "ARGUMENTS", "Job arguments must be a JSON object")
         if hasattr(app, "resolve_arguments"):
             arguments = app.resolve_arguments(action, arguments)
