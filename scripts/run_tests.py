@@ -8,7 +8,6 @@ import multiprocessing
 import faulthandler
 import json
 import math
-import os
 import sqlite3
 import shutil
 import sys
@@ -22,7 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __version__
+from archivist._version import REVISION, revision
 from archivist.compat import platform_description
+from scripts.release_support import require_ci_revision
 
 
 class Result(unittest.TextTestResult):
@@ -267,7 +268,11 @@ def _parallel(suite, workers, quiet, stall_seconds):
     return records, run, passed, dict(totals)
 
 
-def main():
+def main(*, verify_checkout=False):
+    # Embedded callers can run synthetic suites without Git. Only a complete
+    # checkout run is eligible to supply native release evidence.
+    if verify_checkout:
+        require_ci_revision(REVISION)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--json-out")
     p.add_argument("--quiet", action="store_true")
@@ -296,13 +301,16 @@ def main():
         "errors": sum(item["status"] == "ERROR" for item in records),
         "skipped": sum(item["status"] == "SKIP" for item in records),
     }
+    final = revision(ROOT) if verify_checkout else None
     data = {
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "platform": platform_description(),
         "python": sys.version,
         "sqlite": sqlite3.sqlite_version,
         "product_version": __version__,
-        "source_commit": os.environ.get("GITHUB_SHA"),
+        "source_commit": REVISION.partition(".")[0] if REVISION != "unknown" else None,
+        "source_dirty": REVISION.endswith(".dirty"),
+        "source_unchanged_during_run": final == REVISION and REVISION != "unknown",
         "runtime": {"zstd": shutil.which("zstd"), "tar": shutil.which("tar")},
         "run": len(records),
         **counts,
@@ -318,8 +326,10 @@ def main():
         out = Path(a.json_out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    if verify_checkout:
+        require_ci_revision(final)
     return 0 if passed and not counts["failed"] and not counts["errors"] else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(verify_checkout=True))

@@ -284,6 +284,8 @@ class ReleasePreparationTests(unittest.TestCase):
             write(
                 job + "/native-validation.json",
                 {
+                    "source_dirty": False,
+                    "source_unchanged_during_run": True,
                     "run": 1,
                     "passed": 1,
                     "skipped": 0,
@@ -1909,11 +1911,18 @@ History.
             inputs, commit = self.fixture(root)
             path = inputs / "tests-ubuntu-22.04-3.8/native-validation.json"
             row = json.loads(path.read_text())
-            row["tests"] = []
-            path.write_text(json.dumps(row))
-            with self.assertRaisesRegex(ValueError, "Native qualification is incomplete"):
-                prepare_release.prepare(inputs, root / "out", commit, "https://example.invalid/run")
-            self.assertFalse((root / "out").exists())
+            for invalid in (
+                {"tests": []},
+                {"source_dirty": True},
+                {"source_unchanged_during_run": False},
+            ):
+                with self.subTest(invalid=invalid):
+                    path.write_text(json.dumps({**row, **invalid}))
+                    with self.assertRaisesRegex(ValueError, "Native qualification is incomplete"):
+                        prepare_release.prepare(
+                            inputs, root / "out", commit, "https://example.invalid/run"
+                        )
+                    self.assertFalse((root / "out").exists())
 
     def test_all_evidence_classes_are_bound_to_commit_and_product_version(self):
         reports = (

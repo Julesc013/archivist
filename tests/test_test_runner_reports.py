@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -12,7 +13,7 @@ from scripts import run_tests
 
 
 class TestRunnerReportTests(unittest.TestCase):
-    def report(self, *cases):
+    def report(self, *cases, verify_checkout=False):
         suite = unittest.TestSuite(
             unittest.defaultTestLoader.loadTestsFromTestCase(case) for case in cases
         )
@@ -23,11 +24,33 @@ class TestRunnerReportTests(unittest.TestCase):
             with mock.patch.object(unittest.defaultTestLoader, "discover", return_value=suite):
                 with mock.patch.object(sys, "argv", arguments):
                     with mock.patch.object(sys, "stderr", stream):
-                        code = run_tests.main()
+                        code = run_tests.main(verify_checkout=verify_checkout)
             return code, json.loads(path.read_text(encoding="utf-8")), stream.getvalue()
 
     def counts(self, data):
         return {key: data[key] for key in ("run", "passed", "failed", "errors", "skipped")}
+
+    def test_report_uses_observed_source_and_checks_both_ends_in_ci(self):
+        commit = "b" * 40
+        with mock.patch.dict(os.environ, {"GITHUB_SHA": ""}), mock.patch.object(
+            run_tests, "REVISION", commit
+        ), mock.patch.object(run_tests, "revision", return_value=commit) as final:
+            _, embedded, _ = self.report()
+            final.assert_not_called()
+            self.assertFalse(embedded["source_unchanged_during_run"])
+            _, local, _ = self.report(verify_checkout=True)
+            self.assertEqual(local["source_commit"], commit)
+            self.assertFalse(local["source_dirty"])
+            self.assertTrue(local["source_unchanged_during_run"])
+            final.return_value = commit + ".dirty"
+            _, changed, _ = self.report(verify_checkout=True)
+            self.assertFalse(changed["source_unchanged_during_run"])
+            os.environ["GITHUB_SHA"] = commit
+            with self.assertRaises(ValueError):
+                self.report(verify_checkout=True)
+            final.return_value = commit
+            with mock.patch.object(run_tests, "REVISION", "a" * 40), self.assertRaises(ValueError):
+                self.report(verify_checkout=True)
 
     def test_subtest_outcomes_aggregate_once_and_retain_each_failure(self):
         class Cases(unittest.TestCase):

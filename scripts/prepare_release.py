@@ -1678,7 +1678,9 @@ def prepare(inputs, output, commit, run_url):
         row = read(path)
         provenance(row, commit, "Native")
         require(
-            all(
+            row.get("source_dirty") is False
+            and row.get("source_unchanged_during_run") is True
+            and all(
                 type(row.get(key)) is int and row[key] >= 0
                 for key in ("run", "passed", "failed", "errors", "skipped")
             )
