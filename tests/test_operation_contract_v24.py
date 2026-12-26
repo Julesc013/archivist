@@ -1,5 +1,6 @@
 """Approval and CLI outcome contracts exercised through real and modeled clients."""
 
+import csv
 import json
 import subprocess
 import sys
@@ -16,6 +17,29 @@ APPROVAL_ACTIONS = tuple(operations.APPROVALS)
 
 
 class OperationContractTests(Fixture):
+    def test_operation_inventory_matches_client_contracts_and_lifecycles(self):
+        from archivist import operation_explanation as explanation
+
+        path = ROOT / "docs/plans/3.0/operation-surfaces.csv"
+        with path.open(encoding="utf-8", newline="") as stream:
+            records = list(csv.DictReader(stream))
+        inventory = {row["operation"]: row for row in records}
+        self.assertEqual(len(inventory), len(records), "duplicate operation")
+        clients = {row["name"]: row for row in self.app.call("operations")["operations"]}
+        self.assertEqual(set(inventory), set(clients) | set(explanation.LIFECYCLES))
+        for name, row in inventory.items():
+            with self.subTest(action=name):
+                self.assertTrue(row["proposed_home"] and row["proposed_interaction"])
+                if name in explanation.LIFECYCLES:
+                    self.assertEqual(row["current_registry"], "lifecycle")
+                    self.assertFalse(row["current_review_action"] or row["current_group"])
+                    continue
+                live = clients[name]
+                self.assertEqual(row["current_registry"], "read" if live["read_only"] else "write")
+                self.assertEqual(row["current_review_action"], live["preflight_action"] or "")
+                action = name[len("preflight_") :] if name.startswith("preflight_") else name
+                self.assertEqual(row["current_group"], explanation.GROUP[action])
+
     def invoke(self, *arguments):
         return subprocess.run(
             [

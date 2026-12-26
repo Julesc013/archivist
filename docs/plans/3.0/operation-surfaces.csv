@@ -19,6 +19,7 @@ builds,read,catalogue,,Stage / Build,Contextual inspection
 calibrate,write,readback,,Tools / Devices,Explicit contextual action
 catalogue,read,catalogue,,Recover / Catalogue,Contextual inspection
 catalogue_adopt,write,readback,,Recover / Catalogue,Explicit contextual action
+catalogue_members,read,catalogue,,Recover / Catalogue,Inspect files and folders offline
 catalogue_packages,read,catalogue,,Recover / Catalogue,Contextual inspection
 catalogues,read,catalogue,,Recover / Catalogue,Contextual inspection
 collection_allocate,read,plan,,Plan / Capacity,Contextual inspection
