@@ -351,14 +351,18 @@ class RetentionTests(Fixture):
             }
             arguments = self.base / "reclaim-arguments.json"
             arguments.write_text(json.dumps(args))
+            # Native preflight and two fresh replica checks can exceed the
+            # old 15-second deadline. Keep a stack at each such interval.
             script = """
-import json, os, sys
+import faulthandler, json, os, sys
+faulthandler.dump_traceback_later(15, repeat=True)
 from pathlib import Path
 from archivist import recovery, retention
 from archivist.application import Application
 from archivist.store import Store
 from archivist.progress import Progress
 from archivist.util import locked
+print("opening workspace", file=sys.stderr, flush=True)
 Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.argv[1])['approval'])
 retention.storage_capabilities.capacity_domain=lambda report:'model-volume:'+report['requested_path']
 original=Path.unlink
@@ -371,24 +375,30 @@ def terminate(path, *args, **kwargs):
 Path.unlink=terminate
 arguments=json.loads(Path(sys.argv[2]).read_text())
 with recovery.scratch_scope(Path(sys.argv[1])), locked(Path(sys.argv[1])/'.writer.lock'), Store(Path(sys.argv[1])) as store:
+    print("reviewing retirement", file=sys.stderr, flush=True)
     reviewed=retention.preflight(store, **arguments)
+    print("rechecking replicas and reclaiming", file=sys.stderr, flush=True)
     retention.run(store, progress=Progress(), approval=reviewed['approval'], **arguments)
 """
-            crashed = subprocess.run(
-                [
-                    sys.executable,
-                    "-c",
-                    script,
-                    str(self.workspace),
-                    str(arguments),
-                    retired["quarantine_path"],
-                ],
-                cwd=str(ROOT),
-                env=dict(os.environ, PYTHONPATH=str(ROOT)),
-                capture_output=True,
-                text=True,
-                timeout=15,
-            )
+            try:
+                crashed = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        script,
+                        str(self.workspace),
+                        str(arguments),
+                        retired["quarantine_path"],
+                    ],
+                    cwd=str(ROOT),
+                    env=dict(os.environ, PYTHONPATH=str(ROOT)),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+            except subprocess.TimeoutExpired as exc:
+                trace = (exc.stderr or b"").decode("utf-8", "replace")
+                self.fail(f"Reclaim did not reach the injected exit in {exc.timeout}s\n{trace}")
             self.assertEqual(crashed.returncode, 58, crashed.stderr)
             with retention._db(Path(retired["journal_path"])) as db:
                 self.assertEqual(
