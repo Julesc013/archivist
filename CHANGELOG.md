@@ -19,6 +19,9 @@ the originals and the independent reader from every archive set.
 - Survey a folder without a workspace or retain its inventory for offline
   use. Extension caching, metadata fingerprints and content hashes are
   independent choices. A metadata scan leaves file contents unverified.
+- On Linux, ask the allocator to release unused memory when a private
+  database closes. Live projects keep their pages. Other hosts use the
+  normal database and allocator cleanup.
 - Save editable projects as `.ap2` with format `AP2/12`. Open supported
   older projects into a fresh workspace. Keep the old file, reader and
   database backup. Older programs cannot open schema 12. Rolling back the

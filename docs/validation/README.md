@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Memory after closing a project](3.0-beta.1-memory.md) compares live,
+  peak and released memory after offline saves on Linux.
+
 - [Numbered Beta 1 rehearsal](3.0-beta.1-numbered-rehearsal.md) records four
   package checks, source-free recovery and the two Intel Mac timing failures.
 
