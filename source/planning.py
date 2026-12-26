@@ -12,7 +12,7 @@ from . import composition, compression, group_edits, membership
 from . import capacity, packing, quantities, recovery, replica_kit
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
-from .util import canonical, digest, now, require, root_identity, uid
+from .util import MAX_AGGREGATE, canonical, digest, now, require, root_identity, uid
 
 PACKAGE_OVERHEAD = 10240
 MAX_GROUP_DEPTH = MAX_PATH_BYTES // 2
@@ -138,7 +138,7 @@ class Policy:
         )
         require(
             all(
-                type(v) is int and 0 <= v < 2**63
+                type(v) is int and 0 <= v <= MAX_AGGREGATE
                 for v in (
                     self.minimum,
                     self.target,

@@ -1119,6 +1119,29 @@ async function check(name, fn) {
         const review = h.requests.find(r => readAction(r.url) === 'preflight_plan');
         assert.equal(readArgs(review.url).policy.outer_depth, 300);
     });
+    await check('Large plan thresholds retain the final byte through GB editing and review', async () => {
+        const h = harness();
+        h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/data', counts: {eligible_bytes: 10} }];
+        h.api.S.scan = 'scan-one';
+        h.respond(baseRead); h.respondWork(() => ({id: plan.id}));
+        Object.assign(h.api.S.status.operational_settings.values, {
+            'defaults.plan.keep_whole': '8000000000000000000001',
+            'defaults.plan.merge_below': '9223372036854775809',
+            'defaults.plan.text_minimum': 1
+        });
+        h.api.newPlan();
+        assert.equal(input(h, 'Keep whole subtree below · GB').value, '8000000000000.000000001');
+        assert.equal(input(h, 'Merge small packages below · GB').value, '9223372036.854775809');
+        assert.equal(input(h, 'Automatic text minimum · GB').value, '0.000000001');
+        input(h, 'Automatic text minimum · GB').value = '9007199.254740993';
+        await submit(h);
+        const policy = readArgs(h.requests.find(r => readAction(r.url) === 'preflight_plan').url).policy;
+        assert.equal(policy.keep_whole, '8000000000000000000001');
+        assert.equal(policy.merge_below, '9223372036854775809');
+        assert.equal(policy.text_minimum, '9007199254740993');
+        await submit(h);
+        assert.deepEqual(posted(h, 'plan')[0].args.policy, policy);
+    });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
         for (const [name,value] of [['Flexibility · %','101'],['Flexibility · %','2.5'],['Outer directory depth','524289'],['Outer directory depth','-1'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {
             const h=harness(); h.api.S.scans=[{id:'scan-one',state:'COMPLETE',label:'Source',root:'/source',counts:{eligible_bytes:1}}]; h.api.S.scan='scan-one'; h.api.newPlan(); input(h,name).value=value; await submit(h);

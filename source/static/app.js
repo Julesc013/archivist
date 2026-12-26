@@ -2584,10 +2584,13 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
     if (held) Object.assign(policyDefaults, {group_depth: 0}, held.plan.policy);
     const label = field('Plan name', held ? held.plan.label : 'Archive plan');
-    function sizeInput(label, key) {
+    function sizeInput(label, key, hint = '') {
         const value = policyDefaults[key];
-        const control = field(label, value === null ? '' : value / 1e9, 'number');
-        control.input.placeholder = 'Automatic';
+        const digits = value === null ? '' : String(value).padStart(10, '0');
+        const gb = digits ? (digits.slice(0, -9) + '.' + digits.slice(-9)).replace(/\.?0+$/, '') : '';
+        const control = field(label, gb, 'text', hint);
+        control.input.inputMode = 'decimal';
+        if (value === null) control.input.placeholder = 'Automatic';
         return control;
     }
     const min = sizeInput('Minimum goal · GB', 'minimum'), target = sizeInput('Target · GB', 'target'), max = sizeInput('Maximum · GB', 'maximum');
@@ -2598,8 +2601,8 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     const group = field('Prefer grouping at depth', suggested ? suggestion : policyDefaults.group_depth || 0, 'number');
     const depthLimit = S.status.max_folder_depth;
     group.input.min = '0'; group.input.max = String(depthLimit); group.input.step = '1';
-    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number', 'Zero uses the flexible minimum. To combine 10 GB groups, choose a value above 10. This can join separate folders.');
-    const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
+    const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = sizeInput('Keep whole subtree below · GB', 'keep_whole'), merge = sizeInput('Merge small packages below · GB', 'merge_below', 'Zero uses the flexible minimum. To combine 10 GB groups, choose a value above 10. This can join separate folders.');
+    const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = sizeInput('Automatic text minimum · GB', 'text_minimum');
     depth.input.min = '0'; depth.input.max = String(depthLimit); depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
     const automatic = () => [min, target, max].some(item => !String(item.input.value).trim());
     const priorSlack = held && held.plan.policy.target_slack;
@@ -2625,14 +2628,19 @@ function planControls(suggestion = null, held = null, inMemory = false) {
             setText(fit, 'Blank sizes use the selected inventories. File count and archive overhead determine the target. Review the resolved sizes before saving. Set a maximum to constrain each package for your destination.');
             return;
         }
-        const [goal, wanted, hard] = [min, target, max].map(item => Math.round(Number(item.input.value) * 1e9));
-        if (!Number.isInteger(percent) || percent < 0 || percent > 100 || !(0 <= goal && goal <= wanted && wanted <= hard && hard >= 16384)) {
+        let goal, wanted, hard, mergeBytes, wholeBytes;
+        try {
+            [goal, wanted, hard, mergeBytes, wholeBytes] = [min, target, max, merge, whole].map(item => mediaBytes(String(item.input.value)));
+        } catch (error) { setText(fit, error.message); return; }
+        if (![goal, wanted, hard].every(Number.isSafeInteger) || !Number.isInteger(percent) || percent < 0 || percent > 100 || !(0 <= goal && goal <= wanted && wanted <= hard && hard >= 16384)) {
             setText(fit, 'Check minimum ≤ target ≤ maximum and flexibility from 0 to 100%.');
             return;
         }
-        const threshold = Math.round(Number(merge.input.value) * 1e9) || Math.ceil(goal * (100 - lowerSlack()) / 100);
-        const limit = value === '' ? hard : Math.min(hard, Math.floor(wanted * (100 + percent) / 100));
-        const intact = Math.min(limit, Math.round(Number(whole.input.value) * 1e9) || limit);
+        // Scale the quotient and remainder separately to keep byte precision.
+        const share = (bytes, rate) => Math.floor(bytes / 100) * rate + Math.floor(bytes % 100 * rate / 100);
+        const threshold = mergeBytes || goal - share(goal, lowerSlack());
+        const limit = value === '' ? hard : Math.min(hard, wanted + share(wanted, percent));
+        const intact = typeof wholeBytes === 'string' ? limit : Math.min(limit, wholeBytes || limit);
         setText(fit, (threshold ? 'Try to merge below ' + byteLabel(threshold) + ' of data. ' : 'Automatic merging is off. ') +
             'Keep folders together up to ' + byteLabel(intact) + '. Larger folders can split. Hard maximum ' + byteLabel(hard) + ' including overhead.');
     }
@@ -2645,13 +2653,16 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     const row = el('div', undefined, 'plan-limits'); row.append(min.label, target.label, max.label, slack.label);
     const advanced = el('details'); advanced.append(el('summary', 'Advanced grouping and compression'), headers.label, headerHelp, match.label, depth.label, whole.label, merge.label, fraction.label, textMin.label, el('p', 'Grouping starts at the chosen folder level. Zero selects automatically. Small groups can merge and large groups can split. Outer depth controls the folders shown outside archives. Both preserve the full source tree. Flexibility allows smaller payloads and larger groups around the minimum and target. Leave it blank to favour whole folders up to the hard maximum. A manual merge threshold takes priority.', 'muted'));
     const heuristic = el('p', undefined, 'muted');
-    function describeHeuristic() { setText(heuristic, 'Automatic encoding uses recorded filename extensions: Zstandard requires at least ' + size(Number(textMin.input.value) * 1e9) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. This is a heuristic, not measured compression; a requested encoder is never silently replaced.'); }
+    function describeHeuristic() {
+        try {
+            const amount = mediaBytes(String(textMin.input.value));
+            setText(heuristic, 'Automatic compression uses filename extensions. Zstandard requires at least ' + size(amount) + ' of text-class files and a ' + Number(fraction.input.value) + '% text share. Other groups use plain TAR. Measure a sample to check the estimate.');
+        } catch (error) { setText(heuristic, error.message); }
+    }
     fraction.input.addEventListener('input', describeHeuristic); textMin.input.addEventListener('input', describeHeuristic); describeHeuristic();
     function bytes(control, name) {
-        if (!String(control.input.value).trim()) throw new Error(name + ' requires a byte amount.');
-        const value = Math.round(Number(control.input.value) * 1e9);
-        if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a nonnegative exact byte amount.');
-        return value;
+        try { return mediaBytes(String(control.input.value)); }
+        catch (error) { throw new Error(name + ' requires decimal GB to the nearest byte.'); }
     }
     if (inMemory) mix.input.checked = held ? held.plan.policy.cache_mix !== false : false;
     function selectedPolicy() {
@@ -2668,7 +2679,10 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         const policy = Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
         for (const [key, item] of [['minimum', min], ['target', target], ['maximum', max]]) {
             if (!held && !String(item.input.value).trim() && !(item.input.validity && item.input.validity.badInput)) delete policy[key];
-            else policy[key] = bytes(item, key);
+            else {
+                policy[key] = bytes(item, key);
+                if (!Number.isSafeInteger(policy[key])) throw new Error('Package size exceeds the supported archive format.');
+            }
         }
         return policy;
     }

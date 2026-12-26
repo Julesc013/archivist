@@ -136,8 +136,11 @@ def plan_options(s):
         default=None,
         help="Skip storing reusable file type totals for this plan",
     )
-    s.add_argument("--keep-whole", type=bytes_value)
-    s.add_argument("--merge-below", type=bytes_value)
+    s.add_argument("--keep-whole", type=aggregate_bytes)
+    s.add_argument("--merge-below", type=aggregate_bytes)
+    s.add_argument(
+        "--text-minimum", type=aggregate_bytes, help="Minimum text bytes for automatic compression"
+    )
 
 
 def detail_depth(value):
@@ -1998,6 +2001,7 @@ def execute(argv, *, session_app=None):
             "cache_mix",
             "keep_whole",
             "merge_below",
+            "text_minimum",
         )
         flex = args.pop("flexibility")
         policy = {}

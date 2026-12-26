@@ -111,6 +111,32 @@ class OperationalSettingsTests(Fixture):
                     "settings_update", {"changes": {"resources.workspace_reserve": bad}}
                 )
 
+    def test_large_planning_thresholds_round_trip_without_raising_the_reader_limit(self):
+        self.file("small", b"one")
+        sid = self.scan()["snapshot_id"]
+        values = dict(merge_below=8 * 10**21 + 1, keep_whole=2**63 + 5, text_minimum=MAX_AGGREGATE)
+        self.save({"defaults.plan." + key: value for key, value in values.items()})
+        plan = self.plan(sid)
+        self.assertEqual(plan["state"], "READY")
+        self.assertTrue(plan["counts"]["exact_once"])
+        self.assertEqual({key: plan["policy"][key] for key in values}, values)
+        wire = web.desktop_values({"workspace_reserve": 2**64, "policy": values, "label": "0004"})
+        for action in ("plan", "preflight_plan", "ram_plan", "export", "preflight_export"):
+            payload = (
+                dict(wire) if action in ("plan", "preflight_plan") else {"policy": wire["policy"]}
+            )
+            args = web.desktop_arguments(action, payload)
+            self.assertEqual(args["policy"], values)
+            if "workspace_reserve" in args:
+                self.assertEqual(args["workspace_reserve"], 2**64)
+                self.assertEqual(args["label"], "0004")
+            with self.assertRaises(Problem):
+                web.desktop_arguments(action, {"policy": values})
+        with self.assertRaises(Problem):
+            self.save({"defaults.plan.maximum": 8 * 10**21})
+        with self.assertRaises(Problem):
+            self.plan(sid, merge_below=MAX_AGGREGATE + 1)
+
     def test_defaults_do_not_enable_installed_everything_on_windows(self):
         self.file("data", b"source")
         with mock.patch.object(application, "os", SimpleNamespace(name="nt")), mock.patch(

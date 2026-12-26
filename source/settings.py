@@ -173,7 +173,7 @@ FIELDS = (
         "Planning",
         "Directory-first grouping threshold; the final remainder may be smaller.",
         minimum=0,
-        maximum=2**53 - 1,
+        maximum=Policy.maximum,
         unit="bytes",
     ),
     Field(
@@ -184,7 +184,7 @@ FIELDS = (
         "Planning",
         "Preferred logical package size; capacity checks also account for archive overhead.",
         minimum=0,
-        maximum=2**53 - 1,
+        maximum=Policy.maximum,
         unit="bytes",
     ),
     Field(
@@ -195,7 +195,7 @@ FIELDS = (
         "Planning",
         "Upper policy bound. Oversized individual files require explicit handling.",
         minimum=16384,
-        maximum=256 * 1024**4,
+        maximum=Policy.maximum,
         unit="bytes",
     ),
     Field(
@@ -245,7 +245,7 @@ FIELDS = (
         "Planning",
         "Zero uses the planner's ordinary whole-subtree policy.",
         minimum=0,
-        maximum=2**53 - 1,
+        maximum=MAX_AGGREGATE,
         unit="bytes",
     ),
     Field(
@@ -256,7 +256,7 @@ FIELDS = (
         "Planning",
         "Zero uses the minimum package size. Set both to zero to disable consolidation.",
         minimum=0,
-        maximum=2**53 - 1,
+        maximum=MAX_AGGREGATE,
         unit="bytes",
     ),
     Field(
@@ -277,7 +277,7 @@ FIELDS = (
         "Planning",
         "Heuristic minimum before auto selects zstd.",
         minimum=0,
-        maximum=2**53 - 1,
+        maximum=MAX_AGGREGATE,
         unit="bytes",
     ),
     Field(
@@ -320,6 +320,11 @@ FIELDS = (
     ),
 )
 BY_KEY = {field.key: field for field in FIELDS}
+PLAN_BYTES = frozenset(
+    key.rsplit(".", 1)[1]
+    for key, field in BY_KEY.items()
+    if key.startswith("defaults.plan.") and field.unit == "bytes"
+)
 
 
 def schema():

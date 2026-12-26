@@ -29,6 +29,13 @@ override of zero removes the extra margin for that job only. If observed
 free space reaches the reserve, the operation stops. This setting does
 not reserve blocks against other processes.
 
+Planning thresholds also accept exact aggregate byte counts. The CLI
+provides `--keep-whole`, `--merge-below` and `--text-minimum`.
+For instance, setting a whole-folder preference above the capacity of the
+chosen archive still allows a split when the reader or medium requires it.
+The desktop plan editor accepts decimal GB with nine places for one-byte
+precision. Workspace settings use whole bytes.
+
 ## What to choose
 
 | Work | Default behaviour | When to override |

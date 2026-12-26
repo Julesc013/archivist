@@ -106,6 +106,25 @@ class SettingsCliTests(Fixture):
         )
         self.assertEqual(self.cli("settings", "show")["values"][key], amount)
 
+    def test_plan_threshold_arguments_keep_aggregate_precision(self):
+        self.file("small.txt")
+        sid = self.scan()["snapshot_id"]
+        plan = self.cli(
+            "plan",
+            sid,
+            "--keep-whole",
+            "8ZB",
+            "--merge-below",
+            str(2**63 + 1),
+            "--text-minimum",
+            "9007199254740993",
+        )
+        policy = plan["policy"]
+        self.assertEqual(policy["keep_whole"], 8 * 10**21)
+        self.assertEqual(policy["merge_below"], 2**63 + 1)
+        self.assertEqual(policy["text_minimum"], 9007199254740993)
+        self.assertTrue(plan["counts"]["exact_once"])
+
     def test_cli_omitted_scan_flags_use_saved_defaults_and_explicit_false_wins(self):
         self.file("payload", b"metadata versus content hash")
         self.cli("settings", "set", "defaults.scan.hash_files", "true")

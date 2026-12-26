@@ -13,6 +13,12 @@ explicit operation options. Explicit `false`, zero and empty strings MUST NOT be
 mistaken for omitted options. The filesystem backend is the built-in default on
 every operating system, including upgraded workspaces without saved opt-in.
 
+Workspace reserves and the whole-subtree, merge and text thresholds accept
+AP2 aggregate quantities. Review and execution decode decimal strings only
+in declared byte fields. The desktop keeps the last byte when converting
+between bytes and decimal GB. Minimum, target and maximum package sizes
+remain subject to the independent reader's single-package bound.
+
 **SET-02.** `settings_update` and `settings_reset` MUST validate the complete
 candidate and cross-field policy before writing. They require the revision
 reviewed by the caller. A stale revision fails without overwriting another

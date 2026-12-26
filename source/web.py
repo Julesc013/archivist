@@ -139,11 +139,29 @@ def desktop_arguments(action, args):
         and "arguments" in args
     ):
         return {**args, "arguments": desktop_arguments(args["action"], args["arguments"])}
-    if (
-        action in ("scan", "preflight_scan", "plan", "preflight_plan")
-        and "workspace_reserve" in args
+    if action in (
+        "scan",
+        "preflight_scan",
+        "plan",
+        "preflight_plan",
+        "ram_plan",
+        "export",
+        "preflight_export",
     ):
-        return {**args, "workspace_reserve": _desktop_amount(args["workspace_reserve"])}
+        values = dict(args)
+        if "workspace_reserve" in args and action in (
+            "scan",
+            "preflight_scan",
+            "plan",
+            "preflight_plan",
+        ):
+            values["workspace_reserve"] = _desktop_amount(args["workspace_reserve"])
+        if action not in ("scan", "preflight_scan") and isinstance(args.get("policy"), dict):
+            values["policy"] = {
+                key: _desktop_amount(value) if key in settings.PLAN_BYTES else value
+                for key, value in args["policy"].items()
+            }
+        return values
     if action in ("destination", "preflight_destination"):
         values = dict(args)
         for field in ("capacity", "max_file", "reserve"):
