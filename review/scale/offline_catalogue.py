@@ -1,6 +1,7 @@
 """Use real packages with deep Unicode paths to exercise offline catalogue storage."""
 
 import argparse
+import hashlib
 import json
 import platform
 import resource
@@ -54,6 +55,13 @@ def exercise(case, count):
             "SELECT sum(length(CAST(record AS BLOB))) FROM archive_catalogue_packages WHERE catalogue_id=?",
             (key,),
         ).fetchone()[0]
+        sizes = dict(
+            store.db.execute(
+                "SELECT name, SUM(pgsize) FROM dbstat WHERE name IN "
+                "('archive_catalogue_packages','archive_member_indexes','archive_member_names') GROUP BY name"
+            )
+        )
+        assert sizes["archive_member_names"] > 0 and result["indexed_members"] >= count
         header = archive_catalogues.get(store, key)["detail"]
         assert header["package_count"] == rows and "packages" not in header
     with recovery.scratch_scope(fresh.workspace):
@@ -68,8 +76,39 @@ def exercise(case, count):
     assert len(tail["rows"]) == 1 and tail["total"] == rows and not tail["source_accessed"]
     assert tail["rows"][0]["package_id"] == last["package_id"]
     assert tail["rows"][0]["receipt_sha256"] == last["receipt_sha256"]
+    start = time.monotonic()
+    cursor = ""
+    found = []
+    examined = pages = 0
+    digest = hashlib.sha256(body(count - 1)).hexdigest()
+    while True:
+        page = fresh.call(
+            "catalogue_members", dict(catalogue_id=key, criteria={"sha256": digest}, after=cursor)
+        )
+        assert not page["source_accessed"]
+        pages += 1
+        examined += page["examined"]
+        found.extend(page["rows"])
+        if not page["next_after"]:
+            break
+        assert cursor < page["next_after"]
+        cursor = page["next_after"]
+    elapsed_search = time.monotonic() - start
+    assert examined == result["indexed_members"] and len(found) == 1
+    target = found[0]
+    assert target["sha256"] == digest
+    assert target["name"].endswith(f"/{prefix}/part-{count - 1}/item")
+    prefix_start = time.monotonic()
+    exact = fresh.call("catalogue_members", dict(catalogue_id=key, prefix=target["name"]))
+    prefix_seconds = time.monotonic() - prefix_start
+    assert exact["rows"] == [target] and exact["examined"] == 1 and not exact["next_after"]
     return dict(
         stage="adopt",
+        cache_table_bytes=sizes,
+        member_names=examined,
+        search_pages=pages,
+        offline_digest_seconds=elapsed_search,
+        offline_prefix_seconds=prefix_seconds,
         packages=rows,
         package_record_bytes=total,
         above_previous_limit=total > 64 * 1024**2,
