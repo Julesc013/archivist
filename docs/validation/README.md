@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Desktop shutdown](3.0-alpha-desktop-shutdown.md) checks two-tab discard,
+  preference writes and exit from the extracted ZIP.
 - [Collection placement](3.0-alpha-collection-placement.md) compares placement
   costs and checks stale releases and replacement archive handling.
 - [Reporting and restore](3.0-alpha-reporting-and-restore.md) records exact
