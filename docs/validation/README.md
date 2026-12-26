@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Numbered Beta 1 rehearsal](3.0-beta.1-numbered-rehearsal.md) records four
+  package checks, source-free recovery and the two Intel Mac timing failures.
+
 - [Offline project replay and release checks](3.0-alpha-release-checks.md)
   records the Linux project handoff, allocation costs under pressure and
   the prepublication package checks.

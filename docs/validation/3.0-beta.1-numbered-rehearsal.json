@@ -1,0 +1,1243 @@
+{
+  "tests": {
+    "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+    "tree": "4c2f27e9934f6c2f8055c4fd74ed2711688aa8a4",
+    "python312": {
+      "product_version": "3.0.0-beta.1",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "run": 2161,
+      "passed": 2142,
+      "skipped": 19,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 515.1540202340038,
+      "created_utc": "2026-12-26T15:32:32.856252+00:00",
+      "skips": {
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "python38": {
+      "product_version": "3.0.0-beta.1",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+      "sqlite": "3.46.0",
+      "run": 2161,
+      "passed": 2127,
+      "skipped": 34,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 544.5439873049982,
+      "created_utc": "2026-12-26T15:33:02.272087+00:00",
+      "skips": {
+        "test_ap2_projects.ProjectFormats.test_ram_reader_accepts_exact_schema_ten_receipts_offline": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_ram_reader_checks_the_receipt_descriptor_and_original_image_together": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion": "SQLite RAM reader",
+        "test_build_identity_v3.BuildIdentity.test_reused_build_backend_does_not_cache_a_previous_revision": "Optional Python build dependencies unavailable",
+        "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client": "Optional actual Chromium check",
+        "test_desktop_startup.DesktopStartupTests.test_second_tab_cannot_close_a_newer_measurement": "Optional actual Chromium check",
+        "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan": "Optional actual Chromium check",
+        "test_issue_storage_v3.Diagnostics.test_old_save_upgrades_only_in_private_memory": "RAM restore unavailable",
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_ram_recovery_v3.Checkpoints.test_history_cannot_run_commands_or_silently_accept_different_decisions": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_missing_changed_partial_and_cancelled_work_leave_an_empty_session": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_reopen_with_source_offline_and_replay_branched_changes": "needs SQLite deserialize",
+        "test_resource_claims.ImageTests.test_strict_and_automatic_save_compete_for_temporary_copies": "Needs SQLite serialize",
+        "test_resource_policy.AutomaticBudgets.test_strict_export_stops_on_known_shortfall_and_keeps_project": "needs SQLite serialize",
+        "test_resource_policy.ReopenedStore.test_cancel_copy_before_install": "SQLite image support",
+        "test_resource_policy.ReopenedStore.test_copy_releases_loader_and_keeps_verified_pages": "SQLite image support",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "linux_handoffs": [
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "ordinary",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 3,
+          "exact_tree": true,
+          "logical_bytes": 19,
+          "ordinary_files": 2,
+          "requested": 3,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "mixed",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 6,
+          "exact_tree": true,
+          "logical_bytes": 184120,
+          "ordinary_files": 5,
+          "requested": 6,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "xattrs",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": null
+      }
+    ],
+    "portable": [
+      {
+        "archive": "archivist-3.0.0-beta.1.zip",
+        "sha256": "ca3ce7f2ed4b3c4f4a22ff874b755bbcfe5728c2776df39d948601ed73ebbc0f",
+        "bytes": 3313111
+      },
+      {
+        "archive": "archivist-3.0.0-beta.1.tar.gz",
+        "sha256": "f262353a63746c6ad6eee8f829e63add8227737b93d7f5d315d18e555079a67a",
+        "bytes": 2854963
+      }
+    ],
+    "distributions": [
+      {
+        "file": "archivist_archive-3.0.0b1-py3-none-any.whl",
+        "bytes": 872803,
+        "sha256": "8286290e90b7eb49fbf30421ffdd82f6b38d84b5c018b5446240919c18b2d200"
+      },
+      {
+        "file": "archivist_archive-3.0.0b1.tar.gz",
+        "bytes": 2866683,
+        "sha256": "b0f69c2673e1a108bb2ba4e85b7aa64b355adc6891708ad5e8c12c4285fea6d5"
+      }
+    ],
+    "browser": {
+      "playwright_version": "1.62.0",
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "count": 75,
+      "javascript_errors": [],
+      "status": "PASS",
+      "user_xattrs_requested": true,
+      "parity_percent": 5,
+      "screenshots": 36
+    }
+  },
+  "portable": {
+    "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+    "tree": "4c2f27e9934f6c2f8055c4fd74ed2711688aa8a4",
+    "first_use": {
+      "status": "PASS",
+      "launcher": "GUI.sh",
+      "sha256": "ca3ce7f2ed4b3c4f4a22ff874b755bbcfe5728c2776df39d948601ed73ebbc0f",
+      "sealed_files": 685,
+      "version": "3.0.0-beta.1",
+      "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+      "display": {
+        "locale": "de-DE",
+        "touch": 1,
+        "ratio": 2,
+        "width": 320,
+        "scroll": 320,
+        "root_px": 32
+      },
+      "native_zoom": null,
+      "pending_until_approval": true,
+      "keyboard_tabs": {
+        "review": 3,
+        "approve": 3,
+        "scan": 10,
+        "cancel": 3
+      },
+      "project_tabs": {
+        "stale_close_retired": true,
+        "same_plan": true,
+        "current_closed": true,
+        "jobs": [
+          "ram_plan",
+          "sample",
+          "ram_discard"
+        ],
+        "persisted_plans": 0
+      },
+      "focus_returned": true,
+      "accessible_review": true,
+      "cancelled_without_scan": true,
+      "clean_exit": true,
+      "installer_lifecycle": {
+        "active": "6e2d14a760ebbe70a0cc27154a17c8484425db315230a5937a15c9eb65b28106",
+        "synthetic_previous": "5bd73e7775fda64bf52fdf986e17c5d9b37f52e08641292226736984e2ba121d",
+        "interrupted_before_switch": 71,
+        "resumed": true,
+        "rolled_back": true,
+        "reactivated": true,
+        "preserved_other_files": true,
+        "standalone_restore": {
+          "state": "RESTORED_VERIFIED",
+          "files": 3,
+          "logical_bytes": 2118,
+          "empty_directories": 1,
+          "selected_files": 1,
+          "selected_bytes": 34,
+          "helper_sha256": "877085c73002a2c27485054a87ac22f226a8f92ed9c252d24670932a3466a145",
+          "interpreter_flags": [
+            "-I",
+            "-S"
+          ],
+          "scratch_empty": true
+        }
+      }
+    },
+    "checked": [
+      {
+        "archive": "archivist-3.0.0-beta.1.zip",
+        "bytes": 3313111,
+        "sha256": "ca3ce7f2ed4b3c4f4a22ff874b755bbcfe5728c2776df39d948601ed73ebbc0f"
+      },
+      {
+        "archive": "archivist-3.0.0-beta.1.tar.gz",
+        "bytes": 2854963,
+        "sha256": "f262353a63746c6ad6eee8f829e63add8227737b93d7f5d315d18e555079a67a"
+      }
+    ]
+  },
+  "qualification": {
+    "source_sha": "790cc94caa2d2c437761e6349855f260019a8607",
+    "state": "PASS",
+    "seconds": 15.213872,
+    "source_unchanged_during_run": true,
+    "owned_scratch_removed": true,
+    "cases": {
+      "seed": 2422026,
+      "cases": 128,
+      "corpus_sha256": "251301c0861839a2ee9585eab7b0d79bd119855aa730077e4ee323796360cacb"
+    },
+    "checks": [
+      {
+        "id": "approval-admission",
+        "path": "source/operations.py",
+        "state": "KILLED",
+        "site_sha256": "16e54eff31343924baf72a7b577218e368e96ea275d179984641da7e6ec56d06"
+      },
+      {
+        "id": "protected-source-volume",
+        "path": "source/source_media.py",
+        "state": "KILLED",
+        "site_sha256": "6e72d947b89d4030b49004cf8785bbf375dae560fee8c29bb0c5411823885128"
+      },
+      {
+        "id": "nested-source-policy",
+        "path": "source/write_access.py",
+        "state": "KILLED",
+        "site_sha256": "c399a4d319bb179407bfc8cf692b1f894fb4e100de87f0659c08d64761ff9d5d"
+      },
+      {
+        "id": "destination-readback-checksum",
+        "path": "source/recovery.py",
+        "state": "KILLED",
+        "site_sha256": "9b2165f625d54b59df5856d489dd5aa66f8a32cf14f71816ad0d4b7e74ae2512"
+      },
+      {
+        "id": "explicit-false-option",
+        "path": "source/settings.py",
+        "state": "KILLED",
+        "site_sha256": "22a60ff22eb10423ba9e624d2cc4848b90ce4c513817a3c4c241d00b6625cd1d"
+      },
+      {
+        "id": "share-path-redaction",
+        "path": "source/operation_explanation.py",
+        "state": "KILLED",
+        "site_sha256": "edbdc5b6c1779c1c37678682e12000028e90af98ad0996eba43c03c4165d3435"
+      },
+      {
+        "id": "passive-description-stat",
+        "path": "source/operation_explanation.py",
+        "state": "KILLED",
+        "site_sha256": "9ef40377ed421fde46170bd1245ee133a0f31c8decde7ab83b1019b39c15a2ea"
+      }
+    ]
+  },
+  "orders": {
+    "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+    "product_version": "3.0.0-beta.1",
+    "source_head_sha": "790cc94caa2d2c437761e6349855f260019a8607",
+    "source_tree_sha": "4c2f27e9934f6c2f8055c4fd74ed2711688aa8a4",
+    "source_dirty": false,
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "host": "linux",
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "format": "ArchivistRecoveryOrders/1",
+    "state": "PASS",
+    "cleanup_complete": true,
+    "orders": [
+      {
+        "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "version": "3.0.0-beta.1",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true
+          },
+          {
+            "volume": 2,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "version": "3.0.0-beta.1",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true
+          },
+          {
+            "volume": 1,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          0,
+          2,
+          1
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "version": "3.0.0-beta.1",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true
+          },
+          {
+            "volume": 2,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          1,
+          0,
+          2
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "version": "3.0.0-beta.1",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true
+          },
+          {
+            "volume": 0,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          1,
+          2,
+          0
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "version": "3.0.0-beta.1",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true
+          },
+          {
+            "volume": 1,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          2,
+          0,
+          1
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      },
+      {
+        "commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "version": "3.0.0-beta.1",
+        "state": "PASS",
+        "encodings": [
+          "zip-deflate",
+          "7z-lzma2",
+          "none"
+        ],
+        "steps": [
+          {
+            "volume": 2,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 1,
+            "step": "wait",
+            "exit": 0,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "member",
+            "exit": 61,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "verified",
+            "exit": 62,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "before",
+            "exit": 63,
+            "output_visible": false
+          },
+          {
+            "volume": 0,
+            "step": "after",
+            "exit": 64,
+            "output_visible": true
+          },
+          {
+            "volume": 0,
+            "step": "finish",
+            "exit": 0,
+            "output_visible": true
+          }
+        ],
+        "media_unchanged": true,
+        "offline_project": "AP2/12",
+        "standalone_restores": 3,
+        "staging_removed": true,
+        "output_partials": 0,
+        "sha256": {
+          "raw0.dat": "5d1f323fb004c30c5d0b4fe8f21e213455de9771a2e873038a7f9aaa9dcd8af5",
+          "empty0.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes0.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw1.dat": "c11d47a584cb3eed6e9f6f9af69e8801ca4157800d879ad67489e8b880abb67f",
+          "empty1.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes1.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234",
+          "raw2.dat": "6bdbcb6c214d62ca23315e2e1cd9fd778dd7c1a4238297c729aa08a14b5a3dc2",
+          "empty2.dat": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "notes2.txt": "91c3b2f7f2f636e6c583a4917108902dd7f2a9de1ca57ba695a7fc87603e9234"
+        },
+        "volumes": 3,
+        "order": [
+          2,
+          1,
+          0
+        ],
+        "staging": null,
+        "empty_directories": 3,
+        "work_partials": 2,
+        "work_partial_bytes": 393216
+      }
+    ]
+  },
+  "field": {
+    "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+    "product_version": "3.0.0-beta.1",
+    "source_dirty": false,
+    "events": [
+      {
+        "event": "runtime",
+        "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "source": "790cc94caa2d2c437761e6349855f260019a8607"
+      },
+      {
+        "event": "scan",
+        "field": "sparse_size",
+        "value": 1000000000000,
+        "state": "REVIEW",
+        "errors": 0,
+        "issues": 1,
+        "observed": 1000000000000
+      },
+      {
+        "event": "scan",
+        "field": "native_mtime",
+        "value": 10000000000000000000,
+        "state": "REVIEW",
+        "errors": 1,
+        "issues": 1,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "st_mtime_ns",
+        "value": -9223372036854775808,
+        "state": "COMPLETE",
+        "errors": 0,
+        "issues": 0,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "st_mtime_ns",
+        "value": 9223372036854775807,
+        "state": "COMPLETE",
+        "errors": 0,
+        "issues": 0,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "st_mtime_ns",
+        "value": -9223372036854775809,
+        "state": "REVIEW",
+        "errors": 1,
+        "issues": 1,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "st_mtime_ns",
+        "value": 9223372036854775808,
+        "state": "REVIEW",
+        "errors": 1,
+        "issues": 1,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "st_ctime_ns",
+        "value": -11644473600000000000,
+        "state": "REVIEW",
+        "errors": 1,
+        "issues": 1,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "st_ino",
+        "value": 170141183460469231731687303715884105728,
+        "state": "COMPLETE",
+        "errors": 0,
+        "issues": 0,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "st_dev",
+        "value": 1208925819614629174706176,
+        "state": "COMPLETE",
+        "errors": 0,
+        "issues": 0,
+        "observed": 1
+      },
+      {
+        "event": "scan",
+        "field": "efu_time",
+        "value": 1,
+        "state": "REVIEW",
+        "errors": 1,
+        "issues": 1,
+        "observed": 1
+      },
+      {
+        "event": "plan",
+        "exact_once": true,
+        "packages": [
+          [
+            "P000002",
+            "Misc Archive",
+            "READY",
+            73,
+            342700000,
+            342897664
+          ],
+          [
+            "P000004",
+            "",
+            "READY",
+            299,
+            136620088,
+            137469952
+          ],
+          [
+            "P000005",
+            "",
+            "METADATA",
+            0,
+            0,
+            20480
+          ]
+        ]
+      },
+      {
+        "event": "transfer",
+        "build": "COMPLETE",
+        "readback": "COPY_READBACK",
+        "verify": "CONTENTS_VERIFIED",
+        "matched_files": 372,
+        "matched_subdirectories": 3,
+        "logical": 479320088
+      }
+    ]
+  },
+  "project": {
+    "actual_client": "NOT_PERFORMED",
+    "actual_content_digest": "53e470cd88033401787ee082a0f62a692d129b080dff1eb2f58ebe303e9e510e",
+    "build_and_copy_intent_files": "PASS",
+    "cleanup": "PASS",
+    "counts": {
+      "directories": 124,
+      "excluded": 0,
+      "files": 120,
+      "issues": 0,
+      "packages": 134,
+      "selected_bytes": 2400000,
+      "selected_members": 244,
+      "selected_packages": 134
+    },
+    "empty_directories": 2,
+    "expected_content_digest": "53e470cd88033401787ee082a0f62a692d129b080dff1eb2f58ebe303e9e510e",
+    "files_compared": 120,
+    "handoff_sha256": "37a96d0aa6bb9e74438477f2e82bfb157bf010445866c0ee880c4e1ed7726a51",
+    "host": "linux",
+    "independent_restore": "PASS",
+    "local_selection_packages": 134,
+    "measurement_boundary": "Owned ordinary-file fixtures; no physical media throughput claim",
+    "metadata_differences": {
+      "metadata": 244,
+      "unhashed": 0
+    },
+    "overlap_refusal_before_bootstrap": true,
+    "physical_media": "NOT_PERFORMED",
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "producer_file_sha256": "df6560d2a3c03f51d7bb5b03130fe0fb14c6ff6d69adde0190c617f010f1469a",
+    "producer_host": "linux",
+    "product_version": "3.0.0-beta.1",
+    "project_replay": {
+      "commands": 3,
+      "project": {
+        "format": "AP2/12",
+        "packages": 134,
+        "plan_fingerprint": "7f2af40de907825db2a202dddb37138738bf51c5bccdd29922e62a9dd4ba82bb",
+        "plan_id": "plan-fa4fee1cdd524366",
+        "project_sha256": "8cc53585ee226b9b01397c0b0670418da641ee6a29ebbac749982391aad73410",
+        "transcript_sha256": "aecaeec874864c0fbe96082ed993a5fdbd33d3050a9d85758dfc075cc6a9e607"
+      },
+      "sources_unbound": 2,
+      "state": "PASS"
+    },
+    "protected_volume_independence": "NOT_PERFORMED",
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "qualification": "local-rehearsal",
+    "refusals": {
+      "changed_content": "HANDOFF_CONTENT_CHANGED",
+      "changed_membership": "HANDOFF_CHANGED",
+      "no_plan_or_output_published": true,
+      "offline_before_bootstrap": true,
+      "offline_source": "MISSING_PATH"
+    },
+    "seconds": {
+      "build": 7.9793172879944905,
+      "reconcile": 1.5371810970027582,
+      "register_and_copy": 8.99875059799524,
+      "standalone_restore": 0.7422134709995589
+    },
+    "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+    "source_dirty": false,
+    "source_head_sha": "790cc94caa2d2c437761e6349855f260019a8607",
+    "source_tree_sha": "4c2f27e9934f6c2f8055c4fd74ed2711688aa8a4",
+    "source_unchanged_during_run": true,
+    "source_workspace_staging_absent": true,
+    "staging_filesystem": {
+      "basis": "/proc/self/mountinfo",
+      "driver": "tmpfs",
+      "mount_id": "672",
+      "mount_path": "/tmp",
+      "mount_root": "/",
+      "name": "tmpfs",
+      "source": "tmpfs",
+      "volume_id": "0:39"
+    },
+    "state": "PASS"
+  },
+  "earlier": {
+    "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+    "product_version": "3.0.0-beta.1",
+    "source_head_sha": "790cc94caa2d2c437761e6349855f260019a8607",
+    "source_tree_sha": "4c2f27e9934f6c2f8055c4fd74ed2711688aa8a4",
+    "source_dirty": false,
+    "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+    "host": "linux",
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "producer_commit": "0ddcdaf5b5f038d57488dec8cb0177cb0579fc68",
+    "producer_version": "3.0.0-beta.1",
+    "project_replay": {
+      "state": "PASS",
+      "project": {
+        "format": "AP2/12",
+        "packages": 134,
+        "plan_fingerprint": "153046a9bcbf7eff64614ba22f264a88c10ab339f6e0d422b34652100ff8f87b",
+        "plan_id": "plan-c0a6509004ab48b7",
+        "project_sha256": "4b136191993a7f18eb6078aee28b8fca1b2e3d7f0bc90d51093a243a9678436c",
+        "transcript_sha256": "5dfef7b468874443019176f8bba5abec9d79f474e06b770f47c3fa8255fc6327"
+      },
+      "commands": 3,
+      "sources_unbound": 2
+    }
+  },
+  "earlier_source": {
+    "scope": "Local rehearsal only",
+    "commit": "0ddcdaf5b5f038d57488dec8cb0177cb0579fc68",
+    "tree": "ea7216681da8e2eda15f3fa0784b8138397cc3ea"
+  },
+  "paged_targets_keyboard": true,
+  "assembled": {
+    "portable": [
+      {
+        "archive": "archivist-3.0.0-beta.1.zip",
+        "sha256": "ca3ce7f2ed4b3c4f4a22ff874b755bbcfe5728c2776df39d948601ed73ebbc0f",
+        "bytes": 3313111,
+        "sealed_files": 685,
+        "version": "3.0.0-beta.1",
+        "product_version": "3.0.0-beta.1",
+        "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "isolated_launcher": "PASS",
+        "installer": "PASS",
+        "installer_lifecycle": {
+          "active": "6e2d14a760ebbe70a0cc27154a17c8484425db315230a5937a15c9eb65b28106",
+          "synthetic_previous": "5bd73e7775fda64bf52fdf986e17c5d9b37f52e08641292226736984e2ba121d",
+          "interrupted_before_switch": 71,
+          "resumed": true,
+          "rolled_back": true,
+          "reactivated": true,
+          "preserved_other_files": true,
+          "standalone_restore": {
+            "state": "RESTORED_VERIFIED",
+            "files": 3,
+            "logical_bytes": 2118,
+            "empty_directories": 1,
+            "selected_files": 1,
+            "selected_bytes": 34,
+            "helper_sha256": "877085c73002a2c27485054a87ac22f226a8f92ed9c252d24670932a3466a145",
+            "interpreter_flags": [
+              "-I",
+              "-S"
+            ],
+            "scratch_empty": true
+          }
+        },
+        "unix_launcher": "PASS",
+        "native_windows_macos_ltfs_qualification": false
+      },
+      {
+        "archive": "archivist-3.0.0-beta.1.tar.gz",
+        "sha256": "f262353a63746c6ad6eee8f829e63add8227737b93d7f5d315d18e555079a67a",
+        "bytes": 2854963,
+        "sealed_files": 685,
+        "version": "3.0.0-beta.1",
+        "product_version": "3.0.0-beta.1",
+        "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+        "isolated_launcher": "PASS",
+        "installer": "PASS",
+        "installer_lifecycle": {
+          "active": "6e2d14a760ebbe70a0cc27154a17c8484425db315230a5937a15c9eb65b28106",
+          "synthetic_previous": "5bd73e7775fda64bf52fdf986e17c5d9b37f52e08641292226736984e2ba121d",
+          "interrupted_before_switch": 71,
+          "resumed": true,
+          "rolled_back": true,
+          "reactivated": true,
+          "preserved_other_files": true,
+          "standalone_restore": {
+            "state": "RESTORED_VERIFIED",
+            "files": 3,
+            "logical_bytes": 2118,
+            "empty_directories": 1,
+            "selected_files": 1,
+            "selected_bytes": 34,
+            "helper_sha256": "877085c73002a2c27485054a87ac22f226a8f92ed9c252d24670932a3466a145",
+            "interpreter_flags": [
+              "-I",
+              "-S"
+            ],
+            "scratch_empty": true
+          }
+        },
+        "unix_launcher": "PASS",
+        "native_windows_macos_ltfs_qualification": false
+      }
+    ],
+    "python": {
+      "source_commit": "790cc94caa2d2c437761e6349855f260019a8607",
+      "distribution_version": "3.0.0b1",
+      "standalone_restore": {
+        "state": "RESTORED_VERIFIED",
+        "files": 3,
+        "logical_bytes": 2118,
+        "empty_directories": 1,
+        "selected_files": 1,
+        "selected_bytes": 34,
+        "helper_sha256": "877085c73002a2c27485054a87ac22f226a8f92ed9c252d24670932a3466a145",
+        "interpreter_flags": [
+          "-I",
+          "-S"
+        ],
+        "scratch_empty": true,
+        "source_workspace_and_venv_removed": true,
+        "helper_matches_installed_wheel": true
+      },
+      "sdist_installer_lifecycle": {
+        "active": "6e2d14a760ebbe70a0cc27154a17c8484425db315230a5937a15c9eb65b28106",
+        "synthetic_previous": "5bd73e7775fda64bf52fdf986e17c5d9b37f52e08641292226736984e2ba121d",
+        "interrupted_before_switch": 71,
+        "resumed": true,
+        "rolled_back": true,
+        "reactivated": true,
+        "preserved_other_files": true,
+        "standalone_restore": {
+          "state": "RESTORED_VERIFIED",
+          "files": 3,
+          "logical_bytes": 2118,
+          "empty_directories": 1,
+          "selected_files": 1,
+          "selected_bytes": 34,
+          "helper_sha256": "877085c73002a2c27485054a87ac22f226a8f92ed9c252d24670932a3466a145",
+          "interpreter_flags": [
+            "-I",
+            "-S"
+          ],
+          "scratch_empty": true
+        }
+      },
+      "sdist_rebuilt_wheel_contents_equal": true
+    }
+  }
+}

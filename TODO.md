@@ -21,6 +21,13 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+[Run 288](https://github.com/Julesc013/archivist/actions/runs/51960238827)
+passed the instrumented retirement case, all three portable launchers and
+the extended Linux software scale checks. Two Intel Mac job tests timed
+out and three Apple Silicon jobs never started. Keep the [failure details
+and numbered Linux rehearsal](docs/validation/3.0-beta.1-numbered-rehearsal.md)
+separate from the next native run.
+
 Run the [candidate checks](docs/plans/3.0/Beta1.md) on a fresh checkout.
 Retain the [Linux rehearsal](docs/validation/3.0-alpha-release-checks.md)
 as a control. Repeat all nine editable project replays alongside the plan
