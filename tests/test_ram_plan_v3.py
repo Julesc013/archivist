@@ -421,7 +421,8 @@ class RamPlanTests(Fixture):
             self.assertEqual(evidence.hashlib.sha256(data).hexdigest(), manifest["sha256"])
             self.assertEqual(manifest["sha256"], result["database_sha256"])
 
-    def test_a_changed_scratch_image_cannot_be_published(self):
+    @mock.patch.object(evidence, "_can_unlink_open_image", return_value=False)
+    def test_a_changed_scratch_image_cannot_be_published(self, _):
         project = self.app.call("ram_plan", dict(self.request(), retain=True))["project"]
         dest = self.base / "changed.ap2"
         original = Path.open

@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
+import sys
 import tempfile
 from unittest import TestCase, mock, skipIf
 
@@ -60,7 +62,95 @@ class WorkspaceDraftTests(TestCase):
         self.assertEqual(stopped.exception.code, "CANCELLED")
         self.assertEqual(list(self.base.iterdir()), [])
 
-    def test_unexpected_scratch_content_is_retained_on_success_or_cancellation(self):
+    @skipIf(os.name != "posix", "POSIX open-file lifetime")
+    def test_process_death_during_compression_releases_only_current_snapshot(self):
+        if not evidence._can_unlink_open_image(self.base):
+            self.skipTest("Scratch uses the named fallback")
+        prior = self.base / ".ap20-export-earlier"
+        prior.mkdir()
+        unrelated = prior / "workspace.sqlite"
+        unrelated.write_bytes(b"keep me")
+        script = """
+import os, sys
+from pathlib import Path
+from archivist import evidence, recovery
+from archivist.progress import Progress
+from archivist.store import Store
+evidence.AUTO_RAM_IMAGE_BYTES = 0
+with recovery.scratch_scope(Path(sys.argv[1])), Store.in_memory(8 << 20) as store:
+    with evidence._export_image(store, Progress()) as (_, chunks, kind):
+        if kind == 'scratch' and next(iter(chunks)).startswith(b'SQLite format 3'):
+            os._exit(57)
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(self.base)], timeout=60)
+        self.assertEqual(result.returncode, 57)
+        self.assertEqual(list(self.base.iterdir()), [prior])
+        self.assertEqual(unrelated.read_bytes(), b"keep me")
+
+    @skipIf(os.name != "posix", "POSIX open-file lifetime")
+    def test_detached_snapshot_still_rejects_a_change_to_the_open_file(self):
+        if not evidence._can_unlink_open_image(self.base):
+            self.skipTest("Scratch uses the named fallback")
+        snapshot = evidence._snapshot
+        writers = []
+
+        def retain_writer(db, path, *args, **kwargs):
+            snapshot(db, path, *args, **kwargs)
+            writers.append(path.open("r+b"))
+            self.addCleanup(writers[-1].close)
+
+        with Store.in_memory(8 << 20) as store, mock.patch.object(
+            evidence, "AUTO_RAM_IMAGE_BYTES", 0
+        ), mock.patch.object(evidence, "_snapshot", retain_writer), self.assertRaises(
+            Problem
+        ) as stopped:
+            with evidence._export_image(store, Progress()) as (length, chunks, kind):
+                self.assertFalse(list(self.base.iterdir()))
+                self.assertEqual(sum(map(len, chunks)), length)
+                writers[0].truncate(length - 1)
+        self.assertEqual(stopped.exception.code, "EXPORT_IMAGE")
+
+    def test_refused_early_unlink_falls_back_to_checked_named_image(self):
+        unlink = Path.unlink
+        attempts = []
+
+        def deny_once(path, *args, **kwargs):
+            if path.name == "workspace.sqlite":
+                attempts.append(path)
+                if len(attempts) == 1:
+                    raise PermissionError("busy")
+            return unlink(path, *args, **kwargs)
+
+        with Store.in_memory(8 << 20) as store, mock.patch.object(
+            evidence, "AUTO_RAM_IMAGE_BYTES", 0
+        ), mock.patch.object(
+            evidence, "_can_unlink_open_image", return_value=True
+        ), mock.patch.object(Path, "unlink", deny_once):
+            with evidence._export_image(store, Progress()) as (length, chunks, kind):
+                self.assertEqual(kind, "scratch")
+                self.assertTrue(attempts[0].exists())
+                self.assertEqual(sum(map(len, chunks)), length)
+        self.assertEqual(len(attempts), 2)
+        self.assertFalse(list(self.base.iterdir()))
+
+    def test_do_not_detach_a_snapshot_with_unexpected_neighbour(self):
+        def interfere(root):
+            (root / "foreign").write_bytes(b"unrelated")
+            return True
+
+        with Store.in_memory(8 << 20) as store, mock.patch.object(
+            evidence, "AUTO_RAM_IMAGE_BYTES", 0
+        ), mock.patch.object(evidence, "_can_unlink_open_image", interfere), self.assertRaises(
+            Problem
+        ) as stopped, evidence._export_image(store, Progress()):
+            self.fail("An altered scratch directory cannot be detached")
+        self.assertEqual(stopped.exception.code, "EXPORT_IMAGE")
+        (draft,) = self.base.iterdir()
+        self.assertTrue((draft / "workspace.sqlite").exists())
+        self.assertEqual((draft / "foreign").read_bytes(), b"unrelated")
+
+    @mock.patch.object(evidence, "_can_unlink_open_image", return_value=False)
+    def test_unexpected_scratch_content_is_retained_on_success_or_cancellation(self, _):
         with Store.in_memory(8 << 20) as store, mock.patch.object(
             evidence, "AUTO_RAM_IMAGE_BYTES", 0
         ):

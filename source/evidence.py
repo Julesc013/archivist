@@ -281,6 +281,23 @@ def save_space(db, length, memory_only, *, disk_workspace=False):
     )
 
 
+def _can_unlink_open_image(directory):
+    # Network and userspace drivers can rename an open file to a hidden
+    # sibling. Keep the ordinary named lifetime if semantics are unknown.
+    return os.name == "posix" and recovery.filesystem_facts(directory)["name"] in {
+        "apfs",
+        "btrfs",
+        "ext2",
+        "ext3",
+        "ext4",
+        "hfs",
+        "overlay",
+        "tmpfs",
+        "xfs",
+        "zfs",
+    }
+
+
 @contextmanager
 def _export_image(store, progress, memory_only=False):
     """Keep small private images in memory. Stream larger backups from approved scratch."""
@@ -309,12 +326,14 @@ def _export_image(store, progress, memory_only=False):
         "Cannot allocate a RAM image. Free memory or allow approved scratch and retry.",
     )
     scratch = Path(recovery.scratch_directory()) / (".ap20-export-" + uid("image"))
-    with _database_draft(scratch, temporary=True) as (root, create, validate):
+    with _database_draft(scratch, temporary=True) as (root, create, validate, detach):
         dbpath = root / "workspace.sqlite"
         create(dbpath.name)
         _snapshot(store.db, dbpath, progress, scratch=True)
         validate()
         with dbpath.open("rb") as source:
+            detached = detach(dbpath, source)
+            # Unlink itself updates ctime. Compare the open object from here.
             before = os.fstat(source.fileno())
             _check_export_size(before.st_size)
             yield (
@@ -326,7 +345,7 @@ def _export_image(store, progress, memory_only=False):
             require(
                 (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
                 == (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
-                and os.path.samestat(before, dbpath.stat()),
+                and (detached or os.path.samestat(before, dbpath.stat())),
                 "EXPORT_IMAGE",
                 "The scratch database changed during compression",
             )
@@ -725,9 +744,11 @@ def _same_draft(root, directory, created):
     return True
 
 
+@contextmanager
 def _import_draft(destination):
     root = destination.with_name("." + destination.name + ".partial-" + uid("import"))
-    return _database_draft(root)
+    with _database_draft(root) as (root, create, validate, _):
+        yield root, create, validate
 
 
 @contextmanager
@@ -737,6 +758,7 @@ def _database_draft(root, *, temporary=False):
     directory = root.lstat()
     created = {}
     handles = ExitStack()
+    released = False
 
     def validate():
         require(
@@ -753,7 +775,34 @@ def _database_draft(root, *, temporary=False):
         created[path] = path.lstat()
         return stream
 
+    def detach(path, reader):
+        """Let the OS reclaim a completed private snapshot even after a hard stop."""
+        if not (temporary and directory.st_ino and created[path].st_ino):
+            return False
+        eligible = _can_unlink_open_image(root)
+        validate()
+        require(
+            os.path.samestat(os.fstat(reader.fileno()), created[path]),
+            "EXPORT_IMAGE",
+            "The opened scratch image changed",
+        )
+        if not eligible:
+            return False
+        try:
+            path.unlink()
+        except OSError:
+            # A driver can still refuse while open. Only continue if the
+            # named image is intact and still belongs to this operation.
+            validate()
+            return False
+        del created[path]
+        discard()
+        return True
+
     def discard():
+        nonlocal released
+        if released:
+            return
         # Recheck after the last handle closes, including on Windows. Never
         # walk a replacement directory or recursively remove an unknown file.
         validate()
@@ -762,10 +811,11 @@ def _database_draft(root, *, temporary=False):
         for path in created:
             path.unlink()
         root.rmdir()
+        released = True
         fsync_dir(root.parent)
 
     try:
-        yield root, create, validate
+        yield root, create, validate, detach
         if temporary:
             discard()
         else:
