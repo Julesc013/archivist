@@ -116,6 +116,12 @@ identities, complete named browser flows, same-commit/version provenance and
 passing extension reports before assembling assets. Do not bypass a failing gate or
 remove an honest skip solely to obtain a green badge.
 
+After assembly, compare all staged files with the expected manifest, using the
+original qualified hashes for each distribution. Rehearse both launchers, a
+wheel install, a source rebuild and standalone recovery from the staged files.
+The same consumer checks run again against the published bytes. The rehearsal
+cannot establish what a user downloads.
+
 The separate read-only download job checks the tag, release channel and eight
 downloaded assets. It compares the downloaded manifest with the hash captured
 before upload and verifies every asset before running either package probe.

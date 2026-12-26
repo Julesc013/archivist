@@ -543,14 +543,19 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --dir release-inputs
           --pattern 'tests-*' --pattern 'browser-*' --pattern 'extension-*'
           --pattern 'qualified-distributions' --pattern 'python38-distribution-proof'
+      - run: python -m pip install -r requirements-dev.txt
       - name: Rehearse release assembly against actual same-run evidence
         run: python scripts/prepare_release.py --inputs release-inputs --output rehearsal-assets --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Rehearse installation and independent recovery from the assembled packages
+        run: bash scripts/check_release_consumers.sh rehearsal-assets rehearsal
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-evidence-rehearsal
           path: |
             rehearsal-assets/release-receipt.json
             rehearsal-assets/SHA256SUMS
+            rehearsal-portable.json
+            rehearsal-python/qualification.json
           if-no-files-found: error
 
   release:
@@ -652,11 +657,7 @@ jobs:
             --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | tee verified-downloads.json
       - run: python -m pip install -r requirements-dev.txt
       - name: Exercise both portable launchers, isolated wheel, sdist rebuild and standalone recovery
-        run: |
-          set -euo pipefail
-          version="$(python archivist.py --version)"
-          python scripts/check_release.py "downloads/archivist-$version.zip" "downloads/archivist-$version.tar.gz" --json-out published-portable.json
-          python scripts/check_python_distribution.py --wheel downloads/*.whl --sdist downloads/archivist_archive-*.tar.gz --output published-python
+        run: bash scripts/check_release_consumers.sh downloads published
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
