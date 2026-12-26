@@ -184,6 +184,11 @@ class StagingPoolTests(Fixture):
     def test_staging_prices_inflight_project_writes_once_across_aliases(self):
         from archivist import workspace_budget
 
+        # The free-space value below is synthetic. Pair it with private claims
+        # so real exports on the same filesystem cannot move its one-byte boundary.
+        isolated = mock.patch.object(workspace_budget, "disk_claims", workspace_budget.Capacity())
+        isolated.start()
+        self.addCleanup(isolated.stop)
         plan, pool, _ = self.plan_and_pool()
         args = dict(pool_id=pool["id"], plan_id=plan["id"])
         selection = self.app.call("staging_allocate", args)["placements"][0]["packages"]
