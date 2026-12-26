@@ -16,7 +16,8 @@ import sys
 from pathlib import Path
 
 from . import ltfs_publication, recovery
-from .util import digest, locked, no_links, now, require, root_identity
+from .compat import sql_bytes
+from .util import Problem, digest, locked, no_links, now, require, root_identity
 
 ADAPTER = "ltfs-sync-xattr-v1"
 
@@ -180,22 +181,19 @@ def _pointers(store, replica_id):
 def _event(store, operation_id, kind):
     if not operation_id:
         return None
+    # Validate and fetch one event from the same snapshot. A character
+    # count could admit an oversized multibyte receipt.
     row = store.one(
-        "SELECT id,kind,state,length(result) AS result_bytes FROM operations WHERE id=?",
-        (operation_id,),
+        "SELECT result FROM operations WHERE id=? AND kind=? AND state='COMPLETE' "
+        f"AND {sql_bytes('result')}<=?",
+        (operation_id, kind, 256 * 1024),
     )
-    require(
-        row is not None
-        and row["kind"] == kind
-        and row["state"] == "COMPLETE"
-        and type(row["result_bytes"]) is int
-        and row["result_bytes"] <= 256 * 1024,
-        "LTFS_EVIDENCE",
-        "Lifecycle event is missing, incomplete or oversized",
-    )
-    result = json.loads(
-        store.one("SELECT result FROM operations WHERE id=?", (operation_id,))["result"]
-    )
+    require(row is not None, "LTFS_EVIDENCE", "Lifecycle event is missing, incomplete or oversized")
+    try:
+        result = json.loads(row["result"])
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise Problem("LTFS_EVIDENCE", "Invalid lifecycle event") from exc
+    require(isinstance(result, dict), "LTFS_EVIDENCE", "Invalid lifecycle event")
     return {"operation_id": operation_id, "result_sha256": digest(result), "result": result}
 
 

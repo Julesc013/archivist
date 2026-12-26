@@ -21,6 +21,18 @@ from archivist.store import Store
 
 
 class RuntimeCompatibilityTests(Fixture):
+    def test_sql_value_bytes_includes_multibyte_text_and_embedded_zero(self):
+        with Store(self.workspace) as store:
+            db = store.db
+            db.execute("CREATE TEMP TABLE measurements_test(value)")
+            values = ("café" + chr(0) + "data", b"data", "", None)
+            db.executemany("INSERT INTO measurements_test VALUES (?)", [(v,) for v in values])
+            for version in (sqlite3.sqlite_version_info, compat.MIN_SQLITE):
+                with mock.patch.object(sqlite3, "sqlite_version_info", version):
+                    expression = compat.sql_bytes("value")
+                    rows = db.execute(f"SELECT {expression} FROM measurements_test ORDER BY rowid")
+                    self.assertEqual([v[0] for v in rows], [10, 4, 0, None])
+
     def test_observed_runtime_capabilities_need_no_workspace(self):
         before = set(self.base.rglob("*"))
         report = compat.runtime_capabilities()

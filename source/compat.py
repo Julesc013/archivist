@@ -68,6 +68,17 @@ def wal_concurrency_safe(version=None):
     )
 
 
+def sql_bytes(column):
+    """SQL for the stored byte count of a trusted column, preserving NULL.
+
+    Newer SQLite can use the record header for a direct column reference.
+    The fallback measures a blob, including bytes after embedded NULs.
+    """
+    if sqlite3.sqlite_version_info >= (3, 43, 0):
+        return f"octet_length({column})"
+    return f"length(CAST({column} AS BLOB))"
+
+
 def workspace_journal_mode():
     """Retain old Python/SQLite support without affected concurrent WAL access."""
     return "wal" if wal_concurrency_safe() else "delete"

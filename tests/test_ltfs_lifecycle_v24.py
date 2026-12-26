@@ -15,6 +15,27 @@ from archivist.store import Store
 from archivist.util import Problem
 
 
+class LifecycleReceiptTests(Fixture):
+    def test_event_accepts_exact_byte_limit_and_rejects_oversized_or_invalid_evidence(self):
+        with Store(self.workspace) as store:
+            kind = "replica_finalize"
+            ident = store.operation(kind, {})
+            store.finish(ident, {})
+            prefix = '{"name":"é'
+            suffix = '"}'
+            exact = prefix + "x" * (256 * 1024 - len((prefix + suffix).encode())) + suffix
+            for value in (exact, exact.replace("é", "éx"), "[]", "{", None):
+                with self.subTest(size=len(value) if value else 0):
+                    store.db.execute("UPDATE operations SET result=? WHERE id=?", (value, ident))
+                    if value == exact:
+                        event = lifecycle._event(store, ident, kind)
+                        self.assertEqual(event["result"], json.loads(exact))
+                    else:
+                        with self.assertRaises(Problem) as caught:
+                            lifecycle._event(store, ident, kind)
+                        self.assertEqual(caught.exception.code, "LTFS_EVIDENCE")
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "LTFS finalization adapter requires Linux")
 class LTFSStateTests(Fixture):
     def setUp(self):
