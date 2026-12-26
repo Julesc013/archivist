@@ -245,8 +245,8 @@ def native_write_scope(callback):
         _native_write_check.reset(token)
 
 
-def write_review(root, output, *, member_paths=None, _catalogue_sha256=None):
-    """Read-only approval binding for independently invoked restored output."""
+def output_binding(root, output):
+    """Shared source and destination facts for both sets and single-file archives."""
     archive = no_links(Path(root))
     target = no_links(Path(output), missing=True)
     check(not target.exists(), "Restore destination must not already exist")
@@ -260,11 +260,10 @@ def write_review(root, output, *, member_paths=None, _catalogue_sha256=None):
     stable = {
         key: facts.get(key) for key in ("driver", "mount_id", "mount_path", "source", "volume_id")
     }
-    value = {
+    return {
         "format": "ArchivistRecoveryWriteApproval/1",
         "archive": str(archive),
         "archive_identity": directory_identity(archive),
-        "catalogue_sha256": _catalogue_sha256 or file_hash(located(archive, "ARCHIVE.json")),
         "output": str(target),
         "parent_identity": directory_identity(target.parent),
         "storage_identity": stable,
@@ -272,6 +271,14 @@ def write_review(root, output, *, member_paths=None, _catalogue_sha256=None):
         "owned_sibling_prefixes": ["." + target.name + ".partial-", ".archivist-storage-check-"],
         "scope": "This restore and its owned partial/probe files only; no permanent media unlock",
     }
+
+
+def write_review(root, output, *, member_paths=None, _catalogue_sha256=None):
+    """Bind independent recovery to the reviewed archive-set generation."""
+    value = output_binding(root, output)
+    value["catalogue_sha256"] = _catalogue_sha256 or file_hash(
+        located(Path(value["archive"]), "ARCHIVE.json")
+    )
     if member_paths is not None:
         value["member_paths"] = MemberSelection(member_paths).paths
     return {**value, "approval": hashlib.sha256(canonical(value)).hexdigest()}

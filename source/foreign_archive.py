@@ -665,7 +665,7 @@ def listing_hash(records, progress=None):
 
 def _review(path, container, output, members, records, source_signature, db):
     output = Path(output).absolute()
-    consent = recovery.write_review(Path(path).absolute(), output)
+    consent = recovery.output_binding(Path(path).absolute(), output)
     check(
         list(signature(recovery.no_links(Path(path).absolute()).lstat())) == source_signature,
         "Archive changed after inspection",
@@ -700,7 +700,7 @@ def _review(path, container, output, members, records, source_signature, db):
         "source_signature": source_signature,
         "container": container,
         "output": consent["output"],
-        "output_review": consent["approval"],
+        "output_review": hashlib.sha256(recovery.canonical(consent)).hexdigest(),
         "parent_identity": consent["parent_identity"],
         "members": sorted(set(members)),
         "listing_sha256": listing_hash(records),
@@ -865,9 +865,9 @@ class _RestoreTransaction:
             == self.review["source_signature"],
             "Archive changed before restore publication",
         )
+        binding = recovery.output_binding(self.path, self.output)
         check(
-            recovery.write_review(self.path, self.output)["approval"]
-            == self.review["output_review"],
+            hashlib.sha256(recovery.canonical(binding)).hexdigest() == self.review["output_review"],
             "Restore destination changed before publication",
         )
         recovery.publish_new(self.partial, self.output)
