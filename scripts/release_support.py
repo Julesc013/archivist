@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 from pathlib import Path, PurePosixPath
 import shutil
 
@@ -34,6 +35,13 @@ REVIEW_CONTROLS = (
     "#workspace-approval-report summary",
     "#workspace-approval-accept",
 )
+
+
+def require_ci_revision(revision):
+    """A display commit strips the dirty flag. Compare the complete source stamp."""
+    expected = os.environ.get("GITHUB_SHA")
+    if expected and revision != expected:
+        raise ValueError("Build checkout differs from the requested CI commit")
 
 
 def native_zoom_evidence(row):

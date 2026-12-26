@@ -12,7 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 from scripts.check_release import verify
-from scripts import build_release
+from archivist import _version
+from scripts import build_release, check_python_distribution
 from scripts.release_support import extract_plain_tar
 
 
@@ -39,8 +40,8 @@ class ReleaseSealTests(unittest.TestCase):
             with mock.patch.object(build_release, "ROOT", root), mock.patch.object(
                 build_release, "inputs", return_value=[source]
             ):
-                with mock.patch.dict(os.environ, {"GITHUB_SHA": "c" * 40}), mock.patch.object(
-                    build_release, "__commit__", "c" * 40
+                with mock.patch.dict(os.environ, {"GITHUB_SHA": "c" * 40}), mock.patch.multiple(
+                    build_release, __commit__="c" * 40, REVISION="c" * 40
                 ):
                     first = build_release.build(root / "first", build_release.DEFAULT_EPOCH)
                     second = build_release.build(root / "second", build_release.DEFAULT_EPOCH)
@@ -53,14 +54,27 @@ class ReleaseSealTests(unittest.TestCase):
                     (root / "second" / row["file"]).read_bytes(),
                 )
 
-    def test_build_cannot_claim_another_ci_revision(self):
+    def test_builders_refuse_unmatched_or_modified_ci_sources_before_creating_output(self):
+        commit = "c" * 40
         with tempfile.TemporaryDirectory() as temp, mock.patch.dict(
-            os.environ, {"GITHUB_SHA": "c" * 40}
-        ), mock.patch.object(build_release, "__commit__", "a" * 40):
-            output = Path(temp) / "out"
-            with self.assertRaisesRegex(ValueError, "CI commit"):
-                build_release.build(output, build_release.DEFAULT_EPOCH)
-            self.assertFalse(output.exists())
+            os.environ, {"GITHUB_SHA": commit}
+        ):
+            root = Path(temp)
+            for revision in ("a" * 40, commit + ".dirty", "unknown"):
+                with self.subTest(revision=revision, package="portable"):
+                    output = root / "portable"
+                    with mock.patch.multiple(
+                        build_release, __commit__=revision.split(".")[0], REVISION=revision
+                    ):
+                        with self.assertRaisesRegex(ValueError, "CI commit"):
+                            build_release.build(output, build_release.DEFAULT_EPOCH)
+                    self.assertFalse(output.exists())
+                with self.subTest(revision=revision, package="python"):
+                    output = root / "python"
+                    with mock.patch.object(_version, "revision", return_value=revision):
+                        with self.assertRaisesRegex(ValueError, "CI commit"):
+                            check_python_distribution.build_python_artifacts(root / "input", output)
+                    self.assertFalse(output.exists())
 
     def test_tar_links_and_traversal_are_refused_before_any_write(self):
         for kind, name in (

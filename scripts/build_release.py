@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __commit__, __version__
 from archivist._version import REVISION, freeze
+from scripts.release_support import require_ci_revision
 
 DIRECTORIES = ("source", "launchers", "scripts", "tests", "docs", "examples", ".github")
 ROOT_FILES = (
@@ -84,8 +85,7 @@ def digest(path: Path) -> str:
 def build(output: Path, epoch: int) -> dict:
     if not 315532800 <= epoch <= 4354819198:
         raise ValueError("SOURCE_DATE_EPOCH must fit the ZIP timestamp range (1980–2107)")
-    if os.environ.get("GITHUB_SHA") and __commit__ != os.environ["GITHUB_SHA"]:
-        raise ValueError("Build checkout differs from the requested CI commit")
+    require_ci_revision(REVISION)
     output.mkdir(parents=True, exist_ok=True)
     prefix = f"archivist-{__version__}"
     source = inputs()
