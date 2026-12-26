@@ -20,6 +20,7 @@ from .compat import configure_sqlite
 from .progress import Progress
 from .util import (
     Problem,
+    add_allocated_bytes,
     atomic_json,
     canonical,
     digest,
@@ -780,7 +781,7 @@ _PARTIAL_NAME = re.compile(r"(?:(?:member|native)-[0-9a-f]{32}|manifest-[0-9a-f]
 
 def _retained_partials(state, progress):
     """Observe the session's work directory without reading data or inferring ownership."""
-    count = total = 0
+    count = total = allocated = 0
     complete = True
     if state["marker"] is not None:
         work = no_links(state["session"] / "work")
@@ -800,9 +801,15 @@ def _retained_partials(state, progress):
                         continue
                     count += 1
                     total += info.st_size
+                    allocated = add_allocated_bytes(allocated, info)
         except OSError:
             complete = False
-    return {"files": count, "logical_bytes": total, "complete": complete}
+    return {
+        "files": count,
+        "logical_bytes": total,
+        "allocated_bytes": allocated if complete else None,
+        "complete": complete,
+    }
 
 
 def _session_layout(state):

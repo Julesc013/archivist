@@ -183,6 +183,14 @@ def bytes_value(value: str | int | float, *, maximum=(1 << 63) - 1) -> int:
     return result
 
 
+def add_allocated_bytes(total, info):
+    """Accumulate observed 512-byte block counts, retaining unknown allocation."""
+    blocks = getattr(info, "st_blocks", None)
+    if total is None or type(blocks) is not int or blocks < 0:
+        return None
+    return total + blocks * 512
+
+
 def sizes(n: int) -> str:
     def one(base, units):
         x = float(n)

@@ -378,6 +378,7 @@ def _recovery_turn(turn, order, commit, version, expected):
     for event, (position, name, status, visible) in zip(steps, timeline):
         files = event.get("intact_files")
         amount = event.get("work_partial_bytes")
+        allocated = event.get("work_allocated_bytes")
         complete = 3 * (position + 1)
         if name == "member":
             partials += 1
@@ -392,6 +393,8 @@ def _recovery_turn(turn, order, commit, version, expected):
             and _count(files, complete, previous if name == "member" else complete)
             and event.get("work_partials") == partials
             and _count(amount, 9 * 1024**2)
+            and "work_allocated_bytes" in event
+            and (allocated is None or (type(allocated) is int and allocated >= 0))
             and (amount - retained > 131072 if name == "member" else amount == retained),
             "Recovery order has inconsistent media, retained files or publication",
         )
@@ -417,7 +420,7 @@ def _recovery_turn(turn, order, commit, version, expected):
             and review.get("can_finish") is visible
             and review.get("partials")
             == event.get("retained_partials")
-            == dict(files=partials, logical_bytes=amount, complete=True),
+            == dict(files=partials, logical_bytes=amount, allocated_bytes=allocated, complete=True),
             "Recovery order has incomplete results or inconsistent resume evidence",
         )
     require(

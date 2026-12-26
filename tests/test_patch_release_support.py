@@ -83,12 +83,18 @@ def synthetic_orders(commit, version, host):
                     preserved_inodes=previous,
                     work_partials=position,
                     work_partial_bytes=size,
+                    work_allocated_bytes=None if position else 0,
                     output_visible=action in ("after", "finish"),
                 )
                 previous = files
                 if rc == 0:
                     count = 2 * (position + 1)
-                    parts = dict(files=position, logical_bytes=size, complete=True)
+                    parts = dict(
+                        files=position,
+                        logical_bytes=size,
+                        allocated_bytes=step["work_allocated_bytes"],
+                        complete=True,
+                    )
                     step.update(
                         metadata_loss=False,
                         previously_checked=(0, 2, 6)[position],
@@ -417,6 +423,7 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
             lambda d: d["orders"][5].update(sha256={}),
             lambda d: d["orders"][5].update(output_partials=1),
             lambda d: d["orders"][2].update(work_partial_bytes=0),
+            lambda d: d["orders"][3]["steps"][8].update(work_allocated_bytes=0),
         ):
             broken = copy.deepcopy(original)
             change(broken)

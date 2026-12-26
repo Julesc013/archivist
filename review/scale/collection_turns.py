@@ -293,16 +293,17 @@ def exercise(root, bases, turn, *, tar_codec="zstd"):
             assert all(check(p) == expected[name] for name, p in members.items())
             event["preserved_inodes"] = len(previous)
             event["intact_files"] = len(members)
-            lengths = [
-                p.stat().st_size for p in (session / "work").glob("*.partial") if p.is_file()
-            ]
-            event["work_partials"] = len(lengths)
-            event["work_partial_bytes"] = sum(lengths)
+            fragments = [p.stat() for p in (session / "work").glob("*.partial") if p.is_file()]
+            blocks = [getattr(item, "st_blocks", None) for item in fragments]
+            event["work_partials"] = len(fragments)
+            event["work_partial_bytes"] = sum(item.st_size for item in fragments)
+            event["work_allocated_bytes"] = None if None in blocks else sum(blocks) * 512
             if not rc:
                 assert event["review"]["partials"] == event["retained_partials"]
                 assert event["retained_partials"] == dict(
                     files=event["work_partials"],
                     logical_bytes=event["work_partial_bytes"],
+                    allocated_bytes=event["work_allocated_bytes"],
                     complete=True,
                 )
                 assert not event["metadata_loss"]

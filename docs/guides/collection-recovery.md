@@ -127,16 +127,38 @@ After an interruption, the same review and result show any matching partial
 files still in the session's `work` directory. The shell reports
 `capacity.retained_partials` at review and `retained_partials` on return.
 The count covers regular, single-link member, manifest and native metadata
-temporary files at the last capacity check. The byte total is logical length.
-It can differ from allocated disk space. If a matching entry cannot be counted,
-`complete` is false. This flag describes the count only. Check the restore
-state and package coverage separately.
+temporary files at the last capacity check. Compare `logical_bytes` with
+`allocated_bytes`, the filesystem's reported allocation in 512-byte blocks
+converted to bytes. Sparse files can have positive length with zero blocks.
+If an entry cannot be counted, `complete` is false. Allocation is `null` for
+an incomplete count or missing block information. An empty, completely
+observed set uses zero bytes. Shared extents, compression, snapshots and
+metadata can change what is actually freed. Check the restore state and
+package coverage separately.
 
 Partial files already affect free space. They earn no reuse credit, so the
 next attempt still budgets the full size of an unfinished member. Each retry
 can leave more partials. Keep the session through verification and any
 reconciliation. A matching name alone cannot establish ownership. Archivist
 leaves the files in place even after successful recovery.
+
+### Retire an interrupted session
+
+1. Stop every writer and keep the exact session path and last result.
+   If the process stopped at publication, reconnect the same media and
+   resume that session first. An existing output directory alone cannot
+   establish success.
+2. Keep the session while coverage is incomplete, a retry is possible,
+   an expected file differs or the destination is in doubt. Free unrelated
+   space or use another target if a complete retry cannot fit.
+3. After `RESTORED_VERIFIED`, confirm the expected selection, contents,
+   metadata and independent retained archive. Preserve the verification
+   record outside the session. A selected restore covers only its selection.
+4. Retire only a disposable session directory whose origin and entire
+   contents you can account for. Review the exact path separately from the
+   output, archive and workspace. If a link, replacement or unfamiliar
+   file is present, keep it for inspection. Never sweep a parent directory
+   using a name pattern. Retiring the session ends its ability to resume.
 
 Directory metadata is applied last. While the session remains private, a retry
 may restore the owner access needed to check bytes and reapply interrupted

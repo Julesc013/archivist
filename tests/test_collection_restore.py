@@ -507,7 +507,7 @@ class CollectionRestoreTests(Fixture):
     def test_retained_work_is_visible_without_reuse_credit_or_second_space_charge(self):
         self.prepare_sets()
         waiting, initial = self.run_restore([self.sets[0]])
-        empty = {"files": 0, "logical_bytes": 0, "complete": True}
+        empty = {"files": 0, "logical_bytes": 0, "allocated_bytes": 0, "complete": True}
         self.assertEqual(initial["capacity"]["retained_partials"], empty)
         self.assertEqual(waiting["retained_partials"], empty)
         session = Path(waiting["session"])
@@ -519,7 +519,13 @@ class CollectionRestoreTests(Fixture):
             (work / (name + ".partial")).write_bytes(b"x" * index)
         (work / "unrelated.partial").write_bytes(b"leave me alone")
         snapshot = {p.name: p.read_bytes() for p in work.iterdir()}
-        expected = {"files": 3, "logical_bytes": 3, "complete": True}
+        blocks = [getattr((work / (name + ".partial")).stat(), "st_blocks", None) for name in names]
+        expected = {
+            "files": 3,
+            "logical_bytes": 3,
+            "allocated_bytes": None if None in blocks else sum(blocks) * 512,
+            "complete": True,
+        }
         repeated, _ = self.run_restore([self.sets[0]], session)
         self.assertEqual(repeated["state"], "WAITING_MEDIA")
         self.assertEqual(repeated["retained_partials"], expected)
@@ -530,6 +536,25 @@ class CollectionRestoreTests(Fixture):
         for key in ("verified_reusable_bytes", "required_now_bytes"):
             self.assertEqual(review["capacity"][key], before[key])
         self.assertEqual({p.name: p.read_bytes() for p in work.iterdir()}, snapshot)
+
+    def test_sparse_partial_reports_observed_allocation_without_reading_the_file(self):
+        work = self.base / "work"
+        work.mkdir()
+        state = {"marker": {}, "session": self.base}
+        path = work / ("member-" + "4" * 32 + ".partial")
+        with path.open("xb") as stream:
+            stream.truncate(8 * 1024**2)
+        info = path.stat()
+        with mock.patch.object(Path, "open", side_effect=AssertionError("read payload")):
+            result = collection_restore._retained_partials(state, Progress())
+        self.assertEqual(result["logical_bytes"], info.st_size)
+        self.assertEqual(
+            result["allocated_bytes"], info.st_blocks * 512 if hasattr(info, "st_blocks") else None
+        )
+        add = collection_restore.add_allocated_bytes
+        self.assertEqual(add(0, mock.Mock(st_blocks=0)), 0)
+        self.assertIsNone(add(4096, object()))
+        self.assertIsNone(add(None, mock.Mock(st_blocks=2)))
 
     def test_partial_observation_is_shallow_and_reports_incomplete_accounting(self):
         work = self.base / "work"
@@ -545,7 +570,7 @@ class CollectionRestoreTests(Fixture):
             (work / ("native-" + "b" * 32 + ".partial")).symlink_to(original)
             os.link(original, work / ("member-" + "c" * 32 + ".partial"))
         observe = collection_restore._retained_partials
-        unknown = {"files": 0, "logical_bytes": 0, "complete": False}
+        unknown = {"files": 0, "logical_bytes": 0, "allocated_bytes": None, "complete": False}
         self.assertEqual(observe(state, progress), unknown)
         with mock.patch.object(os, "scandir", side_effect=PermissionError):
             self.assertEqual(observe(state, progress), unknown)
@@ -573,7 +598,13 @@ class CollectionRestoreTests(Fixture):
         (fragment,) = (sessions[0] / "work").glob("*.partial")
         self.assertFalse(list((sessions[0] / "data").rglob("large.bin")))
         result, retry = self.run_restore()
-        observed = {"files": 1, "logical_bytes": fragment.stat().st_size, "complete": True}
+        info = fragment.stat()
+        observed = {
+            "files": 1,
+            "logical_bytes": info.st_size,
+            "allocated_bytes": info.st_blocks * 512 if hasattr(info, "st_blocks") else None,
+            "complete": True,
+        }
         self.assertEqual(retry["capacity"]["retained_partials"], observed)
         self.assertEqual(result["retained_partials"], observed)
         self.assertEqual(result["state"], "RESTORED_VERIFIED")

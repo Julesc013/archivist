@@ -1811,8 +1811,9 @@ function showRetainedPartials(out, retained) {
     if (!retained || (!retained.files && retained.complete)) return;
     const count = retained.files;
     const observed = count ? `Review found ${count.toLocaleString()} partial ${count === 1 ? 'file' : 'files'} (${size(retained.logical_bytes)} logical) in the session’s work folder. ` : '';
+    const allocation = count && retained.allocated_bytes != null ? `The filesystem reports ${size(retained.allocated_bytes)} allocated. ` : '';
     const caution = retained.complete ? '' : 'The partial file count is incomplete. ';
-    out.append(el('p', observed + caution + 'These files stay separate from the restored output. They already affect free space. Keep the session while recovery is in progress.', 'review-note'));
+    out.append(el('p', observed + allocation + caution + 'These files stay separate from the restored output. They already affect free space. Keep the session while recovery is in progress.', 'review-note'));
 }
 function restoreSpaceBreakdown(budget) {
     const breakdown = el('details');

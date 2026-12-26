@@ -2757,6 +2757,9 @@ async function check(name, fn) {
             return h.node('collection-result').textContent;
         };
         assert(show(retained).includes('2 partial files'));
+        assert(show({ ...retained, allocated_bytes: 4096 }).includes('4.1 KB / 4 KiB allocated'));
+        assert(show({ ...retained, allocated_bytes: 0 }).includes('0 B allocated'));
+        assert(!show({ ...retained, allocated_bytes: null }).includes('allocated'));
         assert(show({ files: 1, logical_bytes: 0, complete: true }).includes('1 partial file ('));
         assert(show({ files: 0, logical_bytes: 0, complete: false }).includes('count is incomplete'));
         assert(!show({ files: 0, logical_bytes: 0, complete: true }).includes('partial file'));

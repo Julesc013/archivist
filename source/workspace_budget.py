@@ -12,7 +12,7 @@ import time
 from . import storage_capabilities
 from .compat import configure_sqlite
 from .resources import Capacity, SQLITE_PAGE_SIZE
-from .util import Problem
+from .util import Problem, add_allocated_bytes
 
 CATALOGUE_FILES = (
     "workspace.sqlite",
@@ -136,11 +136,7 @@ class WorkspaceBudget:
                 if not stat.S_ISREG(found.st_mode):
                     continue
                 logical += found.st_size
-                blocks = getattr(found, "st_blocks", None)
-                if blocks is None or allocated is None:
-                    allocated = None
-                else:
-                    allocated += blocks * 512
+                allocated = add_allocated_bytes(allocated, found)
         except OSError as exc:
             self.failed = True
             raise Problem(
