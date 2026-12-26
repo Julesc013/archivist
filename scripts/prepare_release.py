@@ -632,6 +632,7 @@ def browser_evidence(row, engine, *, fallback=False):
         "live_jobs_workflow": {
             "same_card": True,
             "same_focused_control": True,
+            "accessible_job_controls": True,
             "selection_retained": True,
             "disclosure_open": True,
             "narrow_keyboard_navigation": True,
@@ -772,9 +773,11 @@ def browser_evidence(row, engine, *, fallback=False):
     live = row["live_jobs_workflow"]
     require(
         live["actual_active_job"] == live["active_job"] == row["durable_jobs_workflow"]["job_id"]
+        and type(live.get("duplicate_status_updates")) is int
+        and live["duplicate_status_updates"] == 0
         and type(live.get("scroll_change")) in (int, float)
         and 0 <= live["scroll_change"] <= 1,
-        "Native browser live_jobs_workflow identity or scroll evidence is incomplete",
+        "Native browser live_jobs_workflow identity, status or scroll evidence is incomplete",
     )
     diagnostic = row["diagnostics_workflow"]
     require(

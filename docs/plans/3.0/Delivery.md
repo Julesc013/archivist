@@ -118,6 +118,14 @@ The receipt requires the actual transition on each host. Headless shell
 checks without full Chromium cannot supply it. Human screen-reader and
 physical touch observations remain separate.
 
+In the live jobs test, name each card with its action, job identifier and
+state. Check the accessible descriptions of its controls before pausing
+and after the state changes. Keep the focused button and selection while
+100 polls run with 150 history entries. Observe the atomic activity status
+and history summary for redundant text updates. A reader test on the
+target desktop must also check what the operator hears with multiple jobs,
+a pause request, loss of connection, recovery and completion.
+
 The [Linux field check](../../../review/field/README.md#current-software-qualification)
 keeps the sparse terabyte observation independent of the wide timestamp
 cases. A manual merge, missing observations, uncaught overflow or

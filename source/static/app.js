@@ -1358,10 +1358,18 @@ function jobExpectation(record) {
     if (!record || record.control_generation === undefined) return {};
     return { expected_generation: record.control_generation, expected_state: record.state };
 }
+let jobCardSequence = 0;
 function jobCard(id) {
     const card = el('article', undefined, 'panel job-card'), header = el('div', undefined, 'toolbar job-heading'), actions = el('div', undefined, 'toolbar job-actions');
     const nodes = { card, title: el('h2'), state: badge(''), identity: el('p', undefined, 'path job-identity'), facts: el('p', undefined, 'muted job-facts'), evidence: el('p', undefined, 'review-note job-evidence'), wait: el('p', undefined, 'review-note job-wait'), error: el('p', undefined, 'error job-error'), progress: el('p', undefined, 'muted job-progress'), bar: el('progress', undefined, 'job-progress-bar'), actions, controls: new Map() };
     card.setAttribute('data-job-id', id);
+    // A tab stop needs the job context even when several scans share a verb.
+    // Keep references stable as status changes and independent of imported IDs.
+    const prefix = 'job-card-' + (++jobCardSequence);
+    nodes.title.id = prefix + '-title';
+    nodes.identity.id = prefix + '-identity';
+    nodes.context = nodes.title.id + ' ' + nodes.identity.id;
+    card.setAttribute('aria-labelledby', nodes.context);
     header.append(nodes.title, nodes.state);
     const controls = [
         ['job_pause', 'Request pause'], ['job_cancel', 'Request cancellation'],
@@ -1369,12 +1377,18 @@ function jobCard(id) {
     ].map(([action, label]) => ({ action, label, get args() { return Object.assign({job_id: id}, nodes.expected); } }));
     controls.unshift({ action: 'job', args: {job_id: id}, label: 'Read job evidence' });
     actions.append(button('Details and events', () => showJob(id)), operationChoicesButton('Job controls', controls));
+    for (const field of actions.querySelectorAll('button,select')) field.setAttribute('aria-describedby', nodes.context);
     card.append(header, nodes.identity, nodes.facts, nodes.evidence, nodes.wait, nodes.error, nodes.progress, nodes.bar, actions);
     return nodes;
 }
 function jobControl(nodes, label, visible, disabled, action) {
     let control = nodes.controls.get(label);
-    if (!control && visible) { control = button(label, action); nodes.controls.set(label, control); nodes.actions.append(control); }
+    if (!control && visible) {
+        control = button(label, action);
+        control.setAttribute('aria-describedby', nodes.context);
+        nodes.controls.set(label, control);
+        nodes.actions.append(control);
+    }
     if (control) { control.hidden = !visible; control.disabled = !visible || disabled; }
 }
 function renderJobs() {

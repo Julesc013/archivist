@@ -1077,22 +1077,54 @@ def main():
                     )
                     active_id = delivery_faults.accepted_id
                     gui_usability.navigate(page, "Jobs")
-                    active_card = page.locator('[data-job-id="' + active_id + '"]')
+                    active_card = page.locator('.job-card[data-job-id="' + active_id + '"]')
                     expect(active_card).to_contain_text("RUNNING", timeout=15000)
                     active_card.get_by_role("button", name="Details and events", exact=True).click()
                     expect(page.locator("#job-title")).to_contain_text("scan")
+
+                    def check_job_context(card, state, controls):
+                        context = f"scan {active_id} · {state}"
+                        expect(card).to_have_accessible_name(context)
+                        for name in controls:
+                            control = card.get_by_role("button", name=name, exact=True)
+                            expect(control).to_have_accessible_description(context)
+
+                    check_job_context(
+                        active_card,
+                        "running",
+                        (
+                            "Pause",
+                            "Cancel",
+                            "Details and events",
+                            "Operation details · Job controls",
+                        ),
+                    )
+                    expect(page.locator("#task-phase")).to_have_role("status")
+                    expect(page.locator("#task-phase")).to_have_attribute("aria-atomic", "true")
                     active_card.get_by_role("button", name="Pause", exact=True).focus()
                     stable = page.evaluate(
                         """async id => {
-                        const card = document.querySelector('[data-job-id="' + id + '"]');
+                        const card = document.querySelector('.job-card[data-job-id="' + id + '"]');
                         const control = document.activeElement, identity = card.querySelector('p.path');
                         const disclosure = document.querySelector('#job-facts details'); disclosure.open = true;
                         const range = document.createRange(); range.selectNodeContents(identity);
                         const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
                         const selected = selection.toString(), scroll = window.scrollY;
+                        let repeats = 0;
+                        const observers = ['task-phase', 'jobs-summary'].map(id => {
+                            const node = document.getElementById(id);
+                            let previous = node.textContent;
+                            const observer = new MutationObserver(() => {
+                                if (previous === node.textContent) repeats++;
+                                previous = node.textContent;
+                            });
+                            observer.observe(node, {subtree:true, childList:true, characterData:true});
+                            return observer;
+                        });
                         clearTimeout(pollingTimer);
                         for (let i = 0; i < 100; i++) { await polling(); clearTimeout(pollingTimer); }
-                        const result = {same_card: document.querySelector('[data-job-id="' + id + '"]') === card,
+                        observers.forEach(observer => observer.disconnect());
+                        const result = {duplicate_status_updates: repeats, same_card: document.querySelector('.job-card[data-job-id="' + id + '"]') === card,
                             same_focused_control: document.activeElement === control,
                             selection_retained: selection.toString() === selected,
                             disclosure_open: disclosure.open, scroll_change: Math.abs(window.scrollY - scroll),
@@ -1108,7 +1140,8 @@ def main():
                         and stable["disclosure_open"]
                     ), stable
                     assert (
-                        stable["scroll_change"] <= 1
+                        stable["duplicate_status_updates"] == 0
+                        and stable["scroll_change"] <= 1
                         and stable["active_job"] == active_id
                         and stable["active_count"] == 1
                     ), stable
@@ -1139,6 +1172,8 @@ def main():
                     job_card = page.locator(".job-card").filter(has_text=paused["id"])
                     expect(job_card).to_contain_text("PAUSED", timeout=15000)
                     assert app.call("job", {"job_id": paused["id"]})["state"] == "PAUSED"
+                    check_job_context(job_card, "paused", ("Cancel", "Review recovery…"))
+                    live_jobs_workflow["accessible_job_controls"] = True
                     # A retry must drain the same autosave writer as new work.
                     # Hold a real preferences operation so this is deterministic
                     # across engines rather than a timer-dependent contention.
