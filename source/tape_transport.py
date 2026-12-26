@@ -30,13 +30,17 @@ def _header(name, size):
     return info.tobuf(format=tarfile.PAX_FORMAT, encoding="ascii", errors="strict")
 
 
+def _member_length(name, size):
+    return len(_header(name, size)) + ((size + 511) // 512) * 512
+
+
+def _tape_length(length):
+    return ((length + 1024 + 10239) // 10240) * 10240
+
+
 def tar_length(entries):
     """Charge the complete emitted PAX header, including local path/size records."""
-    length = sum(
-        len(_header(name, item["bytes"])) + ((item["bytes"] + 511) // 512) * 512
-        for name, item in entries
-    )
-    return ((length + 1024 + 10239) // 10240) * 10240
+    return _tape_length(sum(_member_length(name, item["bytes"]) for name, item in entries))
 
 
 def _literal(data):
@@ -44,7 +48,16 @@ def _literal(data):
 
 
 def _control(name, value):
-    return name, _literal(canonical(value))
+    data = canonical(value)
+    require(
+        len(data) <= transport_reader.MAX_JSON,
+        "TAPE_RECORD",
+        "Transport inventory exceeds the independent reader's JSON limit",
+        record=name,
+        actual=len(data),
+        maximum=transport_reader.MAX_JSON,
+    )
+    return name, _literal(data)
 
 
 class RecordWriter:
@@ -355,11 +368,24 @@ def _bootstrap_objects():
     ]
 
 
-def _bootstrap_entries(bootstrap):
-    return [_control("VOLUME.json", bootstrap)] + _bootstrap_objects()
+def _bootstrap_entries(bootstrap, helpers=None):
+    return [_control("VOLUME.json", bootstrap)] + (
+        helpers if helpers is not None else _bootstrap_objects()
+    )
 
 
-def _volume_records(volume, groups, set_id, sequence, bootstrap_sha="0" * 64, written=None):
+def _terminal_entry(group, position, checksum="0" * 64):
+    return {
+        "group_id": group["group_id"],
+        "tape_file": position,
+        "bytes": group["bytes"],
+        "sha256": checksum,
+    }
+
+
+def _volume_records(
+    volume, groups, set_id, sequence, bootstrap_sha="0" * 64, written=None, *, helpers=None
+):
     features = sorted(
         {feature for group in groups for feature in group.get("required_features", [])}
     )
@@ -373,7 +399,7 @@ def _volume_records(volume, groups, set_id, sequence, bootstrap_sha="0" * 64, wr
         "groups": [item["group_id"] for item in groups],
         "bootstrap_objects": [
             {"path": name, "bytes": item["bytes"], "sha256": item["sha256"]}
-            for name, item in _bootstrap_objects()
+            for name, item in (helpers if helpers is not None else _bootstrap_objects())
         ],
     }
     terminal = {
@@ -386,29 +412,58 @@ def _volume_records(volume, groups, set_id, sequence, bootstrap_sha="0" * 64, wr
         "bootstrap_sha256": bootstrap_sha,
         "groups": written
         if written is not None
-        else [
-            {
-                "group_id": item["group_id"],
-                "tape_file": n + 1,
-                "bytes": item["bytes"],
-                "sha256": "0" * 64,
-            }
-            for n, item in enumerate(groups)
-        ],
+        else [_terminal_entry(item, n) for n, item in enumerate(groups, 1)],
     }
     return bootstrap, terminal
 
 
-def _volume_length(volume, groups, set_id, sequence):
-    bootstrap, terminal = _volume_records(volume, groups, set_id, sequence)
-    return (
-        tar_length(_bootstrap_entries(bootstrap))
-        + sum(item["bytes"] for item in groups)
-        + tar_length([_control("TERMINAL.json", terminal)])
-    )
+class _VolumeFit:
+    """Price two growing JSON arrays without rebuilding all prior groups."""
+
+    def __init__(self, volume, set_id, helpers):
+        self.volume = volume
+        head, tail = _volume_records(volume, [], set_id, volume["sequence"], helpers=helpers)
+        self.head = len(canonical(head))
+        self.tail = len(canonical(tail))
+        self.helpers = sum(_member_length(name, item["bytes"]) for name, item in helpers)
+        self.features = set()
+        self.payload = self.total = 0
+
+    def place(self, group):
+        """Commit a placement only if both records and the complete TARs fit."""
+        count = len(self.volume["groups"])
+        size = group["bytes"]
+        available = self.volume["capacity"] - self.volume["reserve"]
+        if (
+            count + 3 > transport_reader.MAX_FILES  # bootstrap, groups, terminal
+            or size > transport_reader.MAX_BYTES
+            or self.total + size > available
+        ):
+            return False
+        features = self.features.union(group.get("required_features", ()))
+        extra = int(count > 0)  # separator in each inventory
+        if features != self.features:
+            extra += len(canonical(sorted(features))) - len(canonical(sorted(self.features)))
+        head = self.head + extra + len(canonical(group["group_id"]))
+        tail = self.tail + extra + len(canonical(_terminal_entry(group, count + 1)))
+        if max(head, tail) > transport_reader.MAX_JSON:
+            return False
+        total = (
+            self.payload
+            + size
+            + _tape_length(self.helpers + _member_length("VOLUME.json", head))
+            + _tape_length(_member_length("TERMINAL.json", tail))
+        )
+        if total > available:
+            return False
+        self.head, self.tail, self.features = head, tail, features
+        self.payload += size
+        self.total = total
+        self.volume["groups"].append(group)
+        return True
 
 
-def _image_sidecar_bytes(volume):
+def _image_sidecar_bytes(volume, helpers):
     """Exact logical lengths outside TAR files; metadata allowance is separate."""
     marker = {
         "format": "ArchivistTapeImage/1",
@@ -437,12 +492,10 @@ def _image_sidecar_bytes(volume):
         )
         for position, length in enumerate(lengths)
     )
-    helpers = sum(
-        item["bytes"]
-        for name, item in _bootstrap_objects()
-        if name in ("READ_TAPE.py", "READ_NATIVE_TAPE.py")
+    helper_bytes = sum(
+        item["bytes"] for name, item in helpers if name in ("READ_TAPE.py", "READ_NATIVE_TAPE.py")
     )
-    return len(canonical(marker)) + marks + helpers
+    return len(canonical(marker)) + marks + helper_bytes
 
 
 def preflight(store, bundles, media, progress=None):
@@ -473,10 +526,9 @@ def preflight(store, bundles, media, progress=None):
             with group_recipe(root, selection, progress, (root, index, kit)) as recipe:
                 groups.append({key: value for key, value in recipe.items() if key != "entries"})
     require(
-        len(groups) < transport_reader.MAX_FILES
-        and len({item["group_id"] for item in groups}) == len(groups),
+        len({item["group_id"] for item in groups}) == len(groups),
         "TAPE_GROUPS",
-        "Duplicate or oversized transport group selection",
+        "Duplicate transport group selection",
     )
     set_id = digest([item["group_id"] for item in groups])[:32]
     volumes = []
@@ -543,13 +595,13 @@ def preflight(store, bundles, media, progress=None):
         "TAPE_MEDIA",
         "Media labels, paths and volume IDs must be distinct",
     )
+    helpers = _bootstrap_objects()
+    fits = [_VolumeFit(volume, set_id, helpers) for volume in volumes]
     unallocated = []
     for group in sorted(groups, key=lambda item: (-item["bytes"], item["group_id"])):
-        for volume in volumes:
-            candidate = volume["groups"] + [group]
-            length = _volume_length(volume, candidate, set_id, volume["sequence"])
-            if length <= volume["capacity"] - volume["reserve"]:
-                volume["groups"].append(group)
+        progress.check()
+        for fit in fits:
+            if fit.place(group):
                 break
         else:
             unallocated.append(
@@ -566,16 +618,23 @@ def preflight(store, bundles, media, progress=None):
         unallocated=unallocated,
     )
     filesystem_budgets, filesystem_available = {}, {}
-    for volume in volumes:
+    for volume, fit in zip(volumes, fits):
         progress.check()
-        volume["required_bytes"] = (
-            _volume_length(volume, volume["groups"], set_id, volume["sequence"])
-            if volume["groups"]
-            else 0
+        bootstrap, terminal = _volume_records(
+            volume, volume["groups"], set_id, volume["sequence"], helpers=helpers
         )
-        bootstrap, terminal = _volume_records(volume, volume["groups"], set_id, volume["sequence"])
-        volume["bootstrap_bytes"] = tar_length(_bootstrap_entries(bootstrap))
+        volume["bootstrap_bytes"] = tar_length(_bootstrap_entries(bootstrap, helpers))
         volume["terminal_bytes"] = tar_length([_control("TERMINAL.json", terminal)])
+        volume["required_bytes"] = fit.total
+        if volume["groups"]:
+            require(
+                fit.total
+                == volume["bootstrap_bytes"]
+                + volume["terminal_bytes"]
+                + sum(group["bytes"] for group in volume["groups"]),
+                "TAPE_RECORD",
+                "Transport sizing differs from the final encoded inventory",
+            )
         parent = Path(volume["path"]).parent
         storage = storage_capabilities.inspect_path(parent, "destination")
         require(
@@ -593,7 +652,9 @@ def preflight(store, bundles, media, progress=None):
         )
         volume["capacity_domain"] = key = storage_capabilities.capacity_domain(storage)
         volume["storage_binding"] = storage["binding"]
-        volume["image_sidecar_bytes"] = _image_sidecar_bytes(volume) if volume["groups"] else 0
+        volume["image_sidecar_bytes"] = (
+            _image_sidecar_bytes(volume, helpers) if volume["groups"] else 0
+        )
         volume["image_file_bytes"] = volume["required_bytes"] + volume["image_sidecar_bytes"]
         volume["image_metadata_allowance"] = MODEL_OVERHEAD if volume["groups"] else 0
         volume["image_required_bytes"] = (
@@ -681,14 +742,8 @@ def write(store, bundles, media, approval, progress=None, *, _faults=None):
                         "Transport group changed after approval",
                     )
                     item = write_tar(device, recipe["entries"], progress)
-                written.append(
-                    {
-                        "group_id": group["group_id"],
-                        "tape_file": number,
-                        "bytes": item["bytes"],
-                        "sha256": item["sha256"],
-                    }
-                )
+                require(item["bytes"] == group["bytes"], "TAPE_RECORD", "Tape file length changed")
+                written.append(_terminal_entry(group, number, item["sha256"]))
             _, terminal = _volume_records(
                 volume,
                 volume["groups"],

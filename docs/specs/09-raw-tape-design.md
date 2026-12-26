@@ -193,7 +193,15 @@ by [Microsoft](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-f
 Records are canonical ASCII JSON with sorted keys, compact separators, no
 nonfinite/floating numbers and no duplicate keys. A record is at most 16 MiB;
 a group has at most 4096 objects; a volume has fewer than 100000 groups; each
-object is at most 256 TiB. Every record carries an explicit `required_features`
+object is at most 256 TiB. A complete image must also fit the position
+limit including the bootstrap and terminal. The writer counts the exact
+JSON bytes for both inventories, including feature changes, comma separators
+and decimal position widths. When the next complete group would exceed
+either record limit or the remaining medium capacity, try the next reviewed
+medium. The group count applies per volume. Re-encode the final records and
+compare their padded TAR sizes with the running total before approval.
+
+Every record carries an explicit `required_features`
 list. Legacy narrow-name groups use `[]`. A group with an outer path outside
 `[A-Za-z0-9_./-]` or longer than 100 characters declares
 `["portable-object-paths-v1"]`; its volume and terminal declare the union of

@@ -25,6 +25,74 @@ from archivist.store import Store
 from archivist.util import Problem
 
 
+class VolumeFitTests(unittest.TestCase):
+    def setUp(self):
+        self.helpers = tape_transport._bootstrap_objects()
+        self.set_id = "a" * 32
+
+    def fit(self, capacity=10**15):
+        volume = dict(groups=[], sequence=11, volume_id="b" * 32, reserve=13, capacity=capacity)
+        return tape_transport._VolumeFit(volume, self.set_id, self.helpers)
+
+    @staticmethod
+    def group(index):
+        return dict(
+            group_id=f"{index:064x}",
+            bytes=(1 + index % 101) * 10240,
+            required_features=[transport_reader.PATH_FEATURE] if index % 19 == 13 else [],
+        )
+
+    def exact(self, fit):
+        groups = fit.volume["groups"]
+        head, tail = tape_transport._volume_records(fit.volume, groups, self.set_id, 11)
+        self.assertEqual(fit.head, len(transport_reader.canonical(head)))
+        self.assertEqual(fit.tail, len(transport_reader.canonical(tail)))
+        self.assertEqual(
+            fit.total,
+            sum(item["bytes"] for item in groups)
+            + tape_transport.tar_length(tape_transport._bootstrap_entries(head))
+            + tape_transport.tar_length([tape_transport._control("TERMINAL.json", tail)]),
+        )
+
+    def test_growth_including_padding_and_feature_changes_matches_the_writer(self):
+        fit = self.fit()
+        for i in range(1024):
+            self.assertTrue(fit.place(self.group(i)))
+            if i < 20 or i in (98, 99, 100, 123, 255, 511, 998, 999, 1000, 1023):
+                self.exact(fit)
+        for delta, accepted in ((-1, False), (0, True)):
+            limited = self.fit(capacity=fit.total + 13 + delta)
+            for i in range(1023):
+                self.assertTrue(limited.place(self.group(i)))
+            self.assertEqual(limited.place(self.group(1023)), accepted)
+            self.exact(limited)
+
+    def test_partial_volume_keeps_previous_state_at_each_reader_boundary(self):
+        full = self.fit()
+        for i in range(10):
+            self.assertTrue(full.place(self.group(i)))
+        self.assertGreater(full.tail, full.head)
+        for field, amount in (("MAX_JSON", full.tail), ("MAX_FILES", 12)):
+            for delta in (-1, 0):
+                with self.subTest(field=field, delta=delta), mock.patch.object(
+                    transport_reader, field, amount + delta
+                ):
+                    first = self.fit()
+                    for i in range(9):
+                        self.assertTrue(first.place(self.group(i)))
+                    self.assertEqual(first.place(self.group(9)), delta == 0)
+                    self.exact(first)
+                    self.assertFalse(first.place(self.group(10)))
+                    self.exact(first)
+                    second = self.fit()
+                    self.assertTrue(second.place(self.group(10)))
+                    self.exact(second)
+        with mock.patch.object(transport_reader, "MAX_JSON", 12):
+            with self.assertRaises(Problem) as invalid:
+                tape_transport._control("GROUP.json", {"identifier": "too long"})
+            self.assertEqual(invalid.exception.code, "TAPE_RECORD")
+
+
 class TapeTransportTests(Fixture):
     def test_volume_count_negotiates_reader_sequence_limit_before_inspection(self):
         marker = RuntimeError("accepted media count")
