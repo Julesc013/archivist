@@ -20,6 +20,8 @@ from .util import Problem, now, require
 
 def _capability(tool: str, progress=None) -> dict:
     require(tool in ("smartctl", "sg_logs"), "HEALTH_TOOL", "Choose smartctl or sg_logs")
+    if progress:
+        progress.check()
     path = shutil.which(tool)
     base = {"tool": tool, "path": path, "tape_alert_read": False}
     if not path:
@@ -29,7 +31,7 @@ def _capability(tool: str, progress=None) -> dict:
             native_command_recipes.version(path), timeout=5, progress=progress, output_limit=16384
         )
     except Problem as exc:
-        if exc.code == "CANCELLED":
+        if exc.code in ("CANCELLED", "PAUSED"):
             raise
         return {**base, "status": "ERROR", "error": exc.record()}
     text = result.stdout + "\n" + result.stderr
@@ -77,7 +79,7 @@ def inspect(
     )
     require(type(tape) is bool, "HEALTH_ARGUMENT", "tape must be a boolean")
     require(
-        isinstance(timeout, (int, float)) and 0 < timeout <= 120,
+        type(timeout) in (int, float) and 0 < timeout <= 120,
         "HEALTH_TIMEOUT",
         "Health-query timeout must be positive and at most 120 seconds",
     )
@@ -111,7 +113,7 @@ def inspect(
     try:
         result = run_tool(argv, timeout=timeout, progress=progress, output_limit=262144)
     except Problem as exc:
-        if exc.code == "CANCELLED":
+        if exc.code in ("CANCELLED", "PAUSED"):
             raise
         return {**record, "status": "ERROR", "error": exc.record()}
     record["evidence"] = result.record()

@@ -65,8 +65,8 @@ observed identity and interpretation basis. Interpret smartctl's return bitmask;
 command failure is distinct from a reported health warning. Unsupported, absent,
 permission-denied, timeout, malformed JSON and truncated output remain visible.
 Raw tape-statistics text does not become an invented aggregate health score or
-reliability prediction. Cancellation is propagated rather than turned into a
-successful observation.
+reliability prediction. Propagate pause and cancellation through both the
+version probe and device query. A stopped job must retain its control state.
 
 ## Replica verification events
 

@@ -7,6 +7,7 @@ from unittest import mock
 
 import test_core  # noqa: F401 -- Initializes the portable package import path.
 from archivist import health
+from archivist.progress import Progress
 from archivist.tooling import ToolResult
 from archivist.util import Problem
 
@@ -111,13 +112,33 @@ class HealthTests(unittest.TestCase):
             value = health.inspect("/dev/example")
         self.assertEqual(value["status"], "ERROR")
 
-    def test_cancellation_remains_cancellation(self):
-        with mock.patch.object(health.shutil, "which", return_value="smartctl"), mock.patch.object(
-            health, "run_tool", side_effect=Problem("CANCELLED", "fixture cancellation")
-        ):
-            with self.assertRaises(Problem) as caught:
-                health.inspect("/dev/example")
-        self.assertEqual(caught.exception.code, "CANCELLED")
+    def test_observation_stop_is_never_downgraded_to_a_tool_error(self):
+        for code in ("CANCELLED", "PAUSED"):
+            for probe in (True, False):
+                outcomes = [] if probe else [result("smartctl 7.3")]
+                outcomes.append(Problem(code, "fixture stop"))
+                with self.subTest(code=code, probe=probe), mock.patch.object(
+                    health.shutil, "which", return_value="smartctl"
+                ), mock.patch.object(health, "run_tool", side_effect=outcomes):
+                    with self.assertRaises(Problem) as caught:
+                        health.inspect("/dev/example")
+                    self.assertEqual(caught.exception.code, code)
+
+    def test_stopped_probe_cannot_report_an_absent_tool(self):
+        progress = Progress()
+        progress.paused.set()
+        with mock.patch.object(health.shutil, "which", return_value=None), self.assertRaises(
+            Problem
+        ) as caught:
+            health.inspect("/dev/example", progress=progress)
+        self.assertEqual(caught.exception.code, "PAUSED")
+
+    def test_boolean_timeout_is_not_a_duration(self):
+        with mock.patch.object(health.shutil, "which", return_value=None), self.assertRaises(
+            Problem
+        ) as caught:
+            health.inspect("/dev/example", timeout=True)
+        self.assertEqual(caught.exception.code, "HEALTH_TIMEOUT")
 
     def test_option_injection_is_rejected(self):
         for device in ("--all", "/dev/sda\n--test=long", ""):
