@@ -490,9 +490,10 @@ def export_workspace(store, output, progress, *, control_root=None, memory_only=
     source_media.require_transfer_supported(store.root if control_root is None else control_root)
     output = no_links(Path(output), missing_ok=True)
     require(not output.exists(), "EXPORT_EXISTS", "Export destination exists; choose a new file")
-    for src in store.rows("SELECT root FROM sources"):
+    for recorded in store.source_roots():
+        progress.check()
         require(
-            disjoint(Path(src["root"]), output),
+            disjoint(Path(recorded), output),
             "EXPORT_SOURCE",
             "Evidence export must not be written inside any recorded source, including an offline source",
         )
@@ -972,9 +973,10 @@ def export_inventory(store, snapshot, output, progress):
     scan = store.need("snapshots", snapshot)
     output = no_links(Path(output), missing_ok=True)
     require(not output.exists(), "EXPORT_EXISTS", "Inventory export must use a new filename")
-    for src in store.rows("SELECT root FROM sources"):
+    for recorded in store.source_roots():
+        progress.check()
         require(
-            disjoint(Path(src["root"]), output),
+            disjoint(Path(recorded), output),
             "EXPORT_SOURCE",
             "Do not write an export inside any recorded source, including an offline source",
         )

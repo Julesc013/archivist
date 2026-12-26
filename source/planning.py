@@ -899,7 +899,7 @@ def finalize(
     inherited_dirs=None,
 ):
     h = hashlib.sha256(canonical(policy.record()))
-    sources = store.rows(
+    sources = store.db.execute(
         "SELECT ps.*,s.fingerprint,s.counts FROM plan_sources ps JOIN snapshots s ON s.id=ps.snapshot_id WHERE plan_id=? ORDER BY ps.snapshot_id",
         (plan_id,),
     )
@@ -909,6 +909,7 @@ def finalize(
         inherited_dirs is None or persist, "MEMBERSHIP", "Validation must read recorded members"
     )
     for source in sources:
+        progress.check()
         counts = json.loads(source["counts"])
         expected_files += counts["eligible_files"] or 0
         if inherited_dirs is None:

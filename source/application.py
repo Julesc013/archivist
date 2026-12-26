@@ -1751,9 +1751,9 @@ class Application:
             "RESTORE_WORKSPACE",
             "Restore output must be separate from the evidence workspace",
         )
-        for source in store.rows("SELECT root FROM sources"):
+        for recorded in store.source_roots():
             require(
-                disjoint(Path(source["root"]), output),
+                disjoint(Path(recorded), output),
                 "RESTORE_SOURCE",
                 "Restore output must not overlap a recorded source, including an offline source",
             )

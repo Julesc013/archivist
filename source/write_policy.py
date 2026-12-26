@@ -30,7 +30,7 @@ NEW_APPROVALS = frozenset(
 
 
 def protected_paths(store, action, arguments, raw=None):
-    roots = {str(row["root"]) for row in store.rows("SELECT root FROM sources")}
+    roots = set(store.source_roots())
     if raw and raw.get("memory_project"):
         roots.add(raw["memory_project"]["root"])
     if (

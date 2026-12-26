@@ -328,10 +328,10 @@ def export_review(
         "REVIEW_OVERLAP",
         "Review output must be outside the workspace",
     )
-    for source in store.db.execute("SELECT root FROM sources"):
+    for recorded in store.source_roots():
         p.check()
         require(
-            disjoint(target, Path(source["root"])),
+            disjoint(target, Path(recorded)),
             "REVIEW_OVERLAP",
             "Review output must be outside all recorded source roots",
         )

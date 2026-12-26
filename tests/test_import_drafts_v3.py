@@ -189,6 +189,25 @@ class WorkspaceDraftTests(TestCase):
         )
         store.db.commit()
 
+    def test_cancel_while_checking_offline_sources_precedes_output_creation(self):
+        with Store.in_memory(8 << 20) as store:
+            self.many_sources(store)
+            progress = Progress()
+            checks = 0
+
+            def stop():
+                nonlocal checks
+                checks += 1
+                if checks == 4:
+                    return "CANCEL"
+
+            progress.control_poll = stop
+            target = self.base / "new" / "save.ap2"
+            with self.assertRaises(Problem) as caught:
+                evidence.export_workspace(store, target, progress, control_root=self.base)
+            self.assertEqual(caught.exception.code, "CANCELLED")
+            self.assertFalse(target.parent.exists())
+
     def test_cancel_inside_import_validation_and_unbinding_discards_only_own_copy(self):
         previous = self.base / ".copy.partial-earlier"
         previous.mkdir()

@@ -174,9 +174,8 @@ class SourceAliasModelTests(SourceAliasFixture):
         source = self.source
         owned = self.base / "derived-snapshot"
         owned.mkdir()
-        rows = [{"root": str(source)}, {"root": str(self.alias)}]
         store = mock.Mock()
-        store.rows.return_value = rows
+        store.source_roots.return_value = [str(source), str(self.alias)]
         review = {
             "operation": "filesystem_snapshot_remove",
             "id": "snapshot-id",

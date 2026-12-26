@@ -232,12 +232,12 @@ def destination_boundaries(store, path):
         "DEST_WORKSPACE",
         "Destination must be separate from the workspace",
     )
-    for source in store.rows("SELECT root FROM sources"):
+    for recorded in store.source_roots():
         require(
-            disjoint(path, Path(source["root"])),
+            disjoint(path, Path(recorded)),
             "DEST_SOURCE",
             "Destination must not overlap a recorded source directory, including an offline source",
-            source=source["root"],
+            source=recorded,
         )
 
 

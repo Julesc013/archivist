@@ -452,13 +452,14 @@ def preflight_build(
     )
     # Every known source constrains output placement, even when another source
     # is intentionally offline for a partial build. Missing roots need no I/O.
-    for src in store.rows("SELECT DISTINCT root FROM sources"):
-        root = no_links(Path(src["root"]), missing_ok=True)
+    for recorded in store.source_roots(distinct=True):
+        progress.check()
+        root = no_links(Path(recorded), missing_ok=True)
         require(
             disjoint(root, output),
             "OUTPUT_OVERLAP",
             "Staging output must be disjoint from all plan source roots",
-            root=src["root"],
+            root=recorded,
             output=str(output),
         )
     sources = [source for source in sources if source["snapshot_id"] in owners]

@@ -336,6 +336,12 @@ class Store:
     def rows(self, sql, args=()):
         return [dict(r) for r in self.db.execute(sql, args)]
 
+    def source_roots(self, *, distinct=False):
+        """Walk recorded path reservations, including unavailable media."""
+        query = "SELECT DISTINCT root FROM sources" if distinct else "SELECT root FROM sources"
+        for row in self.db.execute(query):
+            yield row["root"]
+
     def need(self, table, key):
         require(
             table in ("sources", "snapshots", "plans", "destinations", "builds"),

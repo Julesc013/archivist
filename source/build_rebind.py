@@ -320,13 +320,14 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
         "OUTPUT_WORKSPACE",
         "Staging must be disjoint from the workspace",
     )
-    for source in store.rows("SELECT DISTINCT root FROM sources"):
-        source_path = no_links(Path(source["root"]), missing_ok=True)
+    for recorded in store.source_roots(distinct=True):
+        progress.check()
+        source_path = no_links(Path(recorded), missing_ok=True)
         require(
             disjoint(source_path, root),
             "OUTPUT_OVERLAP",
             "Staging must be disjoint from every registered source",
-            root=source["root"],
+            root=recorded,
         )
     conflict = store.one("SELECT id FROM builds WHERE path=? AND id<>?", (str(root), build_id))
     require(conflict is None, "BUILD_REBIND_CONFLICT", "Another recorded build occupies this path")
