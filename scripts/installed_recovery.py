@@ -71,6 +71,13 @@ def create_archive(working, command, unrelated, expected_reader):
         target = source / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
+    # A normalizing filesystem can return a decomposed spelling. Select the
+    # exact name seen by the scanner and require that spelling on readback.
+    (photo,) = (source / "Photos").iterdir()
+    requested = "Photos/café.txt"
+    check(photo.samefile(source / requested), "Source photo identity changed")
+    chosen = photo.relative_to(source).as_posix()
+    payloads[chosen] = payloads.pop(requested)
     (source / "Projects/empty").mkdir()
     global_options = ["--workspace", workspace, "--quiet", "--json", "--yes"]
     transcript = []
@@ -107,15 +114,14 @@ def create_archive(working, command, unrelated, expected_reader):
     namespace = index["sources"][0]["namespace"]
     shutil.rmtree(source)
     shutil.rmtree(workspace)
-    return (bundle, namespace, payloads), transcript
+    return (bundle, namespace, payloads, chosen), transcript
 
 
 def restore_archive(archive, unrelated):
     """Run only after the caller has removed the installed program."""
-    bundle, namespace, payloads = archive
+    bundle, namespace, payloads, chosen = archive
     scratch = bundle.parent / "recovery-scratch"
     scratch.mkdir()
-    chosen = "Photos/café.txt"
     for partial in (True, False):
         output = bundle.parent / ("selected" if partial else "restored")
         command = [
