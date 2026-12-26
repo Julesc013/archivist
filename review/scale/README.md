@@ -307,6 +307,19 @@ the estimate with the observed drop in available bytes. These measurements
 exclude workspace, source, archive and scratch, which live on a separate
 mount. The script fails if its target is missing or has a different size.
 
+## Compare sequential volume planning
+
+```sh
+PYTHONPATH=. python3 -B review/scale/transport_fit.py 256 1024 2048 100000
+```
+
+This checks synthetic group sizes, feature declarations, volume changes
+and both encoded control records. The timer covers placement. Final independent
+size comparisons run afterwards. No payload or device is accessed. To compare
+with the older full-inventory calculation, run the same script from that
+checkout with its own `PYTHONPATH` and omit 100000. The earlier calculation
+repeats every preceding row and expects a single volume.
+
 ## Rotate three sets and interrupt the same restore six times
 
 Run all six orders from a clean checkout on Windows, macOS or Linux.
