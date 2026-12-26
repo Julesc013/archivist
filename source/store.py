@@ -263,7 +263,7 @@ class Store:
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
             )
-            if version in (9, 10) and self.memory_limit is not None:
+            if 9 <= version < SCHEMA_VERSION and self.memory_limit is not None:
                 upgrade_private(self.db)
             elif version < SCHEMA_VERSION:
                 require(

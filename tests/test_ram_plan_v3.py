@@ -113,7 +113,7 @@ class RamPlanTests(Fixture):
         self.assertTrue(saved["export"]["readback"])
         with zipfile.ZipFile(dest) as z:
             self.assertEqual(set(z.namelist()), {"FORMAT.json", "workspace.sqlite"})
-            self.assertEqual(json.loads(z.read("FORMAT.json"))["format"], "AP2/11")
+            self.assertEqual(json.loads(z.read("FORMAT.json"))["format"], "AP2/12")
             self.assertEqual(z.getinfo("workspace.sqlite").file_size, saved["database_bytes"])
         other_root = self.base / "new-control"
         approved_call(self.app, "import", dict(input=str(dest), output=str(other_root)))

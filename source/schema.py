@@ -28,7 +28,7 @@ from .util import (
     uid,
 )
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 VOLUME_SCHEMA = """
 CREATE TABLE volumes (
@@ -241,7 +241,37 @@ ON r.plan_id=p.plan_id AND r.package_id=p.id
 JOIN temp.owned_members m ON m.plan_id=COALESCE(r.owner_id,p.plan_id) AND m.package_id=p.id
 """
 
-EXTRA_SCHEMA = VOLUME_SCHEMA + JOB_SCHEMA + HISTORY_SCHEMA + FLEET_SCHEMA + REVISION_SCHEMA
+# AP2/12 keeps adoption headers separate from ordered, independently pageable
+# package records. Earlier evidence stays intact until an explicit fresh readback.
+CATALOGUE_PACKAGES = """
+CREATE TABLE IF NOT EXISTS archive_catalogue_packages (
+ catalogue_id TEXT NOT NULL REFERENCES archive_catalogues(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL CHECK(position>=0),
+ package_id TEXT NOT NULL,
+ record TEXT NOT NULL,
+ PRIMARY KEY(catalogue_id,position),
+ UNIQUE(catalogue_id,package_id)
+) WITHOUT ROWID;
+"""
+
+
+def check_catalogue_schema(db):
+    fields = [row[1] for row in db.execute("PRAGMA table_info(archive_catalogue_packages)")]
+    require(
+        fields == ["catalogue_id", "position", "package_id", "record"],
+        "CATALOGUE_SCHEMA",
+        "Missing or incompatible offline catalogue package table",
+    )
+
+
+EXTRA_SCHEMA = (
+    VOLUME_SCHEMA
+    + JOB_SCHEMA
+    + HISTORY_SCHEMA
+    + FLEET_SCHEMA
+    + REVISION_SCHEMA
+    + CATALOGUE_PACKAGES
+)
 
 
 def statements(script):
@@ -355,6 +385,8 @@ def _finish_upgrade(db):
         # Every valid schema-ten row is already canonical. No table rewrite.
         issue_schema.check(db)
         quantities.check(db, version)
+    db.execute(CATALOGUE_PACKAGES)
+    check_catalogue_schema(db)
     require(
         db.execute("PRAGMA foreign_key_check").fetchone() is None,
         "MIGRATION_REFERENCES",
@@ -508,7 +540,7 @@ def upgrade(db, root, version):
     # foreign_key_check inside the transaction before publishing its version.
     db.execute("PRAGMA foreign_keys=OFF")
     try:
-        if version in (5, 6, 7, 8, 9, 10):
+        if 5 <= version < SCHEMA_VERSION:
             _extend(db, root, version, "")
         else:
             {1: migrate_v1, 2: migrate_v2, 3: migrate_v3, 4: migrate_v4}[version](db, root)

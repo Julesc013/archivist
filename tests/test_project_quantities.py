@@ -43,7 +43,7 @@ class ProjectUpgrade(Fixture):
             with closing(sqlite3.connect(path)) as database:
                 self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 10)
         with Store(self.workspace, migrate=True) as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 11)
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 12)
         with closing(sqlite3.connect(old)) as database:
             self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 10)
 
@@ -65,7 +65,7 @@ class ProjectUpgrade(Fixture):
             self.assertEqual(list(folder.iterdir()), [])
             other(0)
             with Store(self.workspace, migrate=True) as upgraded:
-                self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 11)
+                self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 12)
         self.assertTrue((folder / "workspace-v10.sqlite").is_file())
         self.assertFalse(workspace_budget.disk_claims._totals)
 
@@ -83,7 +83,7 @@ class ProjectUpgrade(Fixture):
         self.assertEqual(list(folder.iterdir()), [retained])
         self.assertEqual(retained.read_bytes(), b"retain")
         with Store(self.workspace, migrate=True) as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 11)
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 12)
 
     def test_older_layout_refuses_wide_values_and_new_layout_refuses_rounding(self):
         self.file("file")

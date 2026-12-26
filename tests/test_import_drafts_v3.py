@@ -151,7 +151,7 @@ class WorkspaceDraftTests(TestCase):
             with self.assertRaisesRegex(OSError, "lost acknowledgement"):
                 evidence.export_workspace(store, self.target, Progress(), control_root=self.base)
         with evidence.zipfile.ZipFile(self.target) as archive:
-            self.assertEqual(evidence.project_header(archive)["format"], "AP2/11")
+            self.assertEqual(evidence.project_header(archive)["format"], "AP2/12")
         self.assertEqual(self.pending(), [])
 
     @mock.patch("archivist.claim_ledger.host", None)

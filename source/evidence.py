@@ -28,7 +28,7 @@ from .compat import configure_sqlite, require_runtime
 from .inventory import InventoryBuilder, classify, node_digest
 from .recovery import publish_new
 from .planning import Planner, Policy
-from .schema import SCHEMA_VERSION, database_bytes
+from .schema import SCHEMA_VERSION, check_catalogue_schema, database_bytes
 from .util import (
     APP_ID,
     DigestReader,
@@ -115,6 +115,8 @@ def check_database(db):
         "Broken evidence references",
     )
     version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version >= 12:
+        check_catalogue_schema(db)
     if version >= 10:
         issue_schema.check(db)
         quantities.check(db, version)
