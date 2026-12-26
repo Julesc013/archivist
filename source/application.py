@@ -610,7 +610,7 @@ class Application:
                                     execution["_checked_source"] = raw["source_identity"]
                                     execution["_reviewed_bytes"] = raw["database_bytes"]
                                 if action == "sample":
-                                    execution["max_bytes"] = raw["read_allowance_bytes"]
+                                    execution["_checked_sample"] = raw["approval"]
                                 if action == "compare_source":
                                     execution = {"review": raw}
                                 if action in ("export_inventory", "export") and "root" in execution:

@@ -300,7 +300,25 @@ def _inputs(
     )
 
 
+def _selection_digest(store, windows, progress):
+    """Match the canonical JSON list without duplicating its full set of paths."""
+    checksum = hashlib.sha256(b"[")
+    for index, (row, regions) in enumerate(windows):
+        if progress:
+            progress.check()
+        if index:
+            checksum.update(b",")
+        checksum.update(canonical([row["id"], store.path(row["id"]), regions]))
+    checksum.update(b"]")
+    return checksum.hexdigest()
+
+
 def review(store, args, progress=None, *, session=None):
+    value, _ = _prepare(store, args, progress, session=session)
+    return value
+
+
+def _prepare(store, args, progress, *, session):
     """Resolve actual read intervals from the offline catalogue only."""
     require(
         set(args) <= {"plan_id", "package_id", "max_bytes", "trial", "whole", "planned"},
@@ -332,9 +350,7 @@ def review(store, args, progress=None, *, session=None):
         "files": len(windows),
         "population": basis,
         "read_bytes": sum(n for _, regions in windows for _, n in regions),
-        "selection_sha256": digest(
-            [[row["id"], store.path(row["id"]), regions] for row, regions in windows]
-        ),
+        "selection_sha256": _selection_digest(store, windows, progress),
         "zstd": methods.executable,
         "whole": whole,
         "experiments": [{"codec": codec, "level": level} for codec, level in methods.choices],
@@ -352,7 +368,8 @@ def review(store, args, progress=None, *, session=None):
         )
     # Approval binds the exact regions and decisions. An allowance that still
     # produces those same reads may change with memory pressure.
-    return {**value, "approval": digest(value), "read_allowance_bytes": allowance}
+    reviewed = {**value, "approval": digest(value), "read_allowance_bytes": allowance}
+    return reviewed, (package, src, windows, methods, basis, whole)
 
 
 def _measure(data, codec, level, exe, version, progress, lengths=None, names=None):
@@ -836,16 +853,22 @@ def _projection_record(report):
     return dict(record, format="ArchivistProjection/1", results=results)
 
 
-def apply(store, args, progress, *, commit=True):
-    report = sample(
+def apply(store, args, progress, *, commit=True, session=None):
+    request = dict(args)
+    expected = request.pop("_checked_sample")
+    reviewed, inputs = _prepare(store, request, progress, session=session)
+    require(
+        reviewed["approval"] == expected,
+        "APPROVAL",
+        "The selected regions, project or settings changed. Review the measurement again.",
+    )
+    report = _sample(
         store,
-        args["plan_id"],
-        args["package_id"],
+        request["plan_id"],
+        request["package_id"],
         progress,
-        args.get("max_bytes"),
-        args.get("trial"),
-        whole=args.get("whole", False),
-        planned=args.get("planned", False),
+        inputs,
+        request.get("planned", False),
     )
     remember(store, args["plan_id"], observation(report))
     if commit:
@@ -880,20 +903,8 @@ def remember(store, plan_id, observation):
     )
 
 
-def sample(
-    store,
-    plan_id,
-    package_id,
-    progress,
-    max_bytes=None,
-    trial=None,
-    *,
-    whole=False,
-    planned=False,
-):
-    package, src, windows, methods, basis, whole = _inputs(
-        store, plan_id, package_id, max_bytes, trial, progress, whole=whole, planned=planned
-    )
+def _sample(store, plan_id, package_id, progress, inputs, planned):
+    package, src, windows, methods, basis, whole = inputs
     # A selection can be much smaller than its requested maximum. Check
     # actual bytes before reading or framing several copies in memory.
     amount = sum(length for _, regions in windows for _, length in regions)

@@ -98,6 +98,28 @@ class CodecPipes(TestCase):
 
 
 class WholeTrials(Fixture):
+    def test_recheck_the_actual_selection_before_any_reads(self):
+        self.file("a", b"a" * 8192)
+        self.file("b", b"b" * 8192)
+        plan = self.plan(codec="gzip")
+        request = dict(plan_id=plan["id"], package_id="P000001", planned=True, max_bytes=8192)
+        reviewed = self.app.call("preflight_sample", request)
+        self.assertEqual(reviewed["files"], 2)
+        apply, select = sampling.apply, sampling.composition.selection
+
+        def changed(*args, **kwargs):
+            basis, windows = select(*args, **kwargs)
+            return basis, list(reversed(windows))
+
+        def after_review(*args, **kwargs):
+            with mock.patch.object(sampling.composition, "selection", changed):
+                return apply(*args, **kwargs)
+
+        with mock.patch.object(sampling, "apply", after_review), mock.patch.object(
+            sampling, "regular_source", side_effect=AssertionError("read before checking ranges")
+        ):
+            self.assert_problem("APPROVAL", "sample", dict(request, approval=reviewed["approval"]))
+
     def test_match_decoded_archives_without_extra_source_reads(self):
         for name, data in (
             ("a.json", b"hello" * 23000),

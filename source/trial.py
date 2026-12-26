@@ -442,7 +442,13 @@ class Session:
 
         with self.access_plan(args["plan_id"], p) as (store, plan):
             with store.db:
-                report = sampling.apply(store, dict(args, plan_id=plan["id"]), p, commit=False)
+                report = sampling.apply(
+                    store,
+                    dict(args, plan_id=plan["id"]),
+                    p,
+                    commit=False,
+                    session=(control, args["plan_id"], self.latest["project"]),
+                )
                 prior = ram_recovery.confirmed(control, self.latest)
                 value = dict(
                     self.latest,
