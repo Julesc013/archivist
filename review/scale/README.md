@@ -168,6 +168,25 @@ The process limit applies separately to the application and the independent
 reader. A successful run does not establish the minimum physical RAM for
 an operating system, desktop browser or multiple simultaneous jobs.
 
+## Measure directory dependency keys
+
+On Linux, with the repository on `PYTHONPATH`, run each case in a fresh
+process. The control materialises the former list of package records.
+The other calls use the production cursor. The driver creates a disposable
+SQLite table of synthetic keys, checks every directory ID and the exact
+payload range, and removes the database. Compare the header digests for
+equal inputs. The process limit applies after Python startup.
+
+```sh
+PYTHONPATH="$PWD" python3 review/scale/dependency_keys.py 131072 --materialise
+PYTHONPATH="$PWD" python3 review/scale/dependency_keys.py 131072
+PYTHONPATH="$PWD" python3 review/scale/dependency_keys.py 1000001 --address-space 64000000
+```
+
+The timings include the key query and encoding. The memory figures are
+process high-water marks before and after encoding. This exercise excludes
+payloads, file inventories, per-package receipts and the desktop.
+
 ## Read paged catalogues under a process limit
 
 On Linux, run these from the checkout with assertions enabled. Repeat with
