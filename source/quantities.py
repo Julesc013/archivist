@@ -31,6 +31,11 @@ def decode(value):
     require(False, "QUANTITY", "Noncanonical AP2 byte count")
 
 
+def add(left, right):
+    """SQLite scalar addition without automatic conversion to floating point."""
+    return encode(decode(left) + decode(right))
+
+
 def check(db, version):
     """Validate stored types before importing or upgrading a schema 10+ image."""
     for table, fields in (

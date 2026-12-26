@@ -232,6 +232,42 @@ class IndexTests(Fixture):
             self.assertNotEqual(before[first], after[first]["digest"])
             self.assertEqual(after[first]["digest"], inventory.metadata_hash(after[first]).digest())
 
+    def test_type_totals_stay_exact_when_a_single_suffix_or_many_flushes_exceed_int64(self):
+        from contextlib import closing
+        import sqlite3
+        from types import SimpleNamespace
+        from archivist import analytics
+
+        # Exercise the report projection with legal file sizes, without writing payload.
+        half = 1 << 62
+        total = 8 * 10**21 + 1
+        count, remainder = divmod(total, half)
+        cases = {
+            "a": [half, half],
+            "b": [half, half + 1],
+            "c": [2 * half - 1],
+            "d": [half] * count + [remainder],
+            "e": [half + 1, half],
+        }
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute(
+                "CREATE TABLE observed_nodes(extension, size, class, eligible, kind, snapshot_id)"
+            )
+            db.executemany(
+                "INSERT INTO observed_nodes VALUES(?,?,'other',1,'file','scan')",
+                ((suffix, size) for suffix, sizes in cases.items() for size in sizes),
+            )
+            store = SimpleNamespace(db=db, need=lambda *_: {"provenance": "{}"})
+            expected = [(k, sum(cases[k])) for k in ("d", "b", "e", "a", "c")]
+            for batch in (1, 2, 4096):
+                with self.subTest(batch=batch), mock.patch.object(analytics, "TYPE_GROUPS", batch):
+                    result = analytics.file_types(store, "scan", Progress(), 5, 0)
+                    self.assertEqual(result["total"], 5)
+                    self.assertEqual(
+                        [(x["extension"], x["bytes"]) for x in result["rows"]], expected
+                    )
+                    self.assertTrue(all(type(x["bytes"]) is int for x in result["rows"]))
+
     def test_diverse_type_pages_cross_spills_and_preserve_equal_size_order(self):
         from archivist import analytics, recovery
         import sqlite3

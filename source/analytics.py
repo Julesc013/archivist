@@ -45,11 +45,17 @@ def file_types(store, snapshot_id, progress, limit, offset):
                 db.execute(
                     "CREATE TABLE totals(extension TEXT PRIMARY KEY, class TEXT, files INTEGER, bytes INTEGER, excluded INTEGER) WITHOUT ROWID"
                 )
+                # SQLite sorts BLOBs above integers. The canonical wide encodings
+                # have equal width and compare in unsigned byte order.
+                db.create_function("ap2_add", 2, quantities.add)
                 db.execute("CREATE INDEX ranking ON totals(bytes DESC, extension)")
             db.executemany(
                 "INSERT INTO totals VALUES(?,?,?,?,?) ON CONFLICT(extension) DO UPDATE SET "
-                "files=files+excluded.files, bytes=bytes+excluded.bytes, excluded=totals.excluded+excluded.excluded",
-                ((suffix, *counts) for suffix, counts in groups.items()),
+                "files=files+excluded.files, bytes=ap2_add(totals.bytes,excluded.bytes), excluded=totals.excluded+excluded.excluded",
+                (
+                    (suffix, kind, files, quantities.encode(size), excluded)
+                    for suffix, (kind, files, size, excluded) in groups.items()
+                ),
             )
             groups.clear()
             text = 0
@@ -91,7 +97,7 @@ def file_types(store, snapshot_id, progress, limit, offset):
         return {
             "total": db.execute("SELECT COUNT(*) FROM totals").fetchone()[0],
             "rows": [
-                dict(row)
+                dict(row, bytes=quantities.decode(row["bytes"]))
                 for row in db.execute(
                     "SELECT * FROM totals ORDER BY bytes DESC,extension LIMIT ? OFFSET ?",
                     (limit, offset),
