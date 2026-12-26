@@ -1,4 +1,4 @@
-"""Linux, disposable storage. Run with the unpacked portable kit and kit/tests on PYTHONPATH.
+"""Disposable storage. The three-filesystem control requires Linux. Run with the unpacked portable kit and kit/tests on PYTHONPATH.
 Run only from a trusted Archivist build with zstd, LZMA and zlib. Each
 step uses a new process and only this fixture's volumes and session.
 The initial workspace, sources and staging cease to exist before restore.
@@ -128,10 +128,10 @@ def restore_selected(root, kit, packages, expected, empty):
         assert (output / empty).is_dir() and not list((output / empty).iterdir())
 
 
-def exercise(root, bases, turn):
+def exercise(root, bases, turn, *, tar_codec="zstd"):
     output = root / "Restored"
     expected, media, ids, audits, history = {}, {}, {}, {}, []
-    codecs = ["zip-deflate", "7z-lzma2", "zstd"]
+    codecs = ["zip-deflate", "7z-lzma2", tar_codec]
     order = list(permutations(range(3)))[turn]
     stage_record = None
     with ExitStack() as writer:
@@ -337,6 +337,8 @@ def exercise(root, bases, turn):
         media_unchanged=True,
         offline_project=receipt["format"],
         standalone_restores=len(media),
+        staging_removed=not origin.exists() and not any(p.exists() for p in stages),
+        output_partials=len(list(output.rglob("*.partial"))),
         sha256=expected,
         volumes=3,
         order=order,
