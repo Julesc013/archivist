@@ -245,7 +245,7 @@ def native_write_scope(callback):
         _native_write_check.reset(token)
 
 
-def write_review(root, output, *, member_paths=None):
+def write_review(root, output, *, member_paths=None, _catalogue_sha256=None):
     """Read-only approval binding for independently invoked restored output."""
     archive = no_links(Path(root))
     target = no_links(Path(output), missing=True)
@@ -264,6 +264,7 @@ def write_review(root, output, *, member_paths=None):
         "format": "ArchivistRecoveryWriteApproval/1",
         "archive": str(archive),
         "archive_identity": directory_identity(archive),
+        "catalogue_sha256": _catalogue_sha256 or file_hash(located(archive, "ARCHIVE.json")),
         "output": str(target),
         "parent_identity": directory_identity(target.parent),
         "storage_identity": stable,
@@ -3664,6 +3665,14 @@ def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
     return root, kit, selected
 
 
+def same_generation(root, kit, progress=None):
+    """Recheck the exact control bytes from inspect_kit before reporting readback."""
+    return (
+        file_hash(located(root, "ARCHIVE.json"), progress) == kit["catalogue_sha256"]
+        and file_hash(located(root, "SHA256SUMS"), progress) == kit["seal_sha256"]
+    )
+
+
 def selection_evidence(index, refs, *, include_ids=True):
     """Separate what the set contains from what this operation actually checks."""
     selected_all = len(refs) == len(index["packages"])
@@ -5009,7 +5018,13 @@ def run(
             if value is not None
         ]
         maximum_file = min(limits) if limits else None
-    root, index, refs = inspect(root, packages, progress, _pending_copy=_pending_copy)
+    root, kit, refs = inspect_kit(root, packages, progress, _pending_copy=_pending_copy)
+    index = kit["index"]
+    if output:
+        check(
+            kit["catalogue_sha256"] == consent["catalogue_sha256"],
+            "Archive catalogue changed after approval",
+        )
     native_policy_check(
         native_metadata,
         (index.get("preservation", BASE_PROFILE),),
@@ -5116,6 +5131,11 @@ def run(
                     summary.update(b"\n")
                 verified_count += 1
             check(verified_count == len(refs), "Incomplete package readback")
+            # Do not enumerate paged references or reopen the archive after
+            # publishing. Use the IDs returned by the actual package decoders.
+            coverage = selection_evidence(index, refs, include_ids=False)
+            if summary is None:
+                coverage["selected_package_ids"] = [entry["package_id"] for entry in results]
             if partial:
                 check_parent()
                 check(
@@ -5189,6 +5209,8 @@ def run(
                         os.fsync(fd)
                     finally:
                         os.close(fd)
+            check(same_generation(root, kit, progress), "Archive catalogue changed during readback")
+            if partial:
                 check(
                     not output.exists(),
                     "Restore destination appeared while restoring; refusing overwrite",
@@ -5236,7 +5258,7 @@ def run(
                 "packages": verified_count,
                 "members": members,
                 "logical_bytes": total,
-                **selection_evidence(index, refs, include_ids=not _summary),
+                **coverage,
                 **(selection.evidence() if selection else {}),
                 "recovery_kit": "KIT_VERIFIED",
                 "publication_state": "INCOMPLETE"
@@ -5244,7 +5266,7 @@ def run(
                 else "COMMITTED"
                 if index.get("publication")
                 else "NOT_REQUIRED",
-                "catalogue_sha256": file_hash(root / "ARCHIVE.json"),
+                "catalogue_sha256": kit["catalogue_sha256"],
                 **(
                     {"results": results}
                     if summary is None

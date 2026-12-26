@@ -1090,13 +1090,12 @@ def _check_media(state, progress):
     """A remounted path must still point to the approved generation."""
     for item in state["available"]:
         root = no_links(Path(item["root"]))
-        for filename, key in (("ARCHIVE.json", "catalogue_sha256"), ("SHA256SUMS", "seal_sha256")):
-            require(
-                hash_file(no_links(root / filename), progress) == item[key],
-                "COLLECTION_MEDIA_CHANGED",
-                "Archive set changed after review. Check the attached media and review again.",
-                root=str(root),
-            )
+        require(
+            recovery.same_generation(root, item, progress.recovery_callback()),
+            "COLLECTION_MEDIA_CHANGED",
+            "Archive set changed after review. Check the attached media and review again.",
+            root=str(root),
+        )
 
 
 def _initialize(state):

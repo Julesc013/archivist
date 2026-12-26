@@ -266,6 +266,8 @@ class CrossHostCorpusBoundaryTests(unittest.TestCase):
         destination = self.root / "output-\u2603"
         bundle, scratch = self.root / "archive", self.root / "scratch"
         bundle.mkdir()
+        # Only the consent prelude is exercised in this diagnostic fixture.
+        (bundle / "ARCHIVE.json").write_bytes(b"{}\n")
         scratch.mkdir()
         review = {
             "scratch": str(scratch),

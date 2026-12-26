@@ -82,7 +82,6 @@ from .util import (
     canonical,
     digest,
     disjoint,
-    hash_file,
     locked,
     no_links,
     require,
@@ -1652,7 +1651,10 @@ class Application:
                 _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
                 member_paths=a.get("member_paths"),
                 write_approval=recovery.write_review(
-                    a["bundle"], a["output"], member_paths=a.get("member_paths")
+                    a["bundle"],
+                    a["output"],
+                    member_paths=a.get("member_paths"),
+                    _catalogue_sha256=review["catalogue_sha256"],
                 )["approval"],
             )
             if result.get("storage_check"):
@@ -1780,7 +1782,8 @@ class Application:
         )
         callback = artifacts.recovery_progress(progress)
         selection = recovery.MemberSelection(member_paths) if member_paths is not None else None
-        root, index, refs = recovery.inspect(bundle, packages, callback)
+        root, kit, refs = recovery.inspect_kit(bundle, packages, callback)
+        index = kit["index"]
         if index.get("preservation") == "posix-user-xattrs-v1" and not discard_xattrs:
             require(
                 os.name == "posix"
@@ -1859,7 +1862,7 @@ class Application:
         value = {
             "operation": "restore",
             "archive_set": str(root),
-            "catalogue_sha256": hash_file(root / "ARCHIVE.json", progress),
+            "catalogue_sha256": kit["catalogue_sha256"],
             "output": str(output),
             "output_parent_identity": root_identity(output.parent),
             "storage_binding": storage["binding"],

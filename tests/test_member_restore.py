@@ -127,6 +127,51 @@ class MemberRestoreTests(Fixture):
         self.assertFalse(self.target.exists())
         self.assertFalse(list(self.base.glob(".restored.partial-*")))
 
+    def test_standalone_approval_rejects_catalogue_change_at_same_root(self):
+        self.prepare()
+        consent = recovery.write_review(self.root, self.target)
+        catalogue = self.root / "ARCHIVE.json"
+        catalogue.write_bytes(catalogue.read_bytes() + b" ")
+        with self.assertRaisesRegex(recovery.RecoveryError, "explicit destination approval"):
+            recovery.run(self.root, self.target, write_approval=consent["approval"])
+        self.assertFalse(self.target.exists())
+        self.assertFalse(list(self.base.glob(".restored.partial-*")))
+
+    def test_changed_catalogue_during_readback_cannot_publish_a_verified_tree(self):
+        self.prepare()
+        consent = recovery.write_review(self.root, self.target)
+        verify = recovery.verify_package
+        catalogue = self.root / "ARCHIVE.json"
+        last = json.loads(catalogue.read_bytes())["packages"][-1]["package_id"]
+
+        def changed(*args, **kwargs):
+            item = verify(*args, **kwargs)
+            if item["package_id"] == last:
+                catalogue.write_bytes(catalogue.read_bytes() + b" ")
+            return item
+
+        with patch.object(recovery, "verify_package", changed), self.assertRaisesRegex(
+            recovery.RecoveryError, "catalogue changed"
+        ):
+            recovery.run(self.root, self.target, write_approval=consent["approval"])
+        self.assertFalse(self.target.exists())
+
+    def test_publication_never_needs_to_reopen_the_source_to_report_success(self):
+        self.prepare()
+        consent = recovery.write_review(self.root, self.target)
+        publish = recovery.publish_new
+
+        def unplug(partial, destination):
+            publish(partial, destination)
+            if destination == self.target:
+                self.root.rename(self.base / "offline-after-publication")
+
+        with patch.object(recovery, "publish_new", unplug):
+            result = recovery.run(self.root, self.target, write_approval=consent["approval"])
+        self.assertFalse(self.root.exists())
+        self.assertEqual(result["state"], "RESTORED_VERIFIED")
+        self.assertEqual(self.files()["A/arch.txt"], b"keep")
+
     def test_skipped_member_still_requires_content_checksum(self):
         self.prepare()
         paths = [self.ns + "/A/arch.txt"]
