@@ -1,5 +1,7 @@
 """Exercise the production publication transaction on both sides of the inline boundary."""
 
+import hashlib
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,7 +11,7 @@ from approval_helpers import approved_call
 from test_core import Fixture
 
 from archivist import archive_html, artifacts, catalogue_format, kit_publication, recovery
-from archivist.util import Problem
+from archivist.util import Problem, canonical
 
 
 def controls(root):
@@ -80,6 +82,16 @@ class PagedPublicationTests(Fixture):
             self.assertEqual(result["state"], "COPY_READBACK")
             target = Path(result["path"])
             index = recovery.validate_kit(target)["index"]
+            detail = result["verification"]
+            stored = json.loads((target / "REPLICA.json").read_bytes())["verification"]
+            self.assertNotIn("results", stored)
+            self.assertNotIn("selected_package_ids", stored)
+            self.assertEqual(stored["catalogue_sha256"], detail["catalogue_sha256"])
+            self.assertEqual(stored["scope"], detail["scope"])
+            expected = b"".join(canonical(row) + b"\n" for row in detail["results"])
+            self.assertEqual(
+                stored["package_results_jsonl_sha256"], hashlib.sha256(expected).hexdigest()
+            )
             self.assertEqual(index["scope"], "PARTIAL_PLAN" if selection else "COMPLETE_PLAN")
             self.assertEqual(index["packages"], refs[:1] if selection else refs)
             self.assertTrue(

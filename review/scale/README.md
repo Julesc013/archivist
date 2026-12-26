@@ -173,11 +173,13 @@ an operating system, desktop browser or multiple simultaneous jobs.
 On Linux, run these from the checkout with assertions enabled. Repeat with
 each supported Python runtime. The receipt fixture creates two filesystem
 entries per synthetic package plus the controls. Allow at least 1 GiB of
-temporary space and 140,000 free inodes for the example on 4 KiB blocks.
+temporary space and 140,000 free inodes for 65,536 receipts on 4 KiB blocks.
+Double both allowances for the 131,072-receipt check.
 
 ```sh
 PYTHONPATH="$PWD:$PWD/tests" python3 -B review/scale/paged_catalogue.py
 PYTHONPATH="$PWD:$PWD/tests" python3 -B review/scale/paged_catalogue.py --receipts 65536
+PYTHONPATH="$PWD:$PWD/tests" python3 -B review/scale/paged_catalogue.py --receipts 131072
 ```
 
 The first builds 17 files, adds 1 MiB of optional test metadata to each

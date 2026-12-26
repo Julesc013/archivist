@@ -977,7 +977,7 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
             "approval": approval,
             "created": now(),
             "state": "COPY_READBACK",
-            "verification": result,
+            "verification": catalogue_format.verification_record(result),
             "finalization": "Files closed and fsynced where supported; LTFS must still be safely unmounted/reloaded and verified independently",
         }
         completion = {"format": "AP20Copy/1", "approval": approval, "state": "COMPLETE"}

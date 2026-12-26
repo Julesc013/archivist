@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from archivist import catalogue_format, recovery
+from archivist import capacity, catalogue_format, recovery
 from archivist.util import canonical, Problem
 
 
@@ -56,6 +56,35 @@ class CatalogueWire(unittest.TestCase):
                 )
                 self.assertEqual(digest, catalogue_format.checksum(read))
                 self.assertEqual(list(recovery.catalogue_references(read)), value["packages"])
+
+    def test_copy_record_size_does_not_grow_with_detailed_results(self):
+        count = 10_000
+        ids = [f"P{i:06d}" for i in range(1, count + 1)]
+        rows = [dict(package_id=ident, detail="a" * 500) for ident in ids]
+        report = dict(
+            state="CONTENTS_VERIFIED",
+            verification_selection_scope="ALL_AVAILABLE_PACKAGES",
+            packages=count,
+            available_packages=count,
+            selected_package_ids=ids,
+            results=rows,
+            catalogue_sha256="b" * 64,
+            parity_state="VERIFIED",
+        )
+        self.assertGreater(len(canonical(rows[0])) * count, capacity.COPY_SET_ALLOWANCE_BYTES)
+        record = catalogue_format.verification_record(report)
+        self.assertLess(len(canonical(record)), 1024)
+        self.assertEqual(record["parity_state"], "VERIFIED")
+        self.assertEqual(record["catalogue_sha256"], report["catalogue_sha256"])
+        self.assertEqual(len(report["results"]), count)
+        for changed in (
+            dict(results=rows[:-1]),
+            dict(selected_package_ids=ids[::-1]),
+            dict(verification_selection_scope="SELECTED_PACKAGES"),
+        ):
+            with self.assertRaises(Problem) as error:
+                catalogue_format.verification_record(dict(report, **changed))
+            self.assertEqual(error.exception.code, "READBACK_COVERAGE")
 
     def test_sealed_legacy_helper_cannot_gain_an_unadvertised_layout(self):
         value = fixture()

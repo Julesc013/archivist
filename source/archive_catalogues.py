@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import capacity, recovery, retention, storage_capabilities
+from . import capacity, catalogue_format, recovery, retention, storage_capabilities
 from .util import canonical, digest, hash_file, now, require, root_identity
 
 
@@ -182,6 +182,7 @@ def adopt(store, bundle, progress, label=""):
         # Keep the header separately from those rows and the exact wire hash.
         detail["catalogue"] = {key: value for key, value in index.items() if key != "packages"}
         detail["catalogue_header_only"] = True
+        detail["verification"] = catalogue_format.verification_record(result)
     encoded = canonical(detail)
     require(
         len(encoded) <= 64 * 1024 * 1024,

@@ -169,6 +169,9 @@ packages need on each destination. A disk with a small maximum file size
 can therefore hold one part of a set whose full catalogue would exceed it.
 Inline kits retain the conservative whole-kit reservation. Keep the extra
 copy metadata and any LTFS protocol space in your capacity calculation.
+New disk copy receipts store a verification summary and a digest of the
+ordered package results. Save the copy operation report if you need those
+individual results. The complete catalogue and receipts stay with the copy.
 
 Each header and individual reference must still fit the reader's 16 MiB
 record budget. The dependency map and source list are in the header. A
@@ -192,8 +195,8 @@ stage when the original helper lacks the required capability.
 - A new helper advertises `large-plan-count-v1`. Larger partial plans can
   declare more than 100,000 packages without allocating missing rows. The
   standalone reader keeps the 256 TiB per-object check, decoder and path
-  limits. Older helpers may need smaller independent sets. A newly advertised optional
-  capability never substitutes for a required decoder.
+  limits. Older helpers may need smaller independent sets. A newly advertised
+  optional capability never substitutes for a required decoder.
 - A protected source, read-only mount, uncertain volume identity, unsupported
   preservation requirement or unavailable decoder can prevent an operation.
   Do not infer write permission from a drive label. A runtime without SQLite

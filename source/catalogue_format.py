@@ -41,6 +41,27 @@ def selection_digest(selection):
     return digest.hexdigest()
 
 
+def verification_record(report):
+    """Retain a bounded record of a complete readback without duplicating its catalogue."""
+    ids = report["selected_package_ids"]
+    results = report["results"]
+    require(
+        report["state"] == "CONTENTS_VERIFIED"
+        and report["verification_selection_scope"] == "ALL_AVAILABLE_PACKAGES"
+        and len(ids) == len(results) == report["packages"] == report["available_packages"],
+        "READBACK_COVERAGE",
+        "A complete verification record requires every available package",
+    )
+    digest = hashlib.sha256()
+    for ident, row in zip(ids, results):
+        require(ident == row["package_id"], "READBACK_COVERAGE", "Readback package order changed")
+        digest.update(canonical(row))
+        digest.update(b"\n")
+    record = {k: v for k, v in report.items() if k not in ("selected_package_ids", "results")}
+    record["package_results_jsonl_sha256"] = digest.hexdigest()
+    return record
+
+
 def _fits_inline(index):
     remaining = recovery.MAX_JSON - 1  # terminating newline
     for block in _canonical_chunks(index):

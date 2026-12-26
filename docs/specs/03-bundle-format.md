@@ -258,6 +258,17 @@ IDs describe the current check. Verifying one package from a complete set MUST
 not imply that unchecked payloads were verified. `scope` remains conservative
 for callers using the older aggregate field.
 
+**REC-01a.** After a complete disk copy readback, the returned operation
+report includes per-package results. The new `AP20Replica/1` receipt retains
+the catalogue SHA-256, verification state, counts, scope, parity and metadata
+outcomes. Instead of duplicating the selected IDs and results, it includes
+`package_results_jsonl_sha256`. Compute this over the ordered results, each
+encoded as canonical ASCII JSON followed by LF. Require all available
+packages, identical order and matching counts before summarising. Complete
+coverage of a partial set still leaves the plan partial. Existing recorded
+receipts remain immutable. Paged offline adoption uses the same summary and
+stores the header separately from its checked package and object records.
+
 **REC-02.** RESTORE.py is copied from the authoritative recovery module, imports
 no application modules, opens no application database and needs only Python's
 standard library on Python 3.8+, plus external zstd for zstd payloads. Standard-
