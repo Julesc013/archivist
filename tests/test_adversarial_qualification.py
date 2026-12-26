@@ -1,5 +1,6 @@
 """The qualification gate must fail honestly and mutate only its private copy."""
 
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -18,6 +19,18 @@ SPEC.loader.exec_module(gate)
 
 
 class AdversarialQualificationTests(unittest.TestCase):
+    def test_all_qualification_sites_are_unique_and_match_the_release_receipt(self):
+        from scripts import patch_release_support as release
+
+        self.assertCountEqual([case["id"] for case in gate.MUTANTS], release.MUTANTS.keys())
+        for case in gate.MUTANTS:
+            with self.subTest(case=case["id"]):
+                source = (ROOT / case["path"]).read_text(encoding="utf-8")
+                self.assertEqual(source.count(case["before"]), 1)
+                site = hashlib.sha256(case["before"].encode()).hexdigest()
+                self.assertEqual(release.MUTANTS[case["id"]], (case["path"], case["test"], site))
+                self.assertEqual(release.ORACLE_MARKERS[case["id"]], case["marker"])
+
     def test_seed_replays_same_corpus_despite_random_owned_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

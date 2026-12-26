@@ -24,7 +24,7 @@ MUTANTS = {
     "protected-source-volume": (
         "source/source_media.py",
         "test_source_media_policy.SourceMediaPolicyTests.test_every_write_role_refuses_a_sibling_on_the_source_volume",
-        "2218db205482403bd142e5bac18151129ed99f8ae1c326950d6621289f38ea16",
+        "6e72d947b89d4030b49004cf8785bbf375dae560fee8c29bb0c5411823885128",
     ),
     "nested-source-policy": (
         "source/write_access.py",
