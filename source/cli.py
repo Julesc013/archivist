@@ -629,6 +629,9 @@ def parser(*, jobs_only=False):
     command.add_argument("bundle")
     command.add_argument("--label", default="")
     command.add_argument(
+        "--catalogue-id", help="Reverify only this recorded catalogue, even after moving it"
+    )
+    command.add_argument(
         "--no-member-index",
         action="store_false",
         dest="index_members",

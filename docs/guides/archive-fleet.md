@@ -118,6 +118,9 @@ Use **Inspect recorded packages** after disconnecting the source. This view is
 cached evidence, with bounded pages and the last verification time. It shows
 package identities, namespace, encoding, preservation profile, member/byte
 counts and sealed object counts. **Reverify catalogue…** needs the archive again.
+Use `catalogue adopt PATH --catalogue-id ID` to do the same from the CLI.
+A moved copy must match the original sealed catalogue. An unrelated set at
+the same path must be adopted separately.
 
 **Keep an offline filename index** is on for a new catalogue. It stores the
 explicit member paths, kinds, sizes, modification times and recorded file

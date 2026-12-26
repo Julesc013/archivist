@@ -202,7 +202,13 @@ _arguments("verify", "bundle packages", "bundle")
 _arguments("compare_source", "build_id packages resume_from", "build_id")
 _arguments("calibrate", "bundle", "bundle")
 _arguments("register_artifacts", "bundle packages", "bundle")
-_arguments("catalogue_adopt", "bundle label index_members", "bundle", label="", index_members=True)
+_arguments(
+    "catalogue_adopt",
+    "bundle label index_members catalogue_id",
+    "bundle",
+    label="",
+    index_members=True,
+)
 _arguments(
     "catalogue_members",
     "catalogue_id prefix after limit criteria",

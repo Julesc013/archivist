@@ -357,6 +357,30 @@ class CollectionRestoreTests(Fixture):
         self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
         self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
 
+    def test_reverify_rejects_another_set_at_the_old_path_and_accepts_relocation(self):
+        self.prepare_sets()
+        first, second = self.sets
+        record = self.app.call("catalogue_adopt", {"bundle": str(first), "label": "Cartridge A"})
+        key = {"catalogue_id": record["catalogue_id"]}
+        original = self.app.call("catalogue", key)
+        other = self.app.call("catalogue_adopt", {"bundle": str(second)})
+        before = self.app.call("catalogues")
+        moved = first.rename(self.base / "new-location")
+        second.rename(first)
+        with mock.patch.object(
+            recovery, "run", side_effect=AssertionError("wrong medium")
+        ), self.assertRaises(Problem) as error:
+            self.app.call("catalogue_adopt", {**key, "bundle": str(first)})
+        self.assertEqual(error.exception.code, "CATALOGUE_MISMATCH")
+        self.assertEqual(self.app.call("catalogues"), before)
+        self.assertEqual(self.app.call("catalogue", key), original)
+        self.assertNotEqual(other["catalogue_id"], record["catalogue_id"])
+        result = self.app.call("catalogue_adopt", {**key, "bundle": str(moved)})
+        self.assertTrue(result["reused"])
+        refreshed = self.app.call("catalogue", key)
+        self.assertEqual(refreshed["root"], str(moved))
+        self.assertEqual(refreshed["detail"]["label"], "Cartridge A")
+
     def test_offline_catalogue_selection_binds_plan_without_requiring_the_same_location(self):
         self.prepare_sets()
         adopted = self.app.call("catalogue_adopt", {"bundle": str(self.sets[0])})

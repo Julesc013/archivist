@@ -7,7 +7,10 @@ The original archive and its sealed standalone recovery reader remain unchanged.
 
 ## External catalogue adoption
 
-`catalogue_adopt` takes `bundle`, an optional label and optional `index_members` (default true). It first checks the sealed
+`catalogue_adopt` takes `bundle`, an optional label and optional `index_members` (default true).
+For reverification, `catalogue_id` must identify a recorded full catalogue
+digest matching the currently attached set. Refuse a mismatched attachment
+before decoding payloads or changing the state of either record. It first checks the sealed
 catalogue, recovery kit, package receipts, manifests and complete declared object
 closure. `recovery.package_objects` supplies artifacts, manifests, receipts,
 optional PAR2 and native fork/ADS stream objects. It then performs full encoded

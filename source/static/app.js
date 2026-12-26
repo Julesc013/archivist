@@ -4226,6 +4226,7 @@ async function catalogueAdoptDialog(record = {}) {
     const names = checkbox('Keep an offline filename index', record.indexMembers !== false);
     const argumentsForCatalogue = () => {
         const args = { bundle: root.input.value.trim(), label: label.input.value.trim() };
+        if (record.id) args.catalogue_id = record.id;
         if (!names.input.checked) args.index_members = false;
         return args;
     };

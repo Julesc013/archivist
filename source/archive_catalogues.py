@@ -149,14 +149,24 @@ def _measure(opened, packages, progress, record_sink):
     return descriptor
 
 
-def adopt(store, bundle, progress, label="", index_members=True):
+def adopt(store, bundle, progress, label="", index_members=True, catalogue_id=None):
     require(type(index_members) is bool, "CATALOGUE_INDEX", "Choose whether to index member names")
     require(
         isinstance(label, str) and len(label) <= 256,
         "CATALOGUE_LABEL",
         "Catalogue label is too long",
     )
+    expected = get(store, catalogue_id) if catalogue_id is not None else None
     opened = _open(store, bundle, progress)
+    if expected is not None:
+        # Refuse a replacement at a reused mount point before updating either
+        # catalogue. A matching replica may have a different directory identity.
+        require(
+            expected["catalogue_sha256"] == opened[3],
+            "CATALOGUE_MISMATCH",
+            "The attached archive differs from the selected catalogue. Check the media or catalogue it separately.",
+        )
+        label = label or expected["detail"]["label"]
     try:
         return _adopt_verified(store, opened, progress, label, index_members)
     except BaseException as exc:

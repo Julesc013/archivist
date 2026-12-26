@@ -2831,7 +2831,7 @@ async function check(name, fn) {
         assert.equal(input(h, 'Archive directory to catalogue').value, current.root);
         assert.equal(input(h, 'Catalogue label').value, current.detail.label);
         await submit(h);
-        assert.deepEqual(posted(h, 'catalogue_adopt')[0].args, { bundle: current.root, label: current.detail.label });
+        assert.deepEqual(posted(h, 'catalogue_adopt')[0].args, { bundle: current.root, label: current.detail.label, catalogue_id: current.id });
         await h.api.catalogueAdoptDialog({ id: current.id, root: current.root });
         input(h, 'Catalogue label').value = 'Intentionally renamed'; await submit(h);
         assert.equal(posted(h, 'catalogue_adopt')[1].args.label, 'Intentionally renamed');
