@@ -133,8 +133,11 @@ the end day. SHA-256 requires all 64 hexadecimal digits. Pause a long search
 and continue from the last checked path. A fast prefix lookup can avoid the
 full walk required for a name fragment or recorded digest.
 
-**Add to collection restore** copies the path into a new selection. Supply the
-currently mounted sets and review the destination. The last recorded root is
+**Add to collection restore** copies the path and catalogue ID into a new
+selection. Supply the currently mounted sets and review the destination.
+The attached sets must match the recorded collection and immutable plan.
+The CLI equivalent is `collection-restore` with one `--catalogue-id` per
+recorded set and one `--member` per selected path. The last recorded root is
 only a hint. Package bytes include all sealed objects in one package. Count a
 shared package once and allow separately for other packages, metadata, the
 recovery kit, destination allocations and scratch. A directory in a partial

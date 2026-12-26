@@ -1783,6 +1783,7 @@ function reviewSpaces(action, review) {
         if (review.capacity_ready !== undefined) panels.append(el('p', review.capacity_ready ? 'Space for current work: available at this review.' : 'Space for current work: insufficient. Free space or choose another destination before continuing.', review.capacity_ready ? 'muted' : 'error'));
         if (budget.future_coverage_bytes_known === false) panels.append(el('p', 'Future space is unknown for packages whose manifests are missing. This budget does not claim that the full collection will fit.', 'review-note'));
         if (Object.keys(budget).length) panels.append(restoreSpaceBreakdown(budget));
+        if (review.catalogue_bindings) panels.append(el('p', 'Collection and plan match the recorded catalogues: ' + packagePreview(review.catalogue_bindings.map(item => item.catalogue_id)), 'path'));
         collectionMediaRequest(panels, review);
         if (review.intent && review.intent.discard_xattrs) panels.append(el('p', 'Recorded user xattrs will be discarded. This accepts metadata loss for this collection.', 'error'));
     } else if (action === 'destination_repair') {
@@ -4175,6 +4176,9 @@ function catalogueMemberSearch(id) {
                 const input = $('collection-members'), paths = restorePaths(input);
                 if (!paths.includes(row.name)) paths.push(row.name);
                 input.value = paths.join('\n');
+                const required = $('collection-catalogues'), catalogues = restorePaths(required);
+                if (!catalogues.includes(id)) catalogues.push(id);
+                required.value = catalogues.join('\n');
                 await navigateView('restore');
                 input.focus();
                 notice('Stored path added. Enter the currently attached archive sets and review the selection before restoring.');
@@ -4623,6 +4627,7 @@ function collectionRestoreArgs() {
         const output = $('collection-output').value.trim(); if (!output) throw new Error('Enter a new collection restore directory.');
         Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('collection-native-metadata') });
         const paths = restorePaths($('collection-members')); if (paths.length) args.member_paths = paths;
+        const catalogues = restorePaths($('collection-catalogues')); if (catalogues.length) args.catalogue_ids = catalogues;
         const ids = packageIds($('collection-packages').value); if (ids.length) args.packages = ids;
     }
     return args;
@@ -5023,7 +5028,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         $('batch-details').hidden = $('catalogue-details').hidden = true;
         stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
         for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows', 'transport-result']) clear($(id));
-        for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages', 'collection-members']) $(id).value = '';
+        for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages', 'collection-members', 'collection-catalogues']) $(id).value = '';
         $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
         $('media-entry').value = 'uniform'; $('mixed-media').hidden = true;
         for (const id of ['media-adapter', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;

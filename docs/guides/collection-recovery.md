@@ -41,6 +41,12 @@ manifests or reading payloads. It continues to check space at member boundaries.
 Other processes can still consume space during an operation; refusal retains the
 owned partial session and never publishes incomplete output.
 
+For an [offline selection](archive-fleet.md#keep-an-external-archive-catalogue),
+repeat `--catalogue-id ID` to require the same collection and immutable plan
+as each recorded set. The current replica can be at a different location.
+After approval, a changed catalogue or checksum list stops the attempt.
+Reattach the expected set and repeat the review.
+
 Use `--package PACKAGE_ID` to choose packages and their declared directory
 metadata dependencies. Repeat `--member 'namespace/path'` to write just those
 files or directory trees and their parents from that selection. Copy names

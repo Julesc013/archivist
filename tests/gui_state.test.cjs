@@ -2775,6 +2775,9 @@ async function check(name, fn) {
         h.node('collection-mode').value = 'new'; h.node('collection-roots').value = '/fresh';
         await clickIn(h, area, 'Add to collection restore');
         assert.equal(h.node('collection-members').value, path); assert.equal(h.node('collection-roots').value, '/fresh');
+        assert.equal(h.node('collection-catalogues').value, id);
+        h.node('collection-output').value = '/new';
+        assert.deepEqual(Array.from(h.api.collectionRestoreArgs().catalogue_ids), [id]);
         assert.equal(h.api.S.view, 'restore'); assert.equal(h.requests.some(row => row.url === '/api/task'), false);
     });
     await check('Sparse offline searches resume through empty pages with exact filter values', async () => {
