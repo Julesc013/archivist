@@ -1034,6 +1034,54 @@ async function check(name, fn) {
         assert.equal(posted(h, 'import').length, 0);
         assert.equal(posted(h, 'ram_plan').length, 0);
     });
+    await check('Twelve unfinished tasks can be resumed separately and discarded without retaining hidden form nodes', async () => {
+        const h = harness(); h.respond(baseRead);
+        const drafts = h.node('task-drafts');
+        for (let i = 0; i <= 12; i++) {
+            await h.api.fileAction('import');
+            input(h, 'New workspace directory').value = '/new-' + i;
+        }
+        const buttons = verb => descendants(drafts, 'BUTTON').filter(b => b.textContent.startsWith(verb + ' '));
+        assert.equal(buttons('Resume').length, 12);
+        const first = buttons('Resume')[0];
+        await buttons('Resume')[8].listeners.click[0]();
+        assert.equal(input(h, 'New workspace directory').value, '/new-8');
+        assert.equal(buttons('Resume')[0], first);
+        h.api.closeDialog();
+        assert.equal(h.node('dialog-body').children.length, 0);
+        await first.listeners.click[0]();
+        assert.equal(input(h, 'New workspace directory').value, '/new-0');
+        h.api.closeDialog();
+        for (const button of buttons('Discard')) await button.listeners.click[0]();
+        assert(drafts.hidden);
+        assert.equal(drafts.children.length, 0);
+        assert.equal(posted(h, 'import').length, 0);
+    });
+    await check('A late refusal keeps the build draft beside other tasks and restores only unapproved inputs', async () => {
+        const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
+        let refuse;
+        h.respondWork((action, args) => {
+            if (action === 'preflight_build') return { approval:'old', output:args.output, packages:['P000001'] };
+            return new Promise((resolve, reject) => { refuse = reject; });
+        });
+        h.api.buildDialog();
+        const title = h.node('dialog-title').textContent;
+        input(h, 'Staging output directory').value = '/staging';
+        await submit(h);
+        const pending = submit(h);
+        await new Promise(resolve => setImmediate(resolve));
+        for (let i = 0; i <= 8; i++) await h.api.fileAction('import');
+        input(h, 'New workspace directory').value = '/still-open';
+        refuse(Object.assign(new Error('Review again'), {code: 'APPROVAL'}));
+        await pending;
+        assert.equal(input(h, 'New workspace directory').value, '/still-open');
+        await clickIn(h, 'task-drafts', 'Resume ' + title);
+        assert.equal(input(h, 'Staging output directory').value, '/staging');
+        assert(h.node('dialog-error').textContent.includes('Review again'));
+        await submit(h);
+        assert.equal(posted(h, 'preflight_build').length, 2);
+        assert.equal(posted(h, 'build').length, 1);
+    });
     await check('A RAM plan finishing in the background leaves a later form intact', async () => {
         const h = harness();
         let release;

@@ -7,6 +7,13 @@ for recorded views, reports and job controls. The same explanation contract
 serves the browser and CLI; the browser does not run a shell underneath its
 buttons.
 
+Leaving an unfinished task in the sidebar keeps its inputs in this tab.
+Numbered drafts have separate **Resume** and **Discard** controls.
+Resuming returns to the inputs and requires a fresh review before a write.
+A rejected approval can return as a draft while a different task stays open.
+Discard unneeded drafts to release their controls. Refreshing, closing the tab
+or switching workspaces clears them. A submitted job remains in **Jobs**.
+
 Use this view before scanning an original disk, building into staging, copying
 an archive to a destination, restoring files or changing retained evidence. A
 description does not check that a disk is attached, that a filesystem supports

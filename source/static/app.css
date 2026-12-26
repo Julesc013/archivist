@@ -1230,6 +1230,7 @@ body.task-open main > .view { display:none !important; }
 #dialog.task-page footer { flex-wrap:wrap; }
 .task-drafts { padding:8px 12px; border-bottom:1px solid var(--rule); background:var(--surface); }
 .task-drafts[hidden] { display:none; }
+.draft-actions { display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; max-width:100%; }
 #dialog.task-page pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:680px) {
   #dialog.task-page[open] { width:100%; padding:12px; }

@@ -577,6 +577,7 @@ function checkbox(title, value = false) { const label = el('label', undefined, '
 let onSubmit = null, submitBusy = false, dialogVersion = 0, dialogReturnFocus = null;
 let operationDetailsState = null, surfaceKind = 'modal', activeFormContext = null, reviewDraft = null, inspectionReturn = null;
 const suspendedDrafts = new Map();
+let draftNumber = 0;
 function dialogOpen() { return $('dialog').hasAttribute('open'); }
 function focusDialog() {
     const target = Array.from($('dialog-body').querySelectorAll('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)')).find(control => !control.hidden && control.getClientRects().length);
@@ -627,9 +628,9 @@ function formKey(nodes) {
     }
     return JSON.stringify(values);
 }
-function captureForm() {
+function captureForm(recordKey = true) {
     const nodes = Array.from($('dialog-body').childNodes || $('dialog-body').children);
-    return { nodes, key: formKey(nodes), revision: activeFormContext && activeFormContext.revision,
+    return { nodes, key: recordKey ? formKey(nodes) : null, revision: activeFormContext && activeFormContext.revision,
         title: $('dialog-title').textContent, handler: onSubmit, submit: $('dialog-submit').textContent,
         hidden: $('dialog-submit').hidden, error: $('dialog-error').textContent,
         cancel: $('dialog-cancel').textContent, cancelClick: $('dialog-cancel').onclick,
@@ -653,29 +654,57 @@ function restoreForm(saved) {
     $('dialog-content').scrollTop = saved.scroll;
     if (saved.focus && $('dialog').contains(saved.focus)) saved.focus.focus(); else focusDialog();
 }
-function renderSuspendedDrafts() {
-    const box = clear($('task-drafts')); box.hidden = !suspendedDrafts.size;
-    if (!suspendedDrafts.size) return;
-    box.append(el('span', 'Unsubmitted drafts · in this tab only', 'muted'));
-    for (const [key, draft] of suspendedDrafts) {
-        box.append(button('Resume ' + draft.title, async () => {
-            if (dialogOpen() && surfaceKind === 'task') suspendTask();
-            if (dialogOpen()) throw new Error('Close the current decision before resuming a task.');
-            suspendedDrafts.delete(key); renderSuspendedDrafts(); view(draft.view); restoreForm(draft);
-        }), button('Discard ' + draft.title, () => { suspendedDrafts.delete(key); renderSuspendedDrafts(); }));
+function releaseDraft(key) {
+    const entry = suspendedDrafts.get(key);
+    if (!entry) return;
+    suspendedDrafts.delete(key);
+    const box = $('task-drafts');
+    box.removeChild(entry.row);
+    if (!suspendedDrafts.size) clear(box).hidden = true;
+}
+function draftRow(key, title) {
+    // Keep callbacks independent of the form, even if focus still references a button.
+    const row = el('span', undefined, 'draft-actions');
+    const label = 'Draft ' + (++draftNumber);
+    row.setAttribute('role', 'group'); row.setAttribute('aria-label', label);
+    row.append(el('span', label, 'muted'), button('Resume ' + title, () => {
+        const entry = suspendedDrafts.get(key);
+        if (!entry) return;
+        if (dialogOpen() && surfaceKind === 'task') suspendTask();
+        if (dialogOpen()) throw new Error('Close the current decision before resuming a task.');
+        releaseDraft(key);
+        view(entry.saved.view);
+        restoreForm(entry.saved);
+    }), button('Discard ' + title, () => releaseDraft(key)));
+    return row;
+}
+function retainDraft(saved) {
+    // Only unsubmitted inputs survive navigation. A review key can duplicate a large form.
+    const key = saved.context, box = $('task-drafts');
+    const prior = suspendedDrafts.get(key);
+    if (!suspendedDrafts.size) draftNumber = 0;
+    const row = prior ? prior.row : draftRow(key, saved.title);
+    if (!suspendedDrafts.size) {
+        box.hidden = false;
+        box.append(el('span', 'Unsubmitted drafts · in this tab only', 'muted'));
     }
+    if (!prior) box.append(row);
+    suspendedDrafts.set(key, { row, saved: Object.assign({}, saved, { key: null }) });
+}
+function releaseSurface() {
+    hideSurface();
+    clear($('dialog-body'));
+    $('dialog-edit').onclick = $('dialog-cancel').onclick = $('dialog-operation-details').onclick = null;
+    dialogVersion++; onSubmit = null; submitBusy = false; operationDetailsState = null;
+    reviewDraft = null; inspectionReturn = null; activeFormContext = null;
 }
 function suspendTask() {
     if (!dialogOpen() || surfaceKind !== 'task') return;
     if ($('dialog').classList.contains('report-page')) { closeDialog(); return; }
-    // A split inspector is transient; retain the original draft, not its
-    // explanation or any nested file-export review.
     if (inspectionReturn) inspectionReturn(false);
-    const saved = reviewDraft || captureForm(); // never retain an approval
-    if (!suspendedDrafts.has(saved.context) && suspendedDrafts.size >= 8) throw new Error('Resume or discard an existing draft before leaving this task (eight-draft limit).');
-    suspendedDrafts.set(saved.context, saved);
-    hideSurface(); dialogVersion++; onSubmit = null; submitBusy = false; operationDetailsState = null; reviewDraft = null; activeFormContext = null;
-    renderSuspendedDrafts();
+    retainDraft(reviewDraft || captureForm(false));
+    releaseSurface();
+    dialogReturnFocus = null;
 }
 function dialog(title, body, submit = 'Continue', handler = null, kind = 'modal') {
     if (!dialogOpen()) dialogReturnFocus = document.activeElement;
@@ -693,9 +722,10 @@ function taskPage(title, body, submit = 'Continue', handler = null) {
     dialog(title, body, submit, handler, 'task');
 }
 function closeDialog() {
-    hideSurface(); dialogVersion++; onSubmit = null; submitBusy = false; operationDetailsState = null; reviewDraft = null; inspectionReturn = null; activeFormContext = null;
+    releaseSurface();
     $('dialog-edit').hidden = true;
     if (dialogReturnFocus && document.documentElement.contains(dialogReturnFocus)) dialogReturnFocus.focus();
+    dialogReturnFocus = null;
 }
 $('dialog-close').onclick = () => inspectionReturn ? inspectionReturn() : closeDialog();
 $('dialog-cancel').onclick = closeDialog;
@@ -2204,7 +2234,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
                 const message = error.message + (changed.length ? ' · Changed review components: ' + changed.join(', ') + '.' : '') + ' Review the recorded attempt in Jobs. Review the current choices again; nothing will be resubmitted automatically.';
                 const retained = Object.assign({}, saved, { error: message });
                 if (!dialogOpen() && dialogVersion === closedVersion && S.view === saved.view) { restoreForm(retained); notice(message, true); return; }
-                if (saved.context && (suspendedDrafts.has(saved.context) || suspendedDrafts.size < 8)) { suspendedDrafts.set(saved.context, retained); renderSuspendedDrafts(); notice(message + ' Resume the retained draft to review it.', true); return; }
+                if (saved.context) { retainDraft(retained); notice(message + ' Resume the retained draft to review it.', true); return; }
             }
             throw error;
         }
@@ -5232,7 +5262,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
             throw new Error(message);
         }
         switched = true;
-        workspaceVersion++; suspendedDrafts.clear(); renderSuspendedDrafts();
+        workspaceVersion++; suspendedDrafts.clear(); clear($('task-drafts')).hidden = true;
         renderRam({state: 'empty'});
         for (const id of ['snapshot-evidence', 'build-evidence', 'encoding-editor', 'sample-panel', 'calibration-panel', 'replica-history-panel', 'health-panel', 'media-health-panel', 'transport-inspector', 'media-transport-inspector', 'diagnostics-receipt', 'workspace-import-receipt']) closeContextPanel(id);
         for (const id of ['health-result', 'media-health-result', 'calibration-result', 'media-transport-result']) clear($(id));

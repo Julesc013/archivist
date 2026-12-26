@@ -447,7 +447,7 @@ function startTrial(input) {
 function finishTrial(result, origin = null) {
     // A completed submission must not replace a different draft or offer
     // the already accepted form for submission again after navigation.
-    if (origin && suspendedDrafts.delete(origin)) renderSuspendedDrafts();
+    if (origin) releaseDraft(origin);
     if (origin ? activeFormContext !== origin : dialogOpen()) {
         notice(result.retained ? 'RAM project updated. Open it from the top bar.' :
             result.saved ? 'Project saved to ' + result.export.path : 'Preview complete. See the result in Jobs.');
