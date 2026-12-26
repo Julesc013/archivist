@@ -119,6 +119,12 @@ Choose **Save project** for a portable compressed AP2 copy. Keep the suggested
 An explicit output path is preserved. The reader also accepts older `.ap20`
 projects and checks their contents regardless of the filename.
 **File → Open project copy** expands that file into a new workspace.
+Both routes let you cancel during database checks and while clearing the
+copy's device bindings. Wait for the job to stop before disconnecting storage.
+The original project stays intact. If a hard stop leaves an unpublished
+directory, keep it separate and retry into a new location. A partial name
+alone cannot establish ownership or prove the copy finished.
+
 In either case, reconnect and bind the source before staging.
 Keep the original files until you have built and verified an independent copy.
 

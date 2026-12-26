@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, closing, contextmanager, suppress
 import gzip
 from itertools import islice
 import hashlib
@@ -772,6 +772,62 @@ def _database_draft(root, *, temporary=False):
             handles.close()
 
 
+def _unbound_identity(encoded):
+    identity = json.loads(encoded)
+    identity["unbound"] = True
+    return canonical(identity).decode()
+
+
+def _detach_import(path, version, progress):
+    """Keep imported evidence without transferring authority over local devices."""
+    progress.phase("Detach imported devices", None, "items")
+    with closing(sqlite3.connect(path)) as db:
+        configure_sqlite(db)
+        with progress.sqlite(db):
+            db.execute("UPDATE destinations SET enabled=0")
+            db.execute("UPDATE operations SET state='INTERRUPTED' WHERE state='RUNNING'")
+            if version >= 2:
+                db.execute(
+                    "UPDATE volume_attachments SET detached=? WHERE detached IS NULL", (now(),)
+                )
+                db.execute("UPDATE staging_members SET enabled=0")
+                db.execute("UPDATE staging_reservations SET state='RELEASED',updated=?", (now(),))
+                db.execute("UPDATE artifact_locations SET state='HISTORICAL'")
+                db.execute(
+                    "UPDATE jobs SET local_authority=0,control_generation=control_generation+1,control=NULL"
+                )
+                db.execute(
+                    "UPDATE jobs SET state='INTERRUPTED',control=NULL,wait_reason='Imported evidence requires a new local submission' "
+                    "WHERE state IN ('QUEUED','RUNNING','WAITING','PAUSED')"
+                )
+                db.execute(
+                    "UPDATE job_attempts SET state='INTERRUPTED',completed=? WHERE state='RUNNING'",
+                    (now(),),
+                )
+            if version >= 4:
+                # These are local qualification pointers, not portable authority.
+                # The complete historical operations/receipts remain evidence.
+                db.execute("DELETE FROM replica_lifecycle")
+                db.execute("UPDATE archive_catalogues SET state='HISTORICAL'")
+                db.execute("UPDATE archive_batches SET local_authority=0")
+                db.execute(
+                    "UPDATE archive_batches SET state='INTERRUPTED',updated=? "
+                    "WHERE state IN ('PENDING','RUNNING','PARTIAL','WAITING')",
+                    (now(),),
+                )
+                db.execute(
+                    "UPDATE archive_batch_items SET state='INTERRUPTED',updated=? "
+                    "WHERE state IN ('PENDING','RUNNING','WAITING')",
+                    (now(),),
+                )
+            # Transform one identity at a time in the same transaction. An
+            # interrupted statement rolls back all of these local changes.
+            db.create_function("unbound_identity", 1, _unbound_identity)
+            db.execute("UPDATE sources SET identity=unbound_identity(identity)")
+            progress.check()
+        db.commit()
+
+
 def import_workspace(
     source,
     destination,
@@ -822,8 +878,9 @@ def import_workspace(
                 }
         progress.check()
         validate()
-        db = readonly(temp / "workspace.sqlite")
-        try:
+        path = temp / "workspace.sqlite"
+        progress.phase("Check imported workspace", None, "pages")
+        with closing(readonly(path)) as db, progress.sqlite(db):
             check_database(db)
             version = db.execute("PRAGMA user_version").fetchone()[0]
             require(
@@ -831,59 +888,10 @@ def import_workspace(
                 "BUNDLE_VERSION",
                 "Evidence descriptor and database schema disagree",
             )
-        finally:
-            db.close()
-        # Import is a new local binding context, not authority to write to old devices.
+        progress.check()
         validate()
-        db = sqlite3.connect(temp / "workspace.sqlite")
-        try:
-            configure_sqlite(db)
-            db.execute("UPDATE destinations SET enabled=0")
-            db.execute("UPDATE operations SET state='INTERRUPTED' WHERE state='RUNNING'")
-            if version >= 2:
-                db.execute(
-                    "UPDATE volume_attachments SET detached=? WHERE detached IS NULL", (now(),)
-                )
-                db.execute("UPDATE staging_members SET enabled=0")
-                db.execute("UPDATE staging_reservations SET state='RELEASED',updated=?", (now(),))
-                db.execute("UPDATE artifact_locations SET state='HISTORICAL'")
-                db.execute(
-                    "UPDATE jobs SET local_authority=0,control_generation=control_generation+1,control=NULL"
-                )
-                db.execute(
-                    "UPDATE jobs SET state='INTERRUPTED',control=NULL,wait_reason='Imported evidence requires a new local submission' "
-                    "WHERE state IN ('QUEUED','RUNNING','WAITING','PAUSED')"
-                )
-                db.execute(
-                    "UPDATE job_attempts SET state='INTERRUPTED',completed=? WHERE state='RUNNING'",
-                    (now(),),
-                )
-            if version >= 4:
-                # These are local qualification pointers, not portable authority.
-                # The complete historical operations/receipts remain evidence.
-                db.execute("DELETE FROM replica_lifecycle")
-                db.execute("UPDATE archive_catalogues SET state='HISTORICAL'")
-                db.execute("UPDATE archive_batches SET local_authority=0")
-                db.execute(
-                    "UPDATE archive_batches SET state='INTERRUPTED',updated=? "
-                    "WHERE state IN ('PENDING','RUNNING','PARTIAL','WAITING')",
-                    (now(),),
-                )
-                db.execute(
-                    "UPDATE archive_batch_items SET state='INTERRUPTED',updated=? "
-                    "WHERE state IN ('PENDING','RUNNING','WAITING')",
-                    (now(),),
-                )
-            for row in db.execute("SELECT id,identity FROM sources").fetchall():
-                identity = json.loads(row[1])
-                identity["unbound"] = True
-                db.execute(
-                    "UPDATE sources SET identity=? WHERE id=?",
-                    (canonical(identity).decode(), row[0]),
-                )
-            db.commit()
-        finally:
-            db.close()
+        _detach_import(path, version, progress)
+        progress.check()
         marker = create("IMPORT.json")
         marker.write(
             canonical(

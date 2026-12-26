@@ -1,5 +1,6 @@
 """Unpublished workspace ownership, cleanup and retention boundaries."""
 
+import json
 import os
 from pathlib import Path
 import stat
@@ -176,6 +177,42 @@ class WorkspaceDraftTests(TestCase):
                     "readback"
                 ]
             )
+
+    @staticmethod
+    def many_sources(store):
+        store.db.executemany(
+            "INSERT INTO sources VALUES(?,?,?,?,?)",
+            (
+                (f"s{i}", "Data", f"offline-{i}", json.dumps({"volume": i}), "2026")
+                for i in range(2053)
+            ),
+        )
+        store.db.commit()
+
+    def test_cancel_inside_import_validation_and_unbinding_discards_only_own_copy(self):
+        previous = self.base / ".copy.partial-earlier"
+        previous.mkdir()
+        with Store.in_memory(8 << 20) as store:
+            self.many_sources(store)
+            for phase in ("Check imported workspace", "Detach imported devices"):
+                progress = Progress()
+                progress.control_poll = lambda: "CANCEL" if progress.name == phase else None
+                with self.subTest(phase=phase):
+                    with self.assertRaises(Problem) as stopped:
+                        evidence.import_workspace(None, self.target, progress, retained=store)
+                    self.assertEqual(stopped.exception.code, "CANCELLED")
+                    self.assertFalse(self.target.exists())
+                    self.assertEqual(self.pending(), [previous])
+            evidence.import_workspace(None, self.target, Progress(), retained=store)
+            db = evidence.readonly(self.target / "workspace.sqlite")
+            try:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM sources").fetchone()[0], 2053)
+                for ident, raw in db.execute("SELECT id,identity FROM sources"):
+                    self.assertEqual(json.loads(raw), {"volume": int(ident[1:]), "unbound": True})
+            finally:
+                db.close()
+            for ident, raw in store.db.execute("SELECT id,identity FROM sources"):
+                self.assertEqual(json.loads(raw), {"volume": int(ident[1:])})
 
     def test_output_exhaustion_after_snapshot_preserves_prior_files_and_frees_claims(self):
         old = self.base / "old.ap2"

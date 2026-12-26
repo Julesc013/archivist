@@ -1,6 +1,6 @@
 # 13 — Workspace evolution and durable local evidence
 
-The development workspace is at schema ten. Published workspace formats
+The development workspace is at schema twelve. Published workspace formats
 and archive payload identifiers retain their distinct version contracts.
 
 ## Continue a temporary project on disk
@@ -24,7 +24,9 @@ name. A failed copy cannot replace an existing workspace or silently close
 the retained session.
 
 Both inputs go through database checks and the same local binding reset
-before publishing. The direct path records `ArchivistWorkspaceCopy/1` in
+before publishing. Both SQLite connections poll for cancellation. Reset
+source identities one at a time within the same transaction that disables
+local device bindings. A stop rolls back the open transaction. The direct path records `ArchivistWorkspaceCopy/1` in
 `IMPORT.json` with the pre-reset database digest and memory origin. A file
 import records `AP2Import/1` and the original `project_format`. Neither receipt changes the SQLite schema
 or the archive reader. A later workspace switch and source binding require
