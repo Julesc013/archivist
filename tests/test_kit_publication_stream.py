@@ -1,5 +1,6 @@
 """Control transfers must stay bounded and leave the public generation intact."""
 
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -36,13 +37,40 @@ class PublicationTransfers(unittest.TestCase):
         with self.assertRaises(Problem) as changed:
             publication.replace_file(self.source, self.target, "0" * 64)
         self.assertEqual(changed.exception.code, "KIT_TRANSACTION_CONFLICT")
-        with patch.object(
-            publication.os, "fsync", side_effect=OSError("disk full")
-        ), self.assertRaisesRegex(OSError, "disk full"):
+        with patch.object(os, "fsync", side_effect=OSError("disk full")), self.assertRaisesRegex(
+            OSError, "disk full"
+        ):
             publication.replace_file(self.source, self.target, hash_file(self.source))
         self.assertEqual(self.target.read_bytes(), b"original")
         self.assertEqual(sibling.read_bytes(), b"unrelated")
         self.assertCountEqual(self.root.iterdir(), [self.source, self.target, sibling])
+
+    def test_failed_rename_removes_only_this_attempts_verified_draft(self):
+        sibling = self.root / "public.kit-unknown"
+        sibling.write_bytes(b"keep")
+        with patch.object(os, "replace", side_effect=OSError("rename failed")):
+            with self.assertRaisesRegex(OSError, "rename failed"):
+                publication.replace_file(self.source, self.target, hash_file(self.source))
+        self.assertEqual(self.target.read_bytes(), b"original")
+        self.assertEqual(sibling.read_bytes(), b"keep")
+        self.assertCountEqual(self.root.iterdir(), [self.source, self.target, sibling])
+
+    def test_rename_failure_does_not_unlink_a_substituted_file(self):
+        other = self.root / "other"
+        other.write_bytes(b"foreign")
+        observed = []
+
+        def fail(draft, destination):
+            observed.append(draft)
+            draft.rename(self.root / "moved")
+            other.rename(draft)
+            raise OSError("lost ownership")
+
+        with patch.object(os, "replace", fail), self.assertRaisesRegex(OSError, "lost ownership"):
+            publication.replace_file(self.source, self.target, hash_file(self.source))
+        self.assertEqual(self.target.read_bytes(), b"original")
+        self.assertEqual(observed[0].read_bytes(), b"foreign")
+        self.assertEqual(hash_file(self.root / "moved"), hash_file(self.source))
 
     def test_streamed_seal_bytes_preserve_caller_order_and_stop_at_budget(self):
         target = self.root / "checksums"

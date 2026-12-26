@@ -8,7 +8,6 @@ import re
 import shutil
 import sys
 import tempfile
-import uuid
 from pathlib import Path
 from . import (
     archive_html,
@@ -36,6 +35,7 @@ from .util import (
     fsync_dir,
     hash_file,
     json_read,
+    kit_file,
     locked,
     no_links,
     now,
@@ -796,14 +796,9 @@ def write_copy_readme(source, target, expected_sha, scope):
             "Partial recovery documentation differs; refusing overwrite",
             path=str(target),
         )
-    temporary = target.with_name("." + target.name + ".updating-" + uuid.uuid4().hex[:8])
-    with temporary.open("xb") as out:
+    # The outer COPY.json binds this owned metadata to approval.
+    with kit_file(target, replace=True) as out:
         out.write(derived)
-        out.flush()
-        os.fsync(out.fileno())
-    # This is owned copy metadata; the outer COPY.json binds it to approval.
-    os.replace(temporary, target)
-    fsync_dir(target.parent)
 
 
 def check_copy_metadata(partial, dest, review, replacements=None, context=None):

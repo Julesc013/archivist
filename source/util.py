@@ -244,7 +244,7 @@ def collision_key(name: str) -> str:
 
 
 @contextlib.contextmanager
-def draft_file(temp, *, changed):
+def draft_file(temp, *, changed, replace_to=None):
     """Exclusively create this attempt's output. Never sweep by name."""
     stream = temp.open("x+b")
     try:
@@ -263,6 +263,8 @@ def draft_file(temp, *, changed):
             yield stream
             stream.close()  # required before publishing on Windows
             require(owned(), changed, "The temporary file changed before publication")
+            if replace_to is not None:
+                os.replace(temp, replace_to)
         except BaseException as error:
             if isinstance(error, Problem) and error.code == changed:
                 raise
@@ -281,6 +283,20 @@ def draft_file(temp, *, changed):
     finally:
         with contextlib.suppress(Exception):
             stream.close()
+
+
+@contextlib.contextmanager
+def kit_file(path, *, replace=False):
+    """Sync a control, then publish it under the same draft ownership checks."""
+    draft = path.with_name(path.name + ".kit-" + uuid.uuid4().hex) if replace else path
+    with draft_file(
+        draft, changed="KIT_DRAFT_CHANGED", replace_to=path if replace else None
+    ) as stream:
+        yield stream
+        stream.flush()
+        os.fsync(stream.fileno())
+    if replace:
+        fsync_dir(path.parent)
 
 
 def regular_identity(st, code, message):

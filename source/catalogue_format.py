@@ -8,12 +8,10 @@ JSON object and participates in the existing control-file transaction.
 from __future__ import annotations
 
 import hashlib
-import os
 from pathlib import Path
-import uuid
 
 from . import recovery
-from .util import canonical, draft_file, fsync_dir, require
+from .util import canonical, kit_file, require
 
 
 def _canonical_chunks(value):
@@ -107,11 +105,5 @@ def checksum(index):
 
 
 def write(path: Path, index, *, replace=False):
-    draft = path.with_name(path.name + ".kit-" + uuid.uuid4().hex) if replace else path
-    with draft_file(draft, changed="KIT_DRAFT_CHANGED") as stream:
+    with kit_file(path, replace=replace) as stream:
         stream.writelines(chunks(index))
-        stream.flush()
-        os.fsync(stream.fileno())
-    if replace:
-        os.replace(draft, path)
-        fsync_dir(path.parent)

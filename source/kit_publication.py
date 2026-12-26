@@ -10,13 +10,12 @@ that a storage device honors flushes or that several renames are atomic as one.
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 import uuid
 from pathlib import Path
 
 from . import archive_html, catalogue_format, recovery, resources
-from .util import atomic_json, draft_file, fsync_dir, hash_file, json_read, require
+from .util import atomic_json, fsync_dir, hash_file, json_read, kit_file, require
 
 
 # These persisted identifiers predate the product rename and remain readable.
@@ -61,18 +60,14 @@ def _transfer(path, expected=None, output=None):
     return checksum
 
 
-def _stage(source, destination, expected=None):
-    with draft_file(destination, changed="KIT_DRAFT_CHANGED") as output:
+def _stage(source, destination, expected=None, *, replace=False):
+    with kit_file(destination, replace=replace) as output:
         _transfer(source, expected, output)
-        output.flush()
-        os.fsync(output.fileno())
 
 
 def _write_new(path, data):
-    with path.open("xb") as stream:
+    with kit_file(path) as stream:
         stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
 
 
 def seal_line(name, checksum):
@@ -82,8 +77,7 @@ def seal_line(name, checksum):
 def write_seals(path, entries, *, index=None, replace=False):
     """Write ordered (name, digest) pairs without joining a second catalogue."""
     limit = recovery.control_limit("SHA256SUMS", index)
-    draft = path.with_name(path.name + ".kit-" + uuid.uuid4().hex) if replace else path
-    with draft_file(draft, changed="KIT_DRAFT_CHANGED") as stream:
+    with kit_file(path, replace=replace) as stream:
         count = 0
         for name, checksum in entries:
             line = seal_line(name, checksum)
@@ -93,11 +87,6 @@ def write_seals(path, entries, *, index=None, replace=False):
                 "Oversized recovery-kit seal list",
             )
             stream.write(line)
-        stream.flush()
-        os.fsync(stream.fileno())
-    if replace:
-        os.replace(draft, path)
-        fsync_dir(path.parent)
 
 
 def _seal_entries(root, new, index):
@@ -116,10 +105,7 @@ def _seal_entries(root, new, index):
 
 def replace_file(source, destination, expected):
     """Keep the staged copy intact so an interrupted replacement can be replayed."""
-    temporary = destination.with_name(destination.name + ".kit-" + uuid.uuid4().hex)
-    _stage(source, temporary, expected)
-    os.replace(temporary, destination)
-    fsync_dir(destination.parent)
+    _stage(source, destination, expected, replace=True)
 
 
 def _file_state(root, name):

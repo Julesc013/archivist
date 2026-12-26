@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import html
-import os
 from pathlib import Path
 
 from . import recovery, recovery_commands
-from .util import fsync_dir
+from .util import kit_file
 
 
 def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None) -> None:
@@ -15,7 +14,6 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
     root = Path(root)
     output_root = root if output_root is None else Path(output_root)
     target = output_root / "ARCHIVE.html"
-    temporary = output_root / "ARCHIVE.html.partial"
 
     def write_rows(out):
         profiles = set()
@@ -27,12 +25,8 @@ def write_catalogue(root: Path, index: dict, *, output_root: Path | None = None)
             out.write(package_row(ref, receipt))
         return profiles, parity
 
-    with temporary.open("w", encoding="utf-8", newline="\n") as out:
-        _render(out, index, write_rows)
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(temporary, target)
-    fsync_dir(output_root)
+    with kit_file(target, replace=True) as stream:
+        _render(_HtmlOutput(stream), index, write_rows)
 
 
 def esc(value: object) -> str:
@@ -59,17 +53,21 @@ def package_row(ref, receipt):
     )
 
 
-class _ByteCount:
-    def __init__(self):
+class _HtmlOutput:
+    def __init__(self, stream=None):
+        self.stream = stream
         self.size = 0
 
     def write(self, text):
-        self.size += len(text.encode("utf-8"))
+        data = text.encode("utf-8")
+        if self.stream is not None:
+            self.stream.write(data)
+        self.size += len(data)
 
 
 def frame_bytes(index):
     """Size the common HTML around the rows of a validated uniform-profile set."""
-    out = _ByteCount()
+    out = _HtmlOutput()
     profile = index.get("preservation", recovery.BASE_PROFILE)
     _render(out, index, lambda _: ({profile}, bool(index.get("parity_percent"))))
     return out.size
