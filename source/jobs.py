@@ -242,6 +242,47 @@ def control_options(args):
     return result
 
 
+# The live observation protocol bounds in-memory work. The durable
+# SQLite queue and its history can be much larger.
+LIVE_JOBS = 16
+HISTORY_PAGE = 100
+_SUMMARY = (
+    "id,protocol,action,settings_revision,intent_digest,idempotency_key,state,control,"
+    "created,updated,completed,attempt_count,control_generation,local_authority,"
+    "progress,error,wait_reason"
+)
+_BINDING = "id,intent_digest,control_generation,attempt_count,state,control,created"
+
+
+def active_rows(store, columns, limit):
+    """Always surface running work, then the front of the waiting queue."""
+    for state in ("RUNNING", "QUEUED"):
+        rows = store.rows(
+            f"SELECT {columns} FROM jobs WHERE state=? ORDER BY created,id LIMIT ?",
+            (state, limit),
+        )
+        yield from rows
+        limit -= len(rows)
+        if not limit:
+            break
+
+
+def _bindings(store, *states):
+    """Page by immutable keys so applying a control cannot skip the next row."""
+    for state in states:
+        after = None
+        while True:
+            boundary = "" if after is None else "AND (created,id)>(?,?)"
+            rows = store.rows(
+                f"SELECT {_BINDING} FROM jobs WHERE state=? {boundary} ORDER BY created,id LIMIT ?",
+                (state, *(after or ()), HISTORY_PAGE),
+            )
+            yield from rows
+            if len(rows) < HISTORY_PAGE:
+                break
+            after = rows[-1]["created"], rows[-1]["id"]
+
+
 class Journal:
     def __init__(self, workspace):
         self.workspace = workspace
@@ -265,7 +306,7 @@ class Journal:
             and math.isfinite(value["observed_unix_seconds"])
             and type(value.get("closed")) is bool
             and isinstance(value.get("jobs"), list)
-            and len(value["jobs"]) <= 16,
+            and len(value["jobs"]) <= LIVE_JOBS,
             "JOB_OBSERVATION",
             "Invalid optional live-job observation",
         )
@@ -719,7 +760,9 @@ class Journal:
         # timed-out submission cannot still commit. This does not authorize replay.
         return {"job": self.show(row["id"]) if row else None}
 
-    def list(self, limit=100, offset=0, compact=False, include_active=False, impatient=False):
+    def list(
+        self, limit=HISTORY_PAGE, offset=0, compact=False, include_active=False, impatient=False
+    ):
         _page(limit, offset)
         require(
             type(compact) is bool and type(include_active) is bool,
@@ -728,17 +771,14 @@ class Journal:
         )
         with self.connection(impatient=impatient) as store:
             rows = store.rows(
-                "SELECT * FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+                f"SELECT {_SUMMARY} FROM jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
                 (limit, offset),
             )
             if include_active:
                 present = {row["id"] for row in rows}
                 rows.extend(
                     row
-                    for row in store.rows(
-                        "SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING') "
-                        "ORDER BY created DESC,id DESC LIMIT 16"
-                    )
+                    for row in active_rows(store, _SUMMARY, LIVE_JOBS)
                     if row["id"] not in present
                 )
             rows = [self.decode(row, detail=False) for row in rows]
@@ -937,10 +977,10 @@ class Journal:
         """Called only after acquiring exclusive coordinator ownership."""
         with self.control_lock(), self.connection() as store:
             store.db.execute("BEGIN IMMEDIATE")
-            for row in store.rows(
-                "SELECT * FROM jobs WHERE state IN ('QUEUED','RUNNING','INTERRUPTED')"
-            ):
-                self.apply_inbox(store, row)
+            for row in _bindings(store, "QUEUED", "RUNNING", "INTERRUPTED"):
+                if self.inbox(row):
+                    full = store.one("SELECT * FROM jobs WHERE id=?", (row["id"],))
+                    self.apply_inbox(store, full)
             for row in store.rows("SELECT id,progress FROM jobs WHERE state='RUNNING'"):
                 error = {
                     "code": "INTERRUPTED",
@@ -967,7 +1007,7 @@ class Journal:
                 )
                 self.event(store, row["id"], "INTERRUPTED", error)
             store.db.commit()
-            for row in store.rows("SELECT * FROM jobs WHERE state IN ('QUEUED','INTERRUPTED')"):
+            for row in _bindings(store, "QUEUED", "INTERRUPTED"):
                 self.publish_binding(row)
 
     def checkpoint(self, ident, attempt, state):

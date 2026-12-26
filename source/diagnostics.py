@@ -18,6 +18,7 @@ import sys
 
 from . import __version__, preservation, recovery, settings
 from .compat import runtime_capabilities
+from .jobs import active_rows
 from .progress import Progress
 from .util import (
     Problem,
@@ -290,16 +291,7 @@ def report(store, *, job_ids=None, include_paths=False, limit=20, progress=None)
         more_history = len(rows) > limit
         rows = rows[:limit]
         seen = {row["id"] for row in rows}
-        rows.extend(
-            row
-            for row in store.rows(
-                "SELECT "
-                + columns
-                + " FROM jobs WHERE state IN ('QUEUED','RUNNING') ORDER BY created DESC,id DESC LIMIT ?",
-                (MAX_ACTIVE,),
-            )
-            if row["id"] not in seen
-        )
+        rows.extend(row for row in active_rows(store, columns, MAX_ACTIVE) if row["id"] not in seen)
     summaries = []
     for row in rows:
         p.check()
