@@ -245,7 +245,12 @@ For historical matches the codec, level, TAR headers, preservation profile
 and dominant class must agree. A class dominates at 80% of logical bytes.
 Otherwise the archive is mixed. Sizes must be within a factor of 16 and
 at least half of the byte shares must overlap in the same type and size
-groups. At most 4,096 recent verified TAR measurements are examined.
+groups. The lookup covers the full set of verified TAR measurements,
+including older exact matches. It retains keys and ordering in memory
+while they fit. Larger lookups use a temporary index and read matching reports
+individually. A build uses the selection captured before it recorded any
+new measurements. Comparisons sum byte counts and retain the observed
+minimum and maximum ratios. No planned settings change automatically.
 Legacy measurements lacking group information cannot establish this match.
 Historical ranges describe past builds. They are not prediction intervals.
 

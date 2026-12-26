@@ -6,7 +6,7 @@ describe their measured inputs; even a matching class is not a capacity promise.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 import json
 import math
@@ -16,6 +16,7 @@ from typing import Any
 
 from . import capacity, composition, intent_files, membership, quantities, resources
 from . import recovery
+from .compat import sql_bytes
 from .contracts import CompressionMeasurement, Page
 from .progress import Progress
 from .store import Store
@@ -121,7 +122,6 @@ def file_types(store, snapshot_id, progress, limit, offset):
 
 
 MEASUREMENT_FORMAT = "ArchivistCompressionMeasurement/1"
-HISTORY_LIMIT = 4096
 XATTR_TAR_ALLOWANCE_PER_MEMBER = 128 * 1024
 
 
@@ -235,6 +235,7 @@ def _record(
 
     policy = Policy(**json.loads(store.need("plans", index["plan_id"])["policy"]))
     recorded = reused = ignored = verified_zip = verified_seven = 0
+    contexts = ExitStack()
     store.db.execute("SAVEPOINT compression_measurements")
     try:
         # Reserve the writer before reading a snapshot. Payload verification
@@ -245,7 +246,7 @@ def _record(
         # Freeze previous history before learning *any* member of this build.
         # Reconstruct the forecast with the same offline code used for review.
         # Later manual calibration cannot recover a historical prediction.
-        history = {} if verify else _history(store, progress)[0]
+        history = None if verify else contexts.enter_context(_history(store, progress))[1]
         for ref in refs:
             progress.check()
             receipt, _, _ = recovery.validate_receipt(
@@ -347,6 +348,7 @@ def _record(
             )
             recorded += cursor.rowcount
             reused += not cursor.rowcount
+        contexts.close()
         if verify:
             # A final package may finish after a remount or a stop request.
             # Keep every new observation provisional until the selection agrees.
@@ -354,6 +356,10 @@ def _record(
             progress.check()
         store.db.execute("RELEASE SAVEPOINT compression_measurements")
     except BaseException as exc:
+        try:
+            contexts.close()
+        except Exception as cleanup_error:
+            exc.history_cleanup_error = str(cleanup_error)
         try:
             store.db.execute("ROLLBACK TO SAVEPOINT compression_measurements")
             store.db.execute("RELEASE SAVEPOINT compression_measurements")
@@ -431,40 +437,113 @@ def _record_verified_build(
     )
 
 
-def _history(store: Store, progress: Progress) -> tuple[dict, int, bool]:
-    """Bounded history; malformed explicit measurement records fail visibly."""
-    groups = {}
-    scanned = 0
-    rows = store.db.execute(
-        "SELECT report FROM measurements WHERE id GLOB 'compression-*' "
-        "ORDER BY created DESC,id DESC LIMIT ?",
-        (HISTORY_LIMIT + 1,),
+def _history_budget():
+    return resources.window().cache
+
+
+def _measurement(raw):
+    require(
+        raw is not None,
+        "MEASUREMENT_MEMORY",
+        "Not enough memory to read a saved measurement. Free memory and retry.",
     )
-    truncated = False
-    for row in rows:
-        progress.check()
-        if scanned == HISTORY_LIMIT:
-            truncated = True
-            break
-        report = json.loads(row["report"])
-        require(
-            isinstance(report, dict) and report.get("format") == MEASUREMENT_FORMAT,
-            "MEASUREMENT",
-            "Unsupported stored compression measurement",
-        )
-        try:
-            measured = CompressionMeasurement(**report["measurement"])
-        except (TypeError, KeyError) as exc:
-            require(
-                False, "MEASUREMENT", "Malformed stored compression measurement", error=str(exc)
+    report = json.loads(raw)
+    require(
+        isinstance(report, dict) and report.get("format") == MEASUREMENT_FORMAT,
+        "MEASUREMENT",
+        "Unsupported stored compression measurement",
+    )
+    try:
+        measured = CompressionMeasurement(**report["measurement"])
+    except (TypeError, KeyError) as exc:
+        require(False, "MEASUREMENT", "Malformed stored compression measurement", error=str(exc))
+    dialect = report.get("tar_format", "pax")
+    require(dialect in ("pax",) + recovery.TAR_HEADERS, "MEASUREMENT", "Unknown stored TAR format")
+    return (*measured.key, dialect), measured, report
+
+
+@contextmanager
+def _history(store, progress):
+    """Freeze the pre-build selection. Keep only lookup keys and ordering, never decoded reports."""
+    groups = {}
+    retained = scanned = 0
+    scratch = None
+    report = f"CASE WHEN {sql_bytes('report')}<=? THEN report END"
+    with ExitStack() as stack:
+
+        def spill():
+            nonlocal scratch, retained
+            if scratch is None:
+                scratch = stack.enter_context(store.temporary_database("archivist-history-"))
+                stack.enter_context(progress.sqlite(scratch))
+                scratch.execute(
+                    "CREATE TABLE history(kind BLOB,created TEXT,id TEXT,"
+                    "PRIMARY KEY(kind,created,id)) WITHOUT ROWID"
+                )
+            scratch.executemany(
+                "INSERT INTO history VALUES(?,?,?)",
+                ((key, created, ident) for key, rows in groups.items() for created, ident in rows),
             )
-        dialect = report.get("tar_format", "pax")
-        require(
-            dialect in ("pax",) + recovery.TAR_HEADERS, "MEASUREMENT", "Unknown stored TAR format"
-        )
-        groups.setdefault((*measured.key, dialect), []).append((measured, report))
-        scanned += 1
-    return groups, scanned, truncated
+            groups.clear()
+            retained = 0
+
+        for created, ident, raw in store.db.execute(
+            f"SELECT created,id,{report} FROM measurements WHERE id GLOB 'compression-*'",
+            (resources.window().queue,),
+        ):
+            progress.check()
+            key = canonical(_measurement(raw)[0])
+            if key not in groups:
+                groups[key] = []
+                retained += sys.getsizeof(key) + sys.getsizeof(groups[key])
+            entries = groups[key]
+            before = sys.getsizeof(entries)
+            pair = created, ident
+            entries.append(pair)
+            retained += (
+                sys.getsizeof(entries)
+                - before
+                + sys.getsizeof(pair)
+                + sys.getsizeof(created)
+                + sys.getsizeof(ident)
+            )
+            del entries
+            scanned += 1
+            if retained + sys.getsizeof(groups) > _history_budget():
+                spill()
+        if scratch is not None:
+            spill()
+        else:
+            for bucket in groups.values():
+                bucket.sort(reverse=True)
+            if groups:
+                del bucket
+
+        def candidates(kind):
+            if groups and retained + sys.getsizeof(groups) > _history_budget():
+                spill()
+            key = canonical(kind)
+            if scratch is not None:
+                rows = scratch.execute(
+                    "SELECT created,id FROM history WHERE kind=? ORDER BY created DESC,id DESC",
+                    (key,),
+                )
+            else:
+                rows = groups.get(key, ())
+            for _, ident in rows:
+                progress.check()
+                row = store.db.execute(
+                    f"SELECT {report} FROM measurements WHERE id=?",
+                    (resources.window().queue, ident),
+                ).fetchone()
+                require(
+                    row is not None, "MEASUREMENT", "Saved measurement disappeared during review"
+                )
+                actual, item, data = _measurement(row[0])
+                require(actual == kind, "MEASUREMENT", "Saved measurement changed during review")
+                yield item, data
+
+        yield scanned, candidates
 
 
 def _namespace(store, package):
@@ -682,7 +761,7 @@ def _estimate(store, package, profile, policy, history, p):
     else:
         basis = composition.lookup(store, package, p)
     key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
-    candidates = history.get(key, []) if package["kind"] == "data" else []
+    candidates = history(key) if package["kind"] == "data" else ()
     samples = logical = encoded = tar = 0
     low, high = math.inf, 0.0
     exact = None
@@ -780,12 +859,17 @@ def _estimate(store, package, profile, policy, history, p):
 
 def plan_projection(store, plan_id, progress=None):
     """Summarise a whole plan through one ordered cursor, including every page."""
-    from . import staging_space
     from .planning import Policy
 
     p = progress or Progress()
     policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
-    history, _, truncated = _history(store, p)
+    with _history(store, p) as (_, history):
+        return _project(store, plan_id, policy, history, p)
+
+
+def _project(store, plan_id, policy, history, p):
+    from . import staging_space
+
     controls = staging_space.Controls(store, plan_id, outer_depth=policy.outer_depth)
     projected = budget = reserved = logical = sampled = files = control_rows = 0
     counts = {"assumed": 0, "sampled": 0, "verified": 0, "history": 0, "metadata": 0, "recorded": 0}
@@ -849,7 +933,7 @@ def plan_projection(store, plan_id, progress=None):
         packages=sum(counts.values()),
         evidence=counts,
         sampled_payload_bytes=sampled,
-        history_truncated=truncated,
+        history_truncated=False,
         capacity_guarantee=False,
     )
 
@@ -868,7 +952,6 @@ def estimates(
     from .planning import Policy
 
     policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
-    history, samples, truncated = _history(store, p)
     where, keys = "plan_id=?", (plan_id,)
     if package_id is not None:
         require(isinstance(package_id, str) and package_id, "ARGUMENTS", "Choose one package")
@@ -882,11 +965,12 @@ def estimates(
     )
     profile = preservation
     rows = []
-    for package in store.db.execute(
-        "SELECT * FROM packages WHERE " + where + " ORDER BY id LIMIT ? OFFSET ?",
-        (*keys, page.limit, page.offset),
-    ):
-        rows.append(_estimate(store, package, profile, policy, history, p))
+    with _history(store, p) as (samples, history):
+        for package in store.db.execute(
+            "SELECT * FROM packages WHERE " + where + " ORDER BY id LIMIT ? OFFSET ?",
+            (*keys, page.limit, page.offset),
+        ):
+            rows.append(_estimate(store, package, profile, policy, history, p))
     return {
         "format": "ArchivistEstimates/1",
         "plan_id": plan_id,
@@ -895,8 +979,8 @@ def estimates(
         "limit": page.limit,
         "offset": page.offset,
         "history_samples": samples,
-        "history_truncated": truncated,
-        "history_limit": HISTORY_LIMIT,
+        "history_truncated": False,
+        "history_limit": None,
         "sample_match": "Same verified package, then matching reviewed sample, then verified TAR history with matching method, level, profile, headers and class, at least half the byte mix in common and size within 16x",
         "uncertainty": "Observed ranges are not confidence intervals or limits for future data",
         "allocation_policy": "Authoritative allocation and copy use actual bytes or conservative bounds, never forecast savings",

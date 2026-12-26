@@ -118,6 +118,50 @@ class AnalyticsTests(Fixture):
         self.assertGreaterEqual(row["estimated_artifact_bytes"], row["conservative_tar_bytes"])
         self.assertFalse(row["capacity_guarantee"])
 
+    def test_older_exact_observation_survives_more_than_4096_newer_measurements(self):
+        plan, _ = self.compressed_build()
+        with Store(self.workspace) as store:
+            row = store.db.execute(
+                "SELECT * FROM measurements WHERE id GLOB 'compression-*'"
+            ).fetchone()
+            report = json.loads(row["report"])
+            actual = report["measurement"]["encoded_bytes"]
+
+            def reports():
+                for n in range(4097):
+                    measured = dict(
+                        report["measurement"], artifact_sha256=digest(n), encoded_bytes=actual + 1
+                    )
+                    other = dict(report, logical_id=digest(["other", n]), measurement=measured)
+                    yield (
+                        "compression-" + digest(measured),
+                        row["plan_id"],
+                        row["package_id"],
+                        "2099-01-01",
+                        json.dumps(other),
+                    )
+
+            store.db.executemany("INSERT INTO measurements VALUES(?,?,?,?,?)", reports())
+            store.commit()
+            result = analytics.estimates(store, plan["id"])
+            self.assertEqual(result["history_samples"], 4098)
+            self.assertFalse(result["history_truncated"])
+            self.assertIsNone(result["history_limit"])
+            best = self.data_row(result)
+            self.assertTrue(best["exact_observation"])
+            self.assertEqual(best["forecast_encoded_bytes"], actual)
+            with mock.patch.object(analytics, "_history_budget", return_value=0):
+                self.assertEqual(analytics.estimates(store, plan["id"]), result)
+            self.assertFalse(list(self.workspace.glob("archivist-history-*")))
+
+            store.db.execute("DELETE FROM measurements WHERE id=?", (row["id"],))
+            store.commit()
+            similar = self.data_row(analytics.estimates(store, plan["id"]))
+            self.assertEqual(similar["sample_count"], 4097)
+            self.assertEqual(similar["sample_encoded_bytes"], (actual + 1) * 4097)
+            with mock.patch.object(analytics, "_history_budget", return_value=0):
+                self.assertEqual(self.data_row(analytics.estimates(store, plan["id"])), similar)
+
     def test_verified_history_informs_a_future_plan_without_mutating_it(self):
         first, built = self.compressed_build()
         with Store(self.workspace) as store:
