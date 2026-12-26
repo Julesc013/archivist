@@ -27,6 +27,7 @@ from . import (
     conversion_cache,
     kit_publication,
     parity,
+    staging_space,
     storage_capabilities,
     storage_probe,
 )
@@ -602,12 +603,24 @@ def preflight_build(
         else None
     )
     receipt_extras = reads["receipt_lineage_bytes"] if reads else {}
+    controls = staging_space.Controls(store, plan_id, outer_depth=policy.outer_depth)
+    if remaining or pending or kit_view["pending"]:
+        rows = sum(controls.row(pkg) for pkg in remaining)
+        rows += sum(controls.row(pkg) for pkg in selected if pkg["id"] in pending)
+        allowance = controls.reserve(
+            rows,
+            retained=staging_space.existing_bytes(output),
+            lineage=len(canonical(origin)) if origin else 0,
+        )
+    else:
+        allowance = staging_space.JOURNAL
     staging = capacity.staging_requirement(
         remaining,
         parity_percent,
         preservation,
         metadata_review["package_bytes"] if metadata_review else None,
         receipt_extras=receipt_extras,
+        control_bytes=allowance,
     )
     file_limit = storage_capabilities.effective_file_limit(None, storage)
     largest_estimate = 0

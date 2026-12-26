@@ -143,8 +143,14 @@ def plan_review(
     required = {row["id"] for row in metadata[:1000] if row["snapshot_id"] in source_ids}
     selected = sorted(visible | required)
     selection_complete = metadata_complete and len(selected) <= 1000
+    from . import staging_space
+
+    controls = staging_space.Controls(
+        store, plan_id, outer_depth=json.loads(plan["policy"]).get("outer_depth")
+    )
     staging = capacity.staging_requirement(
         packages,
+        control_bytes=controls.reserve(sum(controls.row(pkg) for pkg in packages)),
         preservation=preservation,
         extended_metadata_by_package={
             package["id"]: package["estimate"]["extended_total_allowance_bytes"]

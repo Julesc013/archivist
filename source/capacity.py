@@ -9,11 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from . import recovery, seven
+from . import recovery, seven, staging_space
 from .util import no_links, require
 
 COPY_SET_ALLOWANCE_BYTES = 4 * 1024 * 1024
-STAGING_SET_ALLOWANCE_BYTES = 32 * 1024 * 1024
 MANIFEST_ENTRY_ESTIMATE_BYTES = 512
 RECEIPT_ESTIMATE_BYTES = 4096
 
@@ -251,6 +250,7 @@ def staging_requirement(
     extended_metadata_by_package=None,
     *,
     receipt_extras=None,
+    control_bytes=None,
 ) -> dict:
     """Budget all selected packages retained in the build; no rolling eviction."""
     metadata = extended_metadata_by_package or {}
@@ -293,10 +293,13 @@ def staging_requirement(
     fields["extended_metadata_allowance_bytes"] = extended
     fields["sidecar_bytes"] = parity_bytes
     fields["package_bytes"] += extended + parity_bytes
+    if control_bytes is None:
+        controls = staging_space.Controls()
+        control_bytes = controls.reserve(sum(controls.row(p) for p in packages))
     return {
         **fields,
-        "set_allowance_bytes": STAGING_SET_ALLOWANCE_BYTES,
-        "required_bytes": fields["package_bytes"] + STAGING_SET_ALLOWANCE_BYTES,
+        "set_allowance_bytes": control_bytes,
+        "required_bytes": fields["package_bytes"] + control_bytes,
         "mode": "retained-build",
         "basis": "Estimated remaining selected packages retained together; no rolling staging",
     }

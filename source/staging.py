@@ -21,6 +21,7 @@ from . import (
     quantities,
     preservation as preservation_profiles,
     recovery,
+    staging_space,
     storage_capabilities,
     workspace_budget,
 )
@@ -333,12 +334,8 @@ def allocate(
         footprints[ident] = encoded + manifest + base["receipt_bytes"] + sidecars
         largest[ident] = max(encoded, manifest, base["receipt_bytes"], sidecars)
     members, offline, domains = _members(store, pool, plan_id, progress)
-    namespaces = {
-        row["snapshot_id"]: row["namespace"]
-        for row in store.rows(
-            "SELECT snapshot_id,namespace FROM plan_sources WHERE plan_id=?", (plan_id,)
-        )
-    }
+    controls = staging_space.Controls(store, plan_id, outer_depth=policy.outer_depth)
+    control_rows = {ident: controls.row(by_id[ident]) for ident in requested}
     native_measured = set()
 
     def measure_native(root, ref, receipt):
@@ -355,6 +352,8 @@ def allocate(
     for member in members:
         output = Path(member["root"]) / plan_id
         member["reusable"] = set()
+        member["retained_control_bytes"] = staging_space.existing_bytes(output)
+        member["control_rows_bytes"] = 0
         view = kit_publication.inspect(output, progress.recovery_callback())
         member["publication_pending"] = view["pending"]
         index = view["index"]
@@ -397,7 +396,7 @@ def allocate(
                 output,
                 plan_id,
                 unfinished,
-                namespaces,
+                controls.namespaces,
                 policy,
                 preservation,
                 parity_percent,
@@ -455,11 +454,14 @@ def allocate(
             additions = group - member["packages"]
             to_seal = additions - member["reusable"]
             new_objects = to_seal - member["unsealed"]
-            allowance = (
-                capacity.STAGING_SET_ALLOWANCE_BYTES
-                if (to_seal or member["publication_pending"]) and not member.get("write_allowance")
-                else 0
-            )
+            row_cost = sum(control_rows[i] for i in to_seal)
+            allowance = 0
+            if to_seal or member["publication_pending"]:
+                required = controls.reserve(
+                    member["control_rows_bytes"] + row_cost,
+                    retained=member["retained_control_bytes"],
+                )
+                allowance = required - member.get("write_allowance", 0)
             amount = sum(footprints[i] for i in new_objects) + allowance
             if member["max_file"] is not None and any(
                 largest[i] > member["max_file"] for i in new_objects
@@ -473,6 +475,7 @@ def allocate(
             pending[domain] -= replaced
             domains[domain] -= amount
             member["used"] += amount
+            member["control_rows_bytes"] += row_cost
             member["write_allowance"] = member.get("write_allowance", 0) + allowance
             member["packages"].update(additions)
             allocated.update(additions)

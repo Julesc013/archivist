@@ -745,12 +745,14 @@ def _estimate(store, package, profile, policy, history, p):
 
 def plan_projection(store, plan_id, progress=None):
     """Summarise a whole plan through one ordered cursor, including every page."""
+    from . import staging_space
     from .planning import Policy
 
     p = progress or Progress()
     policy = Policy(**json.loads(store.need("plans", plan_id)["policy"]))
     history, _, truncated = _history(store, p)
-    projected = budget = reserved = logical = sampled = files = 0
+    controls = staging_space.Controls(store, plan_id, outer_depth=policy.outer_depth)
+    projected = budget = reserved = logical = sampled = files = control_rows = 0
     counts = {"assumed": 0, "sampled": 0, "verified": 0, "history": 0, "metadata": 0, "recorded": 0}
     stored = {"text": 0, "compressed": 0, "unknown": 0}
     encoded = 0
@@ -784,6 +786,7 @@ def plan_projection(store, plan_id, progress=None):
         projected += row["forecast_encoded_bytes"]
         budget += row["estimated_artifact_bytes"]
         reserved += capacity.estimated_footprint(package)["package_bytes"]
+        control_rows += controls.row(package)
     # An illustration restricted to stored text. Treat every other byte,
     # including framing, as unchanged. Never feed this into an allowance.
     text = min(stored["text"], projected)
@@ -805,7 +808,7 @@ def plan_projection(store, plan_id, progress=None):
         ),
         archive_projection_bytes=projected,
         archive_budget_bytes=budget,
-        staging_allowance_bytes=reserved + capacity.STAGING_SET_ALLOWANCE_BYTES,
+        staging_allowance_bytes=reserved + controls.reserve(control_rows),
         logical_bytes=logical,
         files=files,
         packages=sum(counts.values()),
