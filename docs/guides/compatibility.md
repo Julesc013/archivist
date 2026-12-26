@@ -5,9 +5,10 @@ runtime capability and qualification on a named environment. A passing feature
 probe does not certify every OS/filesystem/browser combination. Current observed
 results are in [validation](../validation/README.md).
 
-This guide describes the current Archivist 2 application. Proposed V3 runtime
-and platform choices are in the [overhaul plan](../plans/3.0/README.md); they do
-not change the requirements below until implemented and qualified.
+Use the guide shipped with the build you run. The 3.0 portable core retains
+the Python and SQLite floors below. New workspaces use [schema 12](migration.md#trying-30-development-builds).
+Keep earlier workspaces and recovery kits separate. See the [qualification
+matrix](../plans/3.0/Delivery.md#qualification-matrix) for remaining checks.
 
 ## Python and SQLite
 

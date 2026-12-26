@@ -47,7 +47,10 @@ and [platform compatibility](docs/guides/compatibility.md) before choosing a hos
 
 - Download and extract the portable ZIP or TAR.GZ, or clone this repository.
   Keep `archivist.py`, `source/` and `launchers/` together.
-  Development kits also support [private installation, updates and rollback](docs/guides/installation.md).
+  For Archivist 3.0, use a separate workspace. Read the [project upgrade
+  guide](docs/guides/migration.md#trying-30-development-builds) before opening
+  older data. A [private installation rollback](docs/guides/installation.md)
+  changes the program and leaves the workspace schema in place.
 - Use Python **3.8+** (prefer a maintained interpreter) with its linked SQLite
   **3.31.0+**. No third-party Python package is required at runtime.
   The development default uses **Zstandard level 3**. Install the `zstd`
@@ -155,8 +158,10 @@ package sizing, temporary space and the choices that require review.
   not need Archivist installed. Older readers retain their own interfaces.
 - Verification checks consistency with the supplied seals, not publisher
   authenticity or future readability. Preserve trusted digests separately.
-- Recovery selects whole packages and needed directory metadata; a search match
-  alone neither verifies payloads nor specifies individual-file extraction.
+- Current readers accept `--member` for a single file or directory tree.
+  The reader still decodes and checks the selected packages, which can
+  require reading the entire set. An offline search result only locates
+  data. Older kits may support whole packages only.
 
 Follow [independent recovery](docs/guides/quickstart.md#independent-recovery),
 [multi-set collection recovery](docs/guides/collection-recovery.md) and

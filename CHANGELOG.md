@@ -6,265 +6,64 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
-Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable data for development builds.
+Archivist 3.0 brings scanning, offline planning, copying and recovery into
+one workflow. Try it with disposable data in a separate workspace. Keep
+the originals and the independent reader from every archive set.
 
-### 3.0 development
+### Plan and save
 
-- Estimate default workspace startup space from the current SQLite schema
-  and filesystem. Reopening avoids a second schema probe.
-- Check source and snapshot identity before recording a completed filesystem
-  scan. Compare deep observations with two child cursors and identify
-  incomplete coverage even on an empty page.
-- Read generated ZIP64 and non-solid 7z packages without retaining a Python
-  object for every entry. The packaged reader still checks each file.
+- Survey a folder without a workspace or retain its inventory for offline
+  use. Extension caching, metadata fingerprints and content hashes are
+  independent choices. A metadata scan leaves file contents unverified.
+- Save editable projects as `.ap2` with format `AP2/12`. Open supported
+  older projects into a fresh workspace. Keep the old file, reader and
+  database backup. Older programs cannot open schema 12. Rolling back the
+  software does not reverse a workspace upgrade.
+- Move files and subtrees between archives, keep exceptions and change
+  compression without rescanning. Compare estimates with samples or actual
+  encodings. Samples can miss concentrated data. Review actual space before
+  writing.
+- Replace `plan --media` with optional minimum, target and maximum package
+  sizes. Allocate groups to media separately. Existing plans retain their
+  recorded choices.
 
-- Report a missing optional decoder with the affected package ID during
-  restore review. Keep unchecked copies out of readback totals and
-  staging retirement.
-- Review partial builds using the requested packages and their directory
-  records. Stream plan keys during catalogue publication. Check cancellation
-  during database validation and device detachment when importing AP2.
+### Build, copy and verify
 
-- Keep longer queues on disk. The live status window no longer limits the
-  number of pending jobs. Read arguments when claiming work and cancel
-  pending jobs across the entire queue on a clean shutdown.
+- New plans default to PAX TAR with Zstandard level 3. Keep `zstd` on
+  the writing and recovery hosts or choose another encoding. Other options
+  include plain, gzip, bzip2 and XZ TAR, GNU and USTAR headers, ZIP Store
+  and Deflate with ZIP64 support, and non-solid 7z Copy and LZMA2.
+- Regroup or re-encode verified sets without reconnecting the originals.
+  Stage on several registered disks, copy to multiple destinations, and
+  review partial batches before retrying. Completed copies are read back
+  before reuse.
+- Use the same operation review in the desktop and CLI. Inspect exact
+  commands and write targets. A delayed stop or pause cannot control a
+  later job attempt.
+- Size working buffers, caches, report pages and compression workers from
+  the workload and current resources. Recheck shared free space and retain
+  recoverable work across interruption. Physical media, format, host and
+  decoder constraints still apply.
 
-- Check the displayed job generation on pause, cancel and retry. A delayed
-  control cannot stop a later attempt. [CLI controls](docs/guides/durable-jobs.md#pause-cancel-restart-and-retry)
-  accept the same checks.
+### Recover
 
-- Choose complete compression trials by available memory, member names,
-  headers and read allowance. Recheck the approved selection before opening
-  files. Rank earlier measurements by bytes and member counts numerically.
+- Find recorded names in an offline catalogue. Reattach the identified
+  media and verify actual contents. A project or cached catalogue alone
+  cannot restore data.
+- Use the copied `RESTORE.py` to recover a selected file, a tree or a full
+  set without the writer, original sources or workspace. Selecting fewer
+  output files may still require reading all selected packages. Use each
+  older kit's own instructions.
+- Install privately, validate, upgrade, roll back or uninstall. Test the
+  independent reader from a separate location with its required codecs
+  and scratch space before relying on any copy.
 
-- Keep unconfirmed desktop requests across reload and show them in pages.
-  Pending receipts no longer block unrelated jobs at 64 entries. A repeat
-  requires a decision for every matching unresolved request.
+### Qualification limits
 
-- Allow more than 32 outer directory levels in plans. Check the actual
-  paths, including temporary names, against known stage and disk limits.
-  Both depth settings use the inventory path bound.
-
-- [Move a folder with exceptions](docs/guides/quickstart.md#move-files-and-folders-between-planned-archives).
-  Review what will move and what stays in its original package while offline.
-- Share long path prefixes in the optional offline index. Read existing
-  revision 2 caches and update them on the next successful verification.
-- Bind package locations to the archive that passed readback. Reject damaged
-  parity when recording verified locations. Intact files remain recoverable.
-  Recheck the archive before publishing a standalone restore and finish the
-  report without reopening the medium.
-
-- Recheck the approved catalogue and checksum list after the restore storage
-  probe. Stop a changed set before accepting packages from its mount point.
-- [Find archived files offline](docs/guides/archive-fleet.md#keep-an-external-archive-catalogue)
-  by path, type, size, date and recorded digest. Review the last location and
-  sealed package size, then carry a selection into collection recovery.
-- Suggest the next missing package during [collection recovery](docs/guides/collection-recovery.md).
-  Keep the same verified session across media in any order and distinguish
-  a restored selection from the full collection.
-- Store offline package records in indexed rows. Remove the 64 MiB combined
-  catalogue evidence limit and preserve earlier adopted history. Back up
-  [older workspaces](docs/guides/migration.md) before migration.
-- Resolve partially specified package sizes against the offline inventory
-  in the direct planner as well as in application and CLI reviews.
-
-- [Restore individual files and subtrees](docs/guides/quickstart.md) from a
-  single set or across media. Repeat `--member` or add paths from search.
-  Approve the exact selection, retain it on resume and check complete packages.
-- Size staging control files from the plan and medium. Checkpoint the recovery
-  catalogue at increasing package counts, revalidate unsealed packages on
-  resume and check the catalogue after the last progress notification.
-- Share repeated directory dependencies by source in large
-  [recovery catalogues](docs/specs/03-bundle-format.md#directory-metadata-for-large-plans).
-  Keep missing package ranges compact when media are offline.
-
-- Page [large recovery catalogues](docs/guides/resources.md#large-recovery-catalogues)
-  automatically. Check every receipt and recheck the bytes of each page on
-  reuse. Allocate paged controls per selected destination. Keep the earlier
-  sealed generation recoverable if publication is interrupted.
-- Count native metadata during restore path review and release the receipt
-  for each completed manifest.
-
-- [Automatic resource use](docs/guides/resources.md) sizes queues, caches,
-  scans, measurements and AP2 saves. Reopened projects can grow beyond the
-  old image limit. Long amendment chains replay one result at a time.
-- Estimate [restore space](docs/guides/resources.md#restore-space) from the
-  selected files and target volume. Include native metadata, directory
-  entries and collection session costs. Recheck after the storage probe.
-- Check large recovery kits without rebuilding the filename set for each
-  checksum. Decode the same bytes that passed verification. Stream control
-  copies and checksum lists during publication.
-- Share pending AP2 RAM and storage claims among transfers within a process
-  and, where supported, between Linux processes for the same user.
-  Reclaim owned drafts after handled errors. Retain verified backups, old
-  attempts and unrelated files. Schema 10 upgrades avoid a table rebuild.
-- Keep directory totals, duplicate savings, destination capacities and
-  reserves exact beyond signed 64-bit sums. Each reader still enforces
-  its own object and metadata limits.
-- Check the retained recovery reader during review before extending a
-  partial set. Recognise an explicit command interface even when a reader
-  advertises additional optional capabilities.
-- New plans use inventory costs. Replace the old `plan --media` shortcut with
-  optional minimum, target and maximum sizes. Existing plans retain their
-  decisions. Allocation still accepts media descriptions.
-- Restore totals can span multiple large objects. The current recovery
-  helper can represent large partial plans. Older helpers remain sealed.
-- Scale Zstandard workers with input size, CPU and available memory.
-  Use the synchronous encoder for small streams or limited memory.
-- Enter exact capacity in decimal GB for a fit calculation. The desktop
-  no longer assumes a 6 TB cartridge or stops after 50 media. Large results
-  appear in pages. Actual writes still check the selected destination.
-- Save editable projects as [AP2](docs/plans/3.0/AP2.md) (`.ap2`) from
-  schema 10. Write `AP2/12` and read `AP2/11`, `AP2/10`, `AP2Workspace/10` and earlier
-  `.ap20` copies. Older alphas need a current reader for new saves.
-  Suggest a new path beside the workspace. Existing archive and restore
-  formats stay unchanged.
-- Check the project and both compressed inventory reports before publishing.
-  Show scratch needs for a disk workspace or retained RAM project.
-  Include reusable pages in the disk estimate. Keep previous copies intact.
-- Speed up [offline recovery](docs/plans/3.0/AP2.md#cost-of-an-edit-and-a-save)
-  by reading ordered ownership directly after checking the base scan. Reuse
-  exact path bytes within a bounded temporary cache. Keep the SQL fallback.
-- Split new ZIP and 7z proposals before names or member counts exceed
-  reader limits. Spread large partial samples over more regions without
-  increasing the read budget. [See the accuracy and resource trade-offs](docs/validation/3.0-alpha-ap2.md).
-- Stream Everything exports directly into the inventory. Retain the digest
-  of the original listing and refuse completion if the file changes.
-- Discard late catalogue lookups after another selection, navigation or Escape.
-- Keep space reserved for interrupted packages when staging only part of
-  the same plan. Show outstanding claims on the placement preview. Retry
-  pinned sets with a single allowance for each output.
-- Start CLI job controls without waiting for checkout version discovery or
-  loading the planner. Keep the same workspace review, shared job arguments
-  and durable stop request. Version output still identifies the build.
-- Show how many partial files a collection restore retained and how much
-  data they contain. Report incomplete counts and keep them separate from
-  additional space needed for the recovery.
-- Inspect, split, merge, move, lock and compare groups from **Edit on Plan**
-  while the project stays in memory. Measure compression through the same
-  reviewed controls as disk plans. Reopen checked measurements and edits
-  from local job history with the source disconnected.
-- Estimate ZIP Store and 7z Copy from recorded names and sizes. Account for
-  repeated windows and matching PAX records in partial measurements.
-  Keep the full space allowance even when the forecast is smaller.
-- Review optional temporary decoded storage for archive conversion. The
-  default uses none. Confirm the limit and location before allowing it.
-- Reclaim owned unpublished workspace copies after handled failures. Keep
-  uncertain contents untouched. Check local recovery before and after a
-  job receipt commit on full storage.
-- Classify job controls, preferences and local record changes alongside
-  reviewed actions. Keep the full reconciliation report available and
-  store a compact decision in the event log.
-
-- Start in one scan form. Keep the workspace default, choose temporary
-  memory when useful and request a folder summary from a recorded scan.
-  Use the same archive controls and offline forecast with either store.
-- Continue on disk from a temporary project without a rescan or separate
-  export. The source stays unbound until reviewed. Portable project copies
-  still use `.ap20` and the current workspace schema.
-- Check a selected package offline with **Estimate size** or
-  `estimates PLAN --package ID`. CLI `sample` now defaults to the planned
-  setting like the desktop. It can read more files within the same cap.
-  Use `--compare` for the previous multi-codec comparison.
-
-- Share repeated scan diagnostics in RAM, disk and compressed projects.
-  Upgrade to schema 10 with a checked backup and preserve every occurrence.
-- Use smaller file identity fields and indexes in new projects. Clear
-  discarded draft records in private RAM before compressing project copies.
-- Forecast ordinary TAR file and directory archives separately, with end
-  records, block rounding and long names. Keep space checks conservative.
-- Preview both archive size preferences, offer native tape size presets and
-  keep the absolute maximum separate from flexibility.
-- Start desktop measurements with the planned recipe. Budget empty archive
-  entries separately from source reads. Show drive compression examples
-  without changing native capacity or staging allowances.
-
-- Split a saved group at a file boundary, merge compatible groups and lock
-  groups against bulk changes. Desktop and CLI reviews use the same revisions.
-- Combine sealed partial builds from compatible plan revisions. Check ordered
-  coverage before opening payloads and retain each input in the new receipts.
-- Add an automatic measurement of the planned setting with an explicit read
-  limit. Prefer complete evidence for that recipe, shrink the offline cache
-  and compare trial decodes in bounded chunks. Hash project saves as they stream.
-- Reproduce archive order for nearly complete compressed TAR samples. Show
-  exact read counts, clear the prior result on confirmation and keep partial
-  measurements separate from complete evidence.
-- Fix a Linux enumeration gap on long paths when crossing mounts is allowed.
-  [Editing, memory and standalone recovery trials](docs/validation/3.0-alpha-group-editing.md).
-
-- Save a checked copy while keeping the plan open in RAM. Reopen that copy and reproduce up to 64 later changes from local jobs without the source drive. Keep a finished scan available when the first export fails.
-- Resolve relative paths before reviewing exports and imports. A queued operation keeps the reviewed target when it starts from another folder.
-- Protect unsaved work when leaving the interactive shell. When the job database fills, keep the RAM proposal open and show which saves have confirmed recovery records.
-- Measure up to 768 entries including up to 512 nonempty files within the selected read limit and optionally compare one other setting. Keep the ordinary 48-file comparison as the CLI default. Show a suitable read limit, clear corrected errors and compare framed lengths on a narrow screen.
-- Keep large Zstandard trials moving while checking for cancellation. A slow codec can now finish reading its input across several progress checks.
-- Review interrupted staging with its original package selection when write evidence changes. Identify the changed folder, parent, storage or allocation pool when a reconnect stops.
-- Resume a checked ordinary disk copy after a pause, cancellation or service loss. Show the job, destination and reusable byte count in the recovery dialog. Keep abandoned writes outside the final replica and count only verified bytes towards fit.
-
-- Show the disk workspace, RAM save state and service connection across desktop views. Use one scan form for storage preferences and request folder summaries separately. Open a saved copy through a reviewed import.
-- Protect unsaved RAM projects from normal desktop shutdown, including requests from another tab. Flag superseded previews and preserve newer drafts when earlier plans finish.
-- Follow copy progress and live job state without replacing the evidence being read. Keep pause and cancellation within reach in narrow windows. Label lost contact separately from confirmed shutdown and suspend stale RAM actions until reconnection.
-
-- Save a RAM project through approved scratch when the initial image allocation fails. Keep strict memory-only saves in RAM and let the operator retry a retained project after a refusal.
-- Accept the actual depth, memory and checkbox values during desktop review of compressed summaries and RAM project saves. Keep retained-session actions in the current process when showing command details.
-
-- Continue filling compatible small groups across nested folders when target flexibility is explicit. Keep a viable final group when another join would strand it.
-- Keep an optional RAM project open in the desktop or shell. Replan offline, save all proposals or a compressed depth summary later and discard with a current proposal ID.
-- Plan once in private SQLite memory with bounded database pages and an optional compressed project save. Check decoded workspace exports before publication and require source rebinding after import.
-- Survey live folders without a workspace or reduce a saved scan offline. Choose totals, a listing depth or all names, optionally skip file mix counters and export checked gzip summaries.
-- Allow grouping at a preferred depth with an optional target tolerance. Keep hard maxima in force, display oversize advice and make stored mix totals optional.
-
-- Identify development builds by Git revision in the CLI, desktop, portable distributions, private installation and Python packages. Keep alpha builds out of publication. The existing archive and workspace formats are unchanged.
-
-- Add schema 9 ownership bitmaps for fragmented drafts, preserve range-only plans and verify migration, checksum evidence and shared ownership on reopening.
-- Write and independently restore non-solid 7z Copy and LZMA2 beside TAR and ZIP. Read the tested external 7-Zip directory and encoded-header variants with explicit bounds.
-- Regroup or re-encode ordinary files with `build --from-archive` or the Stage form. Move subtrees, split a package or combine verified partial sets from the same plan. Reuse readers for sequential merges. Limit live decoders to four and account for the extra receipt bytes. Show repeated reads before approval. Record contributing receipt and payload digests and preserve independent recovery.
-- Reuse fully covered samples in one framed trial per setting. Include actual TAR order and headers, plus real member names and empty entries for ZIP and non-solid 7z.
-- Estimate recurring data from the same sampled bytes. Compare verified output with the projection before calibration and show signed differences in both clients.
-
-- Forecast each recipe from the recorded file mix, reviewed sample or verified package evidence. Display the full plan projection, the separate budget and the cost of losing estimated savings on unread bytes.
-- Sample up to 48 files across types and sizes. Use disjoint reads across methods, test PAX framing for small files and account for ZIP boundaries and distant gzip members. Keep settings changes explicit.
-- Seek across ownership ranges to display late member pages, coalesce edited runs and share large-package population summaries across revisions.
-- Add optional private installation, validation, runtime diagnosis, upgrades, rollback, matching-kit repair and uninstall. Exercise the manager from both portable distributions and the Python source distribution.
-- Support parallel local module tests with per-case reconciliation and a single combined report.
-
-- Default new plans to PAX TAR with Zstandard level 3. Set one archive, selected groups or every page to a chosen method or level. Keyboard sliders include zero for uncompressed output. Preserve existing plan decisions.
-- Move individual files and complete recorded subtrees between archives in the same observation. Keep restore paths, empty directories and previous revisions.
-- Add bzip2 and XZ, ordinary GNU TAR and USTAR output, header-specific validation and independent recovery. Read compressed TAR in Archive Library without an expanded spool.
-- Review a bounded original sample offline. Compare an optional trial on the same bytes and open a measured setting for a separate revision. Account for TAR wrapper expansion in placement, retained staging and parity estimates.
-
-- Store proven consecutive assignments in bounded ranges. Upgrade to schema 8 with a checked backup. Preserve existing membership and display estimated control space at three fragmentation levels.
-- Review per-source reads and compare staged hashes with current regular files from the CLI or desktop. Save partial results and continue explicitly after an interruption.
-- Build mixed PAX and ZIP Store or Deflate plans using ordinary file metadata. Validate the format, method, lengths, digests and metadata in the independent reader. Keep directory metadata in PAX. The optional ZIP feature requires the updated helper.
-
-- Reduce inventory and plan storage with integer observation and ownership keys, binary scan hashes, a shared name index and an eligible-directory index. These schema 7 changes retain existing archive digests through the schema 8 upgrade.
-- Use one ordered membership reader for measurement, staging and handoff. Choose an optional preferred grouping depth separately from outer folders. Inspect relative staging paths in Plan and `packages`. Recalibrate fresh-workspace forecasts for the compact layout.
-
-- Default to caching suffixes while leaving early hashing and leaf fingerprint caching off. Itemise workspace estimates from measured component and suffix totals where available. Show source passes, evidence timing and extra hash cost in both interfaces.
-- Reject missing promised or malformed supplied scan digests before streaming the affected file. Ignore invalid content evidence for equality claims. Record a matched million-file comparison and transfer trials with source-independent verification.
-
-- Count folder name bytes as each inventory is built. Estimate workspace growth from both file and folder names and report the observed misses in the earlier scenarios.
-
-- Show the changed defaults before writing workspace settings. Bind both saves and resets to the reviewed revision, workspace, values and scope. Declining leaves saved settings unchanged.
-
-- Estimate ordinary TAR and ZIP checking and data-only recovery from [entry and payload trials](docs/validation/3.0-beta.1-index-options.md#ordinary-tar-and-zip). Include review and readback, apply reader ceilings and account for listing memory.
-
-- Review a source relocation or Everything listing import before saving it. Reject stale source identities and changed listing metadata. Hash the frozen export during its one input pass.
-
-- [Choose scan evidence](docs/guides/scan-options.md) independently. Skip duplicate metadata by default, estimate resource use without a preliminary walk and compare elapsed time and catalogue growth after running. Keep acquisition issues visible during slow or failed file-type reports.
-
-- Inspect unwrapped TAR or ZIP in Archive library or with `archive open`. Review changes from the previous plan by cursor. Keep browser IDs and storage totals exact above the safe integer range.
-- Use less space for new membership tables. Existing workspaces retain their physical layout. Set a free-space threshold for scans and new plans. Report sampled catalogue growth and preserve original failures during low-space cleanup.
-- Bound path checks and store relative scan queue names. Recover ordinary single-set long paths on compatible Linux filesystems with retained output readback. See [the evidence and remaining limits](docs/validation/3.0-beta.1-boundaries.md).
-
-- Open the live workflow from a dark sidebar or its narrow-window drawer. Switch theme without saving a workspace change. Inspect staged sets, copies and the offline catalogue in **Archive library**.
-- Use the numeric loopback address on desktop launch. Check the reviewed content of ordinary TAR and ZIP selections again before restore publication. Compare Windows path and handle timestamps within their own APIs.
-- Move control storage to [schema 5](docs/specs/13-workspace-evolution.md). Reuse immutable package membership on encoding changes and undo. Validate and copy only affected groups on a move or merge.
-- Bound reconciliation sorts, preserve long discovered names and reject output beyond the reader's namespaced path limit. Account for reader entry counts during grouping, editing and build. Accumulate LTFS fit costs per medium.
-
-- Scan, plan, stage, copy and recover from a task-oriented work area. Inspect measured and estimated sizes with labelled storage bars, review the command before saving a scan or plan and retry a failed scan without selecting stale data. A local folder dialog is available with Tk.
-- Fast metadata scans report observed counts and logical bytes. Guard numeric ranges, report out-of-range dates, and use checked directory handles on eligible Linux scans. Status and stop commands avoid loading archive writers.
-- New workspaces default to plain PAX TAR. Automatically group compatible small folders and root files towards the target, then place a fitting remainder under the maximum. Preserve original paths, historical revisions and separate directory metadata.
-- Keep the AP20 reader and verified copy contract. The development interface and [local results](docs/validation/workshop-development.md) do not qualify a new release. Published package versions have not changed.
+Use the release receipt for exact software, platform, skipped test and
+artifact details. Simulated volume changes, synthetic catalogues and sparse
+files do not qualify a real controller, filesystem, tape or optical device.
+Keep staging and source data until independent recovery has been verified.
 
 ## [2.5.0-rc.1] — 2026-12-14
 
