@@ -19,6 +19,14 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def scan_review(method, url, payload):
+    if method == "POST" and url.endswith("/api/read") and payload:
+        request = json.loads(payload)
+        if request.get("action") == "preflight_scan":
+            return request["args"]
+    return None
+
+
 class LoopbackStartupTests(unittest.TestCase):
     def test_open_local_service_without_network_name_resolution(self):
         from archivist.web import make_server
@@ -293,8 +301,8 @@ class DesktopStartupTests(unittest.TestCase):
                 self.assertFalse(any(url.endswith("/api/preferences") for _, url, _ in requests))
                 self.assertTrue(
                     any(
-                        method == "GET" and "action=preflight_scan" in url
-                        for method, url, _ in requests
+                        (scan_review(*request) or {}).get("root") == str(self.media)
+                        for request in requests
                     )
                 )
                 page.locator("#dialog-cancel").click()
@@ -338,7 +346,15 @@ class DesktopStartupTests(unittest.TestCase):
                     "textbox", name="Source directory", exact=True
                 ).fill(str(self.media))
                 with page.expect_response(
-                    lambda response: "action=preflight_scan" in response.url
+                    lambda response: (
+                        (
+                            scan_review(
+                                response.request.method, response.url, response.request.post_data
+                            )
+                            or {}
+                        ).get("root")
+                        == str(self.media)
+                    )
                 ) as reviewed, page.expect_response(
                     lambda response: (
                         response.url.endswith("/api/describe")
