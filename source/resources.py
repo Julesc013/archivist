@@ -127,6 +127,24 @@ def headroom():
     return min([ADDRESSABLE] + readings) if readings else None
 
 
+def release_unused_memory():
+    """Let a supporting allocator return free pages after a RAM project closes."""
+    if sys.platform != "linux":
+        return
+    try:
+        import ctypes
+
+        # Resolve in this process only. Other C libraries and restricted
+        # runtimes can lack the hint. Allocated pages remain owned by callers.
+        trim = ctypes.CDLL(None)["malloc_trim"]
+        trim.argtypes = [ctypes.c_size_t]
+        trim.restype = ctypes.c_int
+        trim(0)
+    except Exception:
+        # An optional allocator hint must never mask the operation's outcome.
+        pass
+
+
 class Capacity:
     """Promises against observed free space, grouped by pool.
 

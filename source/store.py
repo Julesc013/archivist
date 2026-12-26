@@ -297,7 +297,7 @@ class Store:
             )
         except BaseException as exc:
             try:
-                self.db.close()
+                self.close()
             except BaseException as cleanup:
                 raise exc from cleanup
             raise
@@ -315,6 +315,8 @@ class Store:
             self._paths.clear()
         self.replay_frames = None
         self.db.close()
+        if self.memory_limit is not None:
+            resources.release_unused_memory()
 
     def __enter__(self):
         return self

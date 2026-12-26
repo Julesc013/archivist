@@ -12,6 +12,49 @@ from archivist.store import Store
 from archivist.util import Problem
 
 
+class ProjectRelease(Fixture):
+    def test_only_after_closing_the_private_database(self):
+        with patch.object(resources, "release_unused_memory") as release:
+            with Store(self.workspace):
+                pass
+            with Store.in_memory(2 << 20) as store:
+
+                def after_close():
+                    with self.assertRaises(sqlite3.ProgrammingError):
+                        store.db.execute("SELECT 1")
+
+                release.side_effect = after_close
+                store.release_caches()
+                release.assert_not_called()
+            release.assert_called_once_with()
+
+    def test_reclaim_is_optional_even_on_a_failed_trial(self):
+        import ctypes
+
+        with patch.object(resources.sys, "platform", "linux"), patch.object(
+            ctypes, "CDLL", side_effect=OSError("unavailable")
+        ) as library:
+            with self.assertRaisesRegex(ValueError, "primary"):
+                with Store.in_memory(2 << 20):
+                    raise ValueError("primary")
+            library.assert_called_with(None)
+
+    def test_allocator_hint_requires_platform_and_symbol(self):
+        import ctypes
+
+        with patch.object(ctypes, "CDLL") as library:
+            with patch.object(resources.sys, "platform", "other"):
+                resources.release_unused_memory()
+            library.assert_not_called()
+            with patch.object(resources.sys, "platform", "linux"):
+                function = library.return_value["malloc_trim"]
+                resources.release_unused_memory()
+                function.assert_called_once_with(0)
+                self.assertEqual(function.argtypes, [ctypes.c_size_t])
+                library.return_value.__getitem__.side_effect = AttributeError
+                resources.release_unused_memory()
+
+
 @unittest.skipUnless(hasattr(sqlite3.Connection, "deserialize"), "SQLite image support")
 class ReopenedStore(unittest.TestCase):
     def test_copy_releases_loader_and_keeps_verified_pages(self):

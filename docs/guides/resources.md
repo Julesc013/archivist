@@ -105,6 +105,14 @@ the copies it still needs and releases its claim on success, cancellation
 or error. An automatic save releases a failed RAM claim before using
 approved disk scratch.
 
+Closing a private project releases the SQLite database and its caches. On
+Linux, if the process allocator provides `malloc_trim`, Archivist then asks
+it to return unused pages to the system. The hint covers the whole process
+and can make later allocations fault pages back in. A live project keeps
+its allocated pages. Other allocators may hold freed memory for reuse.
+Resident memory can fall while the virtual address space stays reserved.
+Neither figure is a guarantee that the next operation will fit.
+
 AP2 transfers and migration backups check remaining bytes against free
 space on their allocation pool. Writes to the same pool compete even
 through different paths. Completed bytes become part of actual disk use.
