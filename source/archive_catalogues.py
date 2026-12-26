@@ -26,9 +26,16 @@ def source_recipe(store, bundle, packages, progress):
         "PACKAGES",
         "Archive package selection must be nonempty and unique when specified",
     )
-    by_id = {ref["package_id"]: ref for ref in available}
-    selected = set(by_id) if packages is None else set(packages)
-    require(selected <= by_id.keys(), "PACKAGE", "Selected package is absent from archive set")
+    # Paged references are already strictly ordered by ID. Keep the IDs
+    # needed for dependency closure, then stream the selected rows in order.
+    ordered = (
+        available
+        if isinstance(available, recovery.PackagePages)
+        else sorted(available, key=lambda ref: ref["package_id"])
+    )
+    known = {ref["package_id"] for ref in ordered}
+    selected = known.copy() if packages is None else set(packages)
+    require(selected <= known, "PACKAGE", "Selected package is absent from archive set")
     dependencies = index.get("directory_metadata_dependencies")
     metadata_ids = index.get("directory_metadata_packages", [])
     receipts = {}
@@ -37,7 +44,8 @@ def source_recipe(store, bundle, packages, progress):
         # ownership from their checked manifests; never assume an absent map
         # establishes complete metadata on a selected target.
         directories = {}
-        for ident, reference in by_id.items():
+        for reference in ordered:
+            ident = reference["package_id"]
             record, _, manifest = recovery.validate_receipt(
                 root, reference, progress.recovery_callback(), hash_payload=False
             )
@@ -53,17 +61,18 @@ def source_recipe(store, bundle, packages, progress):
         )
         selected.update(evidence["required_metadata_package_ids"])
         require(
-            selected <= by_id.keys(),
+            selected <= known,
             "ARCHIVE_METADATA_MISSING",
             "Required metadata is absent from source set",
         )
-    refs = [by_id[ident] for ident in sorted(selected)]
     hasher = hashlib.sha256(b"ArchivistArchiveObjects/1\n")
     object_count = byte_count = 0
     package_records = []
-    for reference in refs:
+    for reference in ordered:
         progress.check()
         ident = reference["package_id"]
+        if ident not in selected:
+            continue
         record = receipts.get(ident)
         if record is None:
             record, _, _ = recovery.validate_receipt(
@@ -168,12 +177,18 @@ def adopt(store, bundle, progress, label=""):
         "verification": result,
         "local_source_plan_created": False,
     }
-    encoded = canonical(detail).decode()
+    if isinstance(index["packages"], recovery.PackagePages):
+        # Offline package rows already have the checked object closure.
+        # Keep the header separately from those rows and the exact wire hash.
+        detail["catalogue"] = {key: value for key, value in index.items() if key != "packages"}
+        detail["catalogue_header_only"] = True
+    encoded = canonical(detail)
     require(
-        len(encoded.encode("utf-8")) <= 64 * 1024 * 1024,
+        len(encoded) <= 64 * 1024 * 1024,
         "CATALOGUE_LIMIT",
         "Local catalogue evidence exceeds its 64 MiB metadata bound; archive remains unchanged",
     )
+    encoded = encoded.decode("ascii")
     previous = store.one(
         "SELECT * FROM archive_catalogues WHERE id=? OR catalogue_sha256=?",
         (ident, before["catalogue_sha256"]),

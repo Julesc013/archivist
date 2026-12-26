@@ -428,12 +428,21 @@ def _inspect(
             "Archive sets differ in collection, immutable plan or source namespaces",
         )
         identity = observed
-        catalogues.append(index)
+        # Session package rows retain the checked receipts and references.
+        # Persist only what _expected needs to reconstruct offline coverage.
+        declaration = {
+            key: index[key]
+            for key in ("scope", "directory_metadata_dependencies", "directory_metadata_packages")
+            if key in index
+        }
+        if index["scope"] == "COMPLETE_PLAN":
+            declaration["packages"] = []
+        catalogues.append(declaration)
         available.append(
             {
                 "root": str(root),
                 "catalogue_sha256": hash_file(root / "ARCHIVE.json"),
-                "index": index,
+                "index": declaration,
             }
         )
         for ref in refs:
@@ -448,6 +457,8 @@ def _inspect(
                 "Package does not belong to this plan/source binding",
             )
             ident = receipt["package_id"]
+            if "packages" in declaration:
+                declaration["packages"].append({"package_id": ident})
             prior = rows.get(ident)
             require(
                 prior is None or _package_identity(prior["receipt"]) == _package_identity(receipt),

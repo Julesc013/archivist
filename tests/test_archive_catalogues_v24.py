@@ -4,10 +4,11 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from test_core import Fixture, ROOT
 from approval_helpers import reviewed_app
-from archivist import archive_catalogues, recovery
+from archivist import archive_catalogues, catalogue_format, recovery
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, hash_file
@@ -26,6 +27,21 @@ class ArchiveCatalogueTests(Fixture):
         }
         self.workspace.rename(self.base / "unavailable-original-workspace")
         return root, original, reviewed_app(self.base / "fresh-workspace")
+
+    def test_paged_catalogue_stays_browsable_without_media(self):
+        with patch.object(catalogue_format, "_fits_inline", return_value=False):
+            root, before, app = self.external_set()
+        adopted = app.call("catalogue_adopt", {"bundle": str(root)})
+        root.rename(self.base / "removed")
+        args = {"catalogue_id": adopted["catalogue_id"]}
+        shown = app.call("catalogue", args)
+        self.assertEqual(shown["catalogue_sha256"], before["ARCHIVE.json"])
+        self.assertTrue(shown["detail"]["catalogue_header_only"])
+        self.assertNotIn("packages", shown["detail"]["catalogue"])
+        page = app.call("catalogue_packages", dict(args, limit=1))
+        self.assertEqual(page["total"], adopted["packages"])
+        self.assertEqual(len(page["rows"]), 1)
+        self.assertFalse(page["source_accessed"])
 
     def test_fresh_workspace_adoption_is_read_only_and_does_not_fabricate_local_plans(self):
         root, before, app = self.external_set()

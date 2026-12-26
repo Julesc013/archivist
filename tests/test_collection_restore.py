@@ -12,7 +12,7 @@ from unittest import mock
 
 from test_core import Fixture, ROOT
 from approval_helpers import approved_call, reviewed_app
-from archivist import recovery, collection_restore
+from archivist import catalogue_format, recovery, collection_restore
 from archivist.progress import Progress
 from archivist.jobs import Coordinator
 from archivist.util import Problem, hash_file
@@ -235,6 +235,17 @@ class CollectionRestoreTests(Fixture):
         files = {path.name: path.read_bytes() for path in self.output.rglob("*") if path.is_file()}
         self.assertEqual(files, {"one.txt": b"source one", "two.txt": b"source two"})
         self.assertEqual(result["packages"], review["expected_packages"])
+
+    def test_paged_session_resumes_with_first_set_detached(self):
+        with mock.patch.object(catalogue_format, "_fits_inline", return_value=False):
+            self.prepare_sets()
+        waiting, _ = self.run_restore([self.sets[0]])
+        self.assertEqual(waiting["state"], "WAITING_MEDIA")
+        self.sets[0].rename(self.base / "offline")
+        result, _ = self.run_restore([self.sets[1]], waiting["session"])
+        self.assertEqual(result["state"], "RESTORED_VERIFIED")
+        self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
+        self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
 
     def test_one_cartridge_at_a_time_keeps_verified_bytes_and_applies_directories_last(self):
         self.prepare_sets()
