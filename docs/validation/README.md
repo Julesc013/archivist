@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Offline project replay and release checks](3.0-alpha-release-checks.md)
+  records the Linux project handoff, allocation costs under pressure and
+  the prepublication package checks.
+
 - [Delayed requests and reporting](3.0-alpha-queues-and-reports.md) covers
   changed registrations, the real million-file test, live job descriptions
   and the Intel macOS interruption failure.
