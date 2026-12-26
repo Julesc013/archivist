@@ -1,10 +1,10 @@
 # Archivist 3.0 beta delivery and qualification
 
-**22 December 2026 · G0 accepted · Software qualification in progress**
+**27 December 2026 · G0 accepted · Software qualification in progress**
 
 [Decision](README.md) · [Interface](Interface.md) · [Technical contract](Contracts.md) · [Work packages](scope.psv) · [Historical routing](historical-routing.csv)
 
-The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementation.md) and its portable-launch test. Keep a single maintained implementation on dev. Preserve published artifacts. The design decision conveys no release authority or qualification result.
+Use the [candidate checklist](Beta1.md) for sign-off and operator observations. The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementation.md) and its portable-launch test. Keep a single maintained implementation on dev. Preserve published artifacts. The design decision conveys no release authority or qualification result.
 
 ## When to qualify
 
