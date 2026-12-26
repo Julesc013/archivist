@@ -306,6 +306,25 @@ mount. The script fails if its target is missing or has a different size.
 
 ## Rotate three sets and interrupt the same restore six times
 
+Run all six orders from a clean checkout on Windows, macOS or Linux.
+Supply a new output filename. This uses the standard library TAR, ZIP
+Deflate and 7z LZMA2 paths with no external compression provider.
+
+```sh
+python -B review/scale/qualify_recovery_orders.py --output recovery-orders.json
+```
+
+Each order starts in a new temporary directory. Check every source hash,
+all three offline readers, 61 and 62 during the second and third attachments,
+then 63 and 64 either side of publication. The last process must recognise
+the finished tree and account for both retained pieces in the session.
+One host contributes 18 independent restores and 36 interrupted processes.
+The release check requires all three reports from the tested source tree.
+They exercise local file-backed media on each host. Producer-to-consumer
+transfers between hosts have their own corpus and receipt.
+
+For a single order with Zstandard, use the original Linux driver below.
+
 Use a trusted extracted kit with its tests, or set `kit` to the matching
 checkout. Run on a disposable Linux filesystem with zstd, zlib and LZMA.
 The driver creates three sources, takes them offline and changes the

@@ -1,8 +1,9 @@
-"""Strict 2.x publication receipts for bounded cross-host and invariant evidence."""
+"""Strict publication receipts for bounded cross-host and invariant evidence."""
 
 from __future__ import annotations
 
 import hashlib
+from itertools import permutations
 import json
 import math
 from pathlib import Path
@@ -341,6 +342,128 @@ def _cross_cell(row, target):
             "Cross-host partial restore requires the exact selected tree and byte counts",
         )
     return _metadata(row, 2 * expected["ordinary_files"])
+
+
+def _recovery_turn(turn, order, commit, version, expected):
+    require(
+        turn.get("commit") == commit
+        and turn.get("version") == version
+        and turn.get("state") == "PASS"
+        and turn.get("order") == list(order)
+        and all(type(n) is int for n in turn["order"])
+        and turn.get("encodings") == ["zip-deflate", "7z-lzma2", "none"]
+        and turn.get("offline_project") == "AP2/12"
+        and turn.get("standalone_restores") == turn.get("volumes") == 3
+        and turn.get("media_unchanged") is True
+        and turn.get("staging_removed") is True
+        and turn.get("empty_directories") == 3
+        and turn.get("output_partials") == 0
+        and turn.get("sha256") == expected,
+        "Recovery order lacks the original independent restores or exact fixture",
+    )
+    # Attachment index, observation, process status and published tree visibility.
+    timeline = (
+        (0, "wait", 0, False),
+        (1, "member", 61, False),
+        (1, "verified", 62, False),
+        (1, "wait", 0, False),
+        (2, "member", 61, False),
+        (2, "verified", 62, False),
+        (2, "before", 63, False),
+        (2, "after", 64, True),
+        (2, "finish", 0, True),
+    )
+    previous = partials = retained = 0
+    steps = _rows(turn.get("steps"), len(timeline), "Recovery order steps")
+    for event, (position, name, status, visible) in zip(steps, timeline):
+        files = event.get("intact_files")
+        amount = event.get("work_partial_bytes")
+        complete = 3 * (position + 1)
+        if name == "member":
+            partials += 1
+        require(
+            event.get("step") == name
+            and type(event.get("exit")) is int
+            and type(event.get("volume")) is int
+            and event.get("volume") == order[position]
+            and event.get("exit") == status
+            and event.get("output_visible") is visible
+            and event.get("preserved_inodes") == previous
+            and _count(files, complete, previous if name == "member" else complete)
+            and event.get("work_partials") == partials
+            and _count(amount, 9 * 1024**2)
+            and (amount - retained > 131072 if name == "member" else amount == retained),
+            "Recovery order has inconsistent media, retained files or publication",
+        )
+        previous, retained = files, amount
+        if status:
+            continue
+        result = _dict(event.get("result"), "Recovery result")
+        review = _dict(event.get("review"), "Recovery review")
+        missing = result.get("missing_package_ids")
+        packages = 2 * (position + 1)
+        require(
+            result.get("state") == ("RESTORED_VERIFIED" if visible else "WAITING_MEDIA")
+            and result.get("published") is visible
+            and result.get("expected_packages") == 6
+            and result.get("packages") == packages
+            and result.get("missing_packages") == 6 - packages
+            and isinstance(missing, list)
+            and all(isinstance(item, str) for item in missing)
+            and len(missing) == len(set(missing)) == 6 - packages
+            and event.get("previously_checked") == (0, 2, 6)[position]
+            and event.get("metadata_loss") is False
+            and review.get("enough_media") is visible
+            and review.get("can_finish") is visible
+            and review.get("partials")
+            == event.get("retained_partials")
+            == dict(files=partials, logical_bytes=amount, complete=True),
+            "Recovery order has incomplete results or inconsistent resume evidence",
+        )
+    require(
+        turn.get("work_partials") == partials and turn.get("work_partial_bytes") == retained,
+        "Recovery session partial counts differ",
+    )
+    return retained
+
+
+def recovery_order_evidence(inputs, commit, version, tree):
+    """Reconstruct three native sets of six orders from the observed transitions."""
+    expected = {}
+    for n in range(3):
+        data = hashlib.shake_256(bytes([n])).digest(3 * 1024**2 + n)
+        expected[f"raw{n}.dat"] = hashlib.sha256(data).hexdigest()
+        expected[f"empty{n}.dat"] = hashlib.sha256(b"").hexdigest()
+        expected[f"notes{n}.txt"] = hashlib.sha256(("Île,2026,\n" * 1056).encode()).hexdigest()
+    hosts = {}
+    for host in HOSTS:
+        path = _single(inputs, "extension-cross-host-" + host, "recovery-orders.json")
+        row, digest = _read(path)
+        require(
+            row.get("format") == "ArchivistRecoveryOrders/1"
+            and row.get("state") == "PASS"
+            and row.get("source_commit") == row.get("source_head_sha") == commit
+            and row.get("source_tree_sha") == tree
+            and row.get("product_version") == version
+            and row.get("host") == host
+            and row.get("source_dirty") is False
+            and row.get("cleanup_complete") is True,
+            "Recovery order evidence differs from the checked source or host",
+        )
+        turns = _rows(row.get("orders"), 6, "Native recovery orders")
+        retained = [
+            _recovery_turn(turn, order, commit, version, expected)
+            for turn, order in zip(turns, permutations(range(3)))
+        ]
+        hosts[host] = dict(sha256=digest, retained_session_bytes=retained)
+    orders = sum(len(value["retained_session_bytes"]) for value in hosts.values())
+    return dict(
+        state="PASS",
+        hosts=hosts,
+        orders=orders,
+        independent_restores=3 * orders,
+        interruptions=6 * orders,
+    )
 
 
 def cross_host_evidence(inputs, commit, version):

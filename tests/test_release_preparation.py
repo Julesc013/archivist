@@ -1877,6 +1877,7 @@ History.
                     "scan-topology",
                     "adversarial",
                     "cross-host",
+                    "recovery-orders",
                     "handoff",
                 }
                 | {

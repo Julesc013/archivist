@@ -487,6 +487,8 @@ jobs:
         run: gh run download "${{ github.run_id }}" --dir cross-host-inputs --pattern 'extension-cross-host-corpus-*'
       - name: Restore every source host with the trusted standalone reader
         run: python scripts/qualify_cross_host.py verify --inputs cross-host-inputs --output extension-validation/cross-host.json
+      - name: Recover every attachment order across interrupted readers
+        run: python -B review/scale/qualify_recovery_orders.py --output extension-validation/recovery-orders.json
       - name: Fetch all native portable control files from this run
         env:
           GH_TOKEN: ${{ github.token }}

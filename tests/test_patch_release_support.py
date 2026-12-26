@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+from functools import lru_cache
 import hashlib
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -39,6 +41,100 @@ def _refusal(host):
         ]
         if host == "linux"
         else []
+    )
+
+
+@lru_cache(maxsize=1)
+def sample_digests():
+    """Retain nine small answers across tests. Drop the temporary file contents."""
+    expected = {}
+    for n in range(3):
+        sample = hashlib.shake_256(bytes([n])).digest(3145728 + n)
+        expected[f"raw{n}.dat"] = hashlib.sha256(sample).hexdigest()
+        expected[f"empty{n}.dat"] = hashlib.sha256(b"").hexdigest()
+        expected[f"notes{n}.txt"] = hashlib.sha256("Île,2026,\n".encode() * 1056).hexdigest()
+    return tuple(expected.items())
+
+
+def synthetic_orders(commit, version, host):
+    """Model one complete matrix without running a recovery or claiming a native result."""
+    expected = dict(sample_digests())
+    rows = []
+    for order in permutations(range(3)):
+        steps = []
+        previous = 0
+        for position, actions in enumerate(
+            (
+                ("wait",),
+                ("member", "verified", "wait"),
+                ("member", "verified", "before", "after", "finish"),
+            )
+        ):
+            size = 200000 * position
+            for action in actions:
+                rc = {"member": 61, "verified": 62, "before": 63, "after": 64}.get(action, 0)
+                done = action == "finish"
+                files = 3 * (position + 1) - int(action == "member")
+                step = dict(
+                    step=action,
+                    volume=order[position],
+                    exit=rc,
+                    intact_files=files,
+                    preserved_inodes=previous,
+                    work_partials=position,
+                    work_partial_bytes=size,
+                    output_visible=action in ("after", "finish"),
+                )
+                previous = files
+                if rc == 0:
+                    count = 2 * (position + 1)
+                    parts = dict(files=position, logical_bytes=size, complete=True)
+                    step.update(
+                        metadata_loss=False,
+                        previously_checked=(0, 2, 6)[position],
+                        review=dict(enough_media=done, can_finish=done, partials=parts),
+                        retained_partials=parts,
+                        result=dict(
+                            state="RESTORED_VERIFIED" if done else "WAITING_MEDIA",
+                            published=done,
+                            expected_packages=6,
+                            packages=count,
+                            missing_packages=6 - count,
+                            missing_package_ids=[f"P{i:06d}" for i in range(count + 1, 7)],
+                        ),
+                    )
+                steps.append(step)
+        rows.append(
+            dict(
+                commit=commit,
+                version=version,
+                state="PASS",
+                order=list(order),
+                volumes=3,
+                media_unchanged=True,
+                staging_removed=True,
+                empty_directories=3,
+                output_partials=0,
+                encodings=["zip-deflate", "7z-lzma2", "none"],
+                offline_project="AP2/12",
+                standalone_restores=3,
+                sha256=expected,
+                work_partials=2,
+                work_partial_bytes=400000,
+                steps=steps,
+            )
+        )
+    return dict(
+        format="ArchivistRecoveryOrders/1",
+        state="PASS",
+        host=host,
+        product_version=version,
+        source_commit=commit,
+        source_head_sha=commit,
+        source_tree_sha=SYNTHETIC_TREE,
+        source_dirty=False,
+        cleanup_complete=True,
+        orders=rows,
     )
 
 
@@ -184,6 +280,10 @@ def write_cross_host_evidence(inputs, commit, version):
                         }
                     report["cells"].append(row)
         _write(inputs / ("extension-cross-host-" + target) / "cross-host.json", report)
+        _write(
+            inputs / ("extension-cross-host-" + target) / "recovery-orders.json",
+            synthetic_orders(commit, version, target),
+        )
         reports[target] = report
     return {"creations": creations, "reports": reports}
 
@@ -291,6 +391,38 @@ class PatchReleaseEvidenceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.commit, self.version = "a" * 40, "2.4.2"
+
+    def test_order_receipts_must_cover_all_media_restarts_and_publication(self):
+        for host in gate.HOSTS:
+            path = self.root / ("extension-cross-host-" + host) / "recovery-orders.json"
+            original = synthetic_orders(self.commit, self.version, host)
+            _write(path, original)
+
+        def check():
+            return gate.recovery_order_evidence(
+                self.root, self.commit, self.version, SYNTHETIC_TREE
+            )
+
+        self.assertEqual(check()["independent_restores"], 54)
+        for change in (
+            lambda d: d["orders"].pop(),
+            lambda d: d["orders"][2].update(order=[0, 1, 2]),
+            lambda d: d.update(source_tree_sha="a" * 40),
+            lambda d: d["orders"][0]["steps"][6].update(output_visible=True),
+            lambda d: d["orders"][1]["steps"][4].update(exit=0),
+            lambda d: d["orders"][0]["steps"][8]["result"].update(missing_packages=1),
+            lambda d: d["orders"][4]["steps"][7].update(preserved_inodes=0),
+            lambda d: d["orders"][2]["steps"][0].update(exit=False),
+            lambda d: d["orders"][3].update(media_unchanged=False),
+            lambda d: d["orders"][5].update(sha256={}),
+            lambda d: d["orders"][5].update(output_partials=1),
+            lambda d: d["orders"][2].update(work_partial_bytes=0),
+        ):
+            broken = copy.deepcopy(original)
+            change(broken)
+            _write(path, broken)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check()
 
     @unittest.skipIf(os.name == "nt", "Models POSIX root aliases without touching host paths")
     def test_evidence_admits_verified_macos_alias_and_still_refuses_user_links(self):

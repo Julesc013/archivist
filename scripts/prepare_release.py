@@ -21,7 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from archivist import __commit__, __version__
 from scripts import build_tutorial, prepare_ltfs_fixture
-from scripts.patch_release_support import adversarial_evidence, cross_host_evidence
+from scripts.patch_release_support import (
+    adversarial_evidence,
+    cross_host_evidence,
+    recovery_order_evidence,
+)
 from scripts.release_channel import release_channel
 from scripts.release_support import (
     operation_details_evidence,
@@ -1707,6 +1711,9 @@ def prepare(inputs, output, commit, run_url):
     extensions = extension_evidence(inputs, commit)
     extensions["adversarial"] = adversarial_evidence(inputs, commit, __version__)
     extensions["cross-host"] = cross_host_evidence(inputs, commit, __version__)
+    extensions["recovery-orders"] = recovery_order_evidence(
+        inputs, commit, __version__, extensions["cross-host"]["source_tree_sha"]
+    )
     extensions["handoff"] = handoff_evidence(inputs, commit)
     assets = []
     for row in portable["artifacts"]:
