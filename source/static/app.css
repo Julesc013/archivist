@@ -1668,11 +1668,24 @@ body { font-variant-numeric:tabular-nums; }
   #ram-project { order:5; }
   .ram-actions button { flex:1 1 auto; min-height:40px; }
 }
+/* Keep short words intact and let long stored paths wrap. On narrow
+   screens each cell carries its heading beside the original table header. */
+.stacked-report th, .stacked-report time, .stacked-report .badge { overflow-wrap:normal; }
+.stacked-report time { display:block; min-width:8rem; }
+.stacked-report .path > small { display:block; margin-top:4px; }
+.stacked-report .path > button { display:block; margin:6px 0; }
+#catalogue-package-list > section { margin-block:12px; }
+#catalogue-package-list > section > label { display:block; margin-block:8px; }
+#catalogue-package-list > section > button { margin-block:8px; }
 @media(max-width:700px) {
+  .stacked-report,.stacked-report tbody,.stacked-report tr,
   .location-table,.location-table tbody,.location-table tr { display:block; width:100%; min-width:0; }
-  .location-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-  .location-table tr { padding-block:8px; border-bottom:1px solid var(--rule); }
-  .table-scroll .location-table td { display:block; min-width:0; max-width:none; border:0; padding:3px 5px; overflow-wrap:anywhere; }
+  .stacked-report thead,.location-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .stacked-report tr,.location-table tr { padding-block:8px; border-bottom:1px solid var(--rule); }
+  .stacked-report td::before { content:attr(data-label); display:block; color:var(--muted); font-size:.8125rem; }
+  .stacked-report .toolbar { gap:6px; }
+  .stacked-report button { min-height:38px; }
+  .table-scroll .stacked-report td,.table-scroll .location-table td { display:block; min-width:0; max-width:none; border:0; padding:3px 5px; overflow-wrap:anywhere; }
   .location-table td:nth-child(2)::before { content:"Plan · "; color:var(--muted); }
   #replica-rows td:nth-child(2)::before { content:"Copy · "; }
   #replica-rows td:nth-child(4)::before { content:"Recorded · "; }

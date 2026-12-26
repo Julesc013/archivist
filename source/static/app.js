@@ -186,11 +186,22 @@ function exactRecord(record, title = 'Exact evidence record', defer = false) {
     } else body.textContent = JSON.stringify(record, null, 2);
     return details;
 }
-function reportTable(headers, rows) {
+function reportTable(headers, rows, stack = false) {
     const scroll = el('div', undefined, 'table-scroll'), table = el('table'), head = el('thead'), titles = el('tr'), body = el('tbody');
     scroll.tabIndex = 0; scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', headers.join(' · '));
     headers.forEach(title => titles.append(el('th', title))); head.append(titles);
-    rows.forEach(values => { const row = el('tr'); values.forEach(value => { const cell = el('td'); if (value !== null && typeof value === 'object') cell.append(value); else cell.textContent = value === undefined || value === null ? '—' : String(value); row.append(cell); }); body.append(row); });
+    if (stack) table.classList.add('stacked-report');
+    rows.forEach(values => {
+        const row = el('tr');
+        values.forEach((value, index) => {
+            const cell = el('td');
+            if (stack) cell.setAttribute('data-label', headers[index]);
+            if (value !== null && typeof value === 'object') cell.append(value);
+            else cell.textContent = value === undefined || value === null ? '—' : String(value);
+            row.append(cell);
+        });
+        body.append(row);
+    });
     table.append(head, body); scroll.append(table); return scroll;
 }
 function closeContextPanel(id) {
@@ -4114,8 +4125,10 @@ async function loadCatalogues(offset = 0) {
     if (!rows.length) out.append(el('p', 'No verified external archive catalogues on this page. Verify and catalogue an attached archive to keep its package records offline.', 'empty'));
     else out.append(reportTable(['Evidence', 'Archive location and ID', 'Last verified', 'Actions'], rows.map(row => {
         const actions = el('div', undefined, 'toolbar'); actions.append(button('Inspect recorded packages', () => cataloguePackages(row.id)), button('Create replication batch…', () => batchDialog({ catalogue_id: row.id })), button('Reverify catalogue…', () => catalogueAdoptDialog(row)));
-        return [row.state, row.root + ' · ' + row.id, row.verified, actions];
-    })));
+        const location = el('div', operationVisible(row.root), 'path'), verified = el('time', localDate(row.verified));
+        location.append(el('small', row.id)); verified.setAttribute('datetime', row.verified); verified.title = row.verified;
+        return [badge(row.state), location, verified, actions];
+    }), true));
     pager($('catalogue-pages'), result.total || 0, offset, PAGE_SIZE, loadCatalogues);
 }
 async function cataloguePackages(id, offset = 0) {
@@ -4125,7 +4138,7 @@ async function cataloguePackages(id, offset = 0) {
     $('archive-catalogues').open = true; $('catalogue-details').hidden = false; $('catalogue-title').textContent = 'Recorded packages · ' + id;
     const out = clear($('catalogue-package-list')); out.append(el('p', 'Offline catalogue evidence. No source payloads are read by this view; availability and freshness require a new verification.', 'muted'));
     out.append(catalogueMemberSearch(id));
-    out.append(reportTable(['Package', 'Source namespace', 'Encoding', 'Preservation', 'Members', 'Logical bytes', 'Sealed objects'], (result.rows || []).map(row => [row.package_id, row.source_namespace, row.codec, row.preservation, row.members, size(row.logical_bytes), (row.objects || []).length])));
+    out.append(reportTable(['Package', 'Source namespace', 'Encoding', 'Preservation', 'Members', 'Logical bytes', 'Sealed objects'], (result.rows || []).map(row => [row.package_id, row.source_namespace, row.codec, row.preservation, row.members, size(row.logical_bytes), (row.objects || []).length]), true));
     pager($('catalogue-package-pages'), result.total || 0, offset, PAGE_SIZE, value => cataloguePackages(id, value)); $('catalogue-details').focus();
 }
 function catalogueMemberSearch(id) {
@@ -4186,7 +4199,7 @@ function catalogueMemberSearch(id) {
             else path.append(el('p', 'Use the command line for paths containing line breaks.'));
             if (row.sha256) path.append(exactRecord({ sha256: row.sha256, mtime_ns: row.mtime_ns }, 'Recorded file evidence', true));
             return [path, row.kind, row.modified_utc, row.kind === 'directory' ? '—' : byteLabel(row.size), row.package_id, byteLabel(row.package_object_bytes)];
-        })));
+        }), true));
         else results.append(el('p', after ? 'No further matches in this set.' : 'No matching names recorded in this set.'));
         if (result.next_after) results.append(button('Next recorded names', () => search(result.next_after)));
         if (after) results.append(button('First recorded names', () => search()));

@@ -2884,6 +2884,9 @@ def main():
                                 "button", name="Add to collection restore", exact=True
                             )
                         ).to_have_count(1)
+                        assert page.locator("#catalogue-list .badge").first.evaluate(
+                            "el => el.getClientRects().length && el.offsetHeight < 2 * parseFloat(getComputedStyle(el).fontSize)"
+                        ), "Short catalogue status must fit a line on the wide layout"
                         assert not staging.exists()
                         passed(
                             "Filtering an offline catalogue finds an individual file without reconnecting its archive"
@@ -3156,7 +3159,7 @@ def main():
                     assert catalogue_title.evaluate(
                         "el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1"
                     ), "Long catalogue title must fit its narrow page"
-                    for rows in ("#build-rows", "#replica-rows"):
+                    for rows in ("#build-rows", "#replica-rows", "#catalogue-list tbody"):
                         # A stacked record must keep the location and every
                         # visible row action inside its keyboard-reachable region.
                         assert page.locator(rows).evaluate("""body => {
