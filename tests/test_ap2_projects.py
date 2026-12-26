@@ -1,5 +1,6 @@
 """AP2 transition controls on both sides of the editable-project boundary."""
 
+from contextlib import closing
 import hashlib
 import io
 import os
@@ -266,6 +267,71 @@ class ProjectFormats(Fixture):
                 with zipfile.ZipFile(new["path"]) as saved:
                     self.assertEqual(evidence.project_header(saved)["format"], "AP2/12")
                 self.assertEqual(hash_file(path), digest)
+
+    def test_required_features_fail_before_opening_the_image(self):
+        for change in (
+            {"required_features": ["future-fidelity-v1"]},
+            {"required_features": ["future-parts-v1", "future-protection-v1"]},
+            {"required_features": {}},
+            {"required_features": None},
+            {"contains_reusable_approvals": True},
+            {"contains_payload": 0},
+        ):
+            with self.subTest(change=change):
+                path = self.rewrite(dict(self.metadata, **change))
+                dest = self.base / "refused"
+                digest = hash_file(path)
+                # Review sees only the central directory. Execution must
+                # reject the envelope before decompressing a single page.
+                with mock.patch.object(evidence, "_check_pages", side_effect=AssertionError):
+                    self.assert_approved_problem(
+                        "BUNDLE_FEATURE", "import", dict(input=str(path), output=str(dest))
+                    )
+                self.assertFalse(dest.exists())
+                self.assertFalse(list(self.base.glob(".refused.partial-*")))
+                self.assertEqual(hash_file(path), digest)
+                if callable(getattr(sqlite3.Connection, "deserialize", None)):
+                    receipt = dict(
+                        self.receipt, path=str(path), bytes=path.stat().st_size, sha256=digest
+                    )
+                    with mock.patch.object(ram_recovery, "_image_room") as room:
+                        with self.assertRaises(Problem) as error:
+                            ram_recovery.open_saved(receipt, 16 * 1024**2, Progress())
+                        self.assertEqual(error.exception.code, "BUNDLE_FEATURE")
+                        room.assert_not_called()
+
+    def test_optional_metadata_round_trips_without_interpretation(self):
+        fixture = self.base / "optional.sqlite"
+        fixture.write_bytes(self.database)
+        key = "example.fidelity.note"
+        value = '{"unknown": [123456789012345678901234, "café", null]}'
+        with closing(sqlite3.connect(fixture)) as db:
+            db.execute("INSERT INTO meta VALUES (?,?)", (key, value))
+            db.commit()
+        self.database = fixture.read_bytes()
+        path = self.rewrite(
+            dict(
+                self.metadata,
+                bytes=len(self.database),
+                sha256=hash_file(fixture),
+                required_features=[],
+            )
+        )
+        dest = self.base / "offline"
+        approved_call(self.app, "import", dict(input=str(path), output=str(dest)))
+        other = reviewed_app(dest)
+        saved = self.base / "saved.ap2"
+        approved_call(other, "export", dict(output=str(saved)))
+        with zipfile.ZipFile(saved) as archive:
+            fixture.write_bytes(archive.read("workspace.sqlite"))
+        with closing(sqlite3.connect(fixture)) as db:
+            self.assertEqual(
+                db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone(), (value,)
+            )
+            self.assertEqual(
+                db.execute("SELECT fingerprint FROM plans").fetchone(),
+                (self.plan_record["fingerprint"],),
+            )
 
     def test_invalid_combinations_cannot_publish_an_import(self):
         for fmt, version in (

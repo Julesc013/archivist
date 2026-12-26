@@ -22,6 +22,20 @@ ordered table so the reader can fetch one page after the archive is detached. Re
 
 A project is a ZIP with exactly two members. The writer streams a consistent `workspace.sqlite` snapshot, then `FORMAT.json` with the format, integer schema, length and SHA-256 of that image. Check the declared image size against the SQLite page layout, reader capabilities and available space. Reject unknown combinations, wrong lengths, duplicated members and disagreement with the database. Check the complete compressed result before publishing a new name. The digest detects accidental damage. It does not identify a trusted author.
 
+An absent or empty `required_features` list denotes the current transfer.
+A nonempty or malformed list, a payload claim or a reusable approval
+claim stops both readers before the SQLite image is expanded. Old
+descriptors can omit either claim. Only `false` is valid when present.
+Use the reader that saved the project for an unsupported transfer.
+Review alone still reads just the ZIP directory.
+
+Store additional optional project information in independent, namespaced
+`meta` rows inside the checked image. Import and resave retain such text
+without interpreting it. A new envelope describes each new snapshot.
+It cannot carry lasting metadata or grant local write access. Future
+mandatory semantics require a new schema identity to stop older readers
+that predate the feature check.
+
 The project contains the records of the selected database. A retained RAM scan carries its proposals and recorded measurements. A disk workspace can include multiple scans, plans and historical operations. Original file contents, staged archives and authorisation to write to previous locations stay outside the transfer. The disk control log for replay is local. Save a fresh project after edits before travelling. Never promise an unsaved session can survive process loss.
 
 Keep **Scan a source** and **Plan** common to both storage choices. A user can save a project file, keep editing, or continue directly in a fresh disk workspace. File import and direct continuation share validation and unbinding. A folder summary deliberately loses detail. Its depth cannot truncate the editable project.

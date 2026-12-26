@@ -596,7 +596,16 @@ def project_header(archive):
         and declared == version
         and m.get("database") == "workspace.sqlite",
         "BUNDLE_VERSION",
-        "Unsupported project format or workspace schema",
+        "Unsupported project format or workspace schema. Use the reader that saved this project.",
+    )
+    # AP2/12 and the supported predecessors are data-only transfers.
+    # Neither local permissions nor payloads travel with the observations.
+    require(
+        m.get("required_features", []) == []
+        and m.get("contains_payload", False) is False
+        and m.get("contains_reusable_approvals", False) is False,
+        "BUNDLE_FEATURE",
+        "Unsupported project requirements. Use a matching reader to export a data-only project.",
     )
     require(
         type(m.get("bytes")) is int and 0 < m["bytes"] <= MAX_DATABASE,
