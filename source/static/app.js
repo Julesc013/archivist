@@ -2916,6 +2916,7 @@ async function packages() {
         summary.append(el('span', text));
     summary.append(resourcePanel('Size, time and tape estimates', () => temporary ?
         {project: ramStatus.project || planId.slice(4)} : {plan_id: planId}));
+    const headings = Array.from($('package-head').children, cell => cell.textContent);
     const rows = clear($('package-rows')); for (const p of r.packages) {
     const tr = el('tr');
     tr.dataset.select = p.id;
@@ -2940,6 +2941,7 @@ async function packages() {
     if (r.layout && r.layout[p.id]) {
         const preview = el('details');
         preview.append(el('summary', 'Staging path'), el('code', r.layout[p.id]));
+        preview.onclick = e => e.stopPropagation();
         name.append(preview);
     }
     if (p.kind === 'data' && r.plan.policy && r.plan.policy.maximum > 0 && Number.isFinite(p.estimated_bytes)) {
@@ -2961,6 +2963,7 @@ async function packages() {
     const status = el('td');
     status.append(badge(p.status));
     tr.append(status);
+    headings.forEach((title, index) => tr.children[index].setAttribute('data-label', title));
     tr.onclick = safe(async () => { S.package = p.id; S.packageRecord = p; S.packagePlan = S.plan; S.memberOffset = 0; S.members.clear(); clear($('sample-results')); closeContextPanel('encoding-editor'); closeContextPanel('sample-panel'); document.querySelectorAll('#package-rows tr').forEach(row => row.classList.toggle('selected', row.dataset.select === p.id)); await members(); });
     tr.tabIndex = 0;
     tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) {

@@ -1443,6 +1443,10 @@ button.primary { font-weight:650; }
 #edit-groups[aria-pressed=true] { background:var(--selection); color:var(--accent); }
 #package-rows .budget-meter { display:block; height:5px; width:100%; margin-top:6px; accent-color:var(--accent); }
 #package-rows td { vertical-align:middle; }
+#package-rows summary { overflow-wrap:normal; }
+@media(min-width:701px) {
+  #package-rows td:nth-child(2) { min-width:10.5rem; }
+}
 #source-table[hidden] { display:none; }
 #retry-scan:not([hidden]) ~ #use-plan { display:none; }
 #scan-live { margin:12px 0; }
@@ -1687,6 +1691,9 @@ body { font-variant-numeric:tabular-nums; }
   .stacked-report .toolbar { gap:6px; }
   .stacked-report button { min-height:38px; }
   .table-scroll .stacked-report td,.table-scroll .location-table td { display:block; min-width:0; max-width:none; border:0; padding:3px 5px; overflow-wrap:anywhere; }
+  #package-rows td:nth-child(n+3)::before { display:inline; margin-inline-end:.6em; }
+  #package-rows td:nth-child(2) details { margin-block:4px; }
+  #package-rows code { white-space:normal; overflow-wrap:anywhere; }
   .location-table td:nth-child(2)::before { content:"Plan · "; color:var(--muted); }
   #replica-rows td:nth-child(2)::before { content:"Copy · "; }
   #replica-rows td:nth-child(4)::before { content:"Recorded · "; }

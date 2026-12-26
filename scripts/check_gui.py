@@ -3266,14 +3266,31 @@ def main():
                     ), "A full selected plan identifier must fit the closed control's container"
                     plan_table = page.locator("#view-plan .table-scroll").first
                     expect(plan_table).to_be_visible()
-                    assert plan_table.evaluate(
-                        "el => el.scrollWidth > el.clientWidth && el.tabIndex === 0"
-                    ), "Narrow package table must retain keyboard-accessible horizontal scrolling"
                     plan_table.focus()
-                    plan_table.evaluate("el => { el.scrollLeft = el.scrollWidth; }")
-                    assert plan_table.evaluate("el => el.scrollLeft > 0")
+                    expect(plan_table).to_be_focused()
+                    assert plan_table.evaluate("""region => {
+                        const table = region.querySelector('table');
+                        const titles = Array.from(table.tHead.rows[0].cells, th => th.textContent);
+                        const rows = Array.from(table.tBodies[0].rows);
+                        return region.tabIndex === 0 && region.scrollWidth <= region.clientWidth + 1 &&
+                            rows.length > 1 && rows.every(row => row.tabIndex === 0 &&
+                                row.cells.length === titles.length && Array.from(row.cells).every((cell, i) =>
+                                    cell.dataset.label === titles[i] && (i === 0 ||
+                                        (getComputedStyle(cell).display === 'block' &&
+                                         cell.scrollWidth <= cell.clientWidth + 1))));
+                    }"""), "Every narrow package field must fit its labelled row"
+                    first_row = page.locator("#package-rows tr").first
+                    first_row.focus()
+                    page.keyboard.press("Tab")
+                    path_toggle = first_row.locator("summary")
+                    expect(path_toggle).to_be_focused()
+                    page.keyboard.press("Enter")
+                    expect(first_row.locator("details code")).to_be_visible()
+                    expect(path_toggle).to_be_focused()
+                    assert plan_table.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+                    page.keyboard.press("Enter")
+                    expect(first_row.locator("details code")).to_be_hidden()
                     assert_narrow_page_width()
-                    plan_table.evaluate("el => { el.scrollLeft = 0; }")
                     gui_usability.navigate(page, "Jobs")
                     gui_usability.navigate(page, "2 Plan")
                     assert_narrow_page_width()
