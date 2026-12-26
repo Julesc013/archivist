@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Reattaching disks](3.0-alpha-reattachment.md) covers changed copy and
+  staging reviews, bounded intermediate storage, one-bay recovery, the
+  sparse size sweep and a large catalogue split.
 - [Large scan and legacy import](3.0-alpha-field-and-migration.md) compares
   time overflows and restoration on two builds, traced memory and CPU costs,
   and native browser zoom on the same distribution.
