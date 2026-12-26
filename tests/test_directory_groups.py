@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 from test_core import Fixture
 from archivist import recovery, capacity, collection_restore, tape_transport
-from archivist import catalogue_format
+from archivist import archive_catalogues, catalogue_format
+from archivist.progress import Progress
 from archivist.util import hash_file, Problem
 
 
@@ -38,6 +39,19 @@ class DirectoryGroupReader(TestCase):
         self.assertIsNone(groups.get("P000004"))
         self.assertFalse(groups.knows("P0000001"))
         self.assertFalse(groups.knows("P1000000000003"))
+
+    def test_full_adoption_checks_only_directories_required_by_present_groups(self):
+        groups, _ = recovery.directory_dependencies(declaration())
+
+        def refs(*ids):
+            return ({"package_id": ident} for ident in ids)
+
+        archive_catalogues._group_coverage(refs("P000004", "P1000000000000"), groups, Progress())
+        with self.assertRaises(Problem) as error:
+            archive_catalogues._group_coverage(
+                refs("P000004", "P000005", "P1000000000001"), groups, Progress()
+            )
+        self.assertEqual(error.exception.code, "ARCHIVE_METADATA_MISSING")
 
     def test_collection_does_not_expand_a_trillion_absent_packages(self):
         index = declaration()

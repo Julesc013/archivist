@@ -6,7 +6,7 @@ import hashlib
 import json
 
 from . import capacity, catalogue_members, recovery, retention, storage_capabilities
-from .util import canonical, digest, hash_file, now, require, root_identity
+from .util import canonical, digest, now, require, root_identity
 
 
 def _open(store, bundle, progress):
@@ -14,7 +14,7 @@ def _open(store, bundle, progress):
     index = kit["index"]
     storage_capabilities.require_role(root, "archive_source")
     retention.require_available(store, index["build_id"], root)
-    return root, index, available, kit["catalogue_sha256"]
+    return root, kit, available
 
 
 def source_recipe(store, bundle, packages, progress, *, collect=True):
@@ -22,11 +22,32 @@ def source_recipe(store, bundle, packages, progress, *, collect=True):
     opened = _open(store, bundle, progress)
     records = []
     descriptor = _measure(opened, packages, progress, records.append if collect else None)
-    return descriptor, opened[1], records
+    return descriptor, opened[1]["index"], records
 
 
-def _measure(opened, packages, progress, record_sink):
-    root, index, available, checksum = opened
+def _group_coverage(ordered, groups, progress):
+    """A full adoption needs the directory set, never a list of every payload ID."""
+    present = set()
+
+    def ids():
+        for ref in ordered:
+            progress.check()
+            ident = ref["package_id"]
+            if ident in groups.metadata:
+                present.add(ident)
+            yield ident
+
+    # inspect_kit already validated the namespace of each reference.
+    required = groups.required(ids())
+    require(
+        required <= present,
+        "ARCHIVE_METADATA_MISSING",
+        "Required metadata is absent from source set",
+    )
+
+
+def _selection(root, index, available, packages, progress, summarize):
+    """Resolve directory dependencies and retain only the IDs needed by the caller."""
     require(
         packages is None
         or (
@@ -38,51 +59,93 @@ def _measure(opened, packages, progress, record_sink):
         "PACKAGES",
         "Archive package selection must be nonempty and unique when specified",
     )
-    # Paged references are already strictly ordered by ID. Keep the IDs
-    # needed for dependency closure, then stream the selected rows in order.
+    # Paged references are already strictly ordered by ID. Seek to a
+    # declared subset after expansion rather than materialising every ID.
     ordered = (
         available
         if isinstance(available, recovery.PackagePages)
         else sorted(available, key=lambda ref: ref["package_id"])
     )
-    known = {ref["package_id"] for ref in ordered}
-    selected = known.copy() if packages is None else set(packages)
-    require(selected <= known, "PACKAGE", "Selected package is absent from archive set")
     dependencies, metadata_ids = recovery.directory_dependencies(index)
+    selected = None
     receipts = {}
+    if packages is not None:
+        selected = set(packages)
+    elif not summarize or (
+        dependencies is not None and not isinstance(dependencies, recovery.DirectoryGroups)
+    ):
+        selected = {ref["package_id"] for ref in ordered}
+    elif isinstance(dependencies, recovery.DirectoryGroups):
+        _group_coverage(ordered, dependencies, progress)
+
     if dependencies is None and packages is not None:
-        # Legacy sets have no dependency map. Infer only directory-only package
-        # ownership from their checked manifests; never assume an absent map
-        # establishes complete metadata on a selected target.
+        # Legacy sets have no dependency map. Keep only the requested receipts
+        # while inferring directory-only packages from checked manifests.
         directories = {}
         for reference in ordered:
             ident = reference["package_id"]
             record, _, manifest = recovery.validate_receipt(
                 root, reference, progress.recovery_callback(), hash_payload=False
             )
-            receipts[ident] = record
+            if ident in selected:
+                receipts[ident] = record
             if all(row["kind"] == "directory" for row in recovery.manifest_rows(manifest)):
                 directories.setdefault(record["source_namespace"], []).append(ident)
-        for ident in tuple(selected):
+        require(
+            selected <= receipts.keys(), "PACKAGE", "Selected package is absent from archive set"
+        )
+        for ident in packages:
             selected.update(directories.get(receipts[ident]["source_namespace"], ()))
         metadata_ids = [ident for members in directories.values() for ident in members]
-    elif dependencies is not None:
+    elif dependencies is not None and selected is not None:
         evidence = capacity.metadata_plan_selection(
             selected, dependencies, known_metadata_ids=metadata_ids
         )
-        selected.update(evidence["required_metadata_package_ids"])
-        require(
-            selected <= known,
-            "ARCHIVE_METADATA_MISSING",
-            "Required metadata is absent from source set",
-        )
+        if packages is None:
+            require(
+                not evidence["missing_metadata_package_ids"],
+                "ARCHIVE_METADATA_MISSING",
+                "Required metadata is absent from source set",
+            )
+        else:
+            selected.update(evidence["required_metadata_package_ids"])
+
+    completeness = (
+        "complete"
+        if dependencies is not None
+        else "legacy_inferred"
+        if packages is not None
+        else "unknown"
+    )
+    if packages is not None:
+        ordered = _selected_references(ordered, packages, selected)
+    return ordered, selected, receipts, metadata_ids, completeness
+
+
+def _selected_references(ordered, requested, selected):
+    missing = selected.copy()
+    candidates = ordered.select(selected) if isinstance(ordered, recovery.PackagePages) else ordered
+    for ref in candidates:
+        ident = ref["package_id"]
+        if ident in missing:
+            missing.remove(ident)
+            yield ref
+    require(missing.isdisjoint(requested), "PACKAGE", "Selected package is absent from archive set")
+    require(not missing, "ARCHIVE_METADATA_MISSING", "Required metadata is absent from source set")
+
+
+def _measure(opened, packages, progress, record_sink, *, summarize=False):
+    root, kit, available = opened
+    index = kit["index"]
+    checksum = kit["catalogue_sha256"]
+    ordered, selected, receipts, metadata_ids, completeness = _selection(
+        root, index, available, packages, progress, summarize
+    )
     hasher = hashlib.sha256(b"ArchivistArchiveObjects/1\n")
     object_count = byte_count = 0
     for reference in ordered:
         progress.check()
         ident = reference["package_id"]
-        if ident not in selected:
-            continue
         record = receipts.get(ident)
         if record is None:
             record, _, _ = recovery.validate_receipt(
@@ -120,7 +183,7 @@ def _measure(opened, packages, progress, record_sink):
                 }
             )
     require(
-        hash_file(root / "ARCHIVE.json", progress) == checksum,
+        recovery.same_generation(root, kit, progress.recovery_callback()),
         "CATALOGUE_CHANGED",
         "Sealed catalogue changed while measuring package objects",
     )
@@ -132,21 +195,23 @@ def _measure(opened, packages, progress, record_sink):
         "plan_id": index["plan_id"],
         "plan_fingerprint": index["plan_fingerprint"],
         "archive_scope": index["scope"],
-        "packages": sorted(selected),
-        "package_count": len(selected),
+        "package_count": len(ordered) if selected is None else len(selected),
         "objects_digest": hasher.hexdigest(),
         "object_count": object_count,
         "package_object_bytes": byte_count,
-        "metadata_package_ids": sorted(set(metadata_ids) & selected),
-        "metadata_completeness": (
-            "complete"
-            if dependencies is not None
-            else "legacy_inferred"
-            if packages is not None
-            else "unknown"
-        ),
+        "metadata_completeness": completeness,
     }
+    if not summarize:
+        descriptor["packages"] = sorted(selected)
+        descriptor["metadata_package_ids"] = sorted(set(metadata_ids) & selected)
     return descriptor
+
+
+def _package_text(record):
+    """Private SQLite text need not use the escaped ASCII of canonical hashes."""
+    text = json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    # SQLite TEXT must be UTF-8. Keep escaped surrogate code points lossless.
+    return text.encode("utf-8", "backslashreplace").decode("utf-8") if not text.isascii() else text
 
 
 def adopt(store, bundle, progress, label="", index_members=True, catalogue_id=None):
@@ -162,7 +227,7 @@ def adopt(store, bundle, progress, label="", index_members=True, catalogue_id=No
         # Refuse a replacement at a reused mount point before updating either
         # catalogue. A matching replica may have a different directory identity.
         require(
-            expected["catalogue_sha256"] == opened[3],
+            expected["catalogue_sha256"] == opened[1]["catalogue_sha256"],
             "CATALOGUE_MISMATCH",
             "The attached archive differs from the selected catalogue. Check the media or catalogue it separately.",
         )
@@ -173,7 +238,7 @@ def adopt(store, bundle, progress, label="", index_members=True, catalogue_id=No
         try:
             store.db.execute(
                 "UPDATE archive_catalogues SET state='HISTORICAL' WHERE catalogue_sha256=?",
-                (opened[3],),
+                (opened[1]["catalogue_sha256"],),
             )
             store.commit()
         except Exception as secondary:
@@ -182,7 +247,9 @@ def adopt(store, bundle, progress, label="", index_members=True, catalogue_id=No
 
 
 def _adopt_verified(store, opened, progress, label, index_members):
-    root, index, _, checksum = opened
+    root, kit, _ = opened
+    index = kit["index"]
+    checksum = kit["catalogue_sha256"]
     identity = root_identity(root)
     result = recovery.run(root, progress=progress.recovery_callback(), _summary=True)
     require(
@@ -217,7 +284,7 @@ def _adopt_verified(store, opened, progress, label, index_members):
         nonlocal count, members, cache
         store.db.execute(
             "INSERT INTO archive_catalogue_packages(catalogue_id,position,package_id,record) VALUES(?,?,?,?)",
-            (ident, count, record["package_id"], canonical(record).decode("ascii")),
+            (ident, count, record["package_id"], _package_text(record)),
         )
         if index_members:
             if cache is None:
@@ -247,7 +314,7 @@ def _adopt_verified(store, opened, progress, label, index_members):
                     "{}",
                 ),
             )
-        measured = _measure(opened, None, progress, append)
+        measured = _measure(opened, None, progress, append, summarize=True)
         require(
             measured["root_identity"] == identity
             and measured["catalogue_sha256"] == checksum

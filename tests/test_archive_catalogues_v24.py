@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_core import Fixture, ROOT
-from approval_helpers import reviewed_app
+from approval_helpers import external_change, reviewed_app
 from archivist import archive_catalogues, catalogue_format, catalogue_members, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -44,6 +44,20 @@ class ArchiveCatalogueTests(Fixture):
         self.assertEqual(page["total"], adopted["packages"])
         self.assertEqual(len(page["rows"]), 1)
         self.assertFalse(page["source_accessed"])
+
+    def test_selected_recipe_keeps_dependency_closure_and_reports_missing_paged_ids(self):
+        with patch.object(catalogue_format, "_fits_inline", return_value=False):
+            root, _, app = self.external_set()
+        with Store(app.workspace) as store:
+            progress = Progress()
+            all_rows, _, records = archive_catalogues.source_recipe(store, root, None, progress)
+            selected = all_rows["packages"][0]
+            page, _, subset = archive_catalogues.source_recipe(store, root, [selected], progress)
+            self.assertIn(selected, page["packages"])
+            self.assertEqual(subset, [r for r in records if r["package_id"] in page["packages"]])
+            with self.assertRaises(Problem) as error:
+                archive_catalogues.source_recipe(store, root, ["P9999999"], progress)
+            self.assertEqual(error.exception.code, "PACKAGE")
 
     def test_offline_name_prefix_uses_literal_keyset_pages_and_recorded_object_cost(self):
         for suffix in ("01", "02", "03", "04", "10"):
@@ -153,6 +167,29 @@ class ArchiveCatalogueTests(Fixture):
             )
             self.assertIsNone(store.db.execute("PRAGMA foreign_key_check").fetchone())
 
+    def test_offline_package_text_round_trips_unicode_and_escaped_surrogates(self):
+        record = {"path": "é/東京/📂/" * 20 + "\udcff", "quoted": "\\n"}
+        stored = archive_catalogues._package_text(record)
+        self.assertEqual(json.loads(stored), record)
+        self.assertLess(len(stored.encode("utf-8")), len(json.dumps(record)) // 2)
+
+    def test_indexing_rechecks_the_checksum_list_before_recording_verified_history(self):
+        root, _, app = self.external_set()
+        original = catalogue_members.append
+        seal = root / "SHA256SUMS"
+
+        def change_seal(*args):
+            n = original(*args)
+            external_change(lambda: seal.write_bytes(seal.read_bytes() + b"\n"))
+            return n
+
+        with patch.object(catalogue_members, "append", change_seal), self.assertRaises(
+            Problem
+        ) as error:
+            app.call("catalogue_adopt", {"bundle": str(root)})
+        self.assertEqual(error.exception.code, "CATALOGUE_CHANGED")
+        self.assertEqual(app.call("catalogues")["total"], 0)
+
     def test_changed_manifest_rolls_back_new_names_and_preserves_prior_history(self):
         root, _, app = self.external_set()
         adopted = app.call("catalogue_adopt", {"bundle": str(root)})
@@ -256,7 +293,8 @@ class ArchiveCatalogueTests(Fixture):
         header = app.call("catalogue", args)
         rows = app.call("catalogue_packages", args)
 
-        def fail_after_first(opened, packages, progress, append):
+        def fail_after_first(opened, packages, progress, append, *, summarize):
+            self.assertTrue(summarize)
             append(dict(rows["rows"][0], codec="changed"))
             raise Problem("TEST_STOP", "Stop mid-index")
 
