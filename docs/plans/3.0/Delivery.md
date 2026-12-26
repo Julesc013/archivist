@@ -94,6 +94,13 @@ then uninstall with unrelated content present. Match both installation
 digests across formats and hosts. This isolates the switch boundary.
 Test actual prior-version migrations separately.
 
+Use each activated CLI, the installed source distribution and the wheel
+to scan, plan, build and verify the same three-file fixture. Remove the
+source, workspace and installation. Run the copied reader under Python
+with `-I -S` to restore one Unicode member and then the whole tree.
+Compare paths, bytes, the empty directory and scratch cleanup. Match
+the reader digest to this revision across all packages and native hosts.
+
 Browser emulation still leaves human screen-reader, physical touch and
 native zoom observations to be recorded separately.
 

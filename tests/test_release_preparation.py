@@ -19,6 +19,22 @@ from test_tutorial_builder import (
 
 
 FIXTURE_VERSION = "3.0.0-beta.1"
+READER = (prepare_release.ROOT / "source/recovery.py").read_bytes()
+
+
+def synthetic_recovery(**changes):
+    return {
+        "state": "RESTORED_VERIFIED",
+        "files": 3,
+        "logical_bytes": 2118,
+        "empty_directories": 1,
+        "selected_files": 1,
+        "selected_bytes": 34,
+        "helper_sha256": hashlib.sha256(READER).hexdigest(),
+        "interpreter_flags": ["-I", "-S"],
+        "scratch_empty": True,
+        **changes,
+    }
 
 
 def synthetic_installation(**changes):
@@ -30,6 +46,7 @@ def synthetic_installation(**changes):
         "rolled_back": True,
         "reactivated": True,
         "preserved_other_files": True,
+        "standalone_restore": synthetic_recovery(),
         **changes,
     }
 
@@ -184,6 +201,8 @@ class ReleasePreparationTests(unittest.TestCase):
         self.addCleanup(gate.stop)
 
     def fixture(self, root):
+        (root / "source").mkdir()
+        (root / "source/recovery.py").write_bytes(READER)
         inputs = root / "inputs"
         commit = "a" * 40
 
@@ -500,6 +519,10 @@ class ReleasePreparationTests(unittest.TestCase):
             "qualified-distributions/python-distribution-check/qualification.json",
             {
                 "state": "PASS",
+                "sdist_installer_lifecycle": synthetic_installation(),
+                "standalone_restore": synthetic_recovery(
+                    source_workspace_and_venv_removed=True, helper_matches_installed_wheel=True
+                ),
                 "product_version": FIXTURE_VERSION,
                 "artifacts": artifacts[2:],
             },
@@ -508,6 +531,10 @@ class ReleasePreparationTests(unittest.TestCase):
             "python38-distribution-proof/qualification.json",
             {
                 "state": "PASS",
+                "sdist_installer_lifecycle": synthetic_installation(),
+                "standalone_restore": synthetic_recovery(
+                    source_workspace_and_venv_removed=True, helper_matches_installed_wheel=True
+                ),
                 "product_version": FIXTURE_VERSION,
             },
         )
@@ -1024,6 +1051,50 @@ class ReleasePreparationTests(unittest.TestCase):
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )
                 self.assertFalse((root / "out").exists())
+
+    def test_release_binds_copied_reader_and_both_restore_scopes_to_the_source(self):
+        for route, field, change in (
+            ("python38-distribution-proof", "standalone_restore", {"selected_files": 0}),
+            ("python38-distribution-proof", "standalone_restore", {"scratch_empty": False}),
+            (
+                "qualified-distributions/python-distribution-check",
+                "standalone_restore",
+                {"source_workspace_and_venv_removed": False},
+            ),
+            (
+                "qualified-distributions/python-distribution-check",
+                "standalone_restore",
+                {"empty_directories": True},
+            ),
+            (
+                "python38-distribution-proof",
+                "sdist_installer_lifecycle",
+                {"standalone_restore": synthetic_recovery(files=1)},
+            ),
+        ):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs, commit = self.fixture(root)
+                path = inputs / route / "qualification.json"
+                record = json.loads(path.read_bytes())
+                record[field].update(change)
+                path.write_text(json.dumps(record))
+                with mock.patch.object(prepare_release, "ROOT", root), self.assertRaisesRegex(
+                    ValueError, "recovery"
+                ):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
+                self.assertFalse((root / "out").exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs, commit = self.fixture(root)
+            (root / "source/recovery.py").write_bytes(b"changed")
+            with mock.patch.object(prepare_release, "ROOT", root), self.assertRaisesRegex(
+                ValueError, "reader"
+            ):
+                prepare_release.prepare(inputs, root / "out", commit, "https://example.invalid/run")
+            self.assertFalse((root / "out").exists())
 
     def test_changed_distribution_is_rejected_before_assets_are_created(self):
         with tempfile.TemporaryDirectory() as temporary:

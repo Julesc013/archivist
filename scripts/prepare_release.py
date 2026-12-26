@@ -358,6 +358,35 @@ def provenance(row, commit, label):
     require(row.get("product_version") == __version__, label + " evidence version mismatch")
 
 
+def installed_recovery_evidence(row, *, wheel=False):
+    """Require verified full and selected reads after the installed program is gone."""
+    expected = {
+        "files": 3,
+        "logical_bytes": 2118,
+        "empty_directories": 1,
+        "selected_files": 1,
+        "selected_bytes": 34,
+    }
+    require(
+        isinstance(row, dict)
+        and row.get("state") == "RESTORED_VERIFIED"
+        and all(type(row.get(k)) is int and row[k] == v for k, v in expected.items())
+        and row.get("interpreter_flags") == ["-I", "-S"]
+        and row.get("scratch_empty") is True
+        and isinstance(row.get("helper_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", row["helper_sha256"])
+        and (
+            not wheel
+            or (
+                row.get("source_workspace_and_venv_removed") is True
+                and row.get("helper_matches_installed_wheel") is True
+            )
+        ),
+        "Incomplete installed recovery evidence",
+    )
+    return row
+
+
 def installer_evidence(row):
     """Check the active and synthetic control inventories, not just the version."""
     require(
@@ -375,6 +404,7 @@ def installer_evidence(row):
         ),
         "Incomplete installer lifecycle evidence",
     )
+    installed_recovery_evidence(row.get("standalone_restore"))
     return row
 
 
@@ -1737,6 +1767,18 @@ def prepare(inputs, output, commit, run_url):
         installation = lifecycle
         require(row.get("isolated_launcher") == "PASS", "Portable launcher check failed")
     require(len({row.get("archive") for row in checks}) == 2, "Duplicate portable check")
+    reader = sha256(ROOT / "source/recovery.py")
+    require(
+        installation["standalone_restore"]["helper_sha256"] == reader,
+        "Portable recovery reader differs from qualified source",
+    )
+    for report in (package, floor):
+        installed = installer_evidence(report.get("sdist_installer_lifecycle"))
+        wheel = installed_recovery_evidence(report.get("standalone_restore"), wheel=True)
+        require(
+            installed == installation and wheel["helper_sha256"] == reader,
+            "Python recovery reader or source installation differs from portable qualification",
+        )
     extensions = extension_evidence(inputs, commit)
     extensions["adversarial"] = adversarial_evidence(inputs, commit, __version__)
     extensions["cross-host"] = cross_host_evidence(inputs, commit, __version__)
