@@ -81,7 +81,10 @@ def main():
         flush=True,
     )
     original = sampling._measure
-    trial = sampling.sample
+    # Historical builds exposed sample(), current reviews use apply().
+    # Observe the complete operation on either side of that interface change.
+    entry = "apply" if hasattr(sampling, "apply") else "sample"
+    trial = getattr(sampling, entry)
     for name, files in workloads(args.corpus, bench):
         check = hashlib.sha256()
         for key, value in files.items():
@@ -104,7 +107,7 @@ def main():
 
             with tempfile.TemporaryDirectory() as base, mock.patch.object(
                 sampling, "_measure", counted
-            ), mock.patch.object(sampling, "sample", sample):
+            ), mock.patch.object(sampling, entry, sample):
                 # The production namespace includes a random scan suffix. Hold that suffix
                 # fixed across the pair to isolate encoder and estimator differences.
                 namespace = planning.namespace
