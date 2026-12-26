@@ -1297,13 +1297,7 @@ def _move_request(store, plan_id, move, policy, progress):
     )
     folders = {r["id"] for r in rows if r["kind"] == "directory"}
     if folders and len(rows) > 1:
-        for row in rows:
-            for node in store.ancestry(row["id"]):
-                require(
-                    node["parent"] not in folders,
-                    "MOVE_OVERLAP",
-                    "A chosen folder already includes another selection",
-                )
+        group_edits.check_disjoint(store, rows, folders, progress)
     target = move.get("target")
     size = sum(quantities.decode(r["total_bytes"]) for r in rows)
     count = sum(r["total_files"] for r in rows)

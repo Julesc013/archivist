@@ -7,7 +7,7 @@ import sys
 from unittest import mock
 
 from approval_helpers import approved_call
-from archivist import membership, planning, recovery
+from archivist import group_edits, membership, planning, recovery
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
@@ -202,6 +202,49 @@ class FolderEdits(Fixture):
                 {"plan_id": base["id"], "move": {"node_ids": ids, "target": target}},
             )
         self.assertEqual(len(self.app.call("plans")), 1)
+
+    def test_deep_siblings_share_the_checked_ancestor_chain_only_for_this_review(self):
+        depth = 96
+        prefix = "D:\\team\\" + "folder\\" * depth
+        listing = [[prefix + f"file-{i:04}", "1", "133000000000000000", "32"] for i in range(129)]
+        sid = self.import_rows(listing)["snapshot_id"]
+        base = self.plan(sid)
+        with Store(self.workspace) as store:
+            team = store.one("SELECT id FROM nodes WHERE name='team'")["id"]
+            entries = [
+                r[0] for r in store.db.execute("SELECT id FROM nodes WHERE kind='file' ORDER BY id")
+            ]
+            queries = 0
+
+            def count(sql):
+                nonlocal queries
+                if "SELECT parent,name,kind FROM nodes" in sql:
+                    queries += 1
+
+            def review(keep):
+                return planning.review_change(
+                    store,
+                    "revise",
+                    {"plan_id": base["id"], "move": dict(node_ids=[team], keep_node_ids=keep)},
+                )
+
+            store.db.set_trace_callback(count)
+            try:
+                observed = review(entries[:-1])
+            finally:
+                store.db.set_trace_callback(None)
+            self.assertGreater(queries, depth)
+            self.assertLess(queries, len(entries) + 4 * depth)
+            uncached = group_edits.PathCache(max_bytes=0)
+            with mock.patch.object(group_edits, "PathCache", return_value=uncached):
+                self.assertEqual(observed, review(entries[:-1]))
+                self.assertFalse(uncached)
+            self.assertEqual(observed["movement"]["files"], 1)
+            self.assertEqual(observed["movement"]["kept"]["files"], 128)
+            parent = store.one("SELECT parent FROM nodes WHERE id=?", (entries[0],))["parent"]
+            with self.assertRaises(Problem) as conflict:
+                review([*entries[:-1], parent])
+            self.assertEqual(conflict.exception.code, "MOVE_OVERLAP")
 
     def test_large_exception_set_cancels_and_retries_without_losing_kept_members(self):
         listing = [[f"D:\\team\\file-{i:04}", "1", "133000000000000000", "32"] for i in range(1025)]

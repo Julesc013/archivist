@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import capacity, membership, quantities
+from .path_cache import PathCache
 from .util import require
 
 
@@ -25,6 +26,45 @@ def editable(locked, packages):
         )
 
 
+def _selected_parent(store, ident, selected, cache, progress, *, kept=()):
+    """Return the nearest selected ancestor, or zero outside the selection.
+
+    The ancestry iterator validates each edge. Memoize the answer for the
+    first parent only, so siblings share the walk without retaining a deep
+    path. An eviction just repeats the checked walk. Never share answers
+    between different selections.
+    """
+    first = None
+    found = 0
+    for node in store.ancestry(ident):
+        progress.check()
+        parent = node["parent"]
+        if parent is None:
+            break
+        if parent in selected or parent in kept:
+            found = parent
+            break
+        known = cache.get(parent)
+        if known is not None:
+            found = known
+            break
+        if first is None:
+            first = parent
+    if first is not None:
+        cache[first] = found
+    return found
+
+
+def check_disjoint(store, rows, folders, progress):
+    cache = PathCache()
+    for row in rows:
+        require(
+            not _selected_parent(store, row["id"], folders, cache, progress),
+            "MOVE_OVERLAP",
+            "A chosen folder already includes another selection",
+        )
+
+
 def move_exceptions(store, plan_id, roots, ids, progress):
     """Subtract disjoint descendants from the reviewed totals without walking their payloads."""
     require(
@@ -37,6 +77,7 @@ def move_exceptions(store, plan_id, roots, ids, progress):
     )
     folders = {row["id"]: row for row in roots if row["kind"] == "directory"}
     kept = set(ids)
+    cache = PathCache()
     files = size = text = 0
     examples = []
     for ident in ids:
@@ -50,17 +91,13 @@ def move_exceptions(store, plan_id, roots, ids, progress):
             "MOVE_KEEP",
             "Only recorded entries with payload files can stay in place",
         )
-        folder = None
-        for node in store.ancestry(ident):
-            parent = node["parent"]
-            require(
-                parent not in kept,
-                "MOVE_OVERLAP",
-                "Another retained folder already includes this entry",
-            )
-            if parent in folders:
-                folder = folders[parent]
-                break
+        parent = _selected_parent(store, ident, folders, cache, progress, kept=kept)
+        require(
+            parent not in kept,
+            "MOVE_OVERLAP",
+            "Another retained folder already includes this entry",
+        )
+        folder = folders.get(parent)
         require(folder is not None, "MOVE_SCOPE", "Keep only entries below a selected folder")
         folder.setdefault("keep", set()).add(ident)
         folder["moving_files"] = (
