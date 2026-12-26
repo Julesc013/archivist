@@ -78,6 +78,16 @@ app.call('build',dict(args,approval=review['approval']))
             for p in root.rglob("payload.tar")
         }
         self.assertEqual(len(saved), 7)
+        review = self.app.call("preflight_build", dict(plan_id=plan["id"], output=str(root)))
+        self.assertEqual(len(review["unsealed_package_receipts"]), 3)
+        with Store(self.workspace) as store:
+            remaining = store.rows(
+                "SELECT * FROM packages WHERE plan_id=? ORDER BY kind,id", (plan["id"],)
+            )[7:]
+        self.assertEqual(
+            review["capacity_breakdown"]["package_bytes"],
+            artifacts.capacity.staging_requirement(remaining)["package_bytes"],
+        )
         with patch.object(artifacts, "build_package", wraps=artifacts.build_package) as create:
             result = self.build(plan)
         self.assertEqual(create.call_count, result["packages"] - len(saved))
@@ -98,4 +108,37 @@ app.call('build',dict(args,approval=review['approval']))
         with self.assertRaises((Problem, recovery.RecoveryError)):
             self.build(plan)
         self.assertEqual((root / "ARCHIVE.json").read_bytes(), before)
+        self.assertEqual(recovery.run(root)["packages"], 4)
+
+    def test_final_package_crash_can_be_sealed_with_the_source_offline(self):
+        plan = self.many(6)
+        root = self.interrupt(plan)
+        self.source.rename(self.base / "source-offline")
+        args = dict(plan_id=plan["id"], output=str(root))
+        review = self.app.call("preflight_build", args)
+        self.assertEqual(review["capacity_breakdown"]["package_bytes"], 0)
+        with patch.object(artifacts, "build_package", side_effect=AssertionError("No new writes")):
+            result = self.app.call("build", dict(args, approval=review["approval"]))
+        self.assertEqual(result["state"], "COMPLETE")
+        self.assertEqual(recovery.run(root)["logical_bytes"], 6 * 18000)
+
+    def test_changed_pending_receipt_needs_a_new_review(self):
+        plan = self.many()
+        root = self.interrupt(plan)
+        args = dict(plan_id=plan["id"], output=str(root))
+        review = self.app.call("preflight_build", args)
+        receipt = sorted(root.rglob("receipt.json"))[-1]
+        receipt.write_bytes(receipt.read_bytes() + b" ")
+        self.assert_problem("APPROVAL", "build", dict(args, approval=review["approval"]))
+        self.assertEqual(recovery.run(root)["packages"], 4)
+
+    def test_lost_pending_directory_cannot_be_rebuilt_without_a_source(self):
+        plan = self.many(6)
+        root = self.interrupt(plan)
+        self.source.rename(self.base / "offline")
+        package = sorted(root.rglob("receipt.json"))[-1].parent
+        package.rename(self.base / "detached-package")
+        with self.assertRaises((Problem, OSError)):
+            self.app.call("preflight_build", dict(plan_id=plan["id"], output=str(root)))
+        self.assertFalse(package.exists())
         self.assertEqual(recovery.run(root)["packages"], 4)

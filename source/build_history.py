@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from .util import require, now
+from . import recovery
+from .util import hash_file, no_links, require, now
 
 
 def latest(store, build_id):
@@ -88,3 +89,70 @@ def record(store, root, index, catalogue_sha256):
             ),
         )
     store.commit()
+
+
+def pending_receipts(
+    root, plan_id, candidates, namespaces, policy, preservation, parity_percent, progress
+):
+    """Price already committed directories without declaring their payloads verified.
+
+    Only look up deterministic plan paths. Bind receipt bytes to the fresh
+    review and require a complete readback at execution before publication.
+    """
+    from .planning import package_path
+
+    pending = {}
+    if not (root / "packages").is_dir():
+        return pending
+    for package in candidates:
+        progress.check()
+        namespace = namespaces[package["snapshot_id"]]
+        relative = package_path(namespace, package, policy.outer_depth)
+        folder = root / relative
+        if not folder.exists():
+            continue
+        no_links(folder)
+        path = no_links(folder / "receipt.json")
+        require(
+            path.is_file() and path.stat().st_size <= recovery.MAX_JSON,
+            "RESUME_MISMATCH",
+            "Missing or oversized committed receipt",
+        )
+        ref = dict(
+            package_id=package["id"],
+            receipt=relative + "/receipt.json",
+            receipt_sha256=hash_file(path, progress),
+        )
+        receipt, _, _ = recovery.validate_receipt(
+            root, ref, progress.recovery_callback(), hash_payload=False
+        )
+        require(
+            receipt.get("verification") == "DECODE_VERIFIED"
+            and receipt.get("source_namespace") == namespace,
+            "RESUME_MISMATCH",
+            "Expected an independently verified package in this namespace",
+        )
+        require_recipe(receipt, plan_id, package, policy, preservation, parity_percent)
+        pending[package["id"]] = ref["receipt_sha256"]
+    return pending
+
+
+def require_recipe(receipt, plan_id, package, policy, preservation, parity_percent):
+    """Compare immutable plan and preservation choices before any package reuse."""
+    require(
+        package is not None
+        and receipt.get("plan_id") == plan_id
+        and receipt.get("package_id") == package["id"]
+        and receipt.get("logical_package_id") == package["logical_id"]
+        and receipt.get("codec") == package["codec"]
+        and receipt.get("level") == package["level"]
+        and receipt.get("tar_format", "pax") == policy.headers(package),
+        "RESUME_MISMATCH",
+        "Existing package does not match the approved recipe",
+    )
+    require(
+        receipt.get("preservation", recovery.BASE_PROFILE) == preservation
+        and receipt.get("parity_percent", 0) == parity_percent,
+        "RESUME_OPTIONS",
+        "Existing package has different preservation or parity options",
+    )

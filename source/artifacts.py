@@ -362,7 +362,7 @@ def preflight_build(
     conversion_scratch=0,
 ):
     preservation_profiles.known_profile(preservation)
-    parity.check_options(parity_percent)
+    parity.check_options(parity_percent, require_tool=False)
     plan, policy, counts = validate_plan(store, plan_id, progress)
     output = no_links(Path(output), missing_ok=True)
     output_location = staging_location(output.parent)
@@ -465,33 +465,6 @@ def preflight_build(
         if from_archive is not None
         else (None, None)
     )
-    for src in () if origin else sources:
-        root = no_links(Path(src["root"]))
-        require(
-            root.is_dir(), "SOURCE_OFFLINE", "Source directory is unavailable", root=src["root"]
-        )
-        require(
-            disjoint(root, output),
-            "OUTPUT_OVERLAP",
-            "Staging output must be disjoint from source roots",
-            root=src["root"],
-            output=str(output),
-        )
-        identity = json.loads(src["identity"])
-        require(
-            not identity.get("unbound"),
-            "SOURCE_UNBOUND",
-            "Imported source is not bound. Explicitly bind its source ID before building.",
-            source=src["id"],
-        )
-        if not identity.get("unbound"):
-            actual = root_identity(root)
-            require(
-                all(actual[k] == identity.get(k) for k in ("device", "inode", "platform")),
-                "SOURCE_ROOT_CHANGED",
-                "Source root identity changed; explicitly bind the source to the intended location",
-                source=src["id"],
-            )
     require(
         not within(store.root, output), "OUTPUT_WORKSPACE", "Output cannot contain the workspace"
     )
@@ -550,7 +523,6 @@ def preflight_build(
         "STAGING_LTFS",
         "Build on a staging disk, then use the mounted-LTFS copy protocol",
     )
-    consistency = source_consistency(store, sources, progress, validate=origin is None)
     parent = output
     while not parent.exists():
         parent = parent.parent
@@ -576,6 +548,51 @@ def preflight_build(
         if remaining:
             features, _ = _archive_features(all_packages, policy, preservation, parity_percent)
             _require_reader(old, len(all_packages), features)
+    pending = build_history.pending_receipts(
+        output,
+        plan_id,
+        remaining,
+        {src["snapshot_id"]: src["namespace"] for src in sources},
+        policy,
+        preservation,
+        parity_percent,
+        progress,
+    )
+    remaining = [p for p in remaining if p["id"] not in pending]
+    if remaining:
+        parity.check_options(parity_percent)
+    active_ids = {p["snapshot_id"] for p in remaining}
+    active_sources = [s for s in sources if s["snapshot_id"] in active_ids]
+    for src in () if origin else active_sources:
+        root = no_links(Path(src["root"]))
+        require(
+            root.is_dir(), "SOURCE_OFFLINE", "Source directory is unavailable", root=src["root"]
+        )
+        require(
+            disjoint(root, output),
+            "OUTPUT_OVERLAP",
+            "Staging output must be disjoint from source roots",
+            root=src["root"],
+            output=str(output),
+        )
+        identity = json.loads(src["identity"])
+        require(
+            not identity.get("unbound"),
+            "SOURCE_UNBOUND",
+            "Imported source is not bound. Explicitly bind its source ID before building.",
+            source=src["id"],
+        )
+        if not identity.get("unbound"):
+            actual = root_identity(root)
+            require(
+                all(actual[k] == identity.get(k) for k in ("device", "inode", "platform")),
+                "SOURCE_ROOT_CHANGED",
+                "Source root identity changed; explicitly bind the source to the intended location",
+                source=src["id"],
+            )
+    consistency = source_consistency(store, sources, progress, validate=False)
+    if origin is None:
+        source_consistency(store, active_sources, progress)
     metadata_review = (
         preservation_profiles.estimate(
             store, plan_id, remaining, sources, progress, profile=preservation
@@ -668,6 +685,7 @@ def preflight_build(
         "effective_max_file_bytes": file_limit,
         "estimated_largest_file_bytes": largest_estimate,
         "packages": [p["id"] for p in selected],
+        "unsealed_package_receipts": pending,
         "estimated_required_bytes": need,
         "capacity_breakdown": staging,
         "free_bytes": free,
@@ -1279,46 +1297,38 @@ def build(
     refs = {r["package_id"]: r for r in previous.get("packages", [])} if previous else {}
     try:
         anchor = build_history.latest(store, build_id)
-        if previous:
-            if not anchor or current_hash != anchor["catalogue_sha256"]:
-                accepted = {
-                    r["package_id"]
-                    for r in store.rows(
-                        "SELECT package_id FROM build_accepted_packages WHERE build_id=?",
-                        (build_id,),
-                    )
-                }
-                for ref in previous["packages"]:
-                    if ref["package_id"] in accepted:
-                        continue
-                    receipt, _, _ = recovery.validate_receipt(
-                        output, ref, recovery_progress(progress), hash_payload=False
-                    )
-                    package = store.one(
-                        "SELECT * FROM packages WHERE plan_id=? AND id=?",
-                        (plan_id, ref["package_id"]),
-                    )
-                    require(
-                        package is not None
-                        and receipt["plan_id"] == plan_id
-                        and receipt.get("converted_from")
-                        == conversion.lineage(
-                            origin,
-                            conversion.inputs_for(store, origin, parent_refs, package, progress),
-                        )
-                        and receipt["logical_package_id"] == package["logical_id"]
-                        and receipt["codec"] == package["codec"]
-                        and receipt["level"] == package["level"]
-                        and receipt.get("tar_format", "pax") == policy.headers(package)
-                        and receipt.get("preservation", preservation_profiles.BASE) == preservation
-                        and receipt.get("parity_percent", 0) == parity_percent,
-                        "RESUME_MISMATCH",
-                        "Unrecorded published package differs from the approved recipe",
-                    )
-                    recovery.verify_package(output, ref, recovery_progress(progress))
-                    recovery.sidecar_status(
-                        output, receipt, recovery_progress(progress), required=True
-                    )
+        if previous and (not anchor or current_hash != anchor["catalogue_sha256"]):
+            accepted = {
+                r["package_id"]
+                for r in store.rows(
+                    "SELECT package_id FROM build_accepted_packages WHERE build_id=?",
+                    (build_id,),
+                )
+            }
+            for ref in previous["packages"]:
+                if ref["package_id"] in accepted:
+                    continue
+                receipt, _, _ = recovery.validate_receipt(
+                    output, ref, recovery_progress(progress), hash_payload=False
+                )
+                package = store.one(
+                    "SELECT * FROM packages WHERE plan_id=? AND id=?",
+                    (plan_id, ref["package_id"]),
+                )
+                build_history.require_recipe(
+                    receipt, plan_id, package, policy, preservation, parity_percent
+                )
+                require(
+                    receipt.get("converted_from")
+                    == conversion.lineage(
+                        origin,
+                        conversion.inputs_for(store, origin, parent_refs, package, progress),
+                    ),
+                    "RESUME_MISMATCH",
+                    "Unrecorded published package differs from the approved conversion",
+                )
+                recovery.verify_package(output, ref, recovery_progress(progress))
+                recovery.sidecar_status(output, receipt, recovery_progress(progress), required=True)
             build_history.record(store, output, previous, current_hash)
         sealed = len(refs)
         total = len(review["packages"])
@@ -1335,42 +1345,45 @@ def build(
                 inputs = conversion.reviewed_inputs(
                     parent_refs, review.get("conversion_reads"), pid
                 )
-                if origin is None:
-                    source_consistency(store, [src], progress)
                 rel = package_path(src["namespace"], p, policy.outer_depth)
                 folder = output.joinpath(*rel.split("/"))
                 no_links(folder, missing_ok=True)
                 folder.parent.mkdir(parents=True, exist_ok=True)
-                if folder.exists():
+                retained = pid in refs or pid in review["unsealed_package_receipts"]
+                require(
+                    folder.exists() == retained,
+                    "STAGING_CHANGED",
+                    "The reviewed package directory appeared or disappeared",
+                    package=pid,
+                )
+                if retained:
                     # A crash after package commit but before catalogue publication is recoverable.
                     ref = {
                         "package_id": pid,
                         "receipt": rel + "/receipt.json",
                         "receipt_sha256": hash_file(folder / "receipt.json"),
                     }
-                    if pid in refs:
-                        require(
-                            ref["receipt"] == refs[pid]["receipt"]
-                            and ref["receipt_sha256"] == refs[pid]["receipt_sha256"],
-                            "BUILD_REBIND_GENERATION",
-                            "An already sealed receipt changed during the build",
-                        )
-                    r, _, _ = recovery.validate_receipt(output, ref, hash_payload=False)
-                    require(
-                        r["plan_id"] == plan_id
-                        and r["logical_package_id"] == p["logical_id"]
-                        and r.get("converted_from") == conversion.lineage(origin, inputs)
-                        and r["codec"] == p["codec"]
-                        and r["level"] == p["level"]
-                        and r.get("tar_format", "pax") == policy.headers(p),
-                        "RESUME_MISMATCH",
-                        "Existing package does not match the plan",
+                    expected = (
+                        refs[pid]["receipt_sha256"]
+                        if pid in refs
+                        else review["unsealed_package_receipts"][pid]
                     )
                     require(
-                        r.get("preservation", preservation_profiles.BASE) == preservation
-                        and r.get("parity_percent", 0) == parity_percent,
-                        "RESUME_OPTIONS",
-                        "Existing package has different preservation or parity options",
+                        ref["receipt_sha256"] == expected
+                        and (pid not in refs or refs[pid]["receipt"] == ref["receipt"]),
+                        "STAGING_CHANGED",
+                        "A reviewed package receipt changed during the build",
+                    )
+                    r, _, _ = recovery.validate_receipt(
+                        output, ref, recovery_progress(progress), hash_payload=False
+                    )
+                    build_history.require_recipe(
+                        r, plan_id, p, policy, preservation, parity_percent
+                    )
+                    require(
+                        r.get("converted_from") == conversion.lineage(origin, inputs),
+                        "RESUME_MISMATCH",
+                        "Existing package conversion lineage differs",
                     )
                     recovery.verify_package(output, ref, recovery_progress(progress))
                     recovery.sidecar_status(output, r, recovery_progress(progress), required=True)
@@ -1385,7 +1398,8 @@ def build(
                     )
                     progress.event("INFO", "REUSED_VERIFIED_PACKAGE", package=pid)
                 else:
-                    require(pid not in refs, "STAGING_CHANGED", "A sealed package disappeared")
+                    if origin is None:
+                        source_consistency(store, [src], progress)
                     prepare(inputs)
                     refs[pid] = build_package(
                         store,
@@ -1406,7 +1420,7 @@ def build(
                         origin=origin,
                         parent_ref=inputs,
                     )
-                if origin is None:
+                if origin is None and not retained:
                     source_consistency(store, [src], progress)
                 check_output()
                 # Packages commit individually. Doubling the last sealed count bounds
