@@ -23,6 +23,7 @@ from . import (
     __version__,
     build_history,
     capacity,
+    catalogue_format,
     conversion,
     conversion_cache,
     kit_publication,
@@ -1270,12 +1271,16 @@ def build(
             (plan_id,),
         )
     }
-    previous = json_read(output / "ARCHIVE.json") if (output / "ARCHIVE.json").is_file() else None
+    catalogue_path = output / "ARCHIVE.json"
+    previous, current_hash = (
+        recovery.read_catalogue(no_links(catalogue_path), recovery_progress(progress))
+        if catalogue_path.is_file()
+        else (None, None)
+    )
     refs = {r["package_id"]: r for r in previous.get("packages", [])} if previous else {}
     try:
         anchor = build_history.latest(store, build_id)
         if previous and anchor:
-            current_hash = hash_file(output / "ARCHIVE.json")
             if current_hash != anchor["catalogue_sha256"]:
                 accepted = {
                     r["package_id"]
@@ -1408,8 +1413,7 @@ def build(
                 build_history.record(
                     store,
                     output,
-                    json_read(output / "ARCHIVE.json"),
-                    hash_file(output / "ARCHIVE.json"),
+                    *recovery.read_catalogue(no_links(catalogue_path), recovery_progress(progress)),
                 )
                 progress.set_overall(
                     position, len(review["packages"]), "built and verified packages"
@@ -1562,6 +1566,7 @@ def publish_bundle(
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
     _require_reader(index, expected, features)
+    index = catalogue_format.for_publication(index)
     commands, verify_command, restore_command = recovery_commands.guidance(index)
     if commands["available"]:
         recovery_steps = (

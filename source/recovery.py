@@ -2947,6 +2947,17 @@ class _PagedSeals(Mapping):
             yield ref["receipt"], ref["receipt_sha256"]
 
 
+def control_limit(name, index=None):
+    """Streaming companions scale with actual local records, never planned counts."""
+    if index is not None and index.get("catalogue_layout") == PAGED_CATALOGUE:
+        count = len(index["packages"])
+        if name == "SHA256SUMS":
+            return (count + 4) * MAX_LINE
+        if name == "ARCHIVE.html":
+            return MAX_JSON + count * MAX_LINE
+    return 4 * MAX_JSON if name == "SHA256SUMS" else MAX_JSON
+
+
 def _check_seals(controls, index, refs, progress):
     expected = {"ARCHIVE.json", "README.txt", "RESTORE.py"}
     ordered = iter(refs) if isinstance(refs, PackagePages) else None
@@ -2961,7 +2972,7 @@ def _check_seals(controls, index, refs, progress):
     max_entries = len(refs) + 4
     seal_path = located(controls, "SHA256SUMS")
     size = seal_path.stat().st_size
-    limit = max_entries * MAX_LINE if ordered is not None else 4 * MAX_JSON
+    limit = control_limit("SHA256SUMS", index)
     check(size <= limit, "Oversized recovery-kit seal list")
     seals = {}
     seal_hash = hashlib.sha256()
@@ -3057,7 +3068,10 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         if name not in seals:
             continue
         path = located(controls, name)
-        check(path.stat().st_size <= MAX_JSON, "Oversized recovery-kit file: " + name)
+        check(
+            path.stat().st_size <= control_limit(name, index),
+            "Oversized recovery-kit file: " + name,
+        )
         check(
             file_hash(path, progress, "Check recovery kit") == seals[name],
             "Recovery-kit checksum mismatch: " + name,

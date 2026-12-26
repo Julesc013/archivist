@@ -15,8 +15,8 @@ import shutil
 import uuid
 from pathlib import Path
 
-from . import archive_html, recovery, resources
-from .util import atomic_json, canonical, draft_file, fsync_dir, hash_file, json_read, require
+from . import archive_html, catalogue_format, recovery, resources
+from .util import atomic_json, draft_file, fsync_dir, hash_file, json_read, require
 
 
 # These persisted identifiers predate the product rename and remain readable.
@@ -31,9 +31,12 @@ def _transfer(path, expected=None, output=None):
     """Check a control and optionally stage the exact same bytes."""
     path = recovery.no_links(Path(path))
     size = path.stat().st_size
-    limit = (4 if path.name == "SHA256SUMS" else 1) * recovery.MAX_JSON
+    # A rollback can have an inline public index and paged companion
+    # files (or the reverse). Bound the stream by the observed length.
+    # validate_kit checks the complete generation against its own limits.
+    variable = path.name in ("ARCHIVE.json", "ARCHIVE.html", "SHA256SUMS")
     require(
-        path.is_file() and size <= limit,
+        path.is_file() and (variable or size <= recovery.MAX_JSON),
         "KIT_TRANSACTION_FILE",
         "Missing or oversized publication file",
         path=str(path),
@@ -72,8 +75,9 @@ def _write_new(path, data):
         os.fsync(stream.fileno())
 
 
-def write_seals(path, entries, *, replace=False):
+def write_seals(path, entries, *, index=None, replace=False):
     """Write ordered (name, digest) pairs without joining a second catalogue."""
+    limit = recovery.control_limit("SHA256SUMS", index)
     draft = path.with_name(path.name + ".kit-" + uuid.uuid4().hex) if replace else path
     with draft_file(draft, changed="KIT_DRAFT_CHANGED") as stream:
         count = 0
@@ -81,7 +85,7 @@ def write_seals(path, entries, *, replace=False):
             line = (checksum + "  " + name + "\n").encode("utf-8")
             count += len(line)
             recovery.check(
-                len(line) <= recovery.MAX_LINE and count <= 4 * recovery.MAX_JSON,
+                len(line) <= recovery.MAX_LINE and count <= limit,
                 "Oversized recovery-kit seal list",
             )
             stream.write(line)
@@ -343,9 +347,9 @@ def publish(root, index, readme, progress=None):
         reader = old / "RESTORE.py" if "RESTORE.py" in old_files else Path(recovery.__file__)
         _stage(reader, new / "RESTORE.py", old_files.get("RESTORE.py"))
         _write_new(new / "README.txt", readme)
-        _write_new(new / "ARCHIVE.json", canonical(index) + b"\n")
+        catalogue_format.write(new / "ARCHIVE.json", index)
         archive_html.write_catalogue(root, index, output_root=new)
-        write_seals(new / "SHA256SUMS", _seal_entries(root, new, index))
+        write_seals(new / "SHA256SUMS", _seal_entries(root, new, index), index=index)
         # Bound all generated files using the independent reader before any
         # public control file is replaced or a complete set is advertised.
         recovery.validate_kit(root, control_root=new, progress=progress)
