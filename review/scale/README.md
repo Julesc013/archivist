@@ -185,8 +185,12 @@ PYTHONPATH="$PWD:$PWD/tests" python3 -B review/scale/paged_catalogue.py --receip
 The first builds 17 files, adds 1 MiB of optional test metadata to each
 reference and republishes through the control transaction. It compares
 restored file bytes for the whole set and a one-package selection with
-sources and workspace offline. The second checks only synthetic receipts
-and sealed controls. Both use the copied helper with site imports disabled,
+sources and workspace offline. A fresh workspace then copies the selected
+payload with its directory metadata to a disk with a configured 3 MiB file
+limit. Check whole-set refusal, one byte below the required capacity, exact
+capacity, retry, actual control bytes and recovery after detaching staging.
+The other commands check synthetic receipts and sealed controls only.
+All three use the copied helper with site imports disabled,
 a 64,000,000-byte child address-space limit and Linux process high-water
 measurements. Fixture preparation is outside that limit.
 

@@ -16,8 +16,10 @@ import sys
 import subprocess
 import time
 
+from approval_helpers import approved_call, reviewed_app
 from test_core import Fixture
 from archivist import __commit__, catalogue_format, kit_publication, recovery
+from archivist.util import Problem
 
 LIMIT = 64_000_000
 CHILD = """
@@ -130,6 +132,59 @@ def controls(root, count):
     )
 
 
+def copy_subset(base, root, index, ident, expected, scratch):
+    """Measure a selected copy on a fresh workspace with a small per-file limit."""
+    app = reviewed_app(base / "replica-workspace")
+    disk = base / "replica"
+    maximum = 3 * 1024**2
+
+    def register(capacity=None):
+        return approved_call(
+            app,
+            "destination",
+            dict(path=str(disk), label="Small disk", max_file=maximum, capacity=capacity),
+        )["id"]
+
+    def refuse(args, code):
+        try:
+            app.call("preflight_copy", args)
+        except Problem as exc:
+            assert exc.code == code, exc.code
+        else:
+            raise AssertionError("Expected " + code)
+
+    args = dict(bundle=str(root), destination=register())
+    refuse(args, "DEST_FILE_LIMIT")
+    args["packages"] = [ident] + index["directory_metadata_dependencies"][ident]
+    review = app.call("preflight_copy", args)
+    needed = review["estimated_additional_bytes"]
+    assert register(needed - 1) == args["destination"]
+    refuse(args, "DEST_CAPACITY")
+    assert not Path(review["target"]).exists()
+    assert register(needed) == args["destination"]
+    exact = app.call("preflight_copy", args)
+    assert exact["configured_remaining_bytes"] == exact["estimated_additional_bytes"] == needed
+    request = dict(args, approval=exact["approval"])
+    replica = Path(app.call("copy", request)["path"])
+    assert app.call("copy", request)["reused"]
+    actual = sum((replica / name).stat().st_size for name in kit_publication.FILES)
+    assert actual == exact["capacity_breakdown"]["recovery_kit_bytes"]
+    assert max(p.stat().st_size for p in replica.rglob("*") if p.is_file()) <= maximum
+    root.rename(base / "offline-stage")
+    target = base / "replica-restore"
+    stats = reader(replica, scratch, target)
+    (match,) = (target / index["sources"][0]["namespace"]).iterdir()
+    assert match.name == expected.name and match.read_bytes() == expected.read_bytes()
+    return dict(
+        max_file=maximum,
+        required=needed,
+        controls=actual,
+        catalogue_bytes=(replica / "ARCHIVE.json").stat().st_size,
+        receipt_bytes=(replica / "REPLICA.json").stat().st_size,
+        restored=stats,
+    )
+
+
 def exercise(fixture):
     files = {f"item-{i:02d}.bin": bytes([i]) * 18000 for i in range(17)}
     for name, data in files.items():
@@ -166,6 +221,7 @@ def exercise(fixture):
         logical_bytes=sum(map(len, files.values())),
         full=full_stats,
         selected=selected,
+        copy=copy_subset(fixture.base, root, index, ref["package_id"], match, scratch),
     )
 
 
