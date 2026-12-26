@@ -1,6 +1,7 @@
 """Retained multi-disk staging with current identity and shared-space accounting."""
 
 import json
+import sqlite3
 from pathlib import Path
 from unittest import mock
 
@@ -116,6 +117,49 @@ class StagingPoolTests(Fixture):
                 ), self.assertRaises(Problem) as caught:
                     staging._members(store, pool, "other", staging.Progress())
                 self.assertEqual(caught.exception.code, code)
+
+    def test_cancelled_renewal_preserves_original_claims_until_placements_are_pinned(self):
+        _, _, args, _ = self.completed_single_disk_pool()
+        review = self.app.call("preflight_staging_build", args)
+        before = self.app.call("staging_reservations")
+        interrupt_write(
+            self,
+            "staging_build",
+            {**args, "approval": review["approval"]},
+            "UPDATE staging_reservations SET id=",
+            "CANCELLED",
+        )
+        self.assertEqual(self.app.call("staging_reservations"), before)
+
+    def test_failed_receipt_cannot_partially_verify_a_staging_set(self):
+        _, _, args, result = self.completed_single_disk_pool()
+        archive = Path(result["sets"][0]["path"]) / "ARCHIVE.json"
+        original = archive.read_bytes()
+        operation = Store.operation
+        review = self.app.call("preflight_staging_build", args)
+
+        def fail_second(store, kind, arguments):
+            ident = operation(store, kind, arguments)
+            store.db.execute(
+                "CREATE TEMP TRIGGER fail_second BEFORE UPDATE OF state ON staging_reservations "
+                "WHEN NEW.state='VERIFIED' AND EXISTS "
+                "(SELECT 1 FROM staging_reservations WHERE state='VERIFIED') "
+                "BEGIN SELECT RAISE(ABORT, 'lost set receipt'); END"
+            )
+            return ident
+
+        with mock.patch.object(Store, "operation", fail_second), self.assertRaisesRegex(
+            sqlite3.IntegrityError, "lost set receipt"
+        ):
+            self.app.call("staging_build", {**args, "approval": review["approval"]})
+        claims = self.app.call("staging_reservations")
+        self.assertGreater(len(claims), 1)
+        self.assertEqual({r["state"] for r in claims}, {"FAILED"})
+        retry = self.app.call("preflight_staging_build", args)
+        result = self.app.call("staging_build", {**args, "approval": retry["approval"]})
+        self.assertEqual(result["sets"][0]["state"], "VERIFIED_EXISTING")
+        self.assertEqual(archive.read_bytes(), original)
+        self.assertEqual({r["state"] for r in self.app.call("staging_reservations")}, {"VERIFIED"})
 
     def test_existing_packages_cannot_claim_a_different_preservation_profile(self):
         _, _, args, result = self.completed_single_disk_pool()

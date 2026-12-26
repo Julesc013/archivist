@@ -657,6 +657,24 @@ def preflight(
     return report
 
 
+def _transition_set(store, row, progress, before, after):
+    """Record one whole set or leave all its durable claims at the last checkpoint."""
+    stamp = now()
+    for ident in row["reservation_ids"]:
+        progress.check()
+        updated = store.db.execute(
+            "UPDATE staging_reservations SET state=?,updated=? WHERE id=? AND state=?",
+            (after, stamp, ident, before),
+        )
+        require(
+            updated.rowcount == 1,
+            "STAGING_RESERVED",
+            "The staging reservation changed during the build",
+        )
+    progress.check()
+    store.commit()
+
+
 def build(
     store,
     pool_id,
@@ -682,6 +700,7 @@ def build(
     for row in report["placements"]:
         row["reservation_ids"] = []
         for position, ident in enumerate(row["packages"]):
+            progress.check()
             old = store.one(
                 "SELECT id FROM staging_reservations WHERE pool_id=? AND plan_id=? AND volume_id=? AND package_id=? AND state!='RELEASED' ORDER BY created DESC,id DESC LIMIT 1",
                 (pool_id, plan_id, row["volume_id"], ident),
@@ -723,17 +742,20 @@ def build(
                 )
             row["reservation_ids"].append(reservation_id)
             selected_reservations.append(reservation_id)
+    progress.check()
     store.commit()
     results = []
     try:
         for row in report["placements"]:
             progress.check()
-            destinations.check_destination(store, row["volume_id"])
-            store.db.executemany(
-                "UPDATE staging_reservations SET state='BUILDING',updated=? WHERE id=? AND state='RESERVED'",
-                [(now(), ident) for ident in row["reservation_ids"]],
+            dest, _, attached = _attached_member(store, row)
+            require(
+                attached["binding"] == row["binding"]
+                and json.loads(dest["identity"]) == row["destination_identity"],
+                "STAGING_CHANGED",
+                "The selected staging path changed after review",
             )
-            store.commit()
+            _transition_set(store, row, progress, "RESERVED", "BUILDING")
             if row["build_packages"]:
                 result = build_service.build(
                     store,
@@ -763,11 +785,8 @@ def build(
                     generation["catalogue_sha256"],
                     volume_id=row["volume_id"],
                 )
-            store.db.executemany(
-                "UPDATE staging_reservations SET state='VERIFIED',updated=? WHERE id=? AND state='BUILDING'",
-                [(now(), ident) for ident in row["reservation_ids"]],
-            )
-            store.commit()
+            _attached_member(store, row)
+            _transition_set(store, row, progress, "BUILDING", "VERIFIED")
             results.append(result)
         return {
             "pool_id": pool_id,
@@ -780,9 +799,12 @@ def build(
         }
     except BaseException as exc:
         try:
+            # Never commit half a set's pending updates together with a failure.
+            # Completed sets have their own durable checkpoints.
+            store.db.rollback()
             store.db.executemany(
                 "UPDATE staging_reservations SET state='FAILED',updated=? WHERE id=? AND state IN ('RESERVED','BUILDING')",
-                [(now(), ident) for ident in selected_reservations],
+                ((now(), ident) for ident in selected_reservations),
             )
             store.commit()
         except Exception as cleanup:

@@ -52,7 +52,12 @@ Pool edits and manual releases commit with their operation record. A stop
 before that commit or a failure to save its receipt leaves the prior pool
 and claims intact. A resumed build keeps the placement but renews the claim
 ID. [A stale release fails as a unit](../../tests/test_staging_v23.py).
-Build intent still commits before payload work so restart can find the pins.
+Pool changes recheck attached media before committing. An interrupted claim
+retains its storage path and capacity domain. Build intent commits as one
+selection before payload work so restart can find the pins. A stop during
+renewal preserves the previous claim IDs until that checkpoint. Complete or
+fail the selected claims for each set together. Preserve earlier completed
+sets if a later set fails. A failed receipt requires fresh verification.
 
 **PACK-01.** Directory-first grouping and first-fit decreasing media placement
 are deterministic under identical ordered inputs. Minimum/target are soft goals;
