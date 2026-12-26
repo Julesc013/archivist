@@ -118,6 +118,28 @@ class HttpTests(Fixture):
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(raw)["error"]["code"], "JOB")
 
+    def test_passive_json_read_accepts_large_selections_and_keeps_action_boundaries(self):
+        args = {"packages": ["P%06d" % number for number in range(10000)]}
+        body = {"action": "packages", "args": args}
+        self.assertGreater(len(json.dumps(body)), 65536)
+        with mock.patch.object(self.app, "call", return_value={"ok": True}) as call:
+            code, raw, _ = self.request("/api/read", body)
+            self.assertEqual(code, 200, raw)
+            call.assert_called_once_with("packages", args)
+            call.reset_mock()
+            for rejected, reason in (
+                ({"action": "scan"}, "ACTION"),
+                ({"action": "ram_plan", "args": {"retain": True}}, "RAM_OPTIONS"),
+                ({"action": "ram_plan", "args": {"recover_job": "j"}}, "RAM_OPTIONS"),
+                ({"action": "status", "args": []}, "ARGUMENTS"),
+                ({"action": "status", "approval": "unexpected"}, "ARGUMENTS"),
+            ):
+                with self.subTest(rejected=rejected):
+                    code, raw, _ = self.request("/api/read", rejected)
+                    self.assertEqual(code, 400)
+                    self.assertEqual(json.loads(raw)["error"]["code"], reason)
+            call.assert_not_called()
+
     def test_desktop_exact_job_summaries_use_the_bound_workspace(self):
         args = approved_arguments(
             self.app, "scan", {"root": str(self.source), "backend": "filesystem"}

@@ -369,6 +369,58 @@ def make_server(
                 "Cross-site requests are not accepted",
             )
 
+        def workspace_review(self, generation, body):
+            require(
+                set(body) <= {"path", "protected_sources"},
+                "ARGUMENTS",
+                "Unknown workspace review fields",
+            )
+            with lifecycle_lock, tasks.lock:
+                tasks.require_workspace(generation)
+                require(not tasks.busy(), "BUSY", "Finish or cancel work before changing workspace")
+                candidate = body.get(
+                    "path", str(tasks.app.workspace if tasks.app else tasks.workspace)
+                )
+                require(
+                    isinstance(candidate, str) and candidate and "\0" not in candidate,
+                    "WORKSPACE",
+                    "Choose a workspace directory",
+                )
+                protection = {}
+                if "protected_sources" in body:
+                    require(
+                        isinstance(body["protected_sources"], list),
+                        "ARGUMENTS",
+                        "Choose an explicit list of protected source directories",
+                    )
+                    protection["protected_sources"] = body["protected_sources"]
+                if tasks.app is None:
+                    protection = tasks.checked_protection(protection.get("protected_sources"))
+                return Application.review_workspace(candidate, **protection)
+
+        def read_action(self, generation, body):
+            action = body.get("action")
+            require(
+                isinstance(action, str) and action in READ_ACTIONS,
+                "ACTION",
+                "Unsupported read action",
+            )
+            require(
+                set(body) <= {"action", "args"} and isinstance(body.get("args", {}), dict),
+                "ARGUMENTS",
+                "Expected a read action and an argument object",
+            )
+            args = desktop_arguments(action, body.get("args", {}))
+            # A retained proposal changes the service lifetime. Only the job
+            # coordinator can serialize it with workspace switch and quit.
+            if action == "ram_plan":
+                require(
+                    not {"retain", "project", "recover_job"}.intersection(args),
+                    "RAM_OPTIONS",
+                    "Submit retained RAM work as a job",
+                )
+            return tasks.bound_app(generation).call(action, args)
+
         def do_GET(self):
             try:
                 require(self.valid_host(), "HOST", "Unrecognised Host header")
@@ -419,35 +471,12 @@ def make_server(
                         )
                 if path == "/api/workspace-review":
                     q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
-                        require(
-                            not tasks.busy(),
-                            "BUSY",
-                            "Finish or cancel work before changing workspace",
-                        )
-                        candidate = q.get(
-                            "path", [str(tasks.app.workspace if tasks.app else tasks.workspace)]
-                        )[0]
-                        require(
-                            isinstance(candidate, str) and 0 < len(candidate) <= 4096,
-                            "WORKSPACE",
-                            "Choose a workspace directory",
-                        )
-                        protection = {}
-                        if "protected_sources" in q:
-                            raw = q["protected_sources"][0]
-                            require(
-                                len(raw) <= 65536,
-                                "REQUEST_SIZE",
-                                "Source-media assignment is too large",
-                            )
-                            protection["protected_sources"] = json.loads(raw)
-                        if tasks.app is None:
-                            protection = tasks.checked_protection(
-                                protection.get("protected_sources")
-                            )
-                        return self.reply(Application.review_workspace(candidate, **protection))
+                    body = {}
+                    if "path" in q:
+                        body["path"] = q["path"][0]
+                    if "protected_sources" in q:
+                        body["protected_sources"] = json.loads(q["protected_sources"][0])
+                    return self.reply(self.workspace_review(generation, body))
                 if path == "/api/tasks":
                     rows = tasks.list(workspace_generation=generation)
                     if self.headers.get("X-AP20-Desktop") == "1":
@@ -462,20 +491,11 @@ def make_server(
                     return self.reply(value[0])
                 if path == "/api/read":
                     q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-                    action = q.get("action", [""])[0]
-                    require(action in READ_ACTIONS, "ACTION", "Unsupported read action")
-                    raw = q.get("args", ["{}"])[0]
-                    require(len(raw) <= 65536, "REQUEST_SIZE", "Read query is too large")
-                    args = desktop_arguments(action, json.loads(raw))
-                    # A retained proposal changes the service lifetime. Only
-                    # the job coordinator can serialize it with switch and quit.
-                    if action == "ram_plan" and isinstance(args, dict):
-                        require(
-                            not {"retain", "project", "recover_job"}.intersection(args),
-                            "RAM_OPTIONS",
-                            "Submit retained RAM work as a job",
-                        )
-                    return self.reply(tasks.bound_app(generation).call(action, args))
+                    body = {
+                        "action": q.get("action", [""])[0],
+                        "args": json.loads(q.get("args", ["{}"])[0]),
+                    }
+                    return self.reply(self.read_action(generation, body))
                 return self.reply(
                     {"error": {"code": "NOT_FOUND", "message": "Route not found"}}, 404
                 )
@@ -539,6 +559,10 @@ def make_server(
                 del raw
                 require(isinstance(body, dict), "BODY", "JSON object required")
                 generation = self.headers.get("X-AP20-Workspace", "")
+                if self.path == "/api/workspace-review":
+                    return self.reply(self.workspace_review(generation, body))
+                if self.path == "/api/read":
+                    return self.reply(self.read_action(generation, body))
                 if self.path in ("/api/choose-folder", "/api/choose-archive"):
                     require(not body, "ARGUMENTS", "The desktop chooser takes no arguments")
                     with lifecycle_lock, tasks.lock:

@@ -237,6 +237,25 @@ class PendingWorkspaceHttpTests(unittest.TestCase):
         self.assertEqual(status, 200, record)
         return record
 
+    def test_passive_review_preserves_large_protection_lists_and_pending_authority(self):
+        roots = [str(self.base / ("photos-%04d-" % i + "é" * 54)) for i in range(640)]
+        body = {"path": str(self.workspace), "protected_sources": roots}
+        self.assertGreater(len(json.dumps(roots)), 65536)
+        self.server.tasks.protected_sources = roots
+        with mock.patch.object(
+            Application, "review_workspace", return_value={"ok": True}
+        ) as review:
+            status, result = self.request("/api/workspace-review", body)
+            self.assertEqual(status, 200, result)
+            review.assert_called_once_with(body["path"], protected_sources=roots)
+            review.reset_mock()
+            for change in ({"protected_sources": roots[:-1]}, {"approval": "unexpected"}):
+                status, result = self.request("/api/workspace-review", {**body, **change})
+                self.assertEqual(status, 400, result)
+            self.assertEqual(self.request("/api/workspace-review", body, generation="old")[0], 400)
+            review.assert_not_called()
+        self.assertFalse(self.workspace.exists())
+
     def test_pending_launcher_protection_cannot_be_replaced_or_omitted(self):
         # A fresh pending server stores the explicit roots only in memory. This
         # test challenges adapter input binding, not physical separation.
