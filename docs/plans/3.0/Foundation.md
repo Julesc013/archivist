@@ -51,6 +51,19 @@ promotion after a later readback remain Beta 2 work.
 
 Keep schema versions for portable entries, manifests, settings, jobs and receipts independent of the program version. Record required versus optional capabilities explicitly. Never reinterpret an existing identifier. If a fixture requires a breaking change, resolve that specific representation during beta and record the upgrade and reader path. Do not use indefinite compatibility speculation to postpone the first functioning workflow.
 
+[Project import](../../../tests/test_ap2_projects.py) carries an opaque
+optional field through an offline save. Future fidelity, part and
+protection requirements stop both project readers before SQLite expansion.
+[Sealed command examples](../../../tests/test_recovery_commands_v242.py)
+exercise the same distinction between optional promises and required
+features. They do not implement those future profiles.
+
+[Ordinary readers](../../../tests/test_foreign_archive_v3.py) check a
+non-seekable input and a handle whose seek fails despite reporting
+support. ZIP and 7z need random access. The compressed TAR adapter only
+skips forward. A selective restore replays the original handle, so even
+this workflow needs a seekable original or a verified local copy.
+
 ## Runtime and dependency decision
 
 Keep **Python 3.8 syntax and standard-library compatibility** for the portable core and recovery reader where the current test matrix proves them. Keep SQLite 3.31 and capability checks as the starting floor. Prefer maintained Python for actual use and development. [CPython's support table](https://devguide.python.org/versions/) records 3.8 end of life on 7 October 2024. Compatibility does not provide upstream fixes. Test the oldest advertised interpreter and maintained hosts, with and without each optional provider. Keep developer-only tools and provider prerequisites separate. Never install dependencies during a restore. Require a named failure, alternatives and a compatibility decision before raising a public minimum.

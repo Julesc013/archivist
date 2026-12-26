@@ -52,6 +52,43 @@ class ForeignArchiveTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.path = self.root / "foreign"
 
+    def test_random_access_requires_a_seekable_input_before_any_read(self):
+        class Sequential(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise AssertionError("cannot rewind this source")
+
+            def read(self, *args):
+                raise AssertionError("consumed an irreplaceable stream")
+
+        for reports_seekable in (False, True):
+            for container in ("zip", "7z"):
+                with self.subTest(container=container, claimed=reports_seekable):
+                    with Sequential() as raw:
+                        if reports_seekable:
+                            raw.seekable = lambda: True
+                            raw.seek = mock.Mock(side_effect=io.UnsupportedOperation("seek"))
+                        stream = reader.recovery.MetadataBudget(raw, 100, 100, 100)
+                        with self.assertRaisesRegex(RecoveryError, "seekable"):
+                            if container == "7z":
+                                reader.recovery.SevenArchive(stream, 100)
+                            else:
+                                reader.recovery._PackageZip(stream)
+                        self.assertFalse(raw.closed)
+                        self.assertEqual(stream.read_bytes, 0)
+
+    def test_wrapped_tar_can_only_advance_until_explicit_replay(self):
+        with io.BytesIO(b"abc") as raw:
+            with mock.patch.object(reader, "_decoder", return_value=raw):
+                with reader._ForwardTar(raw, "test", None) as stream:
+                    self.assertFalse(stream.seekable())
+                    self.assertEqual(stream.seek(2), 2)
+                    with self.assertRaises(RecoveryError):
+                        stream.seek(0)
+                    self.assertEqual(stream.read(1), b"c")
+
     def test_wrapped_tar_auto_listing_hash_restore_and_truncation(self):
         import gzip
         import bz2

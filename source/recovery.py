@@ -4182,6 +4182,20 @@ def verify_destination_directories(output, db, progress=None, *, relative=None):
     return count
 
 
+def require_seekable(stream):
+    """Test the open handle before consuming bytes needed for a later pass."""
+    try:
+        if stream.seekable():
+            position = stream.tell()
+            if stream.seek(position) == position:
+                return
+    except (AttributeError, OSError, ValueError):
+        pass
+    raise RecoveryError(
+        "This reader needs a seekable input. Retain the original and use a verified local copy."
+    )
+
+
 class MetadataBudget:
     """Bound library metadata allocations before the underlying read."""
 
@@ -4569,6 +4583,7 @@ class SevenArchive(contextlib.AbstractContextManager):
 
     def __init__(self, raw, length, codec=None, limit=MAX_SEVEN_MEMBERS):
         self.raw = raw
+        require_seekable(raw)
         self._entries = _SevenHeader(raw, length).entries(codec, min(limit, MAX_SEVEN_MEMBERS))
 
     def __exit__(self, *args):
@@ -4624,6 +4639,7 @@ def _zip_record(source, pos, layout, signature):
 
 
 def _zip_directory(source):
+    require_seekable(source)
     end = source.size - _ZIP_END.size
     _, disk, first, here, total, size, offset, comment = _zip_record(
         source, end, _ZIP_END, b"PK\x05\x06"

@@ -292,7 +292,8 @@ class _ForwardTar:
         return self.offset
 
     def seekable(self):
-        return True
+        # tarfile can request forward skips. Only replay can rewind.
+        return False
 
     def seek(self, offset, whence=0):
         if whence == 1:
@@ -462,6 +463,9 @@ def _inspect(
                 stat.S_ISREG(opened.st_mode) and recovery._native_path_matches(before, opened),
                 "Archive changed while opening",
             )
+            # Even wrapped TAR needs to replay the same original handle
+            # after inspection. Its decoder itself can stay forward-only.
+            recovery.require_seekable(raw)
             stream = recovery.MetadataBudget(
                 raw, opened.st_size, MAX_METADATA_READ, MAX_METADATA_BYTES
             )
