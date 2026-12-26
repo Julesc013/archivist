@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import approved_call
+from approval_helpers import approved_call, reviewed_app
 from archivist import catalogue_format, retention, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -84,6 +84,40 @@ class RetentionTests(Fixture):
             self.assertEqual(self.execute()["state"], "RETIRED")
             self.assertEqual(self.execute("undo")["state"], "RESTORED_STAGING")
         self.assertEqual(recovery.run(self.root)["state"], "CONTENTS_VERIFIED")
+
+    def test_restart_does_not_promote_a_written_sibling_or_use_it_for_retirement(self):
+        self.prepare()
+        checked, pending = self.replica_ids
+        before = hash_file(self.root / "ARCHIVE.json")
+        receipt = self.replica_roots[1] / "REPLICA.json"
+        # Model a future writer's completed transfer without a readback.
+        record = json.loads(receipt.read_bytes())
+        record["state"] = "WRITTEN_UNCHECKED"
+        del record["verification"]
+        receipt.write_text(json.dumps(record), encoding="utf-8")
+        original = hash_file(receipt)
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "UPDATE replicas SET state=?,detail=? WHERE id=?",
+                (record["state"], json.dumps(record), pending),
+            )
+            store.commit()
+
+        for _ in range(2):
+            self.app = reviewed_app(self.workspace)
+            rows = {row["id"]: row for row in self.app.call("replicas", {})}
+            self.assertTrue(rows[checked]["readback_recorded"])
+            self.assertFalse(rows[pending]["readback_recorded"])
+            self.assert_problem(
+                "REPLICA_READBACK_REQUIRED", "preflight_replica_verify", {"replica_id": pending}
+            )
+            with self.domains, self.assertRaises(Problem) as caught:
+                self.review()
+            self.assertEqual(caught.exception.code, "REPLICA_READBACK_REQUIRED")
+            self.assertEqual(hash_file(receipt), original)
+            self.assertEqual(hash_file(self.root / "ARCHIVE.json"), before)
+            self.assertFalse(list(self.base.glob("*.archivist-retire-*")))
+        self.assertEqual(recovery.run(self.replica_roots[0])["state"], "CONTENTS_VERIFIED")
 
     def test_same_filesystem_copies_do_not_authorize_retirement(self):
         self.prepare()

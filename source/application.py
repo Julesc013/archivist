@@ -1130,7 +1130,7 @@ class Application:
                     values.append(a[key])
             where = " WHERE " + " AND ".join(clauses) if clauses else ""
             return [
-                decoded_record(r, ["detail"])
+                replicas.describe(r)
                 for r in s.rows(
                     "SELECT * FROM replicas" + where + " ORDER BY created DESC,id LIMIT ? OFFSET ?",
                     (*values, limit, offset),

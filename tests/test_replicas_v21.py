@@ -6,7 +6,7 @@ from pathlib import Path
 
 from test_core import Fixture
 from approval_helpers import approved_call
-from archivist import recovery
+from archivist import recovery, replicas
 from archivist.store import Store
 from archivist.util import Problem, hash_file
 
@@ -29,6 +29,32 @@ class ReplicaLifecycleTests(Fixture):
         review = self.app.call("preflight_copy", args)
         copied = self.app.call("copy", {**args, "approval": review["approval"]})
         return built, destination, copied
+
+    def test_only_bound_readback_evidence_can_mark_a_copy_as_checked(self):
+        _, _, result = self.copied()
+        with Store(self.workspace) as store:
+            row = store.one("SELECT * FROM replicas WHERE id=?", (result["replica_id"],))
+        self.assertTrue(replicas.describe(row)["readback_recorded"])
+        receipt = json.loads(row["detail"])
+        verification = receipt["verification"]
+        for changed in (
+            dict(row, state="WRITTEN_UNCHECKED"),
+            dict(row, build_id="another-build"),
+            dict(row, destination_id="another-medium"),
+            dict(row, id="another-replica"),
+            *(
+                dict(row, detail=json.dumps(value))
+                for value in (
+                    None,
+                    dict(receipt, format="AP20Replica/2"),
+                    dict(receipt, state="PENDING"),
+                    dict(receipt, verification=None),
+                    dict(receipt, verification=dict(verification, state="PENDING")),
+                    dict(receipt, verification=dict(verification, catalogue_sha256="")),
+                )
+            ),
+        ):
+            self.assertFalse(replicas.describe(changed)["readback_recorded"])
 
     def test_verification_after_relocation_retains_original_receipt_and_binding(self):
         _, destination, copied = self.copied()

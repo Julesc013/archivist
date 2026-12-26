@@ -19,6 +19,21 @@ from .util import digest, hash_file, json_read, no_links, require, root_identity
 VERIFICATION_KINDS = ("readback", "after_remount", "independent_readback")
 
 
+def describe(row):
+    """Distinguish original readback evidence from a recorded location."""
+    receipt = json.loads(row["detail"])
+    verification = receipt.get("verification") if isinstance(receipt, dict) else None
+    checked = (
+        isinstance(verification, dict)
+        and receipt.get("format") == "AP20Replica/1"
+        and receipt.get("state") == row["state"] == "COPY_READBACK"
+        and all(receipt.get(key) == row[key] for key in ("id", "build_id", "destination_id"))
+        and verification.get("state") == "CONTENTS_VERIFIED"
+        and recovery.sha_text(verification.get("catalogue_sha256"))
+    )
+    return dict(row, detail=receipt, readback_recorded=checked)
+
+
 def _record(store, replica_id):
     row = store.one("SELECT * FROM replicas WHERE id=?", (replica_id,))
     require(row is not None, "REPLICA_MISSING", "Recorded replica was not found")
@@ -28,8 +43,14 @@ def _record(store, replica_id):
 def preflight(store, replica_id, path=None, kind="readback", note="", progress=None):
     require(kind in VERIFICATION_KINDS, "VERIFY_KIND", "Unknown verification context")
     require(isinstance(note, str) and len(note) <= 4096, "VERIFY_NOTE", "Note is too long")
-    row = _record(store, replica_id)
-    recorded = json.loads(row["detail"])
+    row = describe(_record(store, replica_id))
+    require(
+        row["readback_recorded"],
+        "REPLICA_READBACK_REQUIRED",
+        "No matching completed readback receipt. Keep staging and inspect this copy with its matching reader.",
+        replica_id=replica_id,
+    )
+    recorded = row["detail"]
     location = no_links(Path(path or row["path"]))
     require(location.is_dir(), "REPLICA_OFFLINE", "Replica directory is unavailable")
     require(location.parent.name == DATA, "REPLICA_PATH", "Choose the recorded replica directory")
