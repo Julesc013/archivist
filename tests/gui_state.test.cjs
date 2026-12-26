@@ -2777,6 +2777,32 @@ async function check(name, fn) {
         assert.equal(h.node('collection-members').value, path); assert.equal(h.node('collection-roots').value, '/fresh');
         assert.equal(h.api.S.view, 'restore'); assert.equal(h.requests.some(row => row.url === '/api/task'), false);
     });
+    await check('Sparse offline searches resume through empty pages with exact filter values', async () => {
+        const h = harness(), area = 'catalogue-package-list';
+        let resume, pages = 0;
+        h.respond(url => {
+            if (readAction(url) === 'catalogue_packages') return { rows: [], total: 0 };
+            if (readAction(url) === 'catalogue_members') {
+                const args = readArgs(url); pages++;
+                assert.deepEqual(args.criteria, { query: 'PICTURE', min_bytes: '100000000000000001' });
+                if (!args.after) return { rows: [], examined: 25, next_after: 'a' };
+                assert.equal(args.after, 'a');
+                if (pages === 2) return new Promise(resolve => { resume = resolve; });
+                return { root: '/old', state: 'HISTORICAL', rows: [{ name: 'picture', kind: 'file', size: 1, package_id: 'P1000000', package_object_bytes: 1234 }] };
+            }
+            return baseRead(url);
+        });
+        await h.api.cataloguePackages('cat');
+        input(h, 'Filename or path contains', area).value = 'PICTURE';
+        input(h, 'Minimum size in bytes', area).value = '100000000000000001';
+        const search = clickIn(h, area, 'Find recorded names');
+        await new Promise(resolve => setImmediate(resolve));
+        await clickIn(h, area, 'Pause search');
+        resume({ rows: [], examined: 2, next_after: 'c' }); await search;
+        assert(h.node(area).textContent.includes('Search paused.'));
+        await clickIn(h, area, 'Continue search');
+        assert(h.node(area).textContent.includes('P1000000')); assert.equal(pages, 3);
+    });
     await check('Partial batch evidence retains successful target and presents reconciliation independently', async () => {
         const h = harness(), record = { id: 'partial', label: 'Partially copied', state: 'PARTIAL', local_authority: 1, needs_reconciliation: true, manifest: { items: [{ source: { bundle: '/source' } }, { source: { bundle: '/other' } }] }, items: [{ ordinal: 0, destination_id: 'one', state: 'COMPLETE', result: { path: '/one/replica', replica_id: 'replica-one', verification: { state: 'CONTENTS_VERIFIED' } } }, { ordinal: 1, destination_id: 'two', state: 'FAILED', error: { code: 'COPY_HASH', message: '<changed contents>' } }] };
         h.respond(url => readAction(url) === 'batch' ? record : readAction(url) === 'batch_history' ? { rows: [], total: 0 } : baseRead(url));

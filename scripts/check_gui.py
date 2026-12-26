@@ -2873,7 +2873,21 @@ def main():
                         expect(page.locator("#catalogue-package-list")).to_contain_text(
                             "No source payloads are read"
                         )
+                        panel = page.locator("#catalogue-package-list")
+                        panel.get_by_label("Filename or path contains", exact=True).fill(
+                            "LOOSE.TXT"
+                        )
+                        panel.get_by_role("button", name="Find recorded names", exact=True).click()
+                        expect(panel).to_contain_text("loose.txt")
+                        expect(
+                            panel.get_by_role(
+                                "button", name="Add to collection restore", exact=True
+                            )
+                        ).to_have_count(1)
                         assert not staging.exists()
+                        passed(
+                            "Filtering an offline catalogue finds an individual file without reconnecting its archive"
+                        )
                         screenshot(
                             "tutorial-29-offline-catalogue.png",
                             "Inspect an archive while its source is offline",

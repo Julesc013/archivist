@@ -1026,7 +1026,7 @@ function view(name) {
     if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return;
     const copy = name === 'copy', library = name === 'library', screen = copy || library ? 'archive' : name;
     const changed = S.view !== screen || copy !== copyView || library !== libraryView;
-    if (changed) beginRead('catalogue-reverify');
+    if (changed) { beginRead('catalogue-reverify'); beginRead('catalogue-members'); }
     copyView = copy; libraryView = library; S.view = screen;
     $('view-archive').classList.toggle('library-view', library);
     if (library) $('archive-catalogues').open = true;
@@ -4118,6 +4118,7 @@ async function loadCatalogues(offset = 0) {
     pager($('catalogue-pages'), result.total || 0, offset, PAGE_SIZE, loadCatalogues);
 }
 async function cataloguePackages(id, offset = 0) {
+    beginRead('catalogue-members');
     selectedCatalogue = id; const ticket = beginRead('catalogue-packages'), result = await read('catalogue_packages', { catalogue_id: id, limit: PAGE_SIZE, offset });
     if (!currentRead('catalogue-packages', ticket) || selectedCatalogue !== id) return;
     $('archive-catalogues').open = true; $('catalogue-details').hidden = false; $('catalogue-title').textContent = 'Recorded packages · ' + id;
@@ -4129,14 +4130,44 @@ async function cataloguePackages(id, offset = 0) {
 function catalogueMemberSearch(id) {
     const box = el('section'), results = el('div'), workspace = workspaceVersion;
     const query = field('Stored path prefix', '', 'text', 'Case sensitive, including the source namespace. Leave empty to browse from the start.');
+    const filters = {
+        query: field('Filename or path contains'),
+        kind: select('Entry type', [['', 'All entries'], ['file', 'Files'], ['directory', 'Directories']], ''),
+        min_bytes: field('Minimum size in bytes'), max_bytes: field('Maximum size in bytes'),
+        since: field('Modified from (UTC)', '', 'date'), before: field('Modified before (UTC)', '', 'date'),
+        sha256: field('Recorded SHA-256')
+    };
     results.setAttribute('aria-live', 'polite');
     async function search(after = '') {
         const ticket = beginRead('catalogue-members'), prefix = query.input.value;
-        const result = await read('catalogue_members', { catalogue_id: id, prefix, after, limit: PAGE_SIZE });
-        if (!currentRead('catalogue-members', ticket) || workspace !== workspaceVersion || id !== selectedCatalogue || prefix !== query.input.value) return;
+        const criteria = {};
+        for (const key of Object.keys(filters)) if (filters[key].input.value) criteria[key] = filters[key].input.value;
+        const current = () => currentRead('catalogue-members', ticket) && id === selectedCatalogue && prefix === query.input.value;
+        let result, examined = 0, cursor = after;
+        const status = el('p', 'Searching recorded names…');
+        clear(results).append(status, button('Pause search', () => {
+            beginRead('catalogue-members');
+            clear(results).append(el('p', 'Search paused.'), button('Continue search', () => search(cursor)));
+        }));
+        while (current()) {
+            try {
+                result = await read('catalogue_members', { catalogue_id: id, prefix, after: cursor, limit: PAGE_SIZE, criteria });
+            } catch (error) {
+                if (!current()) return;
+                clear(results).append(el('p', error.message, 'error'));
+                return;
+            }
+            if (!current()) return;
+            examined += result.examined || result.rows.length;
+            if (result.rows.length || !result.next_after) break;
+            if (result.next_after === cursor) throw new Error('Offline search did not advance. Reopen the catalogue.');
+            cursor = result.next_after;
+            status.textContent = 'Searched ' + examined + ' recorded names…';
+        }
+        if (!current()) return;
         clear(results).append(el('p', 'Last recorded at ' + operationVisible(result.root) + ' · ' + operationVisible(result.verified) + ' · ' + operationVisible(result.state), 'path'));
         results.append(el('p', 'These are recorded names. Check the attached archive before restoring. Package bytes include all sealed objects in that package. Shared packages count once. Other sets may be required.', 'muted'));
-        if (result.rows.length) results.append(reportTable(['Stored path', 'Type', 'File bytes', 'Package', 'Package bytes'], result.rows.map(row => {
+        if (result.rows.length) results.append(reportTable(['Stored path', 'Type', 'Modified (UTC)', 'File bytes', 'Package', 'Package bytes'], result.rows.map(row => {
             const path = el('div', operationVisible(row.name), 'path');
             if (!/[\r\n]/.test(row.name)) path.append(button('Add to collection restore', async () => {
                 if (workspace !== workspaceVersion || id !== selectedCatalogue) throw new Error('Reopen this catalogue before selecting a path.');
@@ -4149,14 +4180,20 @@ function catalogueMemberSearch(id) {
                 notice('Stored path added. Enter the currently attached archive sets and review the selection before restoring.');
             }));
             else path.append(el('p', 'Use the command line for paths containing line breaks.'));
-            return [path, row.kind, row.kind === 'directory' ? '—' : byteLabel(row.size), row.package_id, byteLabel(row.package_object_bytes)];
+            if (row.sha256) path.append(exactRecord({ sha256: row.sha256, mtime_ns: row.mtime_ns }, 'Recorded file evidence', true));
+            return [path, row.kind, row.modified_utc, row.kind === 'directory' ? '—' : byteLabel(row.size), row.package_id, byteLabel(row.package_object_bytes)];
         })));
-        else results.append(el('p', 'No recorded names match this prefix.'));
+        else results.append(el('p', after ? 'No further matches in this set.' : 'No matching names recorded in this set.'));
         if (result.next_after) results.append(button('Next recorded names', () => search(result.next_after)));
         if (after) results.append(button('First recorded names', () => search()));
     }
-    query.input.addEventListener('input', () => { beginRead('catalogue-members'); clear(results); });
-    box.append(query.label, button('Find recorded names', () => search()), results);
+    const options = el('details');
+    options.append(el('summary', 'Filter by type, size, date or SHA-256'));
+    for (const control of [query, ...Object.values(filters)]) {
+        control.input.addEventListener('input', () => { beginRead('catalogue-members'); clear(results); });
+        if (control !== query && control !== filters.query) options.append(control.label);
+    }
+    box.append(filters.query.label, query.label, options, button('Find recorded names', () => search()), results);
     return box;
 }
 async function catalogueAdoptDialog(record = {}) {
@@ -4175,7 +4212,7 @@ async function catalogueAdoptDialog(record = {}) {
         if (!names.input.checked) args.index_members = false;
         return args;
     };
-    taskPage(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, names.label, el('p', 'Indexing stores paths and sizes in the workspace. Clearing this option removes the previous name index for this set after successful verification. Package records remain available.', 'muted'), el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
+    taskPage(record.id ? 'Reverify external archive catalogue' : 'Verify and catalogue an external archive', [root.label, label.label, names.label, el('p', 'Indexing stores paths, sizes, dates and recorded hashes in the workspace. Clearing this option removes the previous name index for this set after successful verification. Package records remain available.', 'muted'), el('p', 'Reads and verifies the sealed catalogue, package contents and every required stream/parity object. Only successful verification records an offline catalogue. Source archives and their recovery helpers remain unchanged. This does not invent original source scans, plans or write approvals.', 'muted')], 'Verify and catalogue', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen archive adoption.');
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
         const args = argumentsForCatalogue(); closeDialog();
