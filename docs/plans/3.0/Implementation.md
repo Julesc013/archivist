@@ -1,6 +1,6 @@
 # Archivist 3.0 Beta 1 implementation handoff
 
-**25 December 2026 · Implementation in progress on dev**
+**27 December 2026 · Numbered candidate in software qualification**
 
 Save [schema 12](../../specs/13-workspace-evolution.md) projects as
 [AP2/12](AP2.md) (`.ap2`). Keep automatic cache and scratch choices
@@ -63,11 +63,11 @@ project import. Keep the shared group editor and explicitly reviewed sampler
 available through the Plan screen and interactive shell. Confirm the plan
 reference survives measurement while an earlier save or discard does not.
 Read the [paired results](../../validation/3.0-alpha-working-data.md)
-before changing the default storage policy. Continue with pressure and
-interruption during save, branch overrides and portable handoffs.
+before changing the default storage policy. Use the [candidate checks](Beta1.md)
+for pressure and interruption during save, branch overrides and portable handoffs.
 [Inventory and forecasting decisions](WorkingData.md) describe the design
-and provider options. Keep the [alpha identity](../../guides/installation.md#identify-a-development-build)
-until preparing a numbered candidate.
+and provider options. Compare [the full source and artifact digests](../../guides/installation.md#identify-a-development-build)
+when running more than one numbered rehearsal.
 
 ## Current engineering priorities
 

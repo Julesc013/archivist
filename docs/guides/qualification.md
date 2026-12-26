@@ -25,6 +25,12 @@ python scripts/check_release.py dist/*.zip dist/*.tar.gz --json-out packaging-va
 python scripts/check_python_distribution.py --build --output python-distribution-check
 ```
 
+The command-line test runner records the checkout commit and compares the
+starting and ending source stamps. CI also checks them against the requested
+revision. An embedded test suite cannot provide this evidence. A changed
+checkout blocks qualification even if every test passes. These checks do
+not observe transient changes reverted before the end of the run.
+
 Use new output directories; no release build should replace an earlier artifact.
 The workflow compares all portable output bytes from the two builds. Repeated
 builds are conditional on identical inputs, epoch and toolchain; a check is not a
