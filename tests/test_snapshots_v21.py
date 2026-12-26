@@ -6,7 +6,8 @@ qualifier exercises actual kernel snapshots on an owned loopback filesystem.
 
 import json
 import shutil
-from contextlib import ExitStack
+import sqlite3
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest import mock
 
@@ -147,6 +148,51 @@ class SnapshotTests(Fixture):
         with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
             snapshots.inspect(store, frozen["id"])
         self.assertEqual(caught.exception.code, "SNAPSHOT_CHANGED")
+
+    def test_refrozen_at_final_check_never_publishes_a_completed_observation(self):
+        self.file("first")
+        frozen = self.create()
+        check = snapshots.inspect
+        visible = []
+
+        def refreeze(store, snapshot_id, progress):
+            if store.one("SELECT id FROM snapshots") is not None:
+                # Independently inspect committed state at the last provider call.
+                visible.append(reader.execute("SELECT state FROM snapshots").fetchall())
+                self.snapshot_generation += 1
+            return check(store, snapshot_id, progress)
+
+        uri = (self.workspace / "workspace.sqlite").as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as reader:
+            with mock.patch.object(snapshots, "inspect", side_effect=refreeze), self.assertRaises(
+                Problem
+            ) as caught:
+                approved_call(
+                    self.app,
+                    "scan",
+                    {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"},
+                )
+        self.assertEqual(caught.exception.code, "SNAPSHOT_CHANGED")
+        self.assertEqual(len(visible), 1)
+        self.assertIn(visible[0], ([], [("RUNNING",)]))
+        self.assertEqual([row["state"] for row in self.app.call("scans")], ["FAILED"])
+
+    def test_scan_receipt_and_reopen_retain_the_same_frozen_identity(self):
+        self.file("data", b"frozen")
+        frozen = self.create()
+        result = approved_call(
+            self.app, "scan", {"filesystem_snapshot_id": frozen["id"], "backend": "filesystem"}
+        )
+        self.assertEqual(result["state"], "COMPLETE")
+        self.assertEqual(
+            result["filesystem_snapshot"]["snapshot_identity"], frozen["snapshot_identity"]
+        )
+        self.assertIn("Btrfs", result["consistency"])
+        with Store(self.workspace) as store:
+            row = store.need("snapshots", result["snapshot_id"])
+            self.assertEqual(
+                json.loads(row["provenance"])["filesystem_snapshot"], result["filesystem_snapshot"]
+            )
 
     def test_live_source_activity_does_not_invalidate_atomic_snapshot_approval(self):
         with Store(self.workspace) as store:

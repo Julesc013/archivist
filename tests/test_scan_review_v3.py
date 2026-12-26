@@ -12,7 +12,7 @@ from approval_helpers import approved_call, reviewed_app
 from test_core import Fixture
 import test_gui_v2 as gui
 from archivist.web import make_server
-from archivist import cli, inventory
+from archivist import application, cli, inventory
 from archivist.jobs import Coordinator
 from archivist.util import Problem
 
@@ -55,6 +55,28 @@ class ScanReviewTests(Fixture):
             scanner.assert_not_called()
         self.assertEqual(self.app.call("scans"), [])
         self.assertEqual(other.call("scans"), [])
+
+    def test_replaced_root_at_reconciliation_cannot_publish_or_change_a_previous_plan(self):
+        self.file("data")
+        first = self.scan()
+        plan = self.plan(first["snapshot_id"])
+        finish = inventory.InventoryBuilder.finish
+
+        def switched(builder):
+            with mock.patch.object(
+                application, "root_identity", return_value={"inode": "replacement"}
+            ):
+                return finish(builder)
+
+        with mock.patch.object(inventory.InventoryBuilder, "finish", switched), self.assertRaises(
+            Problem
+        ) as caught:
+            self.scan(source_id=first["source_id"])
+        self.assertEqual(caught.exception.code, "SOURCE_CHANGED")
+        self.assertCountEqual(
+            [row["state"] for row in self.app.call("scans")], ["COMPLETE", "FAILED"]
+        )
+        self.assertEqual(self.app.call("plans")[0]["fingerprint"], plan["fingerprint"])
 
     def test_queue_freezes_exact_review_and_rechecks_at_execution(self):
         self.file("original", b"fixture payload")

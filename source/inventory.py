@@ -179,8 +179,20 @@ FOLD_BATCH = 4096
 
 
 class InventoryBuilder:
-    def __init__(self, store, root, label, backend, provenance, progress, source_id=None):
+    def __init__(
+        self,
+        store,
+        root,
+        label,
+        backend,
+        provenance,
+        progress,
+        source_id=None,
+        *,
+        check_source=None,
+    ):
         self.s, self.p = store, progress
+        self.check_source = check_source
         self.cache_fingerprints = provenance.get("cache_fingerprints", True)
         self.cache_extensions = provenance.get("cache_extensions", True)
         self.file_name_bytes = self.directory_name_bytes = self.extension_bytes = 0
@@ -598,6 +610,11 @@ class InventoryBuilder:
         )
         fingerprint = root["digest"].hex()
         self.p.check_space()
+        # There must be no durable completed state before the final provider
+        # check. A hard stop here leaves a running or absent observation.
+        if self.check_source is not None:
+            self.check_source()
+            self.p.check()
         state = "REVIEW" if counts["issues"] else "COMPLETE"
         self.s.db.execute(
             "UPDATE snapshots SET state=?,completed=?,fingerprint=?,counts=? WHERE id=?",
@@ -608,7 +625,8 @@ class InventoryBuilder:
 
 
 def scan_receipt(row):
-    return {
+    frozen = json.loads(row["provenance"]).get("filesystem_snapshot")
+    result = {
         "snapshot_id": row["id"],
         "source_id": row["source_id"],
         "state": row["state"],
@@ -618,6 +636,12 @@ def scan_receipt(row):
         "consistency": "Live observations; not a filesystem snapshot",
         "preservation": "logical-files-v1; ACL/ADS/EFS/link topology and sparse allocation not preserved",
     }
+    if frozen is not None:
+        result.update(
+            filesystem_snapshot=frozen,
+            consistency="Read-only Btrfs snapshot of one subvolume. Application consistency is unverified.",
+        )
+    return result
 
 
 def entry_stat(entry):
@@ -639,6 +663,8 @@ def scan_filesystem(
     cache_fingerprints=False,
     cache_extensions=False,
     queue_bytes=None,
+    check_source=None,
+    acquisition=None,
 ):
     root = no_links(Path(root))
     require(root.is_dir(), "SOURCE_DIR", "Source must be a directory")
@@ -649,13 +675,15 @@ def scan_filesystem(
         "filesystem",
         {
             "hash_files": hash_files,
-            "snapshot": False,
+            "snapshot": bool(acquisition and "filesystem_snapshot" in acquisition),
+            **(acquisition or {}),
             "cross_mounts": cross_mounts,
             "cache_fingerprints": cache_fingerprints,
             "cache_extensions": cache_extensions,
         },
         progress,
         source_id,
+        check_source=check_source,
     )
     try:
         return walk_filesystem(

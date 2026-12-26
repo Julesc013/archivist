@@ -606,6 +606,8 @@ class Application:
                                 if action in operations.SOURCE_WRITES:
                                     execution = dict(raw["arguments"])
                                     execution["_checked_source"] = raw["source_identity"]
+                                if action == "scan":
+                                    execution["_checked_snapshot"] = raw["filesystem_snapshot"]
                                 if action == "import" and "input" in execution:
                                     execution["_checked_source"] = raw["source_identity"]
                                     execution["_reviewed_bytes"] = raw["database_bytes"]
@@ -1382,7 +1384,8 @@ class Application:
         if action == "scan":
             root, frozen = self._scan_source(s, a, p)
             require(
-                root_identity(Path(root)) == a["_checked_source"],
+                frozen == a["_checked_snapshot"]
+                and root_identity(Path(root)) == a["_checked_source"],
                 "SOURCE_CHANGED",
                 "Source identity changed after approval; review it again",
             )
@@ -1402,6 +1405,7 @@ class Application:
                     requested=requested_backend,
                     reason="Explicit coverage policy requires filesystem enumeration",
                 )
+            fallback_reason = None
             if backend == "everything" or (backend == "auto" and os.name == "nt"):
                 require(
                     not a.get("hash_files"),
@@ -1437,67 +1441,21 @@ class Application:
                     ):
                         raise
                     p.event("WARN", "EVERYTHING_FALLBACK", reason=str(exc))
-                    result = inventory.scan_filesystem(
-                        s,
-                        root,
-                        label,
-                        p,
-                        queue_bytes=a.get("queue_bytes"),
-                        hash_files=bool(a.get("hash_files")),
-                        source_id=source_id,
-                        **caches,
-                    )
-                    scan = s.need("snapshots", result["snapshot_id"])
-                    provenance = json.loads(scan["provenance"])
-                    provenance.update(backend_requested="auto", fallback_reason=str(exc))
-                    s.db.execute(
-                        "UPDATE snapshots SET provenance=? WHERE id=?",
-                        (canonical(provenance).decode(), result["snapshot_id"]),
-                    )
-                    s.commit()
-                    result["fallback_reason"] = str(exc)
-                    return result
-            result = inventory.scan_filesystem(
-                s,
-                root,
-                label,
-                p,
-                queue_bytes=a.get("queue_bytes"),
-                hash_files=bool(a.get("hash_files")),
-                source_id=source_id,
-                cross_mounts=bool(a.get("cross_mounts")),
-                **caches,
-            )
+                    fallback_reason = str(exc)
+
+            acquisition = {}
+            if fallback_reason is not None:
+                acquisition.update(
+                    backend_requested=requested_backend, fallback_reason=fallback_reason
+                )
             if index_reconciled:
-                observation = s.need("snapshots", result["snapshot_id"])
-                provenance = json.loads(observation["provenance"])
-                provenance.update(
+                acquisition.update(
                     backend_requested=requested_backend,
                     acquisition_policy="reconcile",
                     reconciliation_reason="Index coverage and freshness are unproven; explicit filesystem enumeration selected",
                 )
-                s.db.execute(
-                    "UPDATE snapshots SET provenance=? WHERE id=?",
-                    (canonical(provenance).decode(), result["snapshot_id"]),
-                )
-                s.commit()
-                result["acquisition_policy"] = "reconcile"
             if frozen is not None:
-                try:
-                    require(
-                        snapshots.inspect(s, frozen["id"], p) == frozen,
-                        "SNAPSHOT_CHANGED",
-                        "Snapshot identity changed during acquisition",
-                    )
-                except BaseException:
-                    s.db.execute(
-                        "UPDATE snapshots SET state='FAILED' WHERE id=?", (result["snapshot_id"],)
-                    )
-                    s.commit()
-                    raise
-                observation = s.need("snapshots", result["snapshot_id"])
-                provenance = json.loads(observation["provenance"])
-                provenance["filesystem_snapshot"] = {
+                acquisition["filesystem_snapshot"] = {
                     key: frozen[key]
                     for key in (
                         "id",
@@ -1510,12 +1468,37 @@ class Application:
                         "consistency",
                     )
                 }
-                s.db.execute(
-                    "UPDATE snapshots SET provenance=? WHERE id=?",
-                    (canonical(provenance).decode(), result["snapshot_id"]),
+
+            def check_source():
+                if frozen is not None:
+                    require(
+                        snapshots.inspect(s, frozen["id"], p) == frozen,
+                        "SNAPSHOT_CHANGED",
+                        "Snapshot identity changed during acquisition",
+                    )
+                require(
+                    root_identity(no_links(Path(root))) == a["_checked_source"],
+                    "SOURCE_CHANGED",
+                    "Source root changed during acquisition",
                 )
-                s.commit()
-                result["filesystem_snapshot"] = provenance["filesystem_snapshot"]
+
+            result = inventory.scan_filesystem(
+                s,
+                root,
+                label,
+                p,
+                queue_bytes=a.get("queue_bytes"),
+                hash_files=bool(a.get("hash_files")),
+                source_id=source_id,
+                cross_mounts=bool(a.get("cross_mounts")),
+                acquisition=acquisition,
+                check_source=check_source,
+                **caches,
+            )
+            if fallback_reason is not None:
+                result["fallback_reason"] = fallback_reason
+            if index_reconciled:
+                result["acquisition_policy"] = "reconcile"
             return result
         if action == "import_efu":
             return inventory.import_efu(

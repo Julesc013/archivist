@@ -68,6 +68,14 @@ a new immutable observation. Earlier observations and plan fingerprints remain
 unchanged. Neither a rescan nor a successful index query establishes a consistent
 point-in-time snapshot of a live filesystem.
 
+A reviewed filesystem scan MUST check the approved root again after
+enumeration and reconciliation, before committing a usable observation.
+For an owned snapshot, compare the full provider record at execution and
+again at that final check. Save its identity and consistency scope with the
+observation. A change or failed check leaves no usable result. The final
+check requires the same source attachment through reconciliation. Live
+enumeration still cannot establish a point-in-time view.
+
 **ACQ-05.** `scan_diff(snapshot_id, target_snapshot_id, limit, offset)` compares
 the target baseline with the selected observation, requiring the same Source ID
 and completed states. It MUST NOT open source payloads or mutate either record.
