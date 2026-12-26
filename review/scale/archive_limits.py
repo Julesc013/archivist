@@ -1,11 +1,12 @@
 """Linux control for real ZIP64 counts, independent 7z streams and long paths.
 
-Use PYTHONPATH=.:tests python review/scale/archive_limits.py count (or depth).
+Use PYTHONPATH=.:tests python review/scale/archive_limits.py count, depth or unicode.
 Use the portable kit and its tests for repeat runs. Scratch lives under TMPDIR.
 Each case creates its own tree and needs an external 7z or 7zz.
 """
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ from unittest import mock
 
 from approval_helpers import approved_call, reviewed_app
 from archivist import __commit__, __version__, inventory, recovery
+from archivist.util import canonical
 
 
 LIMIT = 65536
@@ -98,7 +100,8 @@ def run(base, mode, codecs, address_space):
     exe = shutil.which("7zz") or shutil.which("7z")
     assert exe
     count = LIMIT if mode == "count" else 3
-    names = [] if mode == "count" else [f"{i:03d}" + "z" * 195 for i in range(150)]
+    component = "é" * 97 if mode == "unicode" else "z" * 195
+    names = [] if mode == "count" else [f"{i:03d}" + component for i in range(150)]
     emit(
         event="environment",
         mode=mode,
@@ -160,7 +163,20 @@ def run(base, mode, codecs, address_space):
         assert built["state"] == "COMPLETE"
         _, index, refs = recovery.inspect(stage)
         ref = next(row for row in refs if row["package_id"] == group["id"])
-        receipt, artifact, _ = recovery.validate_receipt(stage, ref)
+        receipt, artifact, manifest = recovery.validate_receipt(stage, ref)
+        lengths = {}
+        if mode == "unicode":
+            with gzip.open(manifest, "rb") as stream:
+                lines = list(stream)
+            lengths["longest_record_bytes"] = max(map(len, lines))
+            lengths["longest_ascii_record_bytes"] = max(
+                len(canonical(json.loads(x))) + 1 for x in lines
+            )
+            assert (
+                lengths["longest_record_bytes"]
+                <= recovery.MAX_LINE
+                < lengths["longest_ascii_record_bytes"]
+            )
         assert receipt["verification"] == "DECODE_VERIFIED"
         if mode == "count" and codec == "zip-deflate":
             with artifact.open("rb") as z:
@@ -179,6 +195,7 @@ def run(base, mode, codecs, address_space):
             bytes=artifact.stat().st_size,
             sha256=receipt["artifact_sha256"],
             members=receipt["member_count"],
+            **lengths,
         )
         stages.append((stage, index["sources"][0]["namespace"]))
     if mode == "count":
@@ -242,10 +259,12 @@ def run(base, mode, codecs, address_space):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["count", "depth"])
-    parser.add_argument("--codec", choices=CODECS, action="append")
+    parser.add_argument("mode", choices=["count", "depth", "unicode"])
+    parser.add_argument("--codec", choices=CODECS + ("none",), action="append")
     parser.add_argument("--reader-address-space", type=int)
     options = parser.parse_args()
+    if options.mode == "count" and "none" in (options.codec or ()):
+        parser.error("The count case exercises ZIP and 7z container limits")
     assert __debug__ and sys.platform.startswith("linux")
     scratch = tempfile.TemporaryDirectory()
     try:

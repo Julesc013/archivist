@@ -180,12 +180,15 @@ python3 review/scale/seven_memory.py
 python3 review/scale/seven_memory.py --address-space 64000000
 python3 review/scale/archive_limits.py count --reader-address-space 64000000
 python3 review/scale/archive_limits.py depth --codec 7z-copy --reader-address-space 64000000
+python3 review/scale/archive_limits.py unicode --codec none --codec zip-deflate --codec 7z-copy --codec 7z-lzma2 --reader-address-space 64000000
 ```
 
-The last two runs need an external 7z or 7zz. They include the original scan,
+The last three runs need an external 7z or 7zz. They include the original scan,
 plan, build, independent container test, isolated restore and a separate
 comparison against generated contents. Only the standalone reader receives
-the address-space limit. The count case also plans one extra file for
+the address-space limit. The Unicode case compares the longest actual
+manifest line with the same record encoded using ASCII escapes across 150
+directory levels. Both spellings of the member path must survive. The count case also plans one extra file for
 each codec and requires a lossless split into two groups. It fixes file
 timestamps and the two test scan IDs so the member namespace and ZIP
 timestamps agree across revisions. Compare archive digests to confirm
