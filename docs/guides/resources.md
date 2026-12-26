@@ -73,6 +73,21 @@ have different meanings.
 | Save from RAM | Try serialization if supported and two copies fit `W` after outstanding AP2 claims | Use approved scratch if necessary. `--no-disk-scratch` forbids an uncompressed disk image. Output and history still use space. |
 | Reopen and replay | Check both digests, load a new private database and check history links in both directions | Allow two simultaneous images plus working memory. The replay index uses eight bytes per change plus array overhead. File facts are disposable. |
 
+A workspace connection or a disk-backed scratch index requests `C` in whole
+KiB when it opens. SQLite accepts a signed cache hint, so the magnitude
+ranges from 1 to 2,147,483,647 KiB. This is a per-connection request.
+Pages load on demand. A later index can see less headroom while an existing
+connection keeps its original hint. The independent restore script can run
+without the application's host probe and uses SQLite's own cache default.
+
+File-type reports charge distinct extensions and counters against `C`.
+Build estimates retain ordering keys for earlier measurements and decode
+matching reports on demand. Both operations can move their working index
+into a temporary database as memory contracts. A private project keeps
+that database in RAM under its page allowance. A workspace uses its
+approved scratch location and removes the index when the operation ends.
+Neither path truncates the set of extensions or measurements to fit the cache.
+
 Zstandard levels 1–19 request the smallest of available CPUs, one worker
 per 16 MiB of input and one per `(128 + 16 × level) MiB` of `W`. Fewer than
 two workers, unknown input length or levels 20–22 use `--single-thread`.
