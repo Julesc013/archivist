@@ -91,6 +91,8 @@ class LTFSStateTests(Fixture):
             return lifecycle.retention_evidence(store, replicas.preflight(store, self.replica_id))
 
     def test_mounted_readback_never_implies_index_or_remount_durability(self):
+        row = self.app.call("replicas", {"limit": 1})[0]
+        self.assertEqual(row["destination_kind"], "ltfs")
         verified = self.verify()
         self.assertEqual(verified["durability"]["level"], "MOUNTED_READBACK")
         with self.assertRaises(Problem) as caught:

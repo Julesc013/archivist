@@ -46,6 +46,28 @@ class VolumeAttachmentTests(Fixture):
         self.assertEqual(rows[first["id"]]["availability"], "ATTACHED")
         self.assertEqual(rows[second["id"]]["availability"], "OFFLINE_OR_CHANGED")
 
+    def test_destinations_follow_requested_page_and_stabilize_repeated_labels(self):
+        with Store(self.workspace) as store:
+            store.db.executemany(
+                "INSERT INTO destinations(id,label,path,kind,identity,reserve) VALUES (?,?,?,'disk',?,0)",
+                [
+                    (
+                        f"d-{i:04}",
+                        "Repeated",
+                        str(self.base / str(i)),
+                        json.dumps({"media_id": str(i)}),
+                    )
+                    for i in reversed(range(1021))
+                ],
+            )
+            store.commit()
+        rows = self.app.call("destinations")
+        self.assertEqual(len(rows), 100)
+        for offset in range(100, 1100, 100):
+            rows.extend(self.app.call("destinations", {"limit": 100, "offset": offset}))
+        self.assertEqual([int(row["media_id"]) for row in rows], list(range(1021)))
+        self.assertEqual(self.app.call("destinations", {"offset": 1021}), [])
+
     def test_reconnection_requires_fresh_copy_review_but_reuses_checked_replica(self):
         self.file("one.bin", b"verified data")
         built = self.build()

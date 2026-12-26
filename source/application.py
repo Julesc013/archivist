@@ -1117,7 +1117,9 @@ class Application:
         if action == "destinations":
             rows = [
                 decoded_record(quantities.media(r), ["identity"])
-                for r in s.rows("SELECT * FROM destinations ORDER BY label")
+                for r in s.rows(
+                    "SELECT * FROM destinations ORDER BY label,id LIMIT ? OFFSET ?", (limit, offset)
+                )
             ]
             for row in rows:
                 row["media_id"] = row["identity"].get("media_id")
@@ -1140,7 +1142,10 @@ class Application:
             return [
                 replicas.describe(r)
                 for r in s.rows(
-                    "SELECT * FROM replicas" + where + " ORDER BY created DESC,id LIMIT ? OFFSET ?",
+                    "SELECT replicas.*, (SELECT kind FROM destinations d "
+                    "WHERE d.id=replicas.destination_id) AS destination_kind FROM replicas"
+                    + where
+                    + " ORDER BY created DESC,id LIMIT ? OFFSET ?",
                     (*values, limit, offset),
                 )
             ]

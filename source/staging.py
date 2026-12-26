@@ -257,7 +257,8 @@ def get_pool(store, ident):
     require(row is not None, "STAGING_POOL", "Unknown staging pool")
     row["policy"] = json.loads(row["policy"])
     row["members"] = store.rows(
-        "SELECT m.*,d.label AS destination_label,d.path AS destination_path "
+        "SELECT m.*,d.label AS destination_label,d.path AS destination_path,"
+        "(d.kind='disk' AND d.enabled) AS registered_disk "
         "FROM staging_members m JOIN destinations d ON d.id=m.volume_id "
         "WHERE m.pool_id=? ORDER BY m.volume_id",
         (ident,),
