@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Paged recovery catalogues](3.0-alpha-catalogue-pages.md) covers isolated
+  restores, selected copy sizes, receipt scaling and failed rename cleanup.
+
 - [Restore allocation and concurrent AP2 transfers](3.0-alpha-restore-allocation.md) covers two restores on one 8 MiB destination, Linux process coordination, receipt timings, interruptions and application checks.
 
 - [AP2/11 limits and recovery](3.0-alpha-ap2-11.md) covers exact totals, shared transfer budgets, migration, standalone recovery and interrupted restores in all six volume orders.

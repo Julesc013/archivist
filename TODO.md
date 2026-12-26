@@ -17,9 +17,13 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
   restore estimates. [Linux trials](docs/validation/3.0-alpha-restore-allocation.md)
   cover two restores on one 8 MiB target, all six attachment orders, shared
   claims and large receipt sets. Repeat measurements on other filesystems
-  and native hosts. Extend process coordination where supported. Keep the
-  current reader safeguards while qualifying paged recovery catalogues and
-  larger individual records with independent readers.
+  and native hosts. Extend process coordination where supported.
+
+- [Paged recovery catalogues](docs/validation/3.0-alpha-catalogue-pages.md)
+  crossed the former inline limit on Linux. Exercise real high-count builds,
+  selective restore and cross-host media next. Measure build time per sealed
+  generation, peak memory for detailed results and the size of dependency
+  headers. Keep independent checks for each record, codec and storage limit.
 
 - Earlier [AP2 projects](docs/plans/3.0/AP2.md) remain readable. [Measured Linux results](docs/validation/3.0-alpha-ap2.md) cover a million-file collection, 64 offline changes, independent recovery across six media orders, inventory report checks, large ZIP/7z splits and 216 forecast trials. Repeat on Windows, then macOS. Keep previous transfer and recovery fixtures.
 
