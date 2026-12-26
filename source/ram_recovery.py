@@ -38,9 +38,10 @@ _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
 # Slots and records share one allowance. Never allocate by a raw database ID.
 FRAME_LIMIT = resources.ADDRESSABLE
 FRAME_ENTRIES = resources.ADDRESSABLE // struct.calcsize("P")
-# Private size, TAR cost, mtime, missing time, shared path, path and category widths.
-# A record ends in [optional path][category][unchanged digest input].
-_FACT = struct.Struct("<qqq??II")
+# Size, TAR cost, mtime, missing time, shared path, packed body, path and category widths.
+# Only the private cache body can be packed. It contains the exact path (if needed),
+# category and original digest input. No saved project or receipt uses this layout.
+_FACT = struct.Struct("<qqq???II")
 
 
 class _ReplayFiles:
@@ -73,6 +74,7 @@ class _ReplayFiles:
         try:
             self.files = [None] * slots
             self.remaining -= sys.getsizeof(self.files)
+            self.body_share = self.remaining // eligible - _FACT.size - sys.getsizeof(b"")
         except MemoryError:
             self.files = None
 
@@ -103,10 +105,23 @@ class _ReplayFiles:
             # The canonical frame often already holds the exact UTF-8 path.
             # Compare bytes once. Escaping or a different layout takes the literal path.
             shared = frame.startswith(b'["') and frame.startswith(name, 2)
-            fields = _FACT.pack(size, cost, mtime or 0, mtime is None, shared, len(name), len(key))
-            record = fields + (b"" if shared else name) + key + frame
+            body = (b"" if shared else name) + key + frame
+            packed = False
+            # An escaped long name can consume several records' worth of space.
+            # The share guides packing only. Admission uses actual retained bytes.
+            if len(body) > self.body_share:
+                candidate = zlib.compress(body, 1)
+                if len(candidate) < len(body):
+                    body = candidate
+                    packed = True
+            record = (
+                _FACT.pack(
+                    size, cost, mtime or 0, mtime is None, shared, packed, len(name), len(key)
+                )
+                + body
+            )
             self.remaining -= sys.getsizeof(record)
-        except (MemoryError, struct.error):
+        except (MemoryError, struct.error, zlib.error):
             self.files = None
             return
         self.check_budget()
@@ -127,11 +142,15 @@ class _ReplayFiles:
         record = self.files[i]
         if record is None:
             return None
-        size, cost, mtime, missing, shared, length, width = _FACT.unpack_from(record)
-        stop = _FACT.size if shared else _FACT.size + length
+        size, cost, mtime, missing, shared, packed, length, width = _FACT.unpack_from(record)
+        start = _FACT.size
+        if packed:
+            record = zlib.decompress(record[start:])
+            start = 0
+        stop = start if shared else start + length
         band = record[stop : stop + width].decode("ascii")
         frame = record[stop + width :]
-        name = frame[2 : 2 + length] if shared else record[_FACT.size : stop]
+        name = frame[2 : 2 + length] if shared else record[start:stop]
         return name.decode("utf-8"), frame, size, cost, None if missing else mtime, band
 
 

@@ -63,6 +63,38 @@ class ReplayStorage(unittest.TestCase):
                     sizes.append(cache.remaining)
             self.assertEqual(sizes[0] - sizes[1], len(path.encode()) if exact else 0)
 
+    def test_long_names_can_fit_the_same_budget_without_changing_any_digest_bytes(self):
+        from archivist.util import canonical
+
+        ids = range(128)
+        cache = self.frames(ids, 512 * len(ids))
+        entries = []
+        for i in ids:
+            path = ("é" * 120 + "/") * 4 + f'file\\{i}"🍂.jpg'
+            entry = (path, canonical([path, f"{i:064x}"]), i, 2048, -i, "photo/small")
+            cache.remember(i, entry)
+            entries.append(entry)
+        cache.seal(len(ids))
+        self.assertTrue(cache.ready)
+        self.assertGreaterEqual(cache.remaining, 0)
+        self.assertEqual([cache.get(i) for i in reversed(ids)], entries[::-1])
+
+    def test_packing_is_optional_for_short_paths_and_pressure_releases_long_names(self):
+        from archivist.util import canonical
+
+        cache = self.frames((1, 2), 1024)
+        entry = ("file", b"frame", 0, 0, None, "text/small")
+        path = "é" * 2048
+        big = (path, canonical([path, "a" * 64]), 0, 0, None, "text/small")
+        with mock.patch.object(ram_recovery.zlib, "compress", side_effect=MemoryError) as pack:
+            cache.remember(1, entry)
+            pack.assert_not_called()
+            cache.remember(2, big)
+            pack.assert_called_once()
+        self.assertIsNone(cache.files)
+        cache.seal(2)
+        self.assertFalse(cache.ready)
+
     def test_size_limit_counts_slots_and_records_and_abandons_partial_work(self):
         ids = (3, 7)
         entry = ("file", b"payload", 0, 0, None, "text/small")

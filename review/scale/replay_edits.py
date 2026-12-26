@@ -175,6 +175,7 @@ def reopen(root, mode):
     seal = ram_recovery._ReplayFiles.seal
 
     pressure = {}
+    admission = {}
     packages = 0
     budget = ram_recovery._ReplayFiles.check_budget
 
@@ -202,6 +203,13 @@ def reopen(root, mode):
 
     def observe(cache, expected):
         seal(cache, expected)
+        admission.update(
+            allowance=cache.allowance,
+            share=cache.body_share if cache.files is not None else None,
+            eligible=expected,
+            accepted=cache.count,
+            retained=cache.allowance - cache.remaining if cache.ready else 0,
+        )
         observed.append(cache.ready)
 
     with patch.object(ram_recovery._ReplayFiles, "seal", observe), patch.object(
@@ -229,6 +237,7 @@ def reopen(root, mode):
             dict(
                 mode=mode,
                 cached=any(observed),
+                admission=admission,
                 seconds=seconds,
                 peak_rss_kib=peak,
                 pressure=pressure,

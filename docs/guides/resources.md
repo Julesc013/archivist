@@ -171,6 +171,16 @@ approved scratch, including when scratch shares the destination volume.
 
 ### Cleanup
 
+When reopening an offline project with several pending plan edits, the
+[replay cache](../../source/ram_recovery.py) can retain checked file facts.
+It uses at most one eighth of the smaller of the private database allowance
+and current working memory. Index slots come out first. An entry larger than
+its share of the remaining bytes is packed only if that makes it smaller.
+Actual retained size decides whether the cache fits. Under pressure the
+planner drops it and reads the checked inventory in order. Every revision
+still checks current membership and its fingerprint. The cache lasts only
+through replay. It adds no data to the saved project.
+
 Private sessions drop derived paths and request SQLite cache release on
 return to idle. Closing or discarding the session closes its database.
 An allocator can retain freed pages in the process. Lower live use need
