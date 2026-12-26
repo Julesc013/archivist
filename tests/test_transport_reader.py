@@ -314,6 +314,30 @@ class TransportReaderTests(Fixture):
         self.assertFalse(result["append_allowed"])
         self.assertTrue(result["issues"])
 
+    def test_sparse_and_unpaired_positions_cannot_hide_an_uncertain_tail(self):
+        path = self.base / "image"
+        _, group = image(path)
+        tape = path / "tape"
+        for tail, reason in (
+            ("999999.tar", "Noncontiguous"),
+            ("000003.tar", "Missing"),
+            ("000003.mark.json", "Invalid transport JSON"),
+        ):
+            with self.subTest(tail=tail):
+                extra = tape / tail
+                extra.touch()
+                try:
+                    report = reader.inspect_volume(path)
+                    self.assertEqual(report["state"], "INCOMPLETE")
+                    self.assertEqual(
+                        [item["group_id"] for item in report["groups"]], [group["group_id"]]
+                    )
+                    self.assertEqual(report["missing_group_ids"], [])
+                    self.assertIn(reason, report["issues"][0]["message"])
+                finally:
+                    extra.unlink()
+        self.assertEqual(reader.inspect_volume(path)["state"], "READBACK_VERIFIED")
+
     def test_wrong_medium_is_rejected_even_if_a_label_were_reused(self):
         path = self.base / "image"
         image(path)

@@ -320,6 +320,20 @@ with the older full-inventory calculation, run the same script from that
 checkout with its own `PYTHONPATH` and omit 100000. The earlier calculation
 repeats every preceding row and expects a single volume.
 
+For the separate Linux image inventory test, allow room for 200,000
+temporary directory entries.
+
+```sh
+PYTHONPATH=.:tests python3 -B review/scale/transport_inventory.py --positions 100000
+```
+
+The first three positions form a valid one-group test image. Empty files
+model an unreadable tail. The driver starts two isolated readers. The second
+has a 64,000,000-byte address-space limit. It records `MemoryError` as
+a failed trial. Both must retain the same group, identify position three
+and report the incomplete volume. This measures listing and partial
+recovery with one real group. It does not verify 100,000 complete groups.
+
 ## Rotate three sets and interrupt the same restore six times
 
 Run all six orders from a clean checkout on Windows, macOS or Linux.

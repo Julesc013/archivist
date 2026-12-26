@@ -202,11 +202,34 @@ def no_links(path, missing=False):
 
 def read_record(path):
     path = no_links(path)
+    before = path.stat()
     check(
-        path.is_file() and path.stat().st_size <= MAX_JSON, "Missing or oversized transport record"
+        stat.S_ISREG(before.st_mode) and before.st_size <= MAX_JSON,
+        "Missing or oversized transport record",
     )
     with path.open("rb") as stream:
-        return document(stream.read(MAX_JSON + 1))
+        check(os.path.samestat(before, os.fstat(stream.fileno())), "Transport record changed")
+        data = stream.read(before.st_size + 1)
+    check(len(data) == before.st_size, "Transport record length changed")
+    return document(data)
+
+
+def _positions(tape):
+    """Retain one presence byte per six-digit position, even for an unpaired tail."""
+    present = bytearray()
+    with os.scandir(tape) as entries:
+        for count, entry in enumerate(entries, 1):
+            check(count <= 2 * MAX_FILES, "Oversized tape-file inventory")
+            check(
+                re.fullmatch(r"[0-9]{6}\.(tar|mark\.json)", entry.name),
+                "Unrecognized tape-file tail",
+            )
+            position = int(entry.name[:6])
+            if position >= len(present):
+                present.extend(bytes(position + 1 - len(present)))
+            present[position] = 1
+    check(present and present[0], "Missing bootstrap tape file")
+    return (position for position, found in enumerate(present) if found)
 
 
 def _path_identity(path):
@@ -614,14 +637,7 @@ def inspect_volume(path, expected_volume=None, output=None, progress=None, *, wr
     volume_id = identifier(device.get("volume_id"), 32)
     check(expected_volume is None or volume_id == expected_volume, "Wrong loaded volume identity")
     tape = no_links(root / "tape")
-    names = list(tape.iterdir())
-    check(len(names) <= 2 * MAX_FILES, "Oversized tape-file inventory")
-    check(
-        all(re.fullmatch(r"[0-9]{6}\.(tar|mark\.json)", p.name) for p in names),
-        "Unrecognized tape-file tail",
-    )
-    numbers = sorted({int(p.name[:6]) for p in names})
-    check(numbers and numbers[0] == 0, "Missing bootstrap tape file")
+    numbers = _positions(tape)
     write_scope = (
         _ExtractionScope(root, output, expected_volume, write_approval)
         if output is not None
