@@ -222,14 +222,21 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
     bins = placement.media_bins(media)
     copies = [{} for _ in bins]
     prices = {}
+    requested = {p["id"] for p in all_packages}
     chosen = {}
-    for package in all_packages:
-        progress.check()
-        group = {package["id"], *dependencies.get(package["id"], [])}
-        for source in roots:
-            if group <= source["packages"].keys():
-                chosen[package["id"]] = (source, group)
-                break
+    # Visit the memberships that actually exist. The first complete set
+    # in recorded root order wins, as in the single-package lookup.
+    for source in roots:
+        available = source["packages"].keys()
+        for ident in available:
+            progress.check()
+            if ident not in requested or ident in chosen:
+                continue
+            group = {ident, *dependencies.get(ident, ())}
+            if group <= available:
+                chosen[ident] = (source, group)
+        if len(chosen) == len(requested):
+            break
     placed = set()
 
     def try_place(ident):
@@ -281,13 +288,13 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
             }
             for root, copy in sets.items()
         ]
-    missing = sorted({p["id"] for p in all_packages} - placed)
+    missing = sorted(requested - placed)
     return {
         "plan_id": plan_id,
         "plan_fingerprint": plan["fingerprint"],
         "media": bins,
         "unallocated": missing,
-        "unbuilt_or_unavailable": sorted({p["id"] for p in all_packages} - chosen.keys()),
+        "unbuilt_or_unavailable": sorted(requested - chosen.keys()),
         "unavailable_roots": unavailable,
         "source_roots": [r["root"] for r in roots],
         "source_selections": {r["root"]: r["measurement"]["archive_selection"] for r in roots},
