@@ -668,6 +668,7 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
             required=required,
             available=capacity_left,
         )
+    dependencies, metadata_ids = recovery.directory_dependencies(index)
     review = {
         "operation": "copy",
         "plan_id": index.get("plan_id"),
@@ -691,8 +692,8 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         "verification": "Logical readback; does not claim an independent offline/remount or second-drive test",
         **capacity.metadata_plan_selection(
             [reference["package_id"] for reference in refs],
-            index.get("directory_metadata_dependencies"),
-            known_metadata_ids=index.get("directory_metadata_packages", ()),
+            dependencies,
+            known_metadata_ids=metadata_ids,
         ),
     }
     return review, root, index, refs, files, final, partial, kit, stream

@@ -37,9 +37,10 @@ def metadata_selection(
     namespaces = set().union(*(package_namespaces[p] for p in matched)) if matched else set()
     required = set().union(*(metadata.get(ns, set()) for ns in namespaces)) if namespaces else set()
     unknown = not matched
-    declarations = index.get("directory_metadata_dependencies")
-    declared = "directory_metadata_dependencies" in index
-    if declared:
+    declarations, _ = recovery.directory_dependencies(index)
+    grouped = isinstance(declarations, recovery.DirectoryGroups)
+    declared = grouped or "directory_metadata_dependencies" in index
+    if declared and not grouped:
         recovery.check(isinstance(declarations, dict), "Invalid directory-metadata dependencies")
         recovery.check(
             len(declarations) <= index["planned_packages"],
@@ -63,12 +64,14 @@ def metadata_selection(
                 len(dependencies) == len(set(dependencies)) and package not in dependencies,
                 "Duplicate or self-referencing directory-metadata dependency",
             )
+    if declared:
         payloads = matched - directory_packages
         for package in payloads:
-            if package not in declarations:
+            related = declarations.get(package)
+            if related is None:
                 unknown = True
                 continue
-            for dependency in declarations[package]:
+            for dependency in related:
                 if dependency in present:
                     recovery.check(
                         dependency in directory_packages,

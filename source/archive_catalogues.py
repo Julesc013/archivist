@@ -36,8 +36,7 @@ def source_recipe(store, bundle, packages, progress):
     known = {ref["package_id"] for ref in ordered}
     selected = known.copy() if packages is None else set(packages)
     require(selected <= known, "PACKAGE", "Selected package is absent from archive set")
-    dependencies = index.get("directory_metadata_dependencies")
-    metadata_ids = index.get("directory_metadata_packages", [])
+    dependencies, metadata_ids = recovery.directory_dependencies(index)
     receipts = {}
     if dependencies is None and packages is not None:
         # Legacy sets have no dependency map. Infer only directory-only package

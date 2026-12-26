@@ -2997,6 +2997,22 @@ class DirectoryGroups:
     def knows(self, ident):
         return self.namespace(ident) is not None
 
+    def absent_ranges(self, present):
+        """Inclusive ID pairs for missing payloads. Never walk the gaps."""
+        known = sorted(self.ordinal(ident) for ident in present if ident not in self.metadata)
+        missing = []
+        pos = 0
+        for first, last, _ in self.spans:
+            start = first
+            while pos < len(known) and known[pos] <= last:
+                if known[pos] > start:
+                    missing.append([f"P{start:06d}", f"P{known[pos] - 1:06d}"])
+                start = known[pos] + 1
+                pos += 1
+            if start <= last:
+                missing.append([f"P{start:06d}", f"P{last:06d}"])
+        return missing
+
     def required(self, selected):
         """A source contributes its directory list only once, even for many payloads."""
         required = set()

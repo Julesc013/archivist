@@ -49,35 +49,39 @@ def metadata_plan_selection(selected_ids, dependencies, *, known_metadata_ids=()
             "metadata_completeness": "unknown",
             "metadata_dependency_basis": "No dependency declaration is available; byte fit does not establish complete directory metadata on this medium",
         }
-    require(
-        isinstance(dependencies, dict),
-        "METADATA_DEPENDENCIES",
-        "Invalid metadata dependency declaration",
-    )
-    metadata_ids = set(known_metadata_ids)
-    for ident, required in dependencies.items():
+    if isinstance(dependencies, recovery.DirectoryGroups):
+        required = dependencies.required(selected)
+        unknown = any(not dependencies.knows(ident) for ident in selected)
+    else:
         require(
-            isinstance(ident, str)
-            and re.fullmatch(r"P\d{6,}", ident) is not None
-            and isinstance(required, list)
-            and all(
-                isinstance(value, str) and re.fullmatch(r"P\d{6,}", value) is not None
-                for value in required
-            ),
+            isinstance(dependencies, dict),
             "METADATA_DEPENDENCIES",
-            "Invalid metadata dependency package IDs",
+            "Invalid metadata dependency declaration",
         )
-        require(
-            len(required) == len(set(required)) and ident not in required,
-            "METADATA_DEPENDENCIES",
-            "Duplicate or self-referencing metadata dependency",
-        )
-        metadata_ids.update(required)
-    required = set().union(
-        *(set(dependencies[ident]) for ident in selected if ident in dependencies)
-    )
+        metadata_ids = set(known_metadata_ids)
+        for ident, required in dependencies.items():
+            require(
+                isinstance(ident, str)
+                and re.fullmatch(r"P\d{6,}", ident) is not None
+                and isinstance(required, list)
+                and all(
+                    isinstance(value, str) and re.fullmatch(r"P\d{6,}", value) is not None
+                    for value in required
+                ),
+                "METADATA_DEPENDENCIES",
+                "Invalid metadata dependency package IDs",
+            )
+            require(
+                len(required) == len(set(required)) and ident not in required,
+                "METADATA_DEPENDENCIES",
+                "Duplicate or self-referencing metadata dependency",
+            )
+            metadata_ids.update(required)
+        required = set()
+        for ident in selected:
+            required.update(dependencies.get(ident, ()))
+        unknown = bool(selected - dependencies.keys() - metadata_ids)
     missing = required - selected
-    unknown = bool(selected - dependencies.keys() - metadata_ids)
     return {
         "required_metadata_package_ids": sorted(required),
         "missing_metadata_package_ids": sorted(missing),

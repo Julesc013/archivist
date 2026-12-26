@@ -324,7 +324,19 @@ def _expected(indexes, identity, requested):
     expected = set()
     declarations = {}
     have_complete_declaration = False
+    groups = group_data = None
     for index in indexes:
+        if "directory_metadata_groups" in index:
+            current = index["directory_metadata_groups"]
+            if groups is None:
+                group_data = current
+                groups = recovery.DirectoryGroups(dict(identity, directory_metadata_groups=current))
+            require(
+                current == group_data,
+                "COLLECTION_DEPENDENCIES",
+                "Archive sets disagree about grouped directory dependencies",
+            )
+            continue
         dependencies = index.get("directory_metadata_dependencies")
         metadata = index.get("directory_metadata_packages", [])
         if isinstance(dependencies, dict) and isinstance(metadata, list):
@@ -347,6 +359,23 @@ def _expected(indexes, identity, requested):
         if index["scope"] == "COMPLETE_PLAN":
             have_complete_declaration = True
             expected.update(reference["package_id"] for reference in index["packages"])
+    if groups is not None:
+        require(
+            all(groups.knows(ident) for ident in expected)
+            and all(groups.get(ident) == values for ident, values in declarations.items()),
+            "COLLECTION_DEPENDENCIES",
+            "Archive sets disagree about directory groups",
+        )
+        if requested:
+            require(
+                all(groups.knows(ident) for ident in requested),
+                "COLLECTION_SELECTION",
+                "Unknown requested package",
+            )
+            return set(requested) | groups.required(requested), True, groups
+        # Count the full plan by identity. A detached volume can contain
+        # billions of packages the operator has not attached yet.
+        return set(), False, groups
     if requested:
         selected = set(requested)
         for ident in requested:
@@ -356,8 +385,8 @@ def _expected(indexes, identity, requested):
             "COLLECTION_SELECTION",
             "Unknown requested package",
         )
-        return selected, True
-    return expected, have_complete_declaration
+        return selected, True, None
+    return expected, have_complete_declaration, None
 
 
 def _inspect(
@@ -432,10 +461,15 @@ def _inspect(
         # Persist only what _expected needs to reconstruct offline coverage.
         declaration = {
             key: index[key]
-            for key in ("scope", "directory_metadata_dependencies", "directory_metadata_packages")
+            for key in (
+                "scope",
+                "directory_metadata_dependencies",
+                "directory_metadata_packages",
+                "directory_metadata_groups",
+            )
             if key in index
         }
-        if index["scope"] == "COMPLETE_PLAN":
+        if index["scope"] == "COMPLETE_PLAN" and "directory_metadata_groups" not in index:
             declaration["packages"] = []
         catalogues.append(declaration)
         available.append(
@@ -479,7 +513,16 @@ def _inspect(
     require(
         identity is not None, "COLLECTION_OFFLINE", "No verified collection catalogue is available"
     )
-    selected, declared = _expected(catalogues, identity, packages)
+    selected, declared, groups = _expected(catalogues, identity, packages)
+    if groups is not None:
+        require(
+            all(
+                groups.namespace(ident) == row["receipt"]["source_namespace"]
+                for ident, row in rows.items()
+            ),
+            "COLLECTION_DEPENDENCIES",
+            "A package differs from the recorded source group",
+        )
     if not selected:
         selected = set(rows)
     rows = {ident: row for ident, row in rows.items() if ident in selected}
@@ -553,6 +596,10 @@ def _inspect(
         "Restore expanded files to ordinary disk storage",
     )
     missing = sorted(selected - set(rows)) if declared else []
+    absent_ranges = []
+    if groups is not None and not packages:
+        missing = sorted(groups.metadata.keys() - rows.keys())
+        absent_ranges = groups.absent_ranges(rows)
     unavailable = sorted(
         ident for ident, row in rows.items() if not row["available"] and row["state"] != "RESTORED"
     )
@@ -575,6 +622,7 @@ def _inspect(
         "expected_count": expected_count,
         "missing_packages": sorted(set(missing + unavailable)),
         "missing_count": missing_count,
+        "absent_ranges": absent_ranges,
     }
 
 
@@ -942,6 +990,7 @@ def preflight(
         "selected_package_ids": sorted(state["rows"]),
         "expected_packages": state["expected_count"],
         "missing_package_ids": state["missing_packages"],
+        "missing_payload_ranges": state["absent_ranges"],
         "missing_packages": state["missing_count"],
         "offline_roots": state["offline_roots"],
         "logical_bytes_available": total,
@@ -1445,6 +1494,7 @@ def restore(
                 "expected_packages": state["expected_count"],
                 "missing_packages": missing_count,
                 "missing_package_ids": sorted(pending),
+                "missing_payload_ranges": state["absent_ranges"],
                 "offline_roots": state["offline_roots"],
                 "next_action": "Attach the missing archive sets, review this owned session, and continue.",
                 "results": results,

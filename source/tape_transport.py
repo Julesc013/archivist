@@ -287,18 +287,18 @@ def group_recipe(bundle, package_ids, progress, validated=None):
 
 def _selections(index):
     refs = {item["package_id"]: item for item in index["packages"]}
-    dependencies = index.get("directory_metadata_dependencies")
+    dependencies, metadata_ids = recovery.directory_dependencies(index)
     if dependencies is None:
         return [sorted(refs)]
-    metadata = set(index.get("directory_metadata_packages", []))
+    metadata = set(metadata_ids)
     groups, covered = [], set()
     for ident in sorted(refs.keys() - metadata):
         require(
-            ident in dependencies and isinstance(dependencies[ident], list),
+            isinstance(dependencies.get(ident), list),
             "TAPE_METADATA",
             "Missing directory-metadata dependency declaration",
         )
-        group = sorted({ident, *dependencies[ident]})
+        group = sorted({ident, *dependencies.get(ident)})
         require(
             set(group) <= refs.keys(),
             "TAPE_METADATA",

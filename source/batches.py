@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from . import archive_catalogues, destinations, replicas, selections, storage_capabilities
+from . import archive_catalogues, destinations, recovery, replicas, selections, storage_capabilities
 from .util import Problem, canonical, digest, no_links, now, require, uid
 
 FORMAT = "ArchivistReplicationBatch/1"
@@ -79,7 +79,7 @@ def _cached_source(store, intent, progress):
         "PACKAGE",
         "Cached archive selection is empty or unknown",
     )
-    dependencies = index.get("directory_metadata_dependencies")
+    dependencies, metadata_ids = recovery.directory_dependencies(index)
     if dependencies is None:
         require(
             packages is None,
@@ -87,8 +87,11 @@ def _cached_source(store, intent, progress):
             "A legacy subset needs an attached source to inspect directory metadata",
         )
     else:
-        for ident in tuple(selected):
-            selected.update(dependencies.get(ident, ()))
+        if isinstance(dependencies, recovery.DirectoryGroups):
+            selected.update(dependencies.required(selected))
+        else:
+            for ident in tuple(selected):
+                selected.update(dependencies.get(ident, ()))
         require(
             selected <= records.keys(),
             "ARCHIVE_METADATA_MISSING",
@@ -125,7 +128,7 @@ def _cached_source(store, intent, progress):
             "metadata_completeness": "complete" if dependencies is not None else "unknown",
         },
         sorted(selected),
-        set(index.get("directory_metadata_packages", ())),
+        set(metadata_ids),
     )
 
 

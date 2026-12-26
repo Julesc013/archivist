@@ -7,7 +7,7 @@ import sys
 from unittest import TestCase
 
 from test_core import Fixture
-from archivist import recovery
+from archivist import recovery, capacity, collection_restore, tape_transport
 from archivist.util import hash_file
 
 
@@ -36,6 +36,32 @@ class DirectoryGroupReader(TestCase):
         self.assertIsNone(groups.get("P000004"))
         self.assertFalse(groups.knows("P0000001"))
         self.assertFalse(groups.knows("P1000000000003"))
+
+    def test_collection_does_not_expand_a_trillion_absent_packages(self):
+        index = declaration()
+        groups, _ = recovery.directory_dependencies(index)
+        selected, known, _ = collection_restore._expected([index], index, ["P000005"])
+        self.assertTrue(known)
+        self.assertEqual(selected, {"P000005", "P1000000000001", "P1000000000002"})
+        present = {"P000001", "P000002", "P000004", "P000006", "P000008"}
+        self.assertEqual(
+            groups.absent_ranges(present),
+            [
+                ["P000003", "P000003"],
+                ["P000005", "P000005"],
+                ["P000007", "P000007"],
+                ["P000009", "P1000000000000"],
+            ],
+        )
+        coverage = capacity.metadata_plan_selection(present, groups)
+        self.assertEqual(
+            coverage["missing_metadata_package_ids"], ["P1000000000001", "P1000000000002"]
+        )
+        self.assertEqual(coverage["metadata_completeness"], "missing")
+        index["packages"] = [dict(package_id=i) for i in ("P000001", "P000004", "P000009")]
+        self.assertEqual(
+            tape_transport._selections(index), [["P000001", "P000004"], ["P000004", "P000009"]]
+        )
 
     def test_collisions_counts_endpoints_and_unknown_sources_fail_closed(self):
         for key, value in (
