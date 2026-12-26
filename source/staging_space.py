@@ -6,6 +6,7 @@ from html import escape
 from pathlib import Path
 
 from . import catalogue_format, kit_publication, recovery
+from .compat import sql_bytes
 from .util import canonical, no_links
 
 
@@ -51,7 +52,8 @@ class Controls:
         if store is None:
             return
         for source in store.db.execute(
-            "SELECT ps.snapshot_id,ps.namespace,s.label,s.root,s.id,length(CAST(sn.provenance AS BLOB)) AS provenance_bytes "
+            "SELECT ps.snapshot_id,ps.namespace,s.label,s.root,s.id,"
+            f"{sql_bytes('sn.provenance')} AS provenance_bytes "
             "FROM plan_sources ps JOIN snapshots sn ON sn.id=ps.snapshot_id "
             "JOIN sources s ON s.id=sn.source_id WHERE ps.plan_id=?",
             (plan_id,),

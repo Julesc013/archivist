@@ -17,6 +17,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from .compat import sql_bytes
 from .progress import Progress
 from . import operations, workspace_access, execution_evidence, resources
 from .store import Store, default_workspace
@@ -265,19 +266,11 @@ def _intent_row(store, ident, *, executing=False):
     # A request to read a receipt can follow an abrupt drop in memory.
     # Do not borrow the short-lived sample used by ordinary path caches.
     limit = resources.window(fresh=True).queue
-    # Newer SQLite can measure a TEXT column directly from the record
-    # header. The older expression still keeps oversized values out of Python.
-    length = (
-        "octet_length({})"
-        if sqlite3.sqlite_version_info >= (3, 43, 0)
-        else "length(CAST({} AS BLOB))"
-    )
     fields = (
-        _SUMMARY
-        + f",CASE WHEN {length.format('arguments')}<=:limit THEN arguments END AS arguments"
+        _SUMMARY + f",CASE WHEN {sql_bytes('arguments')}<=:limit THEN arguments END AS arguments"
     )
     if not executing:
-        size = length.format("result")
+        size = sql_bytes("result")
         fields += (
             f",settings_origins,{size} AS result_bytes,"
             f"CASE WHEN {size}<=:limit THEN result END AS result"

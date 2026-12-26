@@ -21,6 +21,7 @@ import zipfile
 import zlib
 
 from . import evidence, resources
+from .compat import sql_bytes
 from .store import Store
 from .util import Problem, digest, no_links, require
 
@@ -189,8 +190,8 @@ def _check(ok):
 def _load_entry(control, key, *, by_row=False, fresh=True):
     """Read one receipt within the current queue allowance, including during replay."""
     limit = min(resources.ADDRESSABLE, resources.window(fresh=fresh).queue)
-    query = """SELECT rowid AS cursor,id,action,
-               CASE WHEN length(CAST(result AS BLOB)) <= ? THEN result END AS result"""
+    query = f"""SELECT rowid AS cursor,id,action,
+               CASE WHEN {sql_bytes("result")} <= ? THEN result END AS result"""
     try:
         row = control.one(
             query + _LOCAL + (" AND rowid=?" if by_row else " AND id=?"), (limit, key)

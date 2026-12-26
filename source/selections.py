@@ -12,6 +12,7 @@ import json
 import re
 import sqlite3
 
+from .compat import sql_bytes
 from .util import Problem, canonical, digest, now, require, uid
 
 FORMAT = "ArchivistPackageSelection/1"
@@ -245,7 +246,7 @@ def _from_query(store, plan, selected, progress, sql, values, *, collect_ids=Fal
 def _stored(store, selection_id):
     row = store.one(
         "SELECT id,plan_id,plan_fingerprint,package_digest,package_count,"
-        "CASE WHEN length(CAST(receipt AS BLOB))<=? THEN receipt ELSE NULL END AS receipt "
+        f"CASE WHEN {sql_bytes('receipt')}<=? THEN receipt END AS receipt "
         "FROM frozen_selections WHERE id=?",
         (MAX_BYTES, selection_id),
     )

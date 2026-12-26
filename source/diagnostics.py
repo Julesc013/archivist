@@ -17,7 +17,7 @@ import shutil
 import sys
 
 from . import __version__, preservation, recovery, settings
-from .compat import runtime_capabilities
+from .compat import runtime_capabilities, sql_bytes
 from .jobs import active_rows
 from .progress import Progress
 from .util import (
@@ -162,7 +162,7 @@ def _job(row, known_actions, include_paths):
 
 def _settings(store):
     row = store.one(
-        "SELECT length(CAST(value AS BLOB)) AS size FROM settings WHERE key=?",
+        f"SELECT {sql_bytes('value')} AS size FROM settings WHERE key=?",
         (settings.DOCUMENT_KEY,),
     )
     if row and row["size"] > MAX_JSON:
@@ -263,17 +263,8 @@ def report(store, *, job_ids=None, include_paths=False, limit=20, progress=None)
     p.phase("Prepare diagnostic report", None, "items")
     columns = "id,action,state,created,updated,completed,attempt_count,settings_revision"
     for name in ("progress", "error", "settings_origins"):
-        columns += (
-            ",CASE WHEN length(CAST("
-            + name
-            + " AS BLOB))<="
-            + str(MAX_JSON)
-            + " THEN "
-            + name
-            + " ELSE NULL END AS "
-            + name
-        )
-    columns += ",length(CAST(error AS BLOB)) AS error_bytes"
+        columns += f",CASE WHEN {sql_bytes(name)}<={MAX_JSON} THEN {name} END AS {name}"
+    columns += f",{sql_bytes('error')} AS error_bytes"
     if job_ids is not None:
         rows = store.rows(
             "SELECT "
