@@ -393,7 +393,16 @@ class StagingPoolTests(Fixture):
             )
             finished = self.app.call("staging_build", {**args, "approval": fresh["approval"]})
             self.assertEqual(finished["state"], "VERIFIED")
-            self.assertEqual(len(before), len(self.app.call("staging_reservations")))
+            current = self.app.call("staging_reservations")
+            self.assertEqual(len(before), len(current))
+            stale = next(row["id"] for row in before if row["state"] == "FAILED")
+            self.assert_problem(
+                "STAGING_RESERVATION",
+                "staging_release",
+                {"reservation_ids": [next(r["id"] for r in current if r["id"] != stale), stale]},
+            )
+            self.assertEqual(self.app.call("staging_reservations"), current)
+            self.assertTrue({r["id"] for r in current}.isdisjoint(r["id"] for r in before))
 
     def test_changed_pool_revision_refuses_old_build_approval(self):
         with mock.patch.object(staging, "capacity_domain", self.distinct_domains):

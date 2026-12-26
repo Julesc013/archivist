@@ -666,14 +666,16 @@ def build(
             amount = row["package_estimates"][ident] + (
                 row.get("write_allowance", 0) if position == 0 else 0
             )
+            # Reuse the recorded placement, never the release authority. A
+            # queued command or old tab may still hold the previous claim ID.
+            reservation_id = uid("reserve")
             if old:
-                reservation_id = old["id"]
                 store.db.execute(
-                    "UPDATE staging_reservations SET state='RESERVED',bytes=?,updated=?,detail=? WHERE id=?",
-                    (amount, stamp, detail, old["id"]),
+                    "UPDATE staging_reservations SET id=?,state='RESERVED',bytes=?,"
+                    "created=?,updated=?,detail=? WHERE id=?",
+                    (reservation_id, amount, stamp, stamp, detail, old["id"]),
                 )
             else:
-                reservation_id = uid("reserve")
                 store.db.execute(
                     "INSERT INTO staging_reservations VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (
@@ -781,7 +783,12 @@ def release_reservations(store, reservation_ids):
     for ident in reservation_ids:
         row = store.one("SELECT * FROM staging_reservations WHERE id=?", (ident,))
         require(
-            row is not None and row["state"] in ("RESERVED", "FAILED", "VERIFIED", "RELEASED"),
+            row is not None,
+            "STAGING_RESERVATION",
+            "This claim has changed or expired. Refresh staging reservations before releasing it",
+        )
+        require(
+            row["state"] in ("RESERVED", "FAILED", "VERIFIED", "RELEASED"),
             "STAGING_RESERVATION",
             "A running reservation cannot be released",
         )

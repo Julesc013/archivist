@@ -56,3 +56,6 @@ claims. Reverification of a sealed package still reads its contents.
 Inspect space claims with `staging reservations --pool-id POOL_ID`. To abandon
 placement claims, use `staging release RESERVATION_ID ...`. That command deletes
 no files. Existing archive directories remain protected from overwrite.
+A retry keeps the placement and issues a fresh ID for each renewed claim.
+Refresh the list after retrying. If any selected ID is stale or still building,
+the entire release request fails and the current claims stay in place.
