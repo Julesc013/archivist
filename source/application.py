@@ -1676,7 +1676,7 @@ class Application:
                 reviewed_bytes=a["_reviewed_bytes"],
             )
         if action == "migrate":
-            return evidence.migrate_legacy(s, a["input"], p)
+            return evidence.migrate_legacy(s, a["input"], p, a.get("expected_legacy"))
         if action == "sample":
             if trial.temporary_ref(a.get("plan_id")):
                 return self.trials.measure(s, a, p)

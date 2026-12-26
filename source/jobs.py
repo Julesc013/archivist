@@ -921,6 +921,10 @@ class Journal:
             selected = bind_archive(frozen["bundle"], frozen.get("expected_archive"))
             if selected is not None:
                 frozen["expected_archive"] = selected
+        if action == "migrate" and frozen.get("input"):
+            from .legacy_input import select
+
+            frozen["expected_legacy"], _, _ = select(frozen["input"], frozen.get("expected_legacy"))
         if action == "replica_detached":
             from .ltfs_lifecycle import bind_finalization
 

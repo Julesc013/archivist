@@ -6,7 +6,10 @@ import shutil
 import sqlite3
 from unittest import mock
 from test_core import Fixture, ROOT
+from approval_helpers import external_change
 from receipt_helpers import interrupt_write
+from archivist.inventory import InventoryBuilder
+from archivist.jobs import Journal
 from archivist.store import Store
 from archivist.util import hash_file
 
@@ -106,6 +109,63 @@ class LegacyMigrationTests(Fixture):
         self.assertTrue(result["inventories"][0]["reused"])
         self.assertFalse(result["plans"][0]["reused"])
         self.assertEqual(len(self.app.call("plans")), 1)
+
+    def test_a_retry_rechecks_both_seals_and_the_previously_imported_content(self):
+        old = self.base / "old-results"
+        shutil.copytree(ROOT / "tests/fixtures/legacy-v13", old)
+        args = {"input": str(old)}
+        before = self.app.call("migrate", args)
+        for name in ("inventory.json", "inventory.sqlite", "plan.json", "plan.sqlite"):
+            with self.subTest(name=name):
+                file = next(old.rglob(name))
+                seals = file.parent / "SHA256SUMS.json"
+                original, original_seals = file.read_bytes(), seals.read_bytes()
+                try:
+                    file.write_bytes(original + b" ")
+                    self.assert_problem("LEGACY_HASH", "migrate", args)
+                    # A new valid seal still cannot adopt different evidence as the old item.
+                    seals.write_text(
+                        json.dumps({**json.loads(original_seals), name: hash_file(file)})
+                    )
+                    self.assert_problem("LEGACY_COLLISION", "migrate", args)
+                finally:
+                    file.write_bytes(original)
+                    seals.write_bytes(original_seals)
+        after = self.app.call("migrate", args)
+        for collection, key in (("inventories", "snapshot_id"), ("plans", "plan_id")):
+            self.assertEqual(after[collection][0][key], before[collection][0][key])
+            self.assertTrue(after[collection][0]["reused"])
+
+    def test_descriptor_change_after_conversion_cannot_publish_that_inventory(self):
+        old = self.base / "old-results"
+        shutil.copytree(ROOT / "tests/fixtures/legacy-v13", old)
+        descriptor = next(old.glob("*/inventory.json"))
+        finish = InventoryBuilder.finish
+
+        def changed(builder, **kwargs):
+            result = finish(builder, **kwargs)
+            external_change(lambda: descriptor.write_bytes(descriptor.read_bytes() + b" "))
+            return result
+
+        with mock.patch.object(InventoryBuilder, "finish", changed):
+            self.assert_problem("LEGACY_CHANGED", "migrate", {"input": str(old)})
+        with Store(self.workspace) as store:
+            self.assertEqual(store.rows("SELECT * FROM legacy_refs"), [])
+            self.assertEqual(store.rows("SELECT id FROM snapshots WHERE state!='FAILED'"), [])
+
+    def test_a_queued_migration_refuses_even_a_byte_identical_replacement(self):
+        old = self.base / "old-results"
+        shutil.copytree(ROOT / "tests/fixtures/legacy-v13", old)
+        journal = Journal(self.workspace)
+        args = {"input": str(old)}
+        job = journal.enqueue(self.app, "migrate", args)
+        db = next(old.rglob("plan.sqlite"))
+        shutil.copy2(db.rename(self.base / "first.sqlite"), db)
+        self.assert_problem("LEGACY_CHANGED", "migrate", journal.show(job["id"])["arguments"])
+        self.assertEqual(self.app.call("scans"), [])
+        self.assertEqual(self.app.call("plans"), [])
+        self.assertNotIn("expected_legacy", args)
+        self.app.call("migrate", journal.enqueue(self.app, "migrate", args)["arguments"])
 
     def test_legacy_tampering_is_rejected_before_migration(self):
         old = self.base / "old-results"

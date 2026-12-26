@@ -16,6 +16,7 @@ import zlib
 from pathlib import Path
 from . import (
     issue_schema,
+    legacy_input,
     owner_schema,
     quantities,
     recovery,
@@ -39,7 +40,6 @@ from .util import (
     disjoint,
     fsync_dir,
     hash_file,
-    json_read,
     no_links,
     now,
     parse_json,
@@ -1039,19 +1039,26 @@ def unpack_legacy(value):
     return json.loads(value)
 
 
-def verified_legacy_database(folder, descriptor_name, database_name):
-    seals = json_read(folder / "SHA256SUMS.json")
-    for name in (descriptor_name, database_name):
-        require(
-            name in seals and hash_file(no_links(folder / name)) == seals[name],
-            "LEGACY_HASH",
-            "Legacy evidence failed its seal",
-            path=str(folder / name),
-        )
-    return readonly(folder / database_name)
+def _legacy_match(store, item, fingerprint, proof):
+    previous = store.one(
+        "SELECT * FROM legacy_refs WHERE kind=? AND legacy_id=?", (item.kind, item.folder.name)
+    )
+    if previous is None:
+        return None
+    table = "snapshots" if item.kind == "inventory" else "plans"
+    provenance = json.loads(store.need(table, previous["new_id"])["provenance"])
+    # Older imports only recorded the inventory database digest. Compare every
+    # available field without assigning a new proof to a historical import.
+    require(
+        previous["fingerprint"] == fingerprint
+        and all(provenance[k] == v for k, v in proof.items() if k in provenance),
+        "LEGACY_COLLISION",
+        "Legacy ID now refers to different evidence",
+    )
+    return previous["new_id"]
 
 
-def migrate_legacy(store, source, progress):
+def migrate_legacy(store, source, progress, expected_legacy=None):
     """Read-only conversion, no import of legacy executable modules or approvals.
 
     Logical membership is preserved for supported PAX codecs. An unsupported old
@@ -1061,41 +1068,30 @@ def migrate_legacy(store, source, progress):
     require(
         disjoint(source, store.root), "MIGRATION_OVERLAP", "Old and new workspaces must be separate"
     )
-    inventories = (
-        [source]
-        if (source / "inventory.json").is_file()
-        else sorted(p.parent for p in source.glob("*/inventory.json"))
-    )
-    require(inventories, "LEGACY_MISSING", "No completed legacy inventories were found")
+    selected, inventories, plan_items = legacy_input.select(source, expected_legacy, progress)
     mapping = {}
     results = []
     plans = []
     notes = []
-    for folder in inventories:
+    for item in inventories:
         progress.check()
-        old = json_read(folder / "inventory.json")
-        oldid = folder.name
+        old, descriptor_hash = item.descriptor()
+        oldid = item.folder.name
         require(
             old.get("schema_version") in (4, 5, 6)
             and old.get("state") in ("COMPLETE", "COMPLETE_WITH_ISSUES"),
             "LEGACY_VERSION",
             "Only completed V12/V13-compatible inventories can migrate",
         )
-        prior = store.one(
-            "SELECT * FROM legacy_refs WHERE kind='inventory' AND legacy_id=?", (oldid,)
-        )
-        if prior:
-            require(
-                prior["fingerprint"] == old.get("metadata_fingerprint"),
-                "LEGACY_COLLISION",
-                "Legacy ID now refers to different evidence",
-            )
-            mapping[oldid] = prior["new_id"]
-            results.append({"legacy_id": oldid, "snapshot_id": prior["new_id"], "reused": True})
-            continue
-        db = verified_legacy_database(folder, "inventory.json", "inventory.sqlite")
+        proof = item.verify(descriptor_hash, progress)
+        prior = _legacy_match(store, item, old.get("metadata_fingerprint"), proof)
+        db = readonly(item.folder / "inventory.sqlite")
         builder = None
         try:
+            if prior:
+                mapping[oldid] = prior
+                results.append({"legacy_id": oldid, "snapshot_id": prior, "reused": True})
+                continue
             builder = InventoryBuilder(
                 store,
                 old["root"],
@@ -1104,7 +1100,7 @@ def migrate_legacy(store, source, progress):
                 {
                     "legacy_id": oldid,
                     "legacy_fingerprint": old.get("metadata_fingerprint"),
-                    "database_sha256": hash_file(folder / "inventory.sqlite"),
+                    **proof,
                     "source_completeness_proven": False,
                 },
                 progress,
@@ -1149,6 +1145,7 @@ def migrate_legacy(store, source, progress):
                     r.get("severity", "warning"),
                 )
             record = builder.finish(commit=False)
+            item.check()
             mapping[oldid] = record["snapshot_id"]
             store.db.execute(
                 "INSERT INTO legacy_refs VALUES (?,?,?,?)",
@@ -1166,11 +1163,10 @@ def migrate_legacy(store, source, progress):
             raise
         finally:
             db.close()
-    plan_root = source / "plans"
-    for descriptor in sorted(plan_root.glob("*/plan.json")) if plan_root.is_dir() else []:
+    for item in plan_items:
         progress.check()
-        oldid = descriptor.parent.name
-        desc = json_read(descriptor)
+        oldid = item.folder.name
+        desc, descriptor_hash = item.descriptor()
         if desc.get("format") != "org.archiveplanner.plan":
             notes.append(
                 {
@@ -1180,17 +1176,13 @@ def migrate_legacy(store, source, progress):
                 }
             )
             continue
-        prior = store.one("SELECT * FROM legacy_refs WHERE kind='plan' AND legacy_id=?", (oldid,))
-        if prior:
-            require(
-                prior["fingerprint"] == desc.get("decision_fingerprint"),
-                "LEGACY_COLLISION",
-                "Legacy plan identity collision",
-            )
-            plans.append({"legacy_id": oldid, "plan_id": prior["new_id"], "reused": True})
-            continue
-        db = verified_legacy_database(descriptor.parent, "plan.json", "plan.sqlite")
+        proof = item.verify(descriptor_hash, progress)
+        prior = _legacy_match(store, item, desc.get("decision_fingerprint"), proof)
+        db = readonly(item.folder / "plan.sqlite")
         try:
+            if prior:
+                plans.append({"legacy_id": oldid, "plan_id": prior, "reused": True})
+                continue
             header = unpack_legacy(db.execute("SELECT value FROM document").fetchone()[0])
             templates = [
                 unpack_legacy(r[0])
@@ -1303,6 +1295,7 @@ def migrate_legacy(store, source, progress):
                     planner.add_node(pid, root)
             migrated = planner.finish(
                 {
+                    **proof,
                     "legacy_plan": oldid,
                     "legacy_decision_fingerprint": desc["decision_fingerprint"],
                     "file_membership_preserved": True,
@@ -1311,6 +1304,7 @@ def migrate_legacy(store, source, progress):
                 },
                 commit=False,
             )
+            item.check()
             store.db.execute(
                 "INSERT INTO legacy_refs VALUES (?,?,?,?)",
                 ("plan", oldid, migrated["id"], desc["decision_fingerprint"]),
@@ -1323,6 +1317,8 @@ def migrate_legacy(store, source, progress):
             raise
         finally:
             db.close()
+    legacy_input.select(source, selected, progress)
+    progress.check()
     return {
         "inventories": results,
         "plans": plans,

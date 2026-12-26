@@ -21,6 +21,15 @@ No descriptor authorizes execution.
 | Observation | Drive health, replica detached | Observe the named device or finalized mount and record evidence. No physical reload claim. |
 | Session | Discard RAM project | Match the current project image. Existing disk copies survive. |
 
+A queued legacy migration binds the selected inventory and plan folders,
+descriptors, databases and seals by file identity. For each supported item
+verify the descriptor and database seals on both initial import and retry.
+New import records retain both hashes. Match every available hash on older
+records without rewriting their provenance. The recorded source stays
+unbound. Migration never looks it up. Commit each inventory or plan with
+its restart reference, so a later failure leaves earlier items reusable.
+Report a changed selection and require a fresh submission.
+
 | Operation | Arguments | Result / semantics |
 |---|---|---|
 | operation_explain | action, arguments; optional previous_digest/draft | Passive versioned explanation without workspace initialization, live preflight, job creation or execution authority; see spec 23 |
