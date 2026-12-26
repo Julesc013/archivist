@@ -6,6 +6,9 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Recovery after uninstall](docs/validation/3.0-alpha-installed-recovery.md) verifies
+  one member and the full tree after removing the writer, source and workspace.
+
 - [Offline sizing](docs/validation/3.0-alpha-offline-sizing.md) compares automatic
   plans and explicit changes over 60 plans on 0.5 to 10 TB sparse trees.
 

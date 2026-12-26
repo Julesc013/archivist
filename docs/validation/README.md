@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Recovery after uninstall](3.0-alpha-installed-recovery.md) verifies
+  one member and the full tree after removing the writer, source and workspace.
+
 - [Offline sizing](3.0-alpha-offline-sizing.md) compares automatic
   plans and explicit changes over 60 plans on 0.5 to 10 TB sparse trees.
 
