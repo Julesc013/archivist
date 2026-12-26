@@ -6,6 +6,11 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Queue shutdown and catalogue memory](docs/validation/3.0-alpha-queue-and-catalogue.md)
+  covers the two-runtime cancellation correction, stops during AP2 import
+  and grouped catalogue keys at the 64,000,000-byte process boundary.
+  Continue with fragmented keys and real receipts.
+
 - [Whole-package trials](docs/validation/3.0-alpha-trials-and-controls.md)
   matched their builds for 1,800 long names and four 64 MiB workloads.
   A one-byte competing reservation reproduced a test failure. The test

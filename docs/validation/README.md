@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Queue shutdown, AP2 imports and catalogue memory](3.0-alpha-queue-and-catalogue.md)
+  records the cancellation regression, its correction and the measured
+  cost of one million synthetic package IDs.
+
 - [Whole-package trials and queued work](3.0-alpha-trials-and-controls.md)
   compares automatic measurements with built archives and records the
   export test failure, reproduction and correction.
