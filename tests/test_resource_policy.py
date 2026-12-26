@@ -100,6 +100,14 @@ class ResourceWindow(unittest.TestCase):
 
 
 class AutomaticBudgets(Fixture):
+    def setUp(self):
+        super().setUp()
+        # Synthetic headroom and outstanding promises must describe one host.
+        # Concurrent real trials belong to the separate shared-ledger tests.
+        ledger = patch.object(resources, "image_claims", resources.Capacity())
+        ledger.start()
+        self.addCleanup(ledger.stop)
+
     def test_scan_and_export_reprice_without_approval_drift(self):
         self.file("doc/sample")
         args = dict(root=str(self.source), output=str(self.base / "save.ap2"))
@@ -125,6 +133,9 @@ class AutomaticBudgets(Fixture):
         args = dict(project=project, output=str(path), no_disk_scratch=True)
         needed = 2 * result["database_bytes"]
         with patch.object(resources, "headroom", return_value=needed):
+            with resources.image_claims.claim("ram") as peer:
+                self.assertTrue(peer.resize(1, needed))
+                self.assert_problem("RAM_IMAGE", "preflight_export", args)
             review = self.app.call("preflight_export", args)
         with patch.object(resources, "headroom", return_value=needed - 1), patch.object(
             evidence, "_try_image", side_effect=AssertionError
