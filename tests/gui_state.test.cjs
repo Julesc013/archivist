@@ -3187,6 +3187,27 @@ async function check(name, fn) {
         assert(h.node('notice').textContent.includes('already in the batch'));
         assert.equal(descendants(h.node('dialog-body'), 'BUTTON').filter(node => /^Remove target/.test(node.textContent)).length, 1);
     });
+    await check('Large replication drafts retain off-page targets without rendering the entire collection', async () => {
+        const h = harness(); h.respond(baseRead);
+        await h.api.batchDialog({bundle:'/one'});
+        const field = input(h, 'Registered destination ID');
+        for (let i = 1; i <= 257; i++) {
+            field.value = 'drive-' + i;
+            await clickIn(h, 'dialog-body', 'Add copy target');
+        }
+        assert(h.node('dialog-body').textContent.includes('257 exact copy items'));
+        const removals = () => descendants(h.node('dialog-body'), 'BUTTON').filter(b => /^Remove target /.test(b.textContent));
+        assert.equal(removals().length, 57);
+        await clickIn(h, 'dialog-body', 'Previous');
+        assert.equal(removals().length, 100);
+        await clickIn(h, 'dialog-body', 'Remove target 101');
+        field.value = 'drive-1'; await clickIn(h, 'dialog-body', 'Add copy target');
+        assert(h.node('notice').textContent.includes('already in the batch'));
+        field.value = 'drive-101'; await clickIn(h, 'dialog-body', 'Add copy target');
+        assert(h.node('dialog-body').textContent.includes('257 exact copy items'));
+        assert.equal(removals().length, 57);
+        assert.equal(posted(h, 'batch_plan').length, 0);
+    });
     await check('Offline catalogue selections explain receipt boundaries without broadening scope', async () => {
         const h = harness(), receipt = selectionReceipt('plan-one', {}, { package_count: 15000 });
         h.respond(url => readAction(url) === 'destinations' ? [{ id: 'dest-a', kind: 'disk', label: 'A' }] : baseRead(url));

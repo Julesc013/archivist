@@ -4290,7 +4290,9 @@ async function showBatch(id) {
     if (!currentRead('batch-details', ticket) || selectedBatch !== id) return;
     $('archive-fleet').open = true; $('batch-details').hidden = false; $('batch-title').textContent = record.label + ' · ' + record.state;
     const facts = clear($('batch-facts')), entries = record.items || [], manifest = record.manifest || {};
-    facts.append(el('p', record.id, 'path'), el('p', `${entries.filter(item => item.state === 'COMPLETE').length} of ${entries.length} targets recorded complete. Each result retains its own verification evidence.`));
+    facts.append(el('p', record.id, 'path'));
+    if (record.details_omitted) facts.append(el('p', record.next_action, 'review-note'));
+    else facts.append(el('p', `${entries.filter(item => item.state === 'COMPLETE').length} of ${entries.length} targets recorded complete. Each result retains its own verification evidence.`));
     if (record.needs_reconciliation || record.state === 'RUNNING') facts.append(el('p', 'Recorded running work may be interrupted. Check Jobs for the current worker; a historical state does not prove that an operation is still executing.', 'review-note'));
     if (record.local_authority !== 1) facts.append(el('p', 'Imported historical evidence. Create a new local batch with current destination registrations before copying.', 'review-note'));
     facts.append(exactRecord(record, 'Exact batch and immutable manifest'));
@@ -4340,19 +4342,27 @@ async function batchDialog(seed = {}) {
     const source = field('Batch source path or catalogue ID', seed.catalogue_id || seed.bundle || ''), destination = select('Batch destination', choices.map(row => [row.id, row.label + ' · ' + row.kind + (row.enabled ? '' : ' · unbound')]).concat([['', 'Enter another registered destination ID']]), choices.length ? choices[0].id : '');
     const otherDestination = field('Registered destination ID'), scope = select('Batch package scope', [['all', 'All packages in this archive'], ['ids', 'Explicit package IDs'], ['receipt', 'Frozen package-selection receipt']], seed.selection ? 'receipt' : 'all');
     const packages = field('Batch package IDs'), selection = transportText('Frozen batch selection JSON', seed.selection ? JSON.stringify(seed.selection) : ''), scopeHelp = el('p', undefined, 'muted');
-    const draft = [], draftList = el('div', undefined, 'batch-draft-items'), count = el('p', 'No targets added.', 'muted');
+    const draft = [], keys = new Set(), draftList = el('div', undefined, 'batch-draft-items'), count = el('p', 'No targets added.', 'muted');
     const updateChoices = () => { otherDestination.label.hidden = destination.input.value !== ''; packages.label.hidden = scope.input.value !== 'ids'; selection.label.hidden = scope.input.value !== 'receipt'; scopeHelp.textContent = sourceKind.input.value === 'catalogue_id' ? 'A recorded catalogue supports all cached packages or explicit package IDs. Frozen workspace-selection receipts require an attached archive-set path.' : 'An attached archive-set path supports all packages, explicit package IDs or a frozen workspace-selection receipt.'; };
     for (const control of [destination, scope, sourceKind]) control.input.addEventListener('change', updateChoices); updateChoices();
-    const render = () => {
-        clear(draftList); count.textContent = draft.length + ' exact copy items · maximum 256 per batch.';
-        draft.forEach((item, index) => {
+    const key = item => JSON.stringify(canonicalArguments(item));
+    const render = (offset = 0) => {
+        clear(draftList); count.textContent = draft.length + ' exact copy items';
+        const last = Math.max(0, Math.floor((draft.length - 1) / PAGE_SIZE) * PAGE_SIZE);
+        const start = Math.min(offset, last);
+        if (draft.length > PAGE_SIZE) {
+            const pages = el('div', undefined, 'pager');
+            pager(pages, draft.length, start, PAGE_SIZE, render);
+            draftList.append(pages);
+        }
+        draft.slice(start, start + PAGE_SIZE).forEach((item, position) => {
+            const index = start + position;
             const row = el('section'); row.append(el('strong', 'Target ' + (index + 1) + ' · ' + destinationName(item.destination)), el('p', item.bundle || item.catalogue_id, 'path'));
             row.append(el('p', item.selection ? 'Frozen selection: ' + item.selection.package_count + ' packages · ' + item.selection.selection_digest : item.packages ? item.packages.length + ' explicit packages plus required directory metadata' : 'All packages in this archive', 'muted'));
-            row.append(button('Remove target ' + (index + 1), () => { draft.splice(index, 1); render(); })); draftList.append(row);
+            row.append(button('Remove target ' + (index + 1), () => { keys.delete(key(item)); draft.splice(index, 1); render(start); })); draftList.append(row);
         });
     };
     const add = button('Add copy target', () => {
-        if (draft.length >= 256) throw new Error('This batch already has 256 targets. Review it before creating another batch.');
         const value = source.input.value.trim(), target = destination.input.value || otherDestination.input.value.trim();
         if (!value || !target) throw new Error('Enter the source and choose a registered destination before adding a target.');
         const item = { destination: target }; item[sourceKind.input.value] = value;
@@ -4363,8 +4373,9 @@ async function batchDialog(seed = {}) {
             try { item.selection = JSON.parse(selection.input.value); } catch (error) { throw new Error('Paste a valid frozen package-selection JSON receipt.'); }
             if (!item.selection || item.selection.format !== 'ArchivistPackageSelection/1') throw new Error('Use the complete ArchivistPackageSelection/1 receipt.');
         }
-        if (draft.some(other => JSON.stringify(canonicalArguments(other)) === JSON.stringify(canonicalArguments(item)))) throw new Error('This exact source, target and selection are already in the batch.');
-        draft.push(item); render();
+        const identity = key(item);
+        if (keys.has(identity)) throw new Error('This exact source, target and selection are already in the batch.');
+        keys.add(identity); draft.push(item); render(draft.length);
     });
     taskPage('Create replication batch', [label.label, purpose.label, el('p', 'Add each source/target pair, then review its exact package coverage, space and availability. Sources remain retained. Different folders can share one capacity budget.', 'muted'), sourceKind.label, source.label, destination.label, otherDestination.label, scope.label, scopeHelp, packages.label, selection.label, add, count, draftList], 'Plan and review batch', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed; reopen the batch.');
