@@ -2583,9 +2583,13 @@ async function check(name, fn) {
     await check('Observation comparison keeps one source identity and shows recorded evidence limits', async () => {
         const h = harness(), selected = { id: 'scan-new', source_id: 'stable-source', state: 'COMPLETE', backend: 'filesystem' };
         Object.assign(h.api.S, { scan: selected.id, scanRecord: selected, scans: [selected, { ...selected, id: 'scan-old' }, { ...selected, id: 'other', source_id: 'unrelated' }] });
-        h.respond(baseRead); h.respondWork((action, args) => { assert.equal(action, 'scan_diff'); return { ...args, counts: { added: 1, removed: 0, changed: 0, unchanged_metadata: 2 }, rows: [{ path: '<script>.txt', change: 'added', fields: [], content_evidence: 'path_absent_from_earlier_observation' }], total: 1, basis: 'Recorded observations only. Equal size/mtime does not prove equal contents.' }; });
+        h.respond(baseRead); h.respondWork((action, args) => { assert.equal(action, 'scan_diff'); return { ...args, requires_reconciliation: true,
+            coverage: { before: { state: 'INCOMPLETE', issues: 3, errors: 2, excluded: 1 }, after: { state: 'UNPROVEN', issues: 0, errors: 0, excluded: 0 } },
+            counts: { added: 1, removed: 0, changed: 0, unchanged_metadata: 2 }, rows: [{ path: '<script>.txt', change: 'added', fields: [], content_evidence: 'path_absent_from_earlier_observation' }], total: 1, basis: 'Recorded observations only. Equal size/mtime does not prove equal contents.' }; });
         h.api.compareObservationDialog(); assert.equal(input(h, 'Baseline observation').children.length, 1); assert.equal(input(h, 'Baseline observation').value, 'scan-old');
         await submit(h); const request = posted(h, 'scan_diff')[0]; assert.deepEqual(request.args, { snapshot_id: 'scan-new', target_snapshot_id: 'scan-old', limit: 100, offset: 0 });
+        assert(h.node('scan-comparison').textContent.includes('Baseline coverage incomplete · Issues 3 · Errors 2 · Excluded 1'));
+        assert(h.node('scan-comparison').textContent.includes('Selected coverage unproven'));
         assert(h.node('scan-comparison').textContent.includes('does not prove equal contents')); assert(h.node('scan-comparison').textContent.includes('<script>.txt')); assert.equal(descendants(h.node('scan-comparison'), 'SCRIPT').length, 0);
     });
     await check('Late observation diff cannot replace the newly selected source report', async () => {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack, closing
+import json
 
 from .recovery import sha_text
 from .traversal import MAX_PATH_BYTES
@@ -126,6 +127,26 @@ def _content(before, after):
     return "contents_not_compared"
 
 
+def _coverage(scan):
+    counts = json.loads(scan["counts"])
+    errors = counts.get("errors", 0)
+    if errors:
+        state = "INCOMPLETE"
+    elif scan["backend"] != "filesystem":
+        state = "UNPROVEN"
+    elif scan["state"] == "REVIEW" or counts.get("excluded"):
+        state = "REVIEW"
+    else:
+        state = "ENUMERATED"
+    return {
+        "state": state,
+        "backend": scan["backend"],
+        "issues": counts.get("issues", 0),
+        "errors": errors,
+        "excluded": counts.get("excluded", 0),
+    }
+
+
 def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=0):
     """Compare target (before) to snapshot (after), returning a bounded change page."""
     require(
@@ -206,8 +227,18 @@ def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=
             visited=consumed,
         )
         progress.update(consumed)
+    coverage = {"before": _coverage(before), "after": _coverage(after)}
+    reconcile = any(side["state"] != "ENUMERATED" for side in coverage.values())
+    basis = (
+        "Recorded observations only. Equal size/mtime does not prove equal contents. "
+        "A missing entry only establishes that one observation lacks the path."
+    )
+    if reconcile:
+        basis += " Check the scan issues and reconcile coverage before treating a missing path as a deletion."
     return {
         "format": "ArchivistObservationDiff/1",
+        "coverage": coverage,
+        "requires_reconciliation": reconcile,
         "source_id": after["source_id"],
         "snapshot_id": snapshot_id,
         "target_snapshot_id": target_snapshot_id,
@@ -220,5 +251,5 @@ def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=
         "offset": offset,
         "source_payloads_read": False,
         "comparison_order": "Path components in binary name order",
-        "basis": "Recorded observations only. Equal size/mtime does not prove equal contents. Added/removed means absent from one observation, not proof about current disks.",
+        "basis": basis,
     }

@@ -84,6 +84,12 @@ recorded equal/different SHA-256 values are distinct from untested contents.
 Equal size/mtime alone MUST NOT be reported as content identity. A path absent
 from an observation is not proof that it is absent from the current source.
 
+The result includes coverage for both observations, even on an empty page.
+Errors mean incomplete coverage. Index-only input has unproven coverage.
+Filesystem observations with exclusions or other issues need review.
+Require reconciliation before inferring a deletion in any of those cases.
+An enumerated live tree can still change during a scan.
+
 The comparator merges children in binary name order and visits each directory
 before the next sibling. It retains up to 1,000 requested changes, the active
 ancestry and at most two child cursors. It resumes each parent by the last

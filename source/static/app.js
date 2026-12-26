@@ -2384,6 +2384,14 @@ async function scanDiff(args, offset = 0) {
     scanComparison = { args: Object.assign({}, args), result };
     const body = clear($('scan-comparison')), counts = result.counts;
     $('observation-comparison').open = true;
+    if (result.requires_reconciliation) {
+        const status = { ENUMERATED: 'enumerated', INCOMPLETE: 'incomplete', UNPROVEN: 'unproven', REVIEW: 'needs review' };
+        for (const [side, title] of [['before', 'Baseline'], ['after', 'Selected']]) {
+            const scan = result.coverage[side];
+            body.append(el('p', title + ' coverage ' + (status[scan.state] || 'unknown') +
+                ' · Issues ' + scan.issues + ' · Errors ' + scan.errors + ' · Excluded ' + scan.excluded, 'review-note'));
+        }
+    }
     body.append(el('p', `${counts.added} added · ${counts.removed} removed · ${counts.changed} changed metadata · ${counts.unchanged_metadata} unchanged metadata`));
     body.append(el('p', 'Baseline ' + result.target_snapshot_id + ' → selected ' + result.snapshot_id, 'path'), el('p', result.basis, 'review-note'));
     const evidence = { recorded_hash_equal: 'Recorded SHA-256 equal', recorded_hash_differs: 'Recorded SHA-256 differs', recorded_size_differs: 'Recorded size differs', contents_not_compared: 'Contents not compared', not_comparable_regular_files: 'Entry kinds are not comparable files', path_absent_from_later_observation: 'Absent from selected observation', path_absent_from_earlier_observation: 'Absent from baseline observation' };

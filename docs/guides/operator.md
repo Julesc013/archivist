@@ -185,7 +185,11 @@ if the desired baseline is not visible. CLI equivalents are
 `scan ROOT --source-id SOURCE_ID` and `scan-diff NEW_SCAN_ID BASELINE_SCAN_ID`.
 Equal size and modification time are not proof of equal bytes; the comparison
 distinguishes recorded hashes from metadata-only evidence. A report page is
-bounded, but computing its totals still walks both inventories.
+bounded, but computing its totals still walks both inventories. When
+coverage needs review, the report identifies the affected side and shows
+issue, error and exclusion counts. Check the issues and rescan with filesystem
+enumeration before interpreting a missing path as a deletion. A new scan
+preserves the earlier plan and its original observations.
 
 ## Plan: review grouping and media fit
 

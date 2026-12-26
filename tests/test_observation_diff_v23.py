@@ -4,7 +4,7 @@ import os
 from unittest import mock
 
 from test_core import Fixture
-from archivist import observation_diff
+from archivist import inventory, observation_diff
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem
@@ -41,6 +41,8 @@ class ObservationDiffTests(Fixture):
         self.assertEqual(result["counts"]["contents_not_compared"], 1)
         self.assertEqual(result["counts"]["recorded_hash_equal"], 0)
         self.assertFalse(result["source_payloads_read"])
+        self.assertFalse(result["requires_reconciliation"])
+        self.assertEqual(result["coverage"]["after"]["state"], "ENUMERATED")
 
     def test_same_size_mutation_uses_recorded_hash_evidence(self):
         path = self.file("entry", b"before")
@@ -130,6 +132,63 @@ class ObservationDiffTests(Fixture):
         self.assertEqual(caught.exception.code, "CANCELLED")
         self.assertEqual(self.app.call("scans"), observations)
         self.assertEqual(self.app.call("plans")[0]["fingerprint"], plan["fingerprint"])
+
+    def test_missing_sequence_and_switched_snapshot_block_a_partial_projection(self):
+        # Model a future provider at today's inventory boundary. No change
+        # journal is activated and the original revision remains immutable.
+        self.file("kept", b"A")
+        self.file("unseen", b"B")
+        before = self.scan()
+        original = self.plan(before["snapshot_id"])
+        with Store(self.workspace) as store:
+            projected = inventory.InventoryBuilder(
+                store,
+                self.source,
+                "fixture",
+                "delta-fixture",
+                {"base": before["snapshot_id"], "sequence": 10, "snapshot": "one"},
+                Progress(),
+                before["source_id"],
+            )
+            projected.add("", "directory")
+            projected.add("kept", "file", size=1, mtime_ns=0)
+            expected = 11
+            for sequence, identity, name in (
+                (11, "one", "added"),
+                (13, "one", "gap"),
+                (14, "two", "switched"),
+            ):
+                if identity != "one":
+                    projected.issue(name, "SNAPSHOT_CHANGED", "Expected snapshot one", "error")
+                elif sequence != expected:
+                    projected.issue(name, "SEQUENCE_GAP", "Missing entry 12", "error")
+                else:
+                    projected.add(name, "file", size=2, mtime_ns=0)
+                    expected += 1
+            partial = projected.finish()
+        self.assertEqual(partial["state"], "REVIEW")
+        self.assertEqual(self.plan(partial["snapshot_id"])["state"], "BLOCKED")
+        result = self.compare(before, partial)
+        self.assertTrue(result["requires_reconciliation"])
+        self.assertEqual(result["coverage"]["after"]["state"], "INCOMPLETE")
+        self.assertEqual(result["coverage"]["after"]["errors"], 2)
+        self.assertIn("reconcile", result["basis"])
+        self.assertEqual(result["counts"]["removed"], 1)
+        reverse = self.compare(partial, before, offset=100)
+        self.assertEqual(reverse["rows"], [])
+        self.assertEqual(reverse["coverage"]["before"], result["coverage"]["after"])
+        current = self.scan(source_id=before["source_id"])
+        self.assertFalse(self.compare(before, current)["requires_reconciliation"])
+        plans = {row["id"]: row for row in self.app.call("plans")}
+        self.assertEqual(plans[original["id"]]["fingerprint"], original["fingerprint"])
+        self.assertEqual(self.compare(before, partial), result)
+
+    def test_error_free_index_metadata_is_still_unproven(self):
+        for backend in ("efu", "everything", "new-index"):
+            coverage = observation_diff._coverage(
+                dict(state="COMPLETE", backend=backend, counts="{}")
+            )
+            self.assertEqual(coverage["state"], "UNPROVEN")
 
     def test_deep_merge_resumes_each_sibling_and_preserves_binary_order(self):
         # Build stored observations directly so the host path API isn't the limit.
