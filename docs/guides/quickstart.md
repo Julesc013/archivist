@@ -540,7 +540,7 @@ decision and uses the existing plan. Review the source,
 planned byte count and methods. Running without `--review-only` requires
 approval and access to the original. Skip sampling to avoid that read.
 
-When the whole group fits the [measurement limits](review-and-calibration.md#measure-the-planned-setting-on-a-whole-package), the default tests it in full.
+When the whole group fits the [measurement limits](review-and-calibration.md#measure-the-planned-setting-on-a-whole-package), the planned setting and common comparisons test it in full.
 For partial samples the service selects up to 48 files across extension families and size bands.
 It reads disjoint windows once and reuses the bytes for each encoder. ZIP
 compression restarts per file. Short, fully sampled files can also be tested

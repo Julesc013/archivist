@@ -3180,7 +3180,7 @@ $('sample-codec').onclick = safe(async () => {
     const estimate = el('section', undefined, 'package-estimate');
     estimate.setAttribute('role', 'status');
     const settings = el('details'), summary = el('summary');
-    const mode = select('Measurement', [['planned', 'Estimate the planned setting automatically'], ['sample', 'Compare common settings on a sample'], ['whole', 'Measure the whole package at the planned setting']], 'planned');
+    const mode = select('Measurement', [['planned', 'Estimate the planned setting automatically'], ['sample', 'Compare common settings'], ['whole', 'Measure the whole package at the planned setting']], 'planned');
     const help = el('p', '', 'field-help');
     const compare = checkbox('Try another setting on the same bytes');
     function explainMode() {
@@ -3191,7 +3191,7 @@ $('sample-codec').onclick = safe(async () => {
             return;
         }
         if (mode.input.value !== 'whole') {
-            setText(help, 'Compare common settings on the same bytes from up to 48 files across types and sizes. Review the source and byte count before reading.');
+            setText(help, 'Compare settings using one read. Measure all files when data, headers and names fit the read and memory budgets. Otherwise sample by file type and size. Review the proposed read before starting.');
             return;
         }
         const record = S.packageRecord;
@@ -3244,6 +3244,13 @@ $('sample-codec').onclick = safe(async () => {
             if (!current()) throw new Error('Select the sampled package again.');
             await openEncoding(v, r.results);
         }, 'link');
+        function showSignatures() {
+            if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
+                out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));
+                if (r.content_sniffing) out.append(el('p', typeof r.content_sniffing === 'string' ? r.content_sniffing : JSON.stringify(r.content_sniffing), 'muted'));
+                out.append(el('p', 'A recognized prefix does not validate an entire file or establish its future compression ratio. The plan has not changed.', 'muted'));
+            }
+        }
         if (!r.whole && ranked.length === 1 && ranked[0].planned) {
             const v = ranked[0];
             out.append(el('h3', 'Partial sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)),
@@ -3268,6 +3275,7 @@ $('sample-codec').onclick = safe(async () => {
             }
             if (pick) out.append(el('p', 'Suggested setting · ' + encodingLabel(pick.codec, pick.level)), el('p', pick.criterion, 'muted'));
             out.append(el('p', 'Checked in memory. The build still uses its full space allowance. No archive was saved.', 'muted'));
+            showSignatures();
             return;
         }
         out.append(el('h3', 'Measured sample · ' + byteLabel(r.sample_bytes) + ' of ' + byteLabel(r.logical_bytes)));
@@ -3296,11 +3304,7 @@ $('sample-codec').onclick = safe(async () => {
                 return [key, (band.files || 0) + ' of ' + group.files, byteLabel(band.input_bytes || 0), byteLabel(group.bytes)];
             })));
         }
-        if (Array.isArray(r.content_signatures) && r.content_signatures.length) {
-            out.append(el('h3', 'Sampled content signatures'), reportTable(['Path', 'Signature', 'Filename class', 'Prefix read'], r.content_signatures.map(item => [item.path, item.format || item.kind || 'Unknown', item.extension_class || 'unknown', size(item.bytes_inspected)])));
-            if (r.content_sniffing) out.append(el('p', typeof r.content_sniffing === 'string' ? r.content_sniffing : JSON.stringify(r.content_sniffing), 'muted'));
-            out.append(el('p', 'A recognized prefix does not validate an entire file or establish its future compression ratio. The plan has not changed.', 'muted'));
-        }
+        showSignatures();
     }, $('sample-codec'), current);
     // Only price the selection. A slow catalogue lookup cannot overwrite a
     // fresh measurement, a different package, or a reopened inspector.

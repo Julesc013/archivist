@@ -275,7 +275,9 @@ class WholeTrials(Fixture):
                 plan = self.plan(sid, codec=codec)
                 args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=1024**2)
                 default = self.app.call("preflight_sample", args)
-                self.assertEqual(default["files"], 48)
+                self.assertTrue(default["whole"])
+                self.assertEqual(default["files"], 220)
+                self.assertGreater(len(default["experiments"]), 1)
                 request = dict(args, whole=True)
                 with mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
                     before = self.app.call("preflight_sample", request)
@@ -322,6 +324,36 @@ class WholeTrials(Fixture):
                     archive, next(r for r in refs if r["package_id"] == "P000001")
                 )
                 self.assertEqual(path.stat().st_size, row["forecast_encoded_bytes"])
+
+    def test_common_comparison_can_cover_all_files_without_repeating_the_source_read(self):
+        for n in range(173):
+            self.file(f"row-{n:04}.csv", b"row,column\n" * 79)
+        plan = self.plan(codec="gzip", level=6)
+        args = dict(plan_id=plan["id"], package_id="P000001", max_bytes=173 * 11 * 79)
+        before = self.app.call("preflight_sample", args)
+        self.assertTrue(before["whole"])
+        self.assertEqual(before["files"], 173)
+        self.assertEqual(before["read_bytes"], args["max_bytes"])
+        with mock.patch.object(sampling, "regular_source", wraps=sampling.regular_source) as opens:
+            result = self.app.call("sample", dict(args, approval=before["approval"]))
+        self.assertEqual(opens.call_count, 173)
+        self.assertEqual(len(result["results"]), len(before["experiments"]))
+        self.assertTrue(result["whole"])
+        self.assertFalse(result["positions"])
+        self.assertEqual(len(result["content_signatures"]), 1)
+        self.assertTrue(all(r["projection_method"] == "complete_tar" for r in result["results"]))
+        measured = next(r for r in result["results"] if r["planned"])
+        archive, _, refs = recovery.inspect(self.build(plan)["path"])
+        _, path, _ = recovery.validate_receipt(
+            archive, next(r for r in refs if r["package_id"] == args["package_id"])
+        )
+        self.assertEqual(path.stat().st_size, measured["forecast_encoded_bytes"])
+        # A reduced allowance must change the review before any source is read.
+        with mock.patch.object(
+            sampling, "_trial_room", return_value=before["estimated_working_bytes"] - 1
+        ), mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
+            self.assertFalse(self.app.call("preflight_sample", args)["whole"])
+            self.assert_problem("APPROVAL", "sample", dict(args, approval=before["approval"]))
 
     def test_container_only_trials_skip_tar_and_verify_empty_members(self):
         self.file("z", b"")

@@ -149,7 +149,7 @@ def automatic_read():
 
 
 def _whole_windows(store, package, maximum, progress, *, optional=False):
-    """A bounded metadata pass replaces the candidate heaps for an explicit full read."""
+    """Decide full coverage from catalogue data before opening any source file."""
     files, length = package["file_count"], package["logical_bytes"]
     room = _trial_room()
 
@@ -211,6 +211,7 @@ class _Methods:
     choices: list
     selected: tuple
     extra: tuple | None
+    compare_common: bool
 
 
 def _inputs(
@@ -277,11 +278,8 @@ def _inputs(
                 recovery.wrapper_module("xz" if codec == "7z-lzma2" else codec)
             except recovery.RecoveryError as exc:
                 require(False, "CODEC_MISSING", str(exc))
-    complete = (
-        None
-        if compare_common
-        else _whole_windows(store, package, max_bytes, progress, optional=planned)
-    )
+    # The methods share one read. Their count must not exclude affordable files.
+    complete = _whole_windows(store, package, max_bytes, progress, optional=not whole)
     if complete:
         basis, windows, required = complete
     else:
@@ -300,7 +298,7 @@ def _inputs(
         package,
         src,
         windows,
-        _Methods(exe, experiments, selected, extra),
+        _Methods(exe, experiments, selected, extra, compare_common),
         basis,
         complete is not None,
         required,
@@ -361,7 +359,9 @@ def _prepare(store, args, progress, *, session):
         "zstd": methods.executable,
         "whole": whole,
         "experiments": [{"codec": codec, "level": level} for codec, level in methods.choices],
-        "effect": "Read all nonempty original files in this package once. Measure the planned setting and any selected comparison in RAM. Keep the result in this workspace. No archive is written."
+        "effect": "Read every nonempty file once. Compare all listed settings in memory and save the measurements in this workspace. No archive is written."
+        if whole and methods.compare_common
+        else "Read all nonempty original files in this package once. Measure the planned setting and any selected comparison in RAM. Keep the result in this workspace. No archive is written."
         if whole
         else "The complete package does not fit the trial limits. Estimate from the selected regions using only the requested settings. Unread files may differ."
         if args.get("planned")
@@ -896,7 +896,6 @@ def apply(store, args, progress, *, commit=True, session=None):
             request["package_id"],
             progress,
             inputs,
-            request.get("planned", False),
             claim,
             working,
         )
@@ -933,7 +932,7 @@ def remember(store, plan_id, observation):
     )
 
 
-def _sample(store, plan_id, package_id, progress, inputs, planned, claim, working):
+def _sample(store, plan_id, package_id, progress, inputs, claim, working):
     package, src, windows, methods, basis, whole = inputs
     experiments, exe = methods.choices, methods.executable
     from .planning import Policy
@@ -987,7 +986,13 @@ def _sample(store, plan_id, package_id, progress, inputs, planned, claim, workin
                     sample_buffer.write(chunk)
                     remaining -= len(chunk)
                     progress.advance(len(chunk), relative)
-                if not (whole or planned) and offset == 0:
+                # A full comparison can cover millions of files. Keep one
+                # representative prefix per band instead of a second inventory.
+                if (
+                    methods.compare_common
+                    and offset == 0
+                    and (not whole or len(band["nodes"]) == 1)
+                ):
                     start = sample_buffer.tell() - length
                     with sample_buffer.getbuffer() as view:
                         signatures.append(
@@ -1095,8 +1100,10 @@ def _sample(store, plan_id, package_id, progress, inputs, planned, claim, workin
         "positions": samples,
         "population": basis,
         "content_signatures": signatures,
-        "content_sniffing": "Off for planned and whole-package measurements."
-        if whole or planned
+        "content_sniffing": "Off for the planned setting."
+        if not methods.compare_common
+        else "One prefix per file type and size band, up to 4 KiB each. These are examples only."
+        if whole
         else "At most 4 KiB from each sampled file's beginning. Signatures are hints. No archive decoding or settings changes.",
         "results": results,
         "basis": (

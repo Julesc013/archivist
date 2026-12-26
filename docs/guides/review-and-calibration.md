@@ -92,10 +92,11 @@ and uses the actual ZIP or 7z names. The uncompressed reference still shows
 raw sample bytes. The projected archive includes framing. No additional
 source data is opened by this choice.
 
-The ordinary comparison selects up to 48 nonempty files. A complete trial
+The planned setting and common comparisons both try the whole package.
+All settings reuse one read of the reviewed bytes. A complete trial
 requires coverage of every payload byte and representable headers.
 Empty files contribute headers even though they consume no payload reads.
-The planned setting uses the available working memory and read allowance.
+The review checks available working memory and the read allowance.
 If the complete trial would exceed either, review the smaller selection.
 An explicit whole-package request stops instead. Review shows the memory
 estimate separately from the original bytes to read.
@@ -170,14 +171,12 @@ recipe by default. The explicit `--planned` spelling remains valid.
 **Measurement options** uses available memory unless you enter a read
 allowance. The preflight chooses a
 whole measurement when the file count, byte limit, names and recorded times
-allow it. Otherwise it shows a partial sample of up to 48 files. Check
-the actual file and byte counts before confirming. This can open more files
-than a comparison. It skips unrequested settings and prefix hints. You can
-still compare one other setting on the same bytes. The desktop starts with
-the planned setting. Select **Compare common settings on a sample** for
-a wider comparison. Add `--compare` in scripts that need the earlier CLI
-behaviour. The low-level service retains its existing arguments for saved
-requests. Review the selected source and budget again for new work.
+allow it. Otherwise it shows a partial sample. Check the actual file and
+byte counts before confirming. The planned setting skips unrequested
+methods and prefix hints. You can compare one other setting on the same
+bytes. Select **Compare common settings** or use `--compare` to try more.
+The wider comparison can read more files than in earlier builds. Review
+the proposed read before approving.
 
 Choose **Measurement → Measure the whole package at the planned setting**
 in the compression sample controls. Review the original folder, file count,
@@ -202,8 +201,9 @@ including framing, the percentage of the original size retained and
 the measured encode and decode times. Select **Review** to consider
 changing the plan. The original scan never triggers this work.
 
-The whole trial keeps population totals and measurements without copying
-file lists or prefix hints into the result. For new trials the offline
+A whole trial keeps population totals and measurements without copying
+file lists into the result. Common comparisons include one example prefix
+per file type and size band for complete trials. For new trials the offline
 lookup looks for the same observations, order, names, format, method and
 level. It prefers a complete measurement, then more sampled bytes, then more
 files and then the latest timestamp. A larger sample can still be biased.
@@ -211,7 +211,7 @@ Experiments with other recipes no longer evict a complete result. Earlier
 unranked records retain an eight-report lookup window. A verified output
 for the observation takes precedence over both kinds of measurement.
 
-The job report still lists the original sampling windows and prefix hints.
+A partial trial lists its windows and any prefix hints in the job report.
 The forecast cache stores the coverage and values needed to reconstruct the
 projection. It omits those paths, hints and detailed timings. This reduces
 duplicate storage. A shared workspace or exported project can still contain

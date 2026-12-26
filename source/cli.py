@@ -929,7 +929,7 @@ def parser(*, jobs_only=False):
     modes.add_argument(
         "--compare",
         action="store_true",
-        help="Compare common settings and the planned recipe on the same partial sample",
+        help="Compare common settings and the planned recipe on the same bytes. Measure the whole package when it fits.",
     )
     modes.add_argument(
         "--planned",

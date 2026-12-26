@@ -222,8 +222,12 @@ class Recipes(Fixture):
         (self.base / "offline").rename(self.source)
         result = self.app.call("sample", {**args, "approval": review["approval"]})
         self.assertEqual(result["sample_bytes"], len(payload))
-        positions = result["positions"]
-        self.assertEqual(sum(r["bytes"] for r in positions), len(payload))
+        self.assertTrue(result["whole"])
+        self.assertEqual(result["positions"], [])
+        partial = approved_call(self.app, "sample", dict(args, max_bytes=32768))
+        positions = partial["positions"]
+        self.assertEqual(sum(r["bytes"] for r in positions), partial["sample_bytes"])
+        self.assertEqual(partial["sample_bytes"], 32768)
         for first, second in zip(positions, positions[1:]):
             self.assertLessEqual(first["offset"] + first["bytes"], second["offset"])
         self.assertEqual(
