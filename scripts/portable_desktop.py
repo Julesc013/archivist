@@ -18,6 +18,36 @@ from scripts.build_release import DEFAULT_EPOCH, build
 from scripts.check_release import check_installer, extract_verified, sha256
 
 
+def stop_failed_launch(child):
+    """Reap only this test's launcher and its service after a failed assertion."""
+    if child.poll() is not None:
+        return
+    if sys.platform == "win32":
+        # GUI.cmd starts an interpreter through a command shell. Terminating
+        # just the shell leaves Python holding the disposable workspace lock.
+        try:
+            subprocess.run(
+                [
+                    str(Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"),
+                    "/PID",
+                    str(child.pid),
+                    "/T",
+                    "/F",
+                ],
+                check=False,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if child.poll() is None:
+        child.terminate()
+    try:
+        child.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+
+
 @contextmanager
 def launch(root, work):
     """Use the platform launcher outside its own directory with no repository imports."""
@@ -61,13 +91,7 @@ def launch(root, work):
             yield match[1], workspace, launcher
             assert child.wait(timeout=20) == 0
         finally:
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+            stop_failed_launch(child)
 
 
 def qualified_zip(directory):
@@ -146,6 +170,12 @@ def project_tabs(editor, source):
     other.locator("#ram-project").click()
     discard.click()
     other.locator("#dialog-submit").click()
+    # Closing the plan and publishing its final job receipt are separate.
+    # Require both tabs to observe completion before testing normal shutdown.
+    for tab in (other, editor):
+        expect(tab.locator("#task-phase")).to_have_text(
+            "Close RAM project · complete", timeout=15000
+        )
     expect(editor.locator("#ram-project")).to_be_hidden(timeout=15000)
     expect(editor.locator("#package-rows tr[data-select]")).to_have_count(0)
     other.close()

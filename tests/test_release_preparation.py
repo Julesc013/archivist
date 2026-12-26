@@ -1238,6 +1238,23 @@ History.
             with self.assertRaisesRegex(ValueError, "usability_workflow"):
                 usability_evidence(broken)
 
+    def test_failed_windows_launch_reaps_owned_service_only_while_shell_is_live(self):
+        child = mock.Mock(pid=4567)
+        child.poll.side_effect = [None, 0, 0]
+        with mock.patch.object(portable_desktop.sys, "platform", "win32"), mock.patch.dict(
+            portable_desktop.os.environ, {"SystemRoot": "Windows"}
+        ), mock.patch.object(portable_desktop.subprocess, "run") as command:
+            portable_desktop.stop_failed_launch(child)
+            portable_desktop.stop_failed_launch(child)
+        command.assert_called_once_with(
+            [str(Path("Windows/System32/taskkill.exe")), "/PID", "4567", "/T", "/F"],
+            check=False,
+            timeout=10,
+        )
+        child.wait.assert_called_once_with(timeout=10)
+        child.terminate.assert_not_called()
+        child.kill.assert_not_called()
+
     def test_native_portable_launcher_evidence_binds_source_and_observed_controls(self):
         check = prepare_release.portable_desktop_evidence
         for system in ("Windows", "Darwin"):
