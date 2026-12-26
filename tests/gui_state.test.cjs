@@ -105,7 +105,13 @@ function harness(options = {}) {
         fetch: async (url, options) => {
             // Initial application boot waits here. Tests exercise actual handlers with controlled API responses.
             if (!respond) return new Promise(() => {});
-            requests.push({ url, options });
+            const call = { url, options };
+            requests.push(call);
+            // Read responders see the action and arguments decoded from the actual request.
+            if (url === '/api/read') {
+                assert.equal(options.method, 'POST');
+                call.read = JSON.parse(options.body);
+            }
             if (respondRaw) return respondRaw(url, options);
             if (url === '/api/describe' && respondWork) { const value = JSON.parse(options.body); return { ok: true, status: 200, json: async () => ({ format: 'ArchivistOperationExplanation/1', version: 'test', action: value.action, status: 'DRAFT', digest: 'fixture-digest', effects: [], procedure: [], roles: [], parameters: [], command: { copyable: false, text: 'Fixture representation', reason: 'Fixture has no shell renderer.' }, copy: { command: null, summary: 'redacted fixture', structured: '{}' } }) }; }
             let value;
@@ -113,7 +119,7 @@ function harness(options = {}) {
             if (submission && (respondWork || ['plan_review', 'estimates', 'duplicates', 'recovery_find', 'allocate', 'package_selection', 'freeze_allocation'].includes(submission.action))) {
                 // Simulate the documented task transport, while executing the actual UI handlers.
                 const id = 'fixture-task-' + (++taskId), task = { id, action: submission.action, state: 'COMPLETE', progress: { phase: 'Done', done: 1, total: 1, unit: 'items', elapsed_seconds: 1, idle_seconds: 0, events: [] } };
-                try { task.result = await (submission.action === 'package_selection' ? respondSelection(submission.args) : respondWork ? respondWork(submission.action, submission.args) : respond('/api/read?action=' + encodeURIComponent(submission.action) + '&args=' + encodeURIComponent(JSON.stringify(submission.args)), options)); }
+                try { task.result = await (submission.action === 'package_selection' ? respondSelection(submission.args) : respondWork ? respondWork(submission.action, submission.args) : respond({ read: submission }, options)); }
                 catch (error) { task.state = 'FAILED'; task.error = { code: error.code || 'FIXTURE', message: error.message, detail: error.detail || {} }; }
                 if (task.result && submission.action.startsWith('preflight_') && !incompleteReview && task.result.write_targets === undefined) task.result.write_targets = [];
                 if (task.result && task.result.execution_state === 'WAITING') task.state = 'WAITING';
@@ -121,22 +127,22 @@ function harness(options = {}) {
                 setImmediate(() => api.polling());
             } else if (url === '/api/tasks' && queuedTasks.size) value = [...queuedTasks.values()];
             else if (url.startsWith('/api/task/') && queuedTasks.has(url.split('/').pop())) value = queuedTasks.get(url.split('/').pop());
-            else if (["preflight_plan", "preflight_revise", "preflight_revert"].includes(readAction(url))) {
-                const action = readAction(url).slice(10);
-                value = { operation: action, workspace: '/workspace', effect: 'Save a revision', arguments: readArgs(url), approval: 'fixture-' + action + '-approval', write_targets: [] };
+            else if (["preflight_plan", "preflight_revise", "preflight_revert"].includes(readAction(call))) {
+                const action = readAction(call).slice(10);
+                value = { operation: action, workspace: '/workspace', effect: 'Save a revision', arguments: readArgs(call), approval: 'fixture-' + action + '-approval', write_targets: [] };
             }
-            else if (['preflight_settings_update','preflight_settings_reset'].includes(readAction(url))) {
-                const action = readAction(url).slice(10), args = readArgs(url);
+            else if (['preflight_settings_update','preflight_settings_reset'].includes(readAction(call))) {
+                const action = readAction(call).slice(10), args = readArgs(call);
                 value = { operation: action, workspace: '/workspace', settings_revision: args.expected_revision, write_targets: [], approval: 'fixture-' + action + '-approval',
                     changes: (args.keys || Object.keys(args.changes)).map(key => ({ key, label: key, before: false, after: args.changes?.[key] })) };
             }
-            else if (readAction(url) === "preflight_scan") { const args = readArgs(url); value = { operation: "scan", source: args.root || "/snapshot", arguments: args, approval: "fixture-scan-approval", write_targets: [] }; }
-            else value = await respond(url, options);
+            else if (readAction(call) === "preflight_scan") { const args = readArgs(call); value = { operation: "scan", source: args.root || "/snapshot", arguments: args, approval: "fixture-scan-approval", write_targets: [] }; }
+            else value = await respond(call.read ? call : url, options);
             return { ok: true, status: 200, json: async () => value };
         }
     });
     for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
-    api = vm.runInContext('({request, view, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, read, view, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', compression_profiles: profiles, max_folder_depth: 524288, operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -146,8 +152,9 @@ function descendants(element, tag) {
 }
 const fullPackage = { id: 'P000001', kind: 'data', snapshot_id: 'scan-one', anchor: 'Projects', reason: 'WHOLE_DIRECTORY', codec: 'gzip', level: 5, file_count: 1, logical_bytes: 12, estimated_bytes: 16384, status: 'READY' };
 const plan = { id: 'plan-one', label: 'Home archive', created: '2026-11-17T08:00:00Z', parent_plan: null, state: 'READY', counts: { packages: 101, files: 101, logical_bytes: 1212, excluded_observations: 0 } };
-const readArgs = url => JSON.parse(new URL(url, 'http://localhost').searchParams.get('args') || '{}');
-const readAction = url => new URL(url, 'http://localhost').searchParams.get('action');
+const readArgs = call => call.read ? call.read.args : {};
+const readAction = call => call.read ? call.read.action : null;
+const onlyReads = calls => calls.every(call => !call.options.method || call.url === '/api/read');
 function baseRead(url) {
     const action = readAction(url);
     if (action === 'status') return { workspace: '/workspace', version: 'test', compression_profiles: profiles, max_folder_depth: 524288, operational_settings: workspaceSettings() };
@@ -292,7 +299,7 @@ async function check(name, fn) {
         assert.equal(h.requests.length, 1); const body = JSON.parse(h.requests[0].options.body); assert.equal(body.action, 'scan');
         assert.equal(body.arguments.cache_extensions, false); assert.equal(body.arguments.cache_fingerprints, false);
         assert.equal(body.arguments.root, '/offline/source'); assert.equal(body.arguments.label, 'Originals'); assert.equal(body.arguments.hash_files, false); assert.equal(body.arguments.cross_mounts, false); assert.equal(body.arguments.timeout, 1800); assert.equal(body.arguments.backend, 'filesystem');
-        assert.equal(posted(h, 'scan').length, 0); assert.equal(h.requests.filter(item => item.url.includes('storage_inspect')).length, 0);
+        assert.equal(posted(h, 'scan').length, 0); assert.equal(h.requests.filter(item => readAction(item) === 'storage_inspect').length, 0);
     });
     await check('Changing storage preserves the path and disk choices while switching the exact reviewed action', async () => {
         const h = harness(); h.api.newScan();
@@ -346,8 +353,29 @@ async function check(name, fn) {
         await h.api.reviewAndRun('build', { plan_id:'plan-one',output:'/stage/new',parity_percent:0 });
         const call=h.requests.find(item=>item.url==='/api/describe'); assert(call); assert.equal(JSON.parse(call.options.body).arguments.approval,undefined); assert(h.node('dialog-body').textContent.includes('Procedure')); assert(h.node('dialog-body').textContent.includes('Current capacity, identities and complete review evidence')); assert.equal(h.node('dialog-submit').hidden,false); assert.equal(posted(h,'build').length,0); assert.equal(h.document.activeElement,h.node('dialog-close'));
     });
+    await check('Large passive reviews stay out of the URL and retain the last selected path and package', async () => {
+        const h = harness(), roots = Array.from({length:640}, (_, i) => '/photos/' + 'é'.repeat(100) + i);
+        const packages = Array.from({length:10000}, (_, i) => 'P' + String(i).padStart(6, '0'));
+        h.respond((call, options) => {
+            if (call === '/api/workspace-review') {
+                assert.deepEqual(JSON.parse(options.body), {path:'/control', protected_sources:roots});
+                return {approval:'current', write_targets:[]};
+            }
+            assert.equal(call.url, '/api/read');
+            assert.equal(readAction(call), 'packages');
+            assert.deepEqual(readArgs(call), {packages});
+            return {total: packages.length};
+        });
+        h.api.showWorkspaceApproval({workspace:'/control', workspace_approved:false});
+        h.node('workspace-protected-sources').value = roots.join('\n');
+        await h.node('workspace-approval-review').onclick();
+        assert.equal(h.node('workspace-approval-accept').disabled, false);
+        assert.equal((await h.api.read('packages', {packages})).total, packages.length);
+        assert(h.requests.every(r => !r.url.includes('?') && r.options.body.length > 65536));
+        assert.equal(posted(h, 'scan').length, 0);
+    });
     await check('Initial source-media designation is explicit and any edit invalidates workspace review', async () => {
-        const h = harness(); h.respond(url => { assert(url.startsWith('/api/workspace-review?')); const query=new URL(url,'http://localhost').searchParams; assert.deepEqual(JSON.parse(query.get('protected_sources')),['/original/disk','/original/trailing ']); return {approval:'workspace-current',write_targets:[]}; });
+        const h = harness(); h.respond((url, options) => { assert.equal(url, '/api/workspace-review'); assert.deepEqual(JSON.parse(options.body).protected_sources,['/original/disk','/original/trailing ']); return {approval:'workspace-current',write_targets:[]}; });
         h.api.showWorkspaceApproval({workspace:'/control',workspace_approved:false}); h.node('workspace-protected-sources').value='/original/disk\n/original/trailing ';
         await h.node('workspace-approval-review').onclick(); assert.equal(h.node('workspace-approval-accept').disabled,false);
         h.node('workspace-protected-sources').value='/different'; h.node('workspace-protected-sources').listeners.input[0](); assert.equal(h.node('workspace-approval-accept').disabled,true); await h.node('workspace-approval-accept').onclick(); assert.equal(h.requests.filter(item=>item.url==='/api/workspace').length,0);
@@ -418,13 +446,13 @@ async function check(name, fn) {
     });
     await check('Initial workspace page reviews read-only and invalidates permission after path edits', async () => {
         const h = harness();
-        h.respond(url => { assert(url.startsWith('/api/workspace-review?')); return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', anchor: '/', scope: 'subtree', read_only: false }] }; });
+        h.respond(url => { assert(url === '/api/workspace-review'); return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', anchor: '/', scope: 'subtree', read_only: false }] }; });
         h.api.showWorkspaceApproval({ workspace: '/control', workspace_approved: false });
         assert.equal(h.node('app-shell').hidden, true); assert.equal(h.node('workspace-onboarding').hidden, false); assert.equal(h.node('workspace-approval-accept').disabled, true); assert.equal(h.requests.length, 0);
         h.node('workspace-approval-review').focus();
         await h.node('workspace-approval-review').onclick();
         assert(h.document.activeElement === h.node('workspace-approval-state'));
-        assert.equal(h.requests.length, 1); assert.equal(h.requests[0].options.method, undefined); assert.equal(h.node('workspace-approval-accept').disabled, false);
+        assert.equal(h.requests.length, 1); assert.equal(h.requests[0].options.method, 'POST'); assert.deepEqual(JSON.parse(h.requests[0].options.body), {path:'/control'}); assert.equal(h.node('workspace-approval-accept').disabled, false);
         assert(h.node('workspace-approval-report').textContent.includes('/control'));
         h.node('workspace-approval-path').value = '/different'; h.node('workspace-approval-path').listeners.input[0]();
         assert.equal(h.node('workspace-approval-accept').disabled, true); await h.node('workspace-approval-accept').onclick();
@@ -448,14 +476,14 @@ async function check(name, fn) {
         assert(!inspect.disabled);
     });
     await check('A lost initial workspace acknowledgement cannot be replayed from the approval button', async () => {
-        const h = harness(); h.respond(url => { if (url.startsWith('/api/workspace-review?')) return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', scope: 'subtree' }] }; if (url === '/api/workspace') throw new Error('Response lost'); return baseRead(url); });
+        const h = harness(); h.respond(url => { if (url === '/api/workspace-review') return { approval: 'workspace-current', write_targets: [{ path: '/control', role: 'workspace', scope: 'subtree' }] }; if (url === '/api/workspace') throw new Error('Response lost'); return baseRead(url); });
         h.api.showWorkspaceApproval({ workspace: '/control', workspace_approved: false }); await h.node('workspace-approval-review').onclick(); await h.node('workspace-approval-accept').onclick();
         assert(h.node('workspace-approval-state').textContent.includes('Reload before continuing')); assert.equal(h.node('workspace-approval-accept').disabled, true); await h.node('workspace-approval-accept').onclick();
         assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 1);
         assert.deepEqual(JSON.parse(h.requests.find(r => r.url === '/api/workspace').options.body), { path: '/control', approval: 'workspace-current' });
     });
     await check('Workspace switching requires review and submits its exact approval only after confirmation', async () => {
-        const h = harness(); h.respond(url => url.startsWith('/api/workspace-review?') ? { approval: 'switch-current', write_targets: [{ path: '/next', role: 'workspace', scope: 'subtree' }] } : url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : baseRead(url));
+        const h = harness(); h.respond(url => url === '/api/workspace-review' ? { approval: 'switch-current', write_targets: [{ path: '/next', role: 'workspace', scope: 'subtree' }] } : url === '/api/workspace' ? { workspace_generation: 'workspace-next' } : baseRead(url));
         await assert.rejects(h.api.activateWorkspace('/next'), /Review and approve/); assert.equal(h.requests.length, 0);
         await h.api.reviewWorkspace('/next'); assert.equal(h.requests.filter(r => r.url === '/api/workspace').length, 0); assert(h.node('dialog-body').textContent.includes('/next'));
         await submit(h); const call = h.requests.find(r => r.url === '/api/workspace'); assert.deepEqual(JSON.parse(call.options.body), { path: '/next', approval: 'switch-current' });
@@ -653,8 +681,8 @@ async function check(name, fn) {
         assert.equal(slider.max, '9'); assert.equal(slider.value, '6');
         slider.value = '0'; slider.listeners.input[0]();
         await clickIn(h, 'encoding-editor', 'Save revision');
-        const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
-        assert.deepEqual(readArgs(review.url).codec_changes, { [fullPackage.id]: { codec: 'zip-store', level: 0 } });
+        const review = h.requests.find(r => readAction(r) === 'preflight_revise');
+        assert.deepEqual(readArgs(review).codec_changes, { [fullPackage.id]: { codec: 'zip-store', level: 0 } });
     });
     await check('Compression targets all pages or the frozen checked IDs and keeps level-only edits method-free', async () => {
         for (const checked of [true, false]) {
@@ -665,8 +693,8 @@ async function check(name, fn) {
             change.value = 'level'; change.listeners.change[0]();
             input(h, 'Compression level').value = '4';
             await submit(h);
-            const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
-            assert.deepEqual(readArgs(review.url).compression, { packages: checked ? ['P000001', 'P000203'] : 'all', level: 4 });
+            const review = h.requests.find(r => readAction(r) === 'preflight_revise');
+            assert.deepEqual(readArgs(review).compression, { packages: checked ? ['P000001', 'P000203'] : 'all', level: 4 });
             assert.equal(posted(h, 'revise').length, 0);
         }
     });
@@ -766,12 +794,12 @@ async function check(name, fn) {
         for (const bad of ['0','231','1.4']) {
             split.value = bad;
             await clickIn(h, 'encoding-editor', 'Review split');
-            assert(!h.requests.some(r => readAction(r.url) === 'preflight_revise'));
+            assert(!h.requests.some(r => readAction(r) === 'preflight_revise'));
         }
         split.value = '215';
         await clickIn(h, 'encoding-editor', 'Review split');
-        const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
-        assert.deepEqual(readArgs(review.url).split, { package_id: record.id, after: 215 });
+        const review = h.requests.find(r => readAction(r) === 'preflight_revise');
+        assert.deepEqual(readArgs(review).split, { package_id: record.id, after: 215 });
         h.api.S.package = 'P000002';
         await submit(h);
         assert.equal(posted(h, 'revise').length, 0);
@@ -786,8 +814,8 @@ async function check(name, fn) {
         assert.equal(h.node('split-package').disabled,true);
         assert.equal(h.node('sample-codec').disabled,false);
         await h.node('lock-package').onclick();
-        const review = h.requests.find(r => readAction(r.url)==='preflight_revise');
-        assert.deepEqual(readArgs(review.url).lock, { packages: [fullPackage.id], locked:false });
+        const review = h.requests.find(r => readAction(r)==='preflight_revise');
+        assert.deepEqual(readArgs(review).lock, { packages: [fullPackage.id], locked:false });
         h.api.selectPlan(null); await submit(h);
         assert.equal(posted(h,'revise').length,0);
     });
@@ -812,8 +840,8 @@ async function check(name, fn) {
         await clickIn(h, 'member-rows', 'Move folder…');
         assert.match(h.node('dialog-body').textContent, /Projects across all archives/);
         await submit(h);
-        const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
-        assert.deepEqual(readArgs(review.url).move, { node_ids: [5], target: null });
+        const review = h.requests.find(r => readAction(r) === 'preflight_revise');
+        assert.deepEqual(readArgs(review).move, { node_ids: [5], target: null });
         assert.equal(posted(h, 'revise').length, 0);
     });
     await check('Folder exceptions use the recorded plan and preserve wide IDs across navigation', async () => {
@@ -842,8 +870,8 @@ async function check(name, fn) {
         await clickIn(h, 'dialog-body', 'Open Docs');
         assert.equal(keep('Docs/keep').checked, true);
         await submit(h);
-        const review = h.requests.find(r => readAction(r.url) === 'preflight_revise');
-        assert.deepEqual(readArgs(review.url).move, { node_ids: [5], keep_node_ids: [id], target: null });
+        const review = h.requests.find(r => readAction(r) === 'preflight_revise');
+        assert.deepEqual(readArgs(review).move, { node_ids: [5], keep_node_ids: [id], target: null });
         assert.equal(posted(h, 'revise').length, 0);
     });
     await check('Selecting a package fetches its member list once', async () => {
@@ -851,7 +879,7 @@ async function check(name, fn) {
         h.respond(url => readAction(url) === 'packages' ? { plan, packages: [fullPackage], total: 1 } : { rows: [{ id: 7, kind: 'file', path: 'Projects/notes.txt', size: 12 }], total: 1 });
         await h.api.packages(); const before = h.requests.length;
         await h.node('package-rows').children[0].onclick();
-        const newRequests = h.requests.slice(before); assert.equal(newRequests.length, 1); assert.equal(readAction(newRequests[0].url), 'members');
+        const newRequests = h.requests.slice(before); assert.equal(newRequests.length, 1); assert.equal(readAction(newRequests[0]), 'members');
     });
     await check('Temporary edits stay in Plan until another tab changes the active project', async () => {
         const h = harness(), current = 'ram:first';
@@ -890,7 +918,7 @@ async function check(name, fn) {
         const h = harness(); h.respond(url => { const args = readArgs(url); return Array.from({ length: args.offset ? 1 : 100 }, (_, i) => ({ id: 'scan-' + (args.offset + i) })); });
         await h.api.loadList('scans'); assert.equal(h.node('scan-load-more').hidden, false);
         await h.api.loadList('scans', true); assert.equal(h.api.S.scans.length, 101); assert.equal(h.node('scan-load-more').hidden, true);
-        assert.equal(readArgs(h.requests[1].url).offset, 100);
+        assert.equal(readArgs(h.requests[1]).offset, 100);
     });
     await check('Terminal progress never reports an active stall or ETA; running throughput is shown', async () => {
         const h = harness(), progress = { unit: 'bytes', done: 1024, elapsed_seconds: 5, idle_seconds: 45, rate: 1024, eta_seconds: null, cancel_requested: false };
@@ -921,7 +949,7 @@ async function check(name, fn) {
         assert(h.node('ram-project').hidden);
         assert(h.node('plan-open-ram').hidden);
         assert.equal(h.requests.length, 4);
-        assert(h.requests.every(r => !r.options.method));
+        assert(onlyReads(h.requests));
     });
     await check('Connection loss suspends all RAM shortcuts until the service confirms the live proposal', async () => {
         const h = harness();
@@ -1198,8 +1226,8 @@ async function check(name, fn) {
         assert.equal(depth.value, '300');
         assert.equal(depth.disabled, true);
         await submit(h);
-        const review = h.requests.find(r => readAction(r.url) === 'preflight_plan');
-        assert.equal(readArgs(review.url).policy.outer_depth, 300);
+        const review = h.requests.find(r => readAction(r) === 'preflight_plan');
+        assert.equal(readArgs(review).policy.outer_depth, 300);
     });
     await check('Large plan thresholds retain the final byte through GB editing and review', async () => {
         const h = harness();
@@ -1217,7 +1245,7 @@ async function check(name, fn) {
         assert.equal(input(h, 'Automatic text minimum · GB').value, '0.000000001');
         input(h, 'Automatic text minimum · GB').value = '9007199.254740993';
         await submit(h);
-        const policy = readArgs(h.requests.find(r => readAction(r.url) === 'preflight_plan').url).policy;
+        const policy = readArgs(h.requests.find(r => readAction(r) === 'preflight_plan')).policy;
         assert.equal(policy.keep_whole, '8000000000000000000001');
         assert.equal(policy.merge_below, '9223372036854775809');
         assert.equal(policy.text_minimum, '9007199254740993');
@@ -1248,7 +1276,7 @@ async function check(name, fn) {
         for (let i = 0; i < 4; i++) await h.api.polling();
         assert.equal(h.api.S.active, 'older-job'); assert.equal(h.api.waitingTasks.size, 1); assert.equal(resolved, null);
         completed = true; await h.api.polling(); assert.equal(resolved.result.ok, true); assert.equal(h.api.waitingTasks.size, 0);
-        assert.equal(h.requests.filter(r => r.url === '/api/task/older-job').length, 5); assert.equal(h.requests.filter(r => r.options.method === 'POST').length, 0);
+        assert.equal(h.requests.filter(r => r.url === '/api/task/older-job').length, 5); assert(onlyReads(h.requests));
     });
     await check('Byte progress distinguishes unknown totals from zero and retains exact counts', async () => {
         const h = harness();
@@ -2157,7 +2185,7 @@ async function check(name, fn) {
         assert.equal(input(h, 'Build source scan-one').checked, false); assert.equal(input(h, 'Build source scan-offline').checked, false);
         input(h, 'Build source scan-one').checked = true; await submit(h);
         const args = posted(h, 'preflight_build')[0].args; assert.equal(args.selection.package_count, 15001); assert.deepEqual(args.selection.criteria, { snapshot_ids: ['scan-one'] }); assert(!Object.hasOwn(args, 'packages')); assert.equal(posted(h, 'build').length, 0);
-        assert.equal(h.requests.filter(r => readAction(r.url) === 'packages').length, 1); assert(h.node('dialog-body').textContent.includes('15,001 packages')); assert(h.node('dialog-body').textContent.includes('Selection SHA-256'));
+        assert.equal(h.requests.filter(r => readAction(r) === 'packages').length, 1); assert(h.node('dialog-body').textContent.includes('15,001 packages')); assert(h.node('dialog-body').textContent.includes('Selection SHA-256'));
         await submit(h); assert.deepEqual(posted(h, 'build')[0].args.selection, args.selection);
     });
     await check('Malformed, empty or mismatched frozen receipts never become build requests', async () => {
@@ -2180,7 +2208,7 @@ async function check(name, fn) {
         h.respondWork((action, args) => ({ selection: args.selection, approval: 'whole-plan', output: args.output }));
         h.api.buildDialog(); input(h, 'Staging output directory').value = '/stage'; await submit(h);
         const args = posted(h, 'preflight_build')[0].args; assert.deepEqual(args.selection.criteria, {}); assert.equal(args.selection.package_count, 1000001); assert(!Object.hasOwn(args, 'packages'));
-        assert(h.requests.every(row => readAction(row.url) !== 'packages')); assert(JSON.stringify(args).length < 1000);
+        assert(h.requests.every(row => readAction(row) !== 'packages')); assert(JSON.stringify(args).length < 1000);
     });
     await check('Empty explicit package scope cannot silently become an all-source build', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.api.buildDialog(); input(h, 'Staging output directory').value = '/stage'; input(h, 'Build scope').value = 'packages';
@@ -2315,7 +2343,7 @@ async function check(name, fn) {
         await h.node('fit-media').onclick(); assert(h.node('allocation-results').textContent.includes('12,002 packages')); assert(h.node('allocation-results').textContent.includes('12000 further IDs retained'));
         await descendants(h.node('allocation-results'), 'BUTTON').find(item => item.textContent === 'Copy this medium…').listeners.click[0](); await submit(h);
         const args = posted(h, 'preflight_copy')[0].args; assert.deepEqual(args.selection, group.selection); assert(!Object.hasOwn(args, 'packages')); assert(JSON.stringify(args).length < 1100);
-        assert(h.requests.every(row => readAction(row.url) !== 'packages')); await submit(h); assert.deepEqual(posted(h, 'copy')[0].args.selection, group.selection);
+        assert(h.requests.every(row => readAction(row) !== 'packages')); await submit(h); assert.deepEqual(posted(h, 'copy')[0].args.selection, group.selection);
     });
     await check('A mismatched allocation source or selection binding cannot become a copy handoff', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0';
@@ -2446,12 +2474,12 @@ async function check(name, fn) {
         const h = harness(), scan = { id: 'scan-one', state: 'COMPLETE', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0, issues: 0 } }; h.api.S.scan = scan.id;
         h.respond(url => readAction(url) === 'browse' ? { scan, directory: { id: readArgs(url).node_id || 1, parent: null, path: '' }, rows: [], total: 0 } : readAction(url) === 'types' ? { rows: [], total: 0 } : []);
         await h.api.tree();
-        assert.equal(h.requests.filter(item => readAction(item.url) === 'types').length, 0);
+        assert.equal(h.requests.filter(item => readAction(item) === 'types').length, 0);
         h.node('source-issues').open = true;
         await h.node('source-issues').listeners.toggle[0]();
         h.api.S.node = 2; await h.api.tree(); h.api.S.node = 3; await h.api.tree();
-        assert.equal(h.requests.filter(item => readAction(item.url) === 'browse').length, 3);
-        assert.equal(h.requests.filter(item => readAction(item.url) === 'types').length, 1); assert.equal(h.requests.filter(item => readAction(item.url) === 'issues').length, 1);
+        assert.equal(h.requests.filter(item => readAction(item) === 'browse').length, 3);
+        assert.equal(h.requests.filter(item => readAction(item) === 'types').length, 1); assert.equal(h.requests.filter(item => readAction(item) === 'issues').length, 1);
     });
     await check('Issues remain available while suffixes are pending, after failure and on retry', async () => {
         const h = harness(); let fail;
@@ -2479,7 +2507,7 @@ async function check(name, fn) {
         const h = harness(), rows = [{ id: 'job-wait', action: 'build', state: 'WAITING', wait_reason: { message: 'Reconnect source disk' }, attempt_count: 1, settings_revision: 2 }, { id: 'job-crash', action: 'copy', state: 'INTERRUPTED', attempt_count: 2, settings_revision: 1 }];
         h.respond(url => { assert.equal(readAction(url), 'jobs'); return rows; });
         await h.api.openJobs(0); assert(h.node('jobs-list').textContent.includes('Reconnect source disk')); assert(h.node('jobs-list').textContent.includes('interrupted')); assert(h.node('jobs-list').textContent.includes('settings revision 2'));
-        assert.equal(descendants(h.node('jobs-list'), 'BUTTON').filter(node => node.textContent === 'Review recovery…').length, 2); assert.equal(h.requests.filter(row => row.options.method === 'POST').length, 0);
+        assert.equal(descendants(h.node('jobs-list'), 'BUTTON').filter(node => node.textContent === 'Review recovery…').length, 2); assert(onlyReads(h.requests));
     });
     await check('Interrupted intent can be explicitly cancelled without replaying its operation', async () => {
         const h = harness(), controls = [], record = { id: 'job-interrupted', action: 'staging_retire', state: 'INTERRUPTED', control_generation: 7, attempt_count: 1, error: { code: 'INTERRUPTED', message: 'Retained interruption evidence' } };
@@ -2687,14 +2715,14 @@ async function check(name, fn) {
             const h = harness(), progress = { phase: state, done: 1, total: null, unit: 'items', elapsed_seconds: 1, idle_seconds: 20, events: [] }, task = { id: 'stopped', action: 'build', state, progress }; let rejected;
             h.api.waitingTasks.set(task.id, { reject: error => { rejected = error; }, resolve() { throw new Error('Stopped job must not be reported complete'); } });
             h.respond(url => url === '/api/tasks' ? [task] : task); await h.api.polling();
-            assert(rejected.message.includes('Open Jobs')); assert.equal(h.api.waitingTasks.size, 0); assert.equal(h.api.S.active, null); assert.equal(h.requests.filter(row => row.options.method === 'POST').length, 0);
+            assert(rejected.message.includes('Open Jobs')); assert.equal(h.api.waitingTasks.size, 0); assert.equal(h.api.S.active, null); assert(onlyReads(h.requests));
         }
     });
     await check('Job details and event pagination read bounded evidence without controls', async () => {
         const h = harness(); h.respond(url => readAction(url) === 'job' ? { id: 'job-one', action: 'scan', state: 'COMPLETE', attempts: [{ ordinal: 1, state: 'COMPLETE', started: 'before', completed: 'after' }] } : { events: [{ created: 'now', kind: 'CHECKPOINT', data: { phase: 'Inventory' } }], next_cursor: 101, has_more: !readArgs(url).after });
         await h.api.showJob('job-one'); assert.equal(h.node('job-details').hidden, false); assert(h.node('job-attempts').textContent.includes('COMPLETE'));
         const next = descendants(h.node('job-event-pages'), 'BUTTON').find(node => node.textContent === 'Next events'); await next.listeners.click[0]();
-        const pages = h.requests.filter(row => readAction(row.url) === 'job_events'); assert.equal(pages.length, 2); assert.equal(readArgs(pages[0].url).limit, 100); assert.equal(readArgs(pages[1].url).after, 101); assert.equal(h.requests.filter(row => row.options.method === 'POST').length, 0);
+        const pages = h.requests.filter(row => readAction(row) === 'job_events'); assert.equal(pages.length, 2); assert.equal(readArgs(pages[0]).limit, 100); assert.equal(readArgs(pages[1]).after, 101); assert(onlyReads(h.requests));
     });
     await check('Unconfirmed job controls show uncertainty and are never automatically repeated', async () => {
         const h = harness(); h.respond(() => { throw new Error('Network lost after acceptance'); });
@@ -2956,7 +2984,7 @@ async function check(name, fn) {
         h.respondWork((action, args) => { if (action === 'preflight_export_diagnostics') return { ...args, approval: 'diagnostic-export' }; assert.equal(action, 'export_diagnostics'); return { path: args.output, bytes: 3000, jobs: 1, paths_included: args.include_paths, sha256: 'a'.repeat(64) }; });
         h.api.diagnosticsDialog([id]); const paths = descendants(h.node('dialog-body'), 'INPUT').find(node => node.type === 'checkbox'); assert.equal(paths.checked, false);
         await descendants(h.node('dialog-body'), 'BUTTON').find(node => node.textContent === 'Preview diagnostic report').listeners.click[0]();
-        const request = h.requests.find(entry => readAction(entry.url) === 'diagnostics_report'); assert.deepEqual(readArgs(request.url), { limit: 20, include_paths: false, job_ids: [id] });
+        const request = h.requests.find(entry => readAction(entry) === 'diagnostics_report'); assert.deepEqual(readArgs(request), { limit: 20, include_paths: false, job_ids: [id] });
         assert(h.node('dialog-body').textContent.includes('filesystem paths omitted')); assert.equal(posted(h, 'export_diagnostics').length, 0);
         paths.checked = true; paths.listeners.change[0](); assert(h.node('dialog-body').textContent.includes('Report choices changed'));
         input(h, 'New diagnostic JSON file').value = '/support/new-report.json'; await submit(h); assert.equal(posted(h, 'export_diagnostics').length, 0); await submit(h);
@@ -3119,8 +3147,8 @@ async function check(name, fn) {
             if (action === 'catalogue_packages') return { rows: [{ package_id: 'P000101', source_namespace: 'older', codec: 'none', preservation: 'apple-forks-v1', members: 8, logical_bytes: 88, objects: [{}, {}] }], total: 151, source_accessed: false };
             return baseRead(url);
         });
-        await h.api.loadBatches(100); assert.equal(readArgs(h.requests[0].url).offset, 100); assert(h.node('batch-pages').textContent.includes('101–151'));
-        await h.api.cataloguePackages('offline-catalogue', 100); assert.deepEqual(readArgs(h.requests[1].url), { catalogue_id: 'offline-catalogue', limit: 100, offset: 100 });
+        await h.api.loadBatches(100); assert.equal(readArgs(h.requests[0]).offset, 100); assert(h.node('batch-pages').textContent.includes('101–151'));
+        await h.api.cataloguePackages('offline-catalogue', 100); assert.deepEqual(readArgs(h.requests[1]), { catalogue_id: 'offline-catalogue', limit: 100, offset: 100 });
         assert(h.node('catalogue-package-list').textContent.includes('No source payloads are read'));
         assert(h.node('catalogue-package-list').textContent.includes('apple-forks-v1')); assert.equal(posted(h, 'catalogue_adopt').length, 0);
     });

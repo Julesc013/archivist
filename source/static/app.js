@@ -138,15 +138,16 @@ const READ_TIMEOUT_MS = 5000, WRITE_RESPONSE_TIMEOUT_MS = 15000, MAX_PENDING_REA
 const pendingReads = new Set();
 function requestProblem(code, message) { const error = new Error(message); error.code = code; return error; }
 async function request(url, body, policy = {}) {
-    const generation = workspaceGeneration, readOnly = body === undefined || policy.passive === true, key = generation + ':' + url + (policy.passive === true ? ':' + JSON.stringify(body) : '');
-    if (readOnly && Array.from(pendingReads).some(entry => entry.key === key && entry.expired)) throw requestProblem('READ_PENDING', 'The previous read is still pending. Status is stale; no overlapping read was started.');
+    const generation = workspaceGeneration, readOnly = body === undefined || policy.passive === true;
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    if (readOnly && Array.from(pendingReads).some(entry => entry.expired && entry.generation === generation && entry.url === url && entry.payload === payload)) throw requestProblem('READ_PENDING', 'The previous read is still pending. Status is stale; no overlapping read was started.');
     if (readOnly && pendingReads.size >= MAX_PENDING_READS) throw requestProblem('READ_BUSY', 'The bounded read queue is waiting for earlier requests. Status is stale.');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const opts = { headers: { 'X-AP20-Token': token, 'X-AP20-Workspace': generation } };
     if (url === '/api/tasks') opts.headers['X-AP20-Desktop'] = '1';
     if (controller) opts.signal = controller.signal;
-    if (body !== undefined) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
-    const entry = { key, expired: false }; let timer;
+    if (body !== undefined) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = payload; }
+    const entry = { generation, url, payload: readOnly ? payload : undefined, expired: false }; let timer;
     if (readOnly) pendingReads.add(entry);
     const exchange = (async () => {
         const response = await fetch(url, opts), value = await response.json();
@@ -174,7 +175,12 @@ async function request(url, body, policy = {}) {
     try { return await Promise.race([exchange, deadline]); }
     finally { clearTimeout(timer); }
 }
-const read = (action, args = {}) => request(`/api/read?action=${encodeURIComponent(action)}&args=${encodeURIComponent(JSON.stringify(args))}`);
+const read = (action, args = {}) => request('/api/read', { action, args }, { passive: true });
+function readWorkspaceReview(path, protectedSources) {
+    const body = { path };
+    if (protectedSources.length) body.protected_sources = protectedSources;
+    return request('/api/workspace-review', body, { passive: true });
+}
 const safe = fn => (...args) => Promise.resolve().then(() => fn(...args)).catch(e => notice(e.message, true));
 function button(text, fn, cls) { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', safe(fn)); return b; }
 function exactRecord(record, title = 'Exact evidence record', defer = false) {
@@ -1998,7 +2004,7 @@ function writeTargetsReview(review, workspace = false) {
 }
 async function reviewWorkspace(path, protectedSources = []) {
     const version = workspaceVersion, saved = dialogOpen() ? captureForm() : null, opened = dialogVersion, ticket = beginRead('workspace-review');
-    const review = await request('/api/workspace-review?path=' + encodeURIComponent(path) + (protectedSources.length ? '&protected_sources=' + encodeURIComponent(JSON.stringify(protectedSources)) : ''));
+    const review = await readWorkspaceReview(path, protectedSources);
     if (version !== workspaceVersion) throw new Error('Workspace changed; request a new review.');
     if (opened !== dialogVersion || !currentRead('workspace-review', ticket)) { notice('Workspace review completed; reopen the task and review again.'); return; }
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Workspace choices changed; request a new review.');
@@ -5577,7 +5583,7 @@ function showWorkspaceApproval(session) {
         if (document.activeElement === inspect) state.focus();
         inspect.disabled = true; accept.disabled = true; reviewed = null; clear(report);
         try {
-            const review = await request('/api/workspace-review?path=' + encodeURIComponent(selected) + (sources.length ? '&protected_sources=' + encodeURIComponent(sourceKey) : ''));
+            const review = await readWorkspaceReview(selected, sources);
             if (path.value.trim() !== selected || sourceKey !== JSON.stringify(protectedSourceRoots(protectedRoots.value))) return;
             if (!Array.isArray(review.write_targets) || !review.approval) throw new Error('The service did not return a complete workspace permission review.');
             reviewed = { path: selected, approval: review.approval }; if (sources.length) reviewed.protected_sources = sources;
