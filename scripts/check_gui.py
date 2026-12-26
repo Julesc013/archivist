@@ -3049,9 +3049,12 @@ def main():
                             ).to_have_value("catalogue_id")
                             selected = page.get_by_label("Batch destination", exact=True)
                             first, second = [target["id"] for target in fleet_destinations]
-                            assert second not in selected.locator("option").evaluate_all(
-                                "items => items.map(item => item.value)"
-                            )
+                            # Prove each page transition using the two registered IDs.
+                            # An empty picker must not pass the initial absence check.
+                            first_option = selected.locator(f'option[value="{first}"]')
+                            second_option = selected.locator(f'option[value="{second}"]')
+                            expect(first_option).to_have_count(1)
+                            expect(second_option).to_have_count(0)
                             selected.select_option(first)
                             add = page.get_by_role("button", name="Add copy target", exact=True)
                             add.click()
@@ -3061,12 +3064,15 @@ def main():
                             ).press("Enter")
                             expect(selected).to_be_focused()
                             expect(selected).to_have_value(first)
+                            expect(second_option).to_have_count(1)
                             selected.select_option(second)
                             dialog.get_by_role(
                                 "button", name="Previous destinations", exact=True
                             ).press("Enter")
                             expect(selected).to_be_focused()
                             expect(selected).to_have_value(second)
+                            expect(first_option).to_have_count(1)
+                            expect(second_option).to_have_count(1)
                             add.click()
                         before_batch_copies = submitted_actions.count("batch_copy")
                         page.get_by_role("button", name="Plan and review batch", exact=True).click()
