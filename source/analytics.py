@@ -683,7 +683,8 @@ def _estimate(store, package, profile, policy, history, p):
         basis = composition.lookup(store, package, p)
     key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
     candidates = history.get(key, []) if package["kind"] == "data" else []
-    measured = []
+    samples = logical = encoded = tar = 0
+    low, high = math.inf, 0.0
     exact = None
     comparison = {}
     for item, report in candidates:
@@ -697,10 +698,14 @@ def _estimate(store, package, profile, policy, history, p):
         ) == _namespace(store, package):
             exact = item.encoded_bytes
             comparison = _validated_check(report, exact)
-            measured = [item]
             break
         if composition.similar(basis, report.get("data_basis", {})):
-            measured.append(item)
+            samples += 1
+            logical += item.logical_bytes
+            encoded += item.encoded_bytes
+            tar += item.tar_bytes
+            ratio = item.ratio
+            low, high = min(low, ratio), max(high, ratio)
     bound = tar_estimate_bound(package, profile)
     upper = bound["conservative_tar_bytes"]
     value: dict[str, Any] = {
@@ -746,11 +751,8 @@ def _estimate(store, package, profile, policy, history, p):
         value.update(trial)
     elif profile == recovery.BASE_PROFILE and package["codec"] == "none":
         value.update(_plain_tar(store, package, policy.headers(package), basis, p))
-    elif measured and package["codec"] != "none":
-        ratio = sum(item.encoded_bytes for item in measured) / sum(
-            item.tar_bytes for item in measured
-        )
-        low, high = min(item.ratio for item in measured), max(item.ratio for item in measured)
+    elif samples and package["codec"] != "none":
+        ratio = encoded / tar
         decoded = (
             composition.project(basis, "none", policy.tar_format)["forecast_encoded_bytes"]
             if baseline
@@ -758,15 +760,15 @@ def _estimate(store, package, profile, policy, history, p):
         )
         value.update(
             basis="CALIBRATED",
-            sample_count=len(measured),
+            sample_count=samples,
             reason="Verified builds with matching parameters and overlapping file mix",
             forecast_encoded_bytes=math.ceil(decoded * ratio),
             observed_ratio_range=[low, high],
             weighted_ratio=ratio,
             observed_projection_bytes=[math.floor(decoded * low), math.ceil(decoded * high)],
-            sample_logical_bytes=sum(item.logical_bytes for item in measured),
-            sample_tar_bytes=sum(item.tar_bytes for item in measured),
-            sample_encoded_bytes=sum(item.encoded_bytes for item in measured),
+            sample_logical_bytes=logical,
+            sample_tar_bytes=tar,
+            sample_encoded_bytes=encoded,
         )
     elif baseline:
         value.update(composition.project(basis, package["codec"], policy.tar_format))
