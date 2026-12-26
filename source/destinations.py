@@ -18,6 +18,7 @@ from . import (
     ltfs_publication,
     quantities,
     recovery,
+    replica_kit,
     storage_capabilities,
     storage_probe,
     volumes,
@@ -25,6 +26,7 @@ from . import (
 )
 from .artifacts import recovery_progress
 from .disk_stream import DiskStream
+from .replica_kit import readme_bytes, selected_index
 from .tooling import run_tool
 from .util import (
     atomic_json,
@@ -44,50 +46,6 @@ from .util import (
 
 MARKER = ".ap20-destination.json"
 DATA = "AP20-archives"
-
-
-def selected_index(index, refs, kit, *, exclusive=False, approval=None):
-    """Negotiate publication for this destination, including copies of copies."""
-    value = {
-        **index,
-        "packages": refs,
-        "scope": "COMPLETE_PLAN" if len(refs) == index["planned_packages"] else "PARTIAL_PLAN",
-    }
-    features = [item for item in index.get("required_features", []) if item != "exclusive-copy-v1"]
-    value.pop("publication", None)
-    value.pop("copy_approval", None)
-    if exclusive:
-        require(
-            "exclusive-copy-v1" in index.get("helper_capabilities", []),
-            "LTFS_READER_CAPABILITY",
-            "This sealed recovery helper predates the LTFS commit protocol. Rebuild with the current helper before copying to LTFS; disk copies remain supported.",
-        )
-        value.update(publication="exclusive-copy-v1", copy_approval=approval)
-        features.append("exclusive-copy-v1")
-    if features:
-        value["format"] = "AP20Archive/2"
-        value["required_features"] = sorted(features)
-    else:
-        value["format"] = "AP20Archive/1"
-        value.pop("required_features", None)
-    if "ARCHIVE.html" in kit["files"]:
-        value["human_manifest"] = "ARCHIVE.html"
-    return catalogue_format.for_publication(value)
-
-
-def readme_bytes(source, expected_sha, scope):
-    data = source.read_bytes()
-    require(
-        hashlib.sha256(data).hexdigest() == expected_sha,
-        "COPY_KIT_CHANGED",
-        "Recovery documentation changed after preflight",
-    )
-    return (
-        data.decode("utf-8")
-        .replace("\r\n", "\n")
-        .replace("Scope: COMPLETE_PLAN.", "Scope: " + scope + ".")
-        .encode("utf-8")
-    )
 
 
 def prepare_exclusive_kit(root, index, refs, kit, folder):
@@ -594,7 +552,8 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
     destination_boundaries(store, path)
     require(disjoint(root, path), "COPY_OVERLAP", "Archive set and destination must be separate")
     files = {}
-    receipts = []
+    rows = replica_kit.Rows()
+    paged = index.get("catalogue_layout") == recovery.PAGED_CATALOGUE
     for ref in refs:
         r, artifact, manifest = recovery.validate_receipt(
             root, ref, recovery_progress(progress), hash_payload=False
@@ -628,15 +587,8 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
                 "Package object exceeds the destination file-size limit",
                 path=name,
             )
-        receipts.append(r)
-    for name, item in kit_footprint["files"].items():
-        size = item["bytes"] if isinstance(item, dict) else item
-        require(
-            dest["max_file"] is None or size <= dest["max_file"],
-            "DEST_FILE_LIMIT",
-            "Recovery-kit object exceeds the destination file-size limit",
-            path=name,
-        )
+        if paged:
+            rows = rows.add(replica_kit.package_sizes(ref, r))
     selection = {
         "build_id": index["build_id"],
         "plan_fingerprint": index["plan_fingerprint"],
@@ -652,6 +604,17 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
     if exclusive:
         ltfs_publication.require_available()
     expected_index = selected_index(index, refs, kit, exclusive=exclusive, approval=key)
+    if paged:
+        frame = replica_kit.frame(root, expected_index, kit)
+        kit_footprint = rows.footprint(frame)
+    for name, item in kit_footprint["files"].items():
+        size = item["bytes"] if isinstance(item, dict) else item
+        require(
+            dest["max_file"] is None or size <= dest["max_file"],
+            "DEST_FILE_LIMIT",
+            "Recovery-kit object exceeds the destination file-size limit",
+            path=name,
+        )
     protocol_bytes = ltfs_publication.metadata_budget(len(files) + 7) if exclusive else 0
     stream = DiskStream(partial)
     credit = (

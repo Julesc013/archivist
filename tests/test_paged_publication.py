@@ -8,7 +8,7 @@ import test_copy_commit_reader
 from approval_helpers import approved_call
 from test_core import Fixture
 
-from archivist import catalogue_format, kit_publication, recovery
+from archivist import artifacts, catalogue_format, kit_publication, recovery
 from archivist.util import Problem
 
 
@@ -85,3 +85,48 @@ class PagedPublicationTests(Fixture):
             self.assertTrue(
                 self.app.call("copy", dict(args, approval=review["approval"]))["reused"]
             )
+
+    def test_allocation_and_copy_size_the_selected_controls_before_file_limit_checks(self):
+        self.file("A/file", b"a" * 65536)
+        self.file("B/file", b"b" * 65536)
+        plan = self.plan()
+        original = artifacts.build_package
+        helper_size = Path(recovery.__file__).stat().st_size
+
+        def annotated(*args, **kwargs):
+            ref = original(*args, **kwargs)
+            if ref["logical_bytes"]:
+                ref["fixture_note"] = "x" * helper_size
+            return ref
+
+        with patch.object(artifacts, "build_package", annotated), patch.object(
+            catalogue_format, "_fits_inline", return_value=False
+        ):
+            root = Path(self.build(plan)["path"])
+        maximum = helper_size + 16384
+        self.assertGreater((root / "ARCHIVE.json").stat().st_size, maximum)
+        media = [dict(id=f"disk-{n}", capacity=10_000_000, max_file=maximum) for n in range(2)]
+        result = self.app.call("allocate", dict(plan_id=plan["id"], media=media))
+        self.assertFalse(result["unallocated"])
+        self.assertTrue(result["metadata_dependencies_complete"])
+        for medium in result["media"]:
+            self.assertEqual(len(medium["payload_package_ids"]), 1)
+            dest = approved_call(
+                self.app,
+                "destination",
+                dict(
+                    path=str(self.base / medium["id"]),
+                    label=medium["id"],
+                    capacity=medium["used"],
+                    max_file=maximum,
+                ),
+            )
+            args = dict(bundle=str(root), destination=dest["id"])
+            self.assert_problem("DEST_FILE_LIMIT", "preflight_copy", args)
+            args["packages"] = medium["packages"]
+            review = self.app.call("preflight_copy", args)
+            self.assertEqual(review["estimated_additional_bytes"], medium["used"])
+            copied = self.app.call("copy", dict(args, approval=review["approval"]))
+            actual = controls(Path(copied["path"]))
+            self.assertEqual(sum(map(len, actual.values())), medium["recovery_kit_bytes"])
+            self.assertLessEqual(max(map(len, actual.values())), maximum)

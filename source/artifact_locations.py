@@ -209,6 +209,7 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
                 set_allowance_bytes=capacity.COPY_SET_ALLOWANCE_BYTES,
                 recovery_kit_bytes=kit.get("recovery_kit_bytes", 0),
                 set_largest_file_bytes=kit.get("largest_file_bytes", 0),
+                paged_kit=kit.get("paged"),
                 dependencies={key: value for key, value in dependencies.items() if key in ids},
                 metadata_package_ids=set(metadata_ids) & ids,
                 progress=progress,

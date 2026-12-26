@@ -9,7 +9,7 @@ import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from . import composition, compression, group_edits, membership
-from . import capacity, packing, quantities, recovery
+from . import capacity, packing, quantities, recovery, replica_kit
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
 from .util import canonical, digest, now, require, root_identity, uid
@@ -1570,6 +1570,7 @@ def allocate(
     *,
     recovery_kit_bytes=0,
     set_largest_file_bytes=0,
+    paged_kit=None,
     dependencies=None,
     metadata_package_ids=(),
     progress=None,
@@ -1600,7 +1601,6 @@ def allocate(
         "CAPACITY",
         "Invalid recovery-kit byte counts",
     )
-    set_cost = set_allowance_bytes + recovery_kit_bytes
     by_id = {package["id"]: package for package in packages}
     require(len(by_id) == len(packages), "PACKAGES", "Package IDs must be unique")
     dependencies = {} if dependencies is None else dependencies
@@ -1674,6 +1674,7 @@ def allocate(
     # Only count new objects on this medium. A failed placement must not
     # charge the next group or consume shared directory metadata twice.
     retained_counts = [0] * len(bins)
+    kit_rows = [replica_kit.Rows() for _ in bins]
 
     def place(group):
         for i, (medium, selected) in enumerate(zip(bins, selections)):
@@ -1681,7 +1682,30 @@ def allocate(
                 progress.check()
             additions = group - selected
             additional = sum(sizes[ident] for ident in additions)
-            required = additional + (0 if selected else set_cost)
+            kit_bytes, kit_largest = recovery_kit_bytes, set_largest_file_bytes
+            rows = kit_rows[i]
+            if paged_kit:
+                frames = paged_kit["frames"].get(medium["kind"])
+                if frames is None:
+                    continue
+                for ident in additions:
+                    if rows is None or "kit_row" not in by_id[ident]:
+                        # Unbuilt packages retain the conservative set estimate.
+                        rows = None
+                        break
+                    rows = rows.add(by_id[ident]["kit_row"])
+                if rows is not None:
+                    scope = (
+                        "COMPLETE_PLAN"
+                        if rows.count == paged_kit["planned_packages"]
+                        else "PARTIAL_PLAN"
+                    )
+                    costs = rows.footprint(frames[scope])
+                    kit_bytes = costs["recovery_kit_bytes"]
+                    kit_largest = costs["largest_file_bytes"]
+            required = additional + kit_bytes - medium["recovery_kit_bytes"]
+            if not selected:
+                required += set_allowance_bytes
             protocol = 0
             if medium["kind"] == "ltfs":
                 next_count = retained_counts[i] + sum(object_counts[ident] for ident in additions)
@@ -1689,14 +1713,15 @@ def allocate(
                     continue
                 protocol = metadata_budget(next_count + 7)
                 required += protocol - medium["protocol_metadata_bytes"]
-            largest = max([set_largest_file_bytes] + [largest_files[ident] for ident in additions])
+            largest = max([kit_largest] + [largest_files[ident] for ident in additions])
             if medium["kind"] == "ltfs":
                 largest = max(largest, MAX_METADATA)
             if largest > medium["max_file"] or medium["used"] + required > medium["usable"]:
                 continue
             if not selected:
                 medium["set_allowance_bytes"] = set_allowance_bytes
-                medium["recovery_kit_bytes"] = recovery_kit_bytes
+            medium["recovery_kit_bytes"] = kit_bytes
+            kit_rows[i] = rows
             if medium["kind"] == "ltfs":
                 retained_counts[i] = next_count
             selected.update(additions)
@@ -1794,7 +1819,11 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     receipts = {}
     mismatched_profiles = []
     if bundle is not None and (explicit or (Path(bundle) / "ARCHIVE.json").is_file()):
-        root, index, refs = recovery.inspect(bundle, progress=progress.recovery_callback())
+        root = recovery.no_links(Path(bundle))
+        kit = recovery.validate_kit(root, progress=progress.recovery_callback())
+        index = kit["index"]
+        refs = index["packages"]
+        paged = index.get("catalogue_layout") == recovery.PAGED_CATALOGUE
         built_profile = index.get("preservation", recovery.BASE_PROFILE)
         if preservation is None:
             selected_profile = built_profile
@@ -1828,6 +1857,8 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
             if receipt.get("preservation", recovery.BASE_PROFILE) != selected_profile:
                 mismatched_profiles.append(package["id"])
                 continue
+            if paged:
+                package["kit_row"] = replica_kit.package_sizes(ref, receipt)
             receipt_path = recovery.located(root, ref["receipt"])
             sidecar_sizes = []
             for item in recovery.package_objects(receipt):
@@ -1863,6 +1894,8 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
             "validation": "Sealed kit and recorded payload/sidecar lengths; payload and sidecar hashes are rechecked during copy",
             "recovery_kit": capacity.recovery_kit_footprint(root),
         }
+        if paged:
+            measurement["recovery_kit"]["paged"] = replica_kit.placement_frames(root, index, kit)
         if mismatched_profiles:
             measurement["ignored_profile_mismatch_packages"] = mismatched_profiles
             measurement["reason"] = (
@@ -1942,6 +1975,7 @@ def allocate_plan(
         capacity.COPY_SET_ALLOWANCE_BYTES,
         recovery_kit_bytes=kit.get("recovery_kit_bytes", 0),
         set_largest_file_bytes=kit.get("largest_file_bytes", 0),
+        paged_kit=kit.get("paged"),
         dependencies=dependencies,
         metadata_package_ids=metadata_ids,
         progress=progress,

@@ -75,6 +75,10 @@ def _write_new(path, data):
         os.fsync(stream.fileno())
 
 
+def seal_line(name, checksum):
+    return (checksum + "  " + name + "\n").encode("utf-8")
+
+
 def write_seals(path, entries, *, index=None, replace=False):
     """Write ordered (name, digest) pairs without joining a second catalogue."""
     limit = recovery.control_limit("SHA256SUMS", index)
@@ -82,7 +86,7 @@ def write_seals(path, entries, *, index=None, replace=False):
     with draft_file(draft, changed="KIT_DRAFT_CHANGED") as stream:
         count = 0
         for name, checksum in entries:
-            line = (checksum + "  " + name + "\n").encode("utf-8")
+            line = seal_line(name, checksum)
             count += len(line)
             recovery.check(
                 len(line) <= recovery.MAX_LINE and count <= limit,
