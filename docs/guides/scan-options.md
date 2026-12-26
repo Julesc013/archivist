@@ -403,7 +403,11 @@ python archivist.py --workspace /control scan /source --backend filesystem --no-
 
 ### Check the outcome
 
-Review **File-type totals and scan issues** on demand. Very diverse suffixes can need temporary control storage. An error with the suffix report leaves the issues visible. Reopen after correcting the problem. Inspect **Jobs** and the scan or plan result for elapsed time, workspace samples and the observed high-water mark. Samples can miss short peaks. Stop and investigate low space or unproven coverage before using a partial result.
+Review **File-type totals and scan issues** on demand. Archivist groups extensions in memory while the estimated cost of the names,
+counters and sort keys fits the current cache allowance. Many different
+extensions or a drop in available memory can move the totals into a temporary
+index in the control workspace. Closing the report operation releases the
+index. Both paths keep byte totals exact beyond 64 bits. An error with the suffix report leaves the issues visible. Reopen after correcting the problem. Inspect **Jobs** and the scan or plan result for elapsed time, workspace samples and the observed high-water mark. Samples can miss short peaks. Stop and investigate low space or unproven coverage before using a partial result.
 
 Continue with [the first archive](quickstart.md). Stage directly from the selected source to the retained staging area. Review copy to the separate destination and its readback. Keep those checks even without a scan-time hash. Use additional verification when required and rehearse recovery on a clean host with the source, project and staging disk unavailable. An estimated duration or a successful copy alone does not prove recoverability.
 

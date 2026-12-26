@@ -11,19 +11,23 @@ from dataclasses import asdict
 import json
 import math
 import sqlite3
+import sys
 from typing import Any
 
-from . import capacity, composition, intent_files, membership, quantities
+from . import capacity, composition, intent_files, membership, quantities, resources
 from . import recovery
 from .contracts import CompressionMeasurement, Page
 from .progress import Progress
 from .store import Store
-from .util import canonical, digest, hash_file, now, require
+from .util import MAX_AGGREGATE, canonical, digest, hash_file, now, require
 
-# Keep the usual few suffixes in memory. A tree with a unique extension per
-# file must not force a full SQLite GROUP BY / DISTINCT sort in temp_store=MEMORY.
-TYPE_GROUPS = 4096
-TYPE_TEXT_BYTES = 1024 * 1024
+# Charge each suffix for three counters, its eventual ranking key and a
+# negated byte total. Strings, list and dictionary storage are measured below.
+_TYPE_COUNTERS = 4 * sys.getsizeof(MAX_AGGREGATE) + sys.getsizeof((0, ""))
+
+
+def _type_budget():
+    return resources.window().cache
 
 
 def file_types(store, snapshot_id, progress, limit, offset):
@@ -33,12 +37,15 @@ def file_types(store, snapshot_id, progress, limit, offset):
     cached = json.loads(scan["provenance"]).get("cache_extensions", True)
     projection = "extension" if cached else "name"
     groups = {}
-    text = 0
+    retained = 0
     with ExitStack() as contexts:
         db = None
 
+        def over_budget():
+            return retained + sys.getsizeof(groups) > _type_budget()
+
         def flush():
-            nonlocal db, text
+            nonlocal db, retained
             if db is None:
                 db = contexts.enter_context(recovery.temporary_database("archivist-types-"))
                 contexts.enter_context(progress.sqlite(db))
@@ -58,7 +65,7 @@ def file_types(store, snapshot_id, progress, limit, offset):
                 ),
             )
             groups.clear()
-            text = 0
+            retained = 0
 
         rows = store.db.execute(
             f"SELECT {projection},class,size,eligible FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
@@ -71,13 +78,21 @@ def file_types(store, snapshot_id, progress, limit, offset):
             stats = groups.get(suffix)
             if stats is None:
                 stats = groups[suffix] = [category, 0, 0, 0]
-                text += len(suffix.encode("utf-8"))
+                retained += (
+                    _TYPE_COUNTERS
+                    + sys.getsizeof(suffix)
+                    + sys.getsizeof(category)
+                    + sys.getsizeof(stats)
+                )
             stats[1] += 1
             stats[2] += size
             stats[3] += 1 - eligible
-            if len(groups) >= TYPE_GROUPS or text >= TYPE_TEXT_BYTES:
+            # Poll on new distinct keys and during long runs of the same type.
+            if (stats[1] == 1 or ordinal % 1024 == 0) and over_budget():
                 flush()
         progress.check()
+        if groups and (db is not None or over_budget()):
+            flush()
         if db is None:
             ranked = sorted(groups, key=lambda key: (-groups[key][2], key))
             return {
@@ -92,7 +107,6 @@ def file_types(store, snapshot_id, progress, limit, offset):
                     for suffix in ranked[offset : offset + limit]
                 ],
             }
-        flush()
         db.row_factory = sqlite3.Row
         return {
             "total": db.execute("SELECT COUNT(*) FROM totals").fetchone()[0],

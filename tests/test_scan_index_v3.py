@@ -259,14 +259,56 @@ class IndexTests(Fixture):
             )
             store = SimpleNamespace(db=db, need=lambda *_: {"provenance": "{}"})
             expected = [(k, sum(cases[k])) for k in ("d", "b", "e", "a", "c")]
-            for batch in (1, 2, 4096):
-                with self.subTest(batch=batch), mock.patch.object(analytics, "TYPE_GROUPS", batch):
+            for budget in (0, 1024, 1 << 20):
+                with self.subTest(budget=budget), mock.patch.object(
+                    analytics, "_type_budget", return_value=budget
+                ):
                     result = analytics.file_types(store, "scan", Progress(), 5, 0)
                     self.assertEqual(result["total"], 5)
                     self.assertEqual(
                         [(x["extension"], x["bytes"]) for x in result["rows"]], expected
                     )
                     self.assertTrue(all(type(x["bytes"]) is int for x in result["rows"]))
+
+    def test_type_report_uses_available_memory_and_releases_groups_during_pressure(self):
+        from contextlib import closing
+        import sqlite3
+        from types import SimpleNamespace
+        from archivist import analytics, recovery, resources
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute(
+                "CREATE TABLE observed_nodes(extension, size, class, eligible, kind, snapshot_id)"
+            )
+            db.executemany(
+                "INSERT INTO observed_nodes VALUES(?,1,'other',1,'file','scan')",
+                ((str(i),) for i in range(5000)),
+            )
+            store = SimpleNamespace(db=db, need=lambda *_: {"provenance": "{}"})
+            with mock.patch.object(
+                resources, "window", return_value=resources.Window(1 << 34)
+            ), mock.patch.object(
+                recovery, "temporary_database", side_effect=AssertionError("No scratch needed")
+            ):
+                expected = analytics.file_types(store, "scan", Progress(), 5, 4095)
+                self.assertEqual(expected["total"], 5000)
+            progress = Progress()
+            check = progress.check
+            with mock.patch.object(
+                analytics, "_type_budget", return_value=8 << 20
+            ) as allowance, mock.patch.object(
+                recovery, "temporary_database", wraps=recovery.temporary_database
+            ) as scratch:
+
+                def shrink():
+                    check()
+                    if allowance.called:
+                        allowance.return_value = 32 << 10
+
+                progress.check = shrink
+                self.assertEqual(analytics.file_types(store, "scan", progress, 5, 4095), expected)
+                scratch.assert_called_once()
+            self.assertFalse(list(self.workspace.glob("archivist-types-*")))
 
     def test_diverse_type_pages_cross_spills_and_preserve_equal_size_order(self):
         from archivist import analytics, recovery
@@ -286,7 +328,7 @@ class IndexTests(Fixture):
                     (scan["snapshot_id"],),
                 )
             self.assertEqual(self.app.call("types", args)["rows"], reference)
-            with mock.patch.object(analytics, "TYPE_GROUPS", 2):
+            with mock.patch.object(analytics, "_type_budget", return_value=1024):
                 for offset in (0, 1, 4, 8, 20):
                     page = self.app.call("types", dict(args, limit=3, offset=offset))
                     self.assertEqual(page["total"], len(reference))
