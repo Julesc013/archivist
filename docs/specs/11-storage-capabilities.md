@@ -12,9 +12,13 @@ path spelling or infer HDD/SSD/tape hardware from filesystem type. Do not create
 a workspace, write probes or discover/query unrelated devices.
 
 **STOR-02.** Native filesystem facts are shared with the standalone reader.
-Linux mountinfo parsing is bounded and binds the actual driver/mount identity
-to an opened directory's mount ID, including Btrfs's subvolume device mapping;
-Windows volume APIs query the explicit path; macOS uses a guarded public statfs
+Linux binds the driver and mount identity to an opened directory's mount ID,
+including Btrfs's subvolume device mapping. Recovery, snapshot planning and
+LTFS detachment stream the same mount table without an aggregate size ceiling.
+Keep one complete kernel row within 64 KiB to bound parsing memory. Empty,
+truncated and malformed tables cannot establish absence. Separate fields on
+ASCII spaces so Unicode whitespace remains part of the mounted path.
+Windows volume APIs query the explicit path. macOS uses a guarded public statfs
 ABI with a native-header oracle. Capability absence is reported, not invented.
 A bare `fuseblk` name does not identify NTFS or its implementation.
 

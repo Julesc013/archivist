@@ -123,7 +123,7 @@ class LTFSStateTests(Fixture):
         for code in ("CANCELLED", "PAUSED"):
             progress = Progress()
 
-            def absent(instance):
+            def absent(instance, progress):
                 getattr(progress, code.lower()).set()
                 return True
 

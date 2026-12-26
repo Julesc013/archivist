@@ -146,7 +146,7 @@ def observe(medium):
     }
 
 
-def _mount_absent(instance):
+def _mount_absent(instance, progress=None):
     host = _host()
     if host["boot_id"] != instance["boot_id"]:
         return True
@@ -155,22 +155,12 @@ def _mount_absent(instance):
         "LTFS_NAMESPACE",
         "Cannot establish mount absence from a different namespace",
     )
-    consumed = 0
-    with open("/proc/self/mountinfo", "r", encoding="utf-8", errors="surrogateescape") as stream:
-        while True:
-            line = stream.readline(65537)
-            if not line:
-                break
-            consumed += len(line)
-            require(
-                len(line) <= 65536 and consumed <= 8 * 1024 * 1024,
-                "LTFS_MOUNTS",
-                "Mount observations exceed their bound",
-            )
-            fields = line.split()
-            require(len(fields) >= 6, "LTFS_MOUNTS", "Malformed mount observation")
+    try:
+        for _, fields, _ in recovery.linux_mount_rows(progress=progress):
             if fields[0] == instance["mount_id"] or fields[2] == instance["device"]:
                 return False
+    except (ValueError, OSError) as exc:
+        raise Problem("LTFS_MOUNTS", "Cannot establish mount absence", reason=str(exc)) from exc
     return True
 
 
@@ -326,7 +316,7 @@ def detached(store, replica_id, progress=None, expected_finalization=None):
     if progress:
         progress.check()
     selection, instance = bind_finalization(store, replica_id, expected_finalization)
-    absent = _mount_absent(instance)
+    absent = _mount_absent(instance, progress)
     if progress:
         progress.check()
     require(

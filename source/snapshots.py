@@ -14,7 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import snapshot_ioctl
+from . import recovery, snapshot_ioctl
 from .tooling import run_tool
 from . import native_command_recipes
 from .util import (
@@ -156,20 +156,17 @@ def _no_nested(path, tools, progress=None):
         "Btrfs snapshots are not recursive; select a subvolume without nested subvolumes",
         nested=result.stdout[:4096],
     )
-    with open("/proc/self/mountinfo", "rb") as stream:
-        raw = stream.read(8 * 1024 * 1024 + 1)
-    require(len(raw) <= 8 * 1024 * 1024, "SNAPSHOT_MOUNTS", "Mount table exceeds the checked limit")
-    for line in raw.decode("utf-8", "surrogateescape").splitlines():
-        fields = line.split()
-        require(len(fields) >= 6, "SNAPSHOT_MOUNTS", "Malformed mount identity record")
-        mount = re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), fields[4])
-        candidate = Path(mount)
-        require(
-            candidate == path or not within(candidate, path),
-            "SNAPSHOT_NESTED_MOUNT",
-            "A nested filesystem would be absent from the snapshot",
-            mount=str(candidate),
-        )
+    try:
+        for mount, _, _ in recovery.linux_mount_rows(progress=progress):
+            candidate = Path(mount)
+            require(
+                candidate == path or not within(candidate, path),
+                "SNAPSHOT_NESTED_MOUNT",
+                "A nested filesystem would be absent from the snapshot",
+                mount=str(candidate),
+            )
+    except (ValueError, OSError) as exc:
+        raise Problem("SNAPSHOT_MOUNTS", "Cannot rule out nested mounts", reason=str(exc)) from exc
 
 
 def _record_path(store, snapshot_id):

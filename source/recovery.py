@@ -1936,41 +1936,63 @@ def _linux_mount_identity(path):
         os.close(descriptor)
 
 
-def _linux_filesystem(path, device=None, mountinfo="/proc/self/mountinfo", mount_id=None):
-    """Read this process's mount namespace; do not inspect any block device."""
-    best = None
-    consumed = 0
-    with open(mountinfo, "r", encoding="utf-8", errors="surrogateescape") as stream:
+def linux_mount_rows(mountinfo="/proc/self/mountinfo", progress=None):
+    """Stream complete kernel records, bounding one row independently of mount count."""
+    seen = False
+    with open(mountinfo, "rb") as stream:
         while True:
-            line = stream.readline(65537)
-            if not line:
-                break
-            consumed += len(line.encode("utf-8", "surrogateescape"))
-            if len(line) > 65536 or consumed > 8 * 1024 * 1024:
-                raise ValueError("Mount information exceeds the bounded inspection limit")
-            left, separator, right = line.rstrip("\n").partition(" - ")
-            fields, tail = left.split(), right.split()
-            if not separator or len(fields) < 6 or len(tail) < 3:
+            if progress is not None:
+                progress.check()
+            raw = stream.readline(65537)
+            if not raw:
+                if not seen:
+                    raise ValueError("No mount information was reported")
+                return
+            if len(raw) > 65536:
+                raise ValueError("Mount record exceeds the bounded inspection limit")
+            if not raw.endswith(b"\n"):
+                raise ValueError("Incomplete mount information")
+            # Only ASCII spaces delimit fields. Unicode whitespace and a literal
+            # carriage return can belong to a Linux filename.
+            line = raw[:-1].decode("utf-8", "surrogateescape")
+            left, separator, right = line.partition(" - ")
+            fields, tail = left.split(" ", 6), right.split(" ", 2)
+            if (
+                not separator
+                or len(fields) < 6
+                or len(tail) < 3
+                or not all(fields[:6])
+                or not all(tail)
+                or not re.fullmatch(r"[0-9]+ [0-9]+ [0-9]+:[0-9]+", " ".join(fields[:3]))
+            ):
                 raise ValueError("Malformed mount information")
             mounted = _mount_escape(fields[4])
             if not mounted.startswith("/"):
                 raise ValueError("Mount path is not absolute")
-            if path != mounted and not path.startswith(mounted.rstrip("/") + "/"):
-                continue
-            if mount_id is not None and fields[0] != mount_id:
-                continue
-            if best is None or len(mounted) >= len(best["mount_path"]):
-                options = set(fields[5].split(",")) | set(tail[2].split(","))
-                best = {
-                    "driver": tail[0],
-                    "basis": "/proc/self/mountinfo",
-                    "mount_path": mounted,
-                    "mount_id": fields[0],
-                    "mount_root": _mount_escape(fields[3]),
-                    "source": _mount_escape(tail[1]),
-                    "volume_id": fields[2],
-                    "read_only": "ro" in options,
-                }
+            seen = True
+            yield mounted, fields, tail
+
+
+def _linux_filesystem(path, device=None, mountinfo="/proc/self/mountinfo", mount_id=None):
+    """Read this process's mount namespace; do not inspect any block device."""
+    best = None
+    for mounted, fields, tail in linux_mount_rows(mountinfo):
+        if path != mounted and not path.startswith(mounted.rstrip("/") + "/"):
+            continue
+        if mount_id is not None and fields[0] != mount_id:
+            continue
+        if best is None or len(mounted) >= len(best["mount_path"]):
+            options = set(fields[5].split(",")) | set(tail[2].split(","))
+            best = {
+                "driver": tail[0],
+                "basis": "/proc/self/mountinfo",
+                "mount_path": mounted,
+                "mount_id": fields[0],
+                "mount_root": _mount_escape(fields[3]),
+                "source": _mount_escape(tail[1]),
+                "volume_id": fields[2],
+                "read_only": "ro" in options,
+            }
     if best is None:
         raise ValueError("No containing mount was reported")
     if (

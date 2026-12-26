@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import io
 import json
 import shutil
 import subprocess
@@ -13,8 +14,76 @@ from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
-from archivist import recovery, storage_capabilities as storage
+from archivist import ltfs_lifecycle, recovery, snapshots, storage_capabilities as storage
+from archivist.progress import Progress
 from archivist.util import Problem
+
+
+class LinuxMountTableTests(unittest.TestCase):
+    host = {"boot_id": "test", "mount_namespace": "5"}
+    instance = {**host, "mount_id": "81", "device": "9:1"}
+    root = b"1 0 8:0 / / rw - ext4 /dev/test rw\n"
+
+    def query(self, path, table, progress=None):
+        with mock.patch.object(
+            snapshots, "_query", return_value=mock.Mock(stdout="")
+        ), mock.patch.object(recovery, "open", return_value=io.BytesIO(table), create=True):
+            snapshots._no_nested(Path(path), {"btrfs": "fixture"}, progress)
+
+    def absent(self, table, progress=None):
+        with mock.patch.object(ltfs_lifecycle, "_host", return_value=self.host), mock.patch.object(
+            recovery, "open", return_value=io.BytesIO(table), create=True
+        ):
+            return ltfs_lifecycle._mount_absent(self.instance, progress)
+
+    def test_large_mount_table_reaches_last_containing_mount_and_reused_device(self):
+        options = b"rw," + b"a" * 8192
+        table = self.root + b"".join(
+            b"%d 1 8:2 / /other/%d rw - ext4 /dev/test %s\n" % (n, n, options)
+            for n in range(1000, 2024)
+        )
+        self.assertGreater(len(table), 8 * 1024 * 1024)
+        self.assertTrue(self.absent(table))
+        self.query("/source", table)
+        table += b"91 1 9:1 / /source/tape rw - fuse.ltfs /dev/test ro\n"
+        with mock.patch.object(recovery, "open", return_value=io.BytesIO(table), create=True):
+            result = recovery._linux_filesystem("/source/tape/file", "9:1", mount_id="91")
+        self.assertEqual(result["mount_id"], "91")
+        self.assertTrue(result["read_only"])
+        self.assertFalse(self.absent(table))
+        with self.assertRaises(Problem) as nested:
+            self.query("/source", table)
+        self.assertEqual(nested.exception.code, "SNAPSHOT_NESTED_MOUNT")
+
+    def test_nonbreaking_space_is_part_of_a_mount_name(self):
+        path = "/source\u00a0disk"
+        table = self.root + f"91 1 9:1 / {path}/child rw - ext4 /dev/test rw\n".encode()
+        with mock.patch.object(recovery, "open", return_value=io.BytesIO(table), create=True):
+            result = recovery._linux_filesystem(path + "/child", "9:1")
+        self.assertEqual(result["mount_path"], path + "/child")
+        with self.assertRaises(Problem) as nested:
+            self.query(path, table)
+        self.assertEqual(nested.exception.code, "SNAPSHOT_NESTED_MOUNT")
+
+    def test_missing_or_truncated_mounts_never_establish_absence(self):
+        for table in (b"", self.root[:-1], self.root + b"x 1 9:2 / /source rw\n"):
+            with self.subTest(size=len(table)):
+                with self.assertRaises(Problem) as missing:
+                    self.absent(table)
+                self.assertEqual(missing.exception.code, "LTFS_MOUNTS")
+                with self.assertRaises(Problem) as nested:
+                    self.query("/source", table)
+                self.assertEqual(nested.exception.code, "SNAPSHOT_MOUNTS")
+
+    def test_cancellation_survives_mount_enumeration(self):
+        progress = Progress()
+        progress.cancelled.set()
+        with self.assertRaises(Problem) as missing:
+            self.absent(self.root, progress)
+        self.assertEqual(missing.exception.code, "CANCELLED")
+        with self.assertRaises(Problem) as nested:
+            self.query("/source", self.root, progress)
+        self.assertEqual(nested.exception.code, "CANCELLED")
 
 
 class StorageCapabilityTests(Fixture):
