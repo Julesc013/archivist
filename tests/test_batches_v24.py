@@ -62,6 +62,52 @@ class BatchTests(Fixture):
             timeout=45,
         )
 
+    def test_reopening_and_retry_budget_the_saved_results_separately_from_errors(self):
+        _, _, plan = self.fixture_plan()
+        manifest = plan["manifest"]
+        ident = manifest["id"]
+        result = {"replica_id": "copy", "verification": {"detail": "例" * 4096}}
+        error = {"message": "é" * 2048}
+        retry_bytes = len(canonical(manifest)) + len(canonical(result))
+        report_bytes = retry_bytes + len(canonical(error))
+
+        def room(size):
+            window = resources.Window(size * 16)
+            self.assertEqual(window.queue, size)
+            return mock.patch.object(resources, "window", return_value=window)
+
+        with Store(self.workspace) as store:
+            batches._ensure(store, manifest)
+            batches._item_state(store, ident, 0, "COMPLETE", result=result)
+            batches._item_state(store, ident, 1, "RUNNING", error=error)
+            with room(report_bytes - 1):
+                reduced = batches.get(store, ident)
+                self.assertTrue(reduced["details_omitted"])
+                self.assertTrue(reduced["needs_reconciliation"])
+                self.assertEqual(reduced["items"], [])
+            with room(report_bytes):
+                opened = batches.get(store, ident)
+                self.assertEqual(opened["items"][1]["error"], error)
+                self.assertEqual(opened["items"][0]["result"]["replica_id"], "copy")
+            with room(retry_bytes - 1), mock.patch.object(batches, "_item_review") as review:
+                with self.assertRaises(Problem) as refused:
+                    batches.preflight(store, Progress(), batch_id=ident)
+                self.assertEqual(refused.exception.code, "BATCH_LIMIT")
+                self.assertEqual(refused.exception.detail["requested_bytes"], retry_bytes)
+                review.assert_not_called()
+                self.assertTrue(batches.cancel(store, ident)["details_omitted"])
+            with room(retry_bytes), mock.patch.object(
+                batches, "_item_review", return_value={"mode": "verify", "review": {}}
+            ) as review:
+                batches.preflight(store, Progress(), batch_id=ident)
+                self.assertEqual(review.call_count, 2)
+                self.assertEqual(set(review.call_args_list[0][0][2]), {"ordinal", "result"})
+            self.assertFalse(store.db.in_transaction)
+            restored = batches.get(store, ident)
+            self.assertEqual(restored["state"], "CANCELLED")
+            self.assertEqual(restored["items"][0]["state"], "COMPLETE")
+            self.assertEqual(restored["items"][1]["error"], error)
+
     def test_large_manifest_uses_current_room_and_can_still_be_cancelled_when_it_shrinks(self):
         self.file("nested/data", b"one real verified input")
         built = self.build()

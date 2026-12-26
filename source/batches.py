@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import (
@@ -328,7 +329,7 @@ def _manifest(store, manifest=None, batch_id=None):
         "BATCH_ARGUMENTS",
         "Provide one manifest or recorded batch ID",
     )
-    row = None
+    row = header = None
     allowance = _manifest_limit(store)
     if batch_id is not None:
         header = _summary(store, batch_id)
@@ -417,7 +418,7 @@ def _manifest(store, manifest=None, batch_id=None):
             "BATCH_IMPORTED",
             "Imported batch evidence cannot execute; create a newly reviewed local batch",
         )
-    return manifest, row
+    return manifest, header
 
 
 def _item_review(store, item, recorded, progress):
@@ -457,14 +458,44 @@ def _item_review(store, item, recorded, progress):
     }
 
 
-def _prepare(store, progress, manifest=None, batch_id=None):
-    manifest, _ = _manifest(store, manifest, batch_id)
-    recorded = {
-        row["ordinal"]: row
-        for row in store.rows(
-            "SELECT * FROM archive_batch_items WHERE batch_id=? ORDER BY ordinal", (manifest["id"],)
+@contextmanager
+def _read_snapshot(store):
+    """Keep the byte count and the rows it covers together, even during a retry."""
+    store.db.execute("SAVEPOINT batch_read")
+    try:
+        yield
+    finally:
+        store.db.execute("RELEASE batch_read")
+
+
+def _saved_bytes(store, header, *, include_errors):
+    totals = f"COALESCE(SUM({sql_bytes('result')}), 0)"
+    if include_errors:
+        totals += f" + COALESCE(SUM({sql_bytes('error')}), 0)"
+    (size,) = store.db.execute(
+        f"SELECT {totals} FROM archive_batch_items WHERE batch_id=?", (header["id"],)
+    ).fetchone()
+    return header["manifest_bytes"] + size
+
+
+def _previous_results(store, header):
+    if header is None:
+        return {}
+    with _read_snapshot(store):
+        _check_size(
+            _saved_bytes(store, header, include_errors=False), resources.window(fresh=True).queue
         )
-    }
+        return {
+            row["ordinal"]: dict(row)
+            for row in store.db.execute(
+                "SELECT ordinal,result FROM archive_batch_items WHERE batch_id=? AND result IS NOT NULL",
+                (header["id"],),
+            )
+        }
+
+
+def _prepare(store, progress, manifest, header):
+    recorded = _previous_results(store, header)
     rows, domains, targets, payloads = [], {}, {}, {}
     for ordinal, item in enumerate(manifest["items"]):
         progress.check()
@@ -475,7 +506,7 @@ def _prepare(store, progress, manifest=None, batch_id=None):
             "source_evidence": item["source"],
         }
         try:
-            ready = _item_review(store, item, recorded.get(ordinal), progress)
+            ready = _item_review(store, item, recorded.pop(ordinal, None), progress)
             requested = ready.pop("payload_packages", set())
             key = (item["source"]["catalogue_sha256"], item["destination"]["id"])
             previous = payloads.setdefault(key, set())
@@ -585,7 +616,8 @@ def _result_view(result):
 
 
 def preflight(store, progress, manifest=None, batch_id=None):
-    report = _prepare(store, progress, manifest, batch_id)
+    manifest, header = _manifest(store, manifest, batch_id)
+    report = _prepare(store, progress, manifest, header)
     for row in report["items"]:
         if "packages" in row:
             row["package_count"] = len(row.pop("packages"))
@@ -693,8 +725,8 @@ def _item_state(store, batch_id, ordinal, state, *, result=None, error=None, ope
 
 
 def run(store, progress, approval, manifest=None, batch_id=None):
-    manifest, _ = _manifest(store, manifest, batch_id)
-    review = _prepare(store, progress, manifest=manifest)
+    manifest, header = _manifest(store, manifest, batch_id)
+    review = _prepare(store, progress, manifest, header)
     require(
         approval == review["approval"],
         "APPROVAL",
@@ -867,28 +899,33 @@ def run(store, progress, approval, manifest=None, batch_id=None):
 
 
 def get(store, batch_id):
-    header = _summary(store, batch_id)
-    require(header is not None, "BATCH", "Batch not found")
-    if header["manifest_bytes"] > _manifest_limit(store):
-        header["detail"] = json.loads(header["detail"])
-        running = store.one(
-            "SELECT 1 FROM archive_batch_items WHERE batch_id=? AND state='RUNNING' LIMIT 1",
-            (batch_id,),
+    with _read_snapshot(store):
+        header = _summary(store, batch_id)
+        require(header is not None, "BATCH", "Batch not found")
+        allowance = resources.window(fresh=True).queue
+        if (
+            header["manifest_bytes"] > allowance
+            or _saved_bytes(store, header, include_errors=True) > allowance
+        ):
+            header["detail"] = json.loads(header["detail"])
+            running = store.one(
+                "SELECT 1 FROM archive_batch_items WHERE batch_id=? AND state='RUNNING' LIMIT 1",
+                (batch_id,),
+            )
+            return dict(
+                header,
+                details_omitted=True,
+                manifest=None,
+                items=[],
+                needs_reconciliation=bool(running),
+                next_action="Free memory and reopen this batch to inspect the saved targets.",
+            )
+        row = _stored(store, header)
+        row["items"] = store.rows(
+            "SELECT * FROM archive_batch_items WHERE batch_id=? ORDER BY ordinal", (batch_id,)
         )
-        return dict(
-            header,
-            details_omitted=True,
-            manifest=None,
-            items=[],
-            needs_reconciliation=bool(running),
-            next_action="Free memory and reopen this batch to inspect the saved targets.",
-        )
-    row = _stored(store, header)
     for key in ("manifest", "detail"):
         row[key] = json.loads(row[key])
-    row["items"] = store.rows(
-        "SELECT * FROM archive_batch_items WHERE batch_id=? ORDER BY ordinal", (batch_id,)
-    )
     for item in row["items"]:
         for key in ("result", "error"):
             item[key] = json.loads(item[key]) if item[key] else None

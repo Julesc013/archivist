@@ -62,9 +62,12 @@ failure domains.
    keeps the other pages. The CLI input and encoded manifest must each fit
    the current queue allowance. The saved database record must also fit
    SQLite. Long paths, explicit package lists and JSON formatting consume
-   space. If a saved batch no longer fits, free memory and reopen it. You
-   can still cancel pending items without loading all the target details.
-   Completed replicas remain available.
+   space. Reopening also budgets the stored results and errors. A retry
+   reads prior results to recheck completed targets and skips old errors.
+   If the details no longer fit, the summary still reports the batch state
+   and whether work needs reconciliation. You can cancel pending items,
+   then free memory and reopen the batch. Completed replicas and saved
+   reports remain available.
 6. Select **Plan and review batch**. Review the exact sources, package counts,
    additional bytes and each target's `READY`, `WAITING` or `FAILED` condition.
    The current review also explains whether a previous target will be reread.
