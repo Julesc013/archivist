@@ -262,10 +262,14 @@ class SelectionTotals(unittest.TestCase):
         from archivist import recovery
 
         # Model the manifest walk without allocating payloads or huge file lists.
+        def full_package(*args, selection=None):
+            self.assertIsNone(selection)
+            return recovery.MAX_BYTES, 1
+
         n = 32769
         with closing(sqlite3.connect(":memory:")) as db, patch.object(
             recovery, "validate_receipt", lambda *args, **kw: ({}, None, None)
-        ), patch.object(recovery, "prepare_manifest_paths", lambda *args: (recovery.MAX_BYTES, 1)):
+        ), patch.object(recovery, "prepare_manifest_paths", full_package):
             profiles, total, count = recovery.prepare_paths(None, range(n), db)
         self.assertEqual(count, n)
         self.assertEqual(profiles, {recovery.BASE_PROFILE})
