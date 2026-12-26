@@ -58,6 +58,14 @@ class RecoveryCommandTests(Fixture):
         self.source.rename(self.base / "offline-original")
         self.exercise(report["recovery_commands"], bundle, current=True)
 
+    def reseal_fixture(self, bundle):
+        names = [
+            line.split("  ", 1)[1] for line in (bundle / "SHA256SUMS").read_text().splitlines()
+        ]
+        (bundle / "SHA256SUMS").write_text(
+            "".join(hash_file(bundle / name) + "  " + name + "\n" for name in names)
+        )
+
     def test_frozen_240_reader_keeps_original_interface_and_bytes(self):
         self.file("payload.txt", b"preserved payload")
         plan = self.plan()
@@ -71,12 +79,7 @@ class RecoveryCommandTests(Fixture):
         index = json_read(bundle / "ARCHIVE.json")
         index["helper_capabilities"].remove(recovery.WRITE_APPROVAL_CAPABILITY)
         (bundle / "ARCHIVE.json").write_bytes(canonical(index) + b"\n")
-        names = [
-            line.split("  ", 1)[1] for line in (bundle / "SHA256SUMS").read_text().splitlines()
-        ]
-        (bundle / "SHA256SUMS").write_text(
-            "".join(hash_file(bundle / name) + "  " + name + "\n" for name in names)
-        )
+        self.reseal_fixture(bundle)
         self.exercise(self.report(plan, bundle)["recovery_commands"], bundle, current=False)
         self.assertEqual((bundle / "RESTORE.py").read_bytes(), frozen)
 
@@ -117,6 +120,61 @@ class RecoveryCommandTests(Fixture):
                 self.assertEqual(recovery_commands.guidance(index), (result, None, None))
                 with self.assertRaisesRegex(recovery.RecoveryError, feature):
                     recovery.format_features(index, "Archive")
+
+    def test_isolated_reader_refuses_unknown_requirement_before_any_output(self):
+        self.file("payload.txt", b"preserved payload")
+        bundle = Path(self.build()["path"])
+        catalogue = bundle / "ARCHIVE.json"
+        original = catalogue.read_bytes()
+        package = bundle / json_read(catalogue)["packages"][-1]["receipt"]
+        receipt = package.read_bytes()
+        scratch = self.standalone_scratch()
+        target = self.base / "new-output"
+        self.source.rename(self.base / "offline-original")
+        recovery.validate_kit(bundle)
+        for level in ("Archive", "Package"):
+            for feature in ("future-fidelity-v1", "future-parts-v1", "future-protection-v1"):
+                with self.subTest(level=level, feature=feature):
+                    index = json.loads(original)
+                    index["helper_capabilities"].append(feature)
+                    if level == "Package":
+                        document = json.loads(receipt)
+                        document["format"] = "AP20Package/2"
+                        document.setdefault("required_features", []).append(feature)
+                        package.write_bytes(canonical(document) + b"\n")
+                        index["packages"][-1]["receipt_sha256"] = hash_file(package)
+                    else:
+                        index["format"] = "AP20Archive/2"
+                        index.setdefault("required_features", []).append(feature)
+                    catalogue.write_bytes(canonical(index) + b"\n")
+                    self.reseal_fixture(bundle)
+                    with self.assertRaisesRegex(recovery.RecoveryError, feature):
+                        recovery.validate_kit(bundle)
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            "-I",
+                            "-S",
+                            "-B",
+                            str(bundle / "RESTORE.py"),
+                            str(bundle),
+                            "--scratch",
+                            str(scratch),
+                            "--to",
+                            str(target),
+                            "--yes",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn("ERROR: Unsupported or contradictory", result.stderr)
+                    self.assertIn(feature, result.stderr)
+                    self.assertIn("use a matching reader", result.stderr)
+                    self.assertFalse(target.exists())
+                    self.assertEqual(list(scratch.iterdir()), [])
+                    package.write_bytes(receipt)
 
     def test_unknown_or_incomplete_interface_never_claims_runnable(self):
         for index, packages, complete in (

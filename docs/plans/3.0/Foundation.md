@@ -54,9 +54,18 @@ Keep schema versions for portable entries, manifests, settings, jobs and receipt
 [Project import](../../../tests/test_ap2_projects.py) carries an opaque
 optional field through an offline save. Future fidelity, part and
 protection requirements stop both project readers before SQLite expansion.
-[Sealed command examples](../../../tests/test_recovery_commands_v242.py)
-exercise the same distinction between optional promises and required
-features. They do not implement those future profiles.
+[Sealed kit checks](../../../tests/test_recovery_commands_v242.py) put
+each unsupported requirement in a disposable archive catalogue and then
+in a package receipt. Even if the helper advertises the same promise,
+the application and isolated RESTORE.py must identify the requirement
+and leave no output or scratch files. These fixtures exercise refusal
+before any future writer is enabled.
+
+[Sequential recovery](../../../tests/test_transport_reader.py) checks
+the bootstrap, ordered group identity and declared requirements before
+extraction. Preserve verified earlier groups across an interrupted or
+unreadable tail and report the exact missing groups. A simulated
+filemark gives no evidence about a physical transport.
 
 [Ordinary readers](../../../tests/test_foreign_archive_v3.py) check a
 non-seekable input and a handle whose seek fails despite reporting
