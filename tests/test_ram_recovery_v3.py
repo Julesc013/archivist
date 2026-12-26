@@ -418,6 +418,64 @@ class Checkpoints(Fixture):
             dict(plan_id=changed["plan_ref"], output=str(self.base / "build")),
         )
 
+    def test_large_completed_result_defers_under_pressure_and_recovers_without_rewriting(self):
+        first = self.run_job("export", **self.request)
+        second = self.run_job("ram_plan", project=first["project"], policy=dict(group_depth=8))
+        tip = second["checkpoint"]["job"]
+        self.reopen()
+        with self.journal.connection() as control:
+            # A large optional report changes neither the recorded plan nor its checkpoint.
+            row = control.one("SELECT result FROM jobs WHERE id=?", (tip,))
+            report = json.dumps(dict(json.loads(row["result"]), notes="x" * (2**21 + 1)))
+            control.db.execute("UPDATE jobs SET result=? WHERE id=?", (report, tip))
+            control.commit()
+            page = dict(recoveries=True)
+            with mock.patch.object(
+                ram_recovery.resources,
+                "window",
+                return_value=ram_recovery.resources.Window(128 << 20),
+            ):
+                result = ram_recovery.discover(control, page)
+                self.assertEqual(
+                    [x["job"] for x in result["recoveries"]], [tip, first["checkpoint"]["job"]]
+                )
+                self.assertEqual(result["deferred"], [])
+                base, _, changes = ram_recovery.history(control, tip, Progress())
+                self.assertEqual(base, first["checkpoint"])
+                self.assertEqual(len(list(changes)), 1)
+            with mock.patch.object(
+                ram_recovery.resources,
+                "window",
+                return_value=ram_recovery.resources.Window(16 << 20),
+            ):
+                result = ram_recovery.discover(control, page)
+                self.assertEqual(
+                    [x["job"] for x in result["recoveries"]], [first["checkpoint"]["job"]]
+                )
+                self.assertEqual(result["deferred"], [tip])
+                text = io.StringIO()
+                with redirect_stdout(text):
+                    cli.print_result(result)
+                self.assertIn("Deferred", text.getvalue())
+                self.assertIn(tip, text.getvalue())
+                self.assertIn(first["checkpoint"]["job"], text.getvalue())
+                with self.assertRaises(Problem) as insufficient:
+                    ram_recovery.history(control, tip, Progress())
+                self.assertEqual(insufficient.exception.code, "RAM_LIMIT")
+            self.assertEqual(
+                control.one("SELECT result FROM jobs WHERE id=?", (tip,))["result"], report
+            )
+            with mock.patch.object(
+                ram_recovery.resources,
+                "window",
+                return_value=ram_recovery.resources.Window(128 << 20),
+            ):
+                self.assertEqual(ram_recovery.discover(control, page)["recoveries"][0]["job"], tip)
+        if callable(getattr(sqlite3.Connection, "deserialize", None)):
+            self.source.rename(self.base / "offline")
+            restored = self.recover(second)
+            self.assertEqual(restored["plan"]["fingerprint"], second["plan"]["fingerprint"])
+
     def test_only_explicit_local_saves_appear_and_discovery_never_opens_the_file(self):
         preview = self.run_job("ram_plan", root=str(self.source), retain=True)
         self.assertNotIn("checkpoint", preview)

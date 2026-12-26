@@ -562,7 +562,13 @@ async function recoverRam(cursors = []) {
     const rows = history.recoveries, navigation = el('div', undefined, 'ram-actions');
     if (cursors.length) navigation.append(button('Newer entries', () => recoverRam(cursors.slice(0, -1))));
     if (history.before) navigation.append(button('Older entries', () => recoverRam(cursors.concat(history.before))));
+    const deferred = history.deferred || [];
+    if (deferred.length) {
+        navigation.append(el('p', 'Some recovery records need more working memory. Free memory and retry.'),
+            button('Retry this page', () => recoverRam(cursors)));
+    }
     if (!rows.length) {
+        if (deferred.length) { taskPage(title, [navigation]); return; }
         taskPage(title, [el('p', history.before || cursors.length ? 'No recovery records on this page.' :
             'No local saves found. Choose “Save to disk and keep in RAM” when planning, or save an open RAM project. For a portable copy, use File → Open project copy.'), navigation]);
         return;

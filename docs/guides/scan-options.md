@@ -272,6 +272,13 @@ ram-current
 export /exports/revised.ap2 --ram-project ID
 ```
 
+A **Deferred** job has a local record that could not fit in the current
+memory allowance. Free memory and retry the same page. The list checks
+the local job history without opening saved files or changing any records.
+It can still show smaller entries. Each new lookup or recovery samples
+memory again. The queue allowance is one eighth of the working allowance,
+with a 1 KiB floor and a 2 MiB fallback when memory is unknown.
+
 If you see **Local recovery is unconfirmed**, keep the project open.
 Check Jobs and available space in the control workspace. A job that is
 still finishing may become available when you reopen the project view.

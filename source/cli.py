@@ -1251,7 +1251,11 @@ def print_result(value, machine=False):
     if isinstance(value, dict) and isinstance(value.get("recoveries"), list):
         if not value["available"]:
             print("This runtime needs a disk import to reopen saved projects.")
-        if not value["recoveries"]:
+        if value.get("deferred"):
+            print("Free memory and retry to inspect deferred recovery jobs.")
+            for job in value["deferred"]:
+                print("Deferred", ascii(job))
+        elif not value["recoveries"]:
             print("No saved RAM projects on this page.")
         for item in value["recoveries"]:
             print(

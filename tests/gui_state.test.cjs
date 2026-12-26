@@ -1000,6 +1000,21 @@ async function check(name, fn) {
         assert.equal(posted(h, 'export').length, 0);
         assert(h.node('dialog-error').textContent.includes('Save unavailable'));
     });
+    await check('Deferred history can retry without losing available saves or claiming none exist', async () => {
+        const h = harness();
+        const saved = {job:'saved', label:'Saved', changes:0, proposals:1, path:'/copy.ap2', database_bytes:10000, limit:8<<20};
+        let retry = false;
+        h.respond(url => readAction(url) === 'ram_current' ? {available:true, deferred:['large'], recoveries:retry ? [saved] : []} : baseRead(url));
+        await h.api.fileAction('recover-ram');
+        const text = () => h.node('dialog-body').textContent;
+        assert.match(text(), /more working memory/);
+        assert.doesNotMatch(text(), /No local saves/);
+        retry = true;
+        await clickIn(h, 'dialog-body', 'Retry this page');
+        assert.equal(input(h, 'Saved project or later change').value, 'saved');
+        assert.match(text(), /more working memory/);
+        assert.equal(posted(h, 'ram_plan').length, 0);
+    });
     await check('An unconfirmed job receipt offers a fresh save without promising replay', async () => {
         const h = harness();
         h.api.showTrial({retained:true, project:'ram-1', proposals:2, saved:false, recovery_gap:true,

@@ -26,11 +26,11 @@ from .util import Problem, digest, no_links, require
 
 MAX_CHANGES = (1 << 63) - 1  # One local SQLite job row per change.
 PAGE = 32
-# Bound both the number of history rows visited per page and the size of each
-# job result brought into Python. No file probes during discovery.
-_LOCAL = """SELECT rowid AS cursor,id,completed,action,result FROM jobs
+# Page cheap identities only. A full local report is admitted individually.
+_LOCAL = """ FROM jobs
     WHERE state='COMPLETE' AND local_authority=1 AND action IN ('export','ram_plan','revise','revert','sample')
-    AND length(CAST(result AS BLOB)) BETWEEN 1 AND 2097152"""
+    AND result IS NOT NULL"""
+_HISTORY_SPACE = "Not enough working memory to inspect this job. Free memory and retry, or import the saved copy on disk."
 _INVALID = "Incomplete or changed RAM recovery history. Choose an earlier save."
 
 
@@ -186,6 +186,29 @@ def _check(ok):
     require(ok, "RAM_HISTORY", _INVALID)
 
 
+def _load_entry(control, key, *, by_row=False, fresh=True):
+    """Read one receipt within the current queue allowance, including during replay."""
+    limit = min(resources.ADDRESSABLE, resources.window(fresh=fresh).queue)
+    query = """SELECT rowid AS cursor,id,action,
+               CASE WHEN length(CAST(result AS BLOB)) <= ? THEN result END AS result"""
+    try:
+        row = control.one(
+            query + _LOCAL + (" AND rowid=?" if by_row else " AND id=?"), (limit, key)
+        )
+        _check(row is not None)
+        require(
+            row["result"] is not None,
+            "RAM_LIMIT",
+            _HISTORY_SPACE,
+            job=row["id"],
+            allowance=limit,
+        )
+        mark, data = _entry(row)
+    except (MemoryError, sqlite3.DataError) as exc:
+        raise Problem("RAM_LIMIT", _HISTORY_SPACE, allowance=limit) from exc
+    return row["cursor"], mark, data
+
+
 def _entry(row):
     try:
         _check(row is not None)
@@ -284,7 +307,7 @@ def confirmed(control, value):
     if not mark:
         return value
     try:
-        recorded, _ = _entry(control.one(_LOCAL + " AND id=?", (mark["job"],)))
+        _, recorded, _ = _load_entry(control, mark["job"])
         _check(mark == recorded)
     except Problem:
         # A reader can race the final commit. Keep the private marker intact
@@ -309,27 +332,38 @@ def discover(control, args):
         "Choose a valid page of saved projects",
     )
     items = []
+    deferred = []
     bases = {}
     cursor = None
     for i, row in enumerate(
         control.db.execute(
-            _LOCAL + " AND rowid < ? ORDER BY rowid DESC LIMIT ?", (before, PAGE + 1)
+            "SELECT rowid AS cursor,id,completed"
+            + _LOCAL
+            + " AND rowid < ? ORDER BY rowid DESC LIMIT ?",
+            (before, PAGE + 1),
         )
     ):
         if i == PAGE:
             break
         cursor = str(row["cursor"])
         try:
-            mark, data = _entry(row)
+            _, mark, data = _load_entry(control, row["id"], fresh=i == 0)
             if mark["changes"]:
+                del data
                 key = mark["base"]
                 if key not in bases:
-                    base, receipt = _entry(control.one(_LOCAL + " AND id=?", (key,)))
+                    _, base, receipt = _load_entry(control, key, fresh=False)
                     _check(not base["changes"])
-                    bases[key] = (base, receipt)
-                base, data = bases[key]
-                _check(base["snapshot"] == mark["snapshot"])
-        except Problem:
+                    bases[key] = base["snapshot"], receipt["path"], receipt["database_bytes"]
+                    del receipt
+                snapshot, path, length = bases[key]
+                _check(snapshot == mark["snapshot"])
+            else:
+                path, length = data["path"], data["database_bytes"]
+                del data
+        except Problem as exc:
+            if exc.code == "RAM_LIMIT":
+                deferred.append(row["id"])
             continue
         items.append(
             dict(
@@ -341,14 +375,15 @@ def discover(control, args):
                 samples=mark.get("samples", 0),
                 base=mark["base"],
                 limit=mark["limit"],
-                path=data["path"],
-                database_bytes=data["database_bytes"],
+                path=path,
+                database_bytes=length,
             )
         )
     else:
         cursor = None
     return dict(
         recoveries=items,
+        deferred=deferred,
         before=cursor,
         available=callable(getattr(sqlite3.Connection, "deserialize", None)),
     )
@@ -370,11 +405,12 @@ class _Changes:
 
     def __iter__(self):
         parent = self.base
-        for rowid in reversed(self.rows):
+        for i, rowid in enumerate(reversed(self.rows)):
             self.progress.check()
-            mark, data = _entry(self.control.one(_LOCAL + " AND rowid=?", (rowid,)))
+            _, mark, data = _load_entry(self.control, rowid, by_row=True, fresh=i == 0)
             _check(mark.get("parent") == digest(parent) and mark.get("previous") == parent["job"])
             yield mark, data
+            del data
             parent = mark
         _check(parent == self.tip)
 
@@ -386,8 +422,7 @@ def history(control, job, progress):
     child = None
     while True:
         progress.check()
-        row = control.one(_LOCAL + " AND id=?", (job,))
-        mark, data = _entry(row)
+        rowid, mark, data = _load_entry(control, job, fresh=child is None)
         if child is None:
             changes.tip = mark
         else:
@@ -403,7 +438,8 @@ def history(control, job, progress):
         if not mark["changes"]:
             changes.base = mark
             return mark, data, changes
-        changes.rows.append(row["cursor"])
+        del data
+        changes.rows.append(rowid)
         changes.plans += int("measurement" not in mark)
         child = mark
         job = mark["previous"]
