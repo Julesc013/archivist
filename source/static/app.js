@@ -5159,12 +5159,20 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
     const saved = ramStatus.state === 'saved' ? 'The RAM session will end. Your saved copy stays on disk. ' : '';
     dialog('Quit local service', el('p', saved + 'Finish or cancel active work first. Closing this tab leaves the service running.'), 'Quit', async () => {
         if (pendingSubmissions || workspaceSwitching || waitingTasks.size) throw new Error('Wait for the pending operation to finish before quitting.');
-        const result = await request('/api/stop', {});
-        if (!result || !result.stopping) throw new Error('The service did not confirm shutdown. Check its status before trying again.');
-        serviceStopped = true;
-        clearTimeout(pollingTimer); clearTimeout(preferenceTimer);
-        setService('stopped', 'Service stopped');
-        closeDialog(); $('app-shell').hidden = true; $('service-closed').hidden = false; $('service-title').focus();
+        pendingSubmissions++;
+        try {
+            // A settings write already in flight still owns this workspace.
+            if (preferenceWrite) await preferenceWrite;
+            const result = await request('/api/stop', {});
+            if (!result || !result.stopping) throw new Error('The service did not confirm shutdown. Check its status before trying again.');
+            serviceStopped = true;
+            clearTimeout(pollingTimer); clearTimeout(preferenceTimer);
+            setService('stopped', 'Service stopped');
+            closeDialog(); $('app-shell').hidden = true; $('service-closed').hidden = false; $('service-title').focus();
+        } finally {
+            pendingSubmissions--;
+            schedulePreferences();
+        }
     });
     setDialogOperation('service_stop', {});
     return;

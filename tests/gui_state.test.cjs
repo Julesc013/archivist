@@ -1185,6 +1185,28 @@ async function check(name, fn) {
         assert.equal(posted(h, 'ram_plan').length, 1);
         assert(h.node('notice').textContent.includes('Open it from the top bar'));
     });
+    await check('Quit waits for the current settings write and prevents a second autosave during shutdown', async () => {
+        const h = harness(), calls = [];
+        let saved, stopping;
+        h.respond(url => {
+            calls.push(url);
+            if (url === '/api/preferences') return new Promise(resolve => { saved = resolve; });
+            if (url === '/api/stop') return new Promise(resolve => { stopping = resolve; });
+            throw new Error(url);
+        });
+        h.api.prefs(); flushPreferences(h);
+        await h.api.fileAction('quit');
+        const pending = submit(h);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(calls, ['/api/preferences']);
+        saved({}); await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(calls, ['/api/preferences', '/api/stop']);
+        h.api.prefs(); flushPreferences(h);
+        stopping({ stopping: true }); await pending;
+        flushPreferences(h);
+        assert.deepEqual(calls, ['/api/preferences', '/api/stop']);
+        assert(!h.node('service-closed').hidden);
+    });
     await check('Only an acknowledged shutdown replaces the workspace with the stopped screen', async () => {
         const h = harness();
         let stopped = false;
