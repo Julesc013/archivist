@@ -10,6 +10,13 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Report a missing optional decoder with the affected package ID during
+  restore review. Keep unchecked copies out of readback totals and
+  staging retirement.
+- Review partial builds using the requested packages and their directory
+  records. Stream plan keys during catalogue publication. Check cancellation
+  during database validation and device detachment when importing AP2.
+
 - Keep longer queues on disk. The live status window no longer limits the
   number of pending jobs. Read arguments when claiming work and cancel
   pending jobs across the entire queue on a clean shutdown.

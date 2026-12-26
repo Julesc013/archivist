@@ -2688,6 +2688,26 @@ def wrapper_module(codec):
     raise RecoveryError("Unsupported TAR wrapper")
 
 
+def require_decoder(receipt, checked):
+    """Check optional dependencies for packages this operation will decode."""
+    codec = receipt.get("codec")
+    if codec in checked:
+        return
+    if codec == "7z-lzma2" and not receipt.get("logical_bytes"):
+        return
+    try:
+        if codec == "zstd":
+            check(shutil.which("zstd") is not None, "zstd is required to decode this archive")
+        elif codec in TAR_FILTERS or codec == "7z-lzma2":
+            wrapper_module("xz" if codec == "7z-lzma2" else codec)
+    except RecoveryError as exc:
+        raise RecoveryError(
+            f"Package {receipt['package_id']} ({codec}): {exc}. "
+            "Use a reader with this decoder or select independent packages."
+        ) from exc
+    checked.add(codec)
+
+
 class FilterReader:
     """One checked bzip2 or XZ stream with bounded input and output chunks."""
 
@@ -3804,10 +3824,11 @@ def prepare_manifest_paths(r, manifest, db, progress=None, allocation=None, *, s
 def prepare_paths(root, refs, db, progress=None, *, allocation=None, selection=None):
     """Preflight every path into a disk-backed table before creating output files."""
     create_path_table(db)
-    profiles = set()
+    profiles, checked = set(), set()
     total = count = 0
     for ref in refs:
         r, _, manifest = validate_receipt(root, ref, progress, hash_payload=False)
+        require_decoder(r, checked)
         amount, n = prepare_manifest_paths(
             r, manifest, db, progress, allocation, selection=selection
         )

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_recovery_v2 as legacy
-from approval_helpers import approved_arguments, approved_call
+from approval_helpers import approved_arguments, approved_call, reviewed_restore
 from test_core import Fixture
 from archivist import preservation, recovery
 
@@ -22,6 +22,67 @@ class MixedWriterTests(Fixture):
             for p in self.app.call("packages", {"plan_id": plan["id"]})["packages"]
             if p["kind"] == "data"
         }
+
+    def test_decoder_checks_are_local_to_the_current_review(self):
+        zstd = {"package_id": "P000003", "codec": "zstd"}
+        with mock.patch.object(recovery.shutil, "which", return_value="/tools/zstd") as which:
+            checked = set()
+            recovery.require_decoder(zstd, checked)
+            recovery.require_decoder(zstd, checked)
+            which.assert_called_once_with("zstd")
+            which.return_value = None
+            with self.assertRaisesRegex(recovery.RecoveryError, "P000003.*zstd"):
+                recovery.require_decoder(zstd, set())
+
+        with mock.patch.dict(sys.modules, {"lzma": None}):
+            lzma = {"package_id": "P000004", "codec": "7z-lzma2"}
+            checked = set()
+            recovery.require_decoder(dict(lzma, logical_bytes=0), checked)
+            with self.assertRaisesRegex(recovery.RecoveryError, "P000004.*7z-lzma2"):
+                recovery.require_decoder(dict(lzma, logical_bytes=1), checked)
+
+    def test_absent_decoder_names_its_package_before_output_and_leaves_siblings_readable(self):
+        self.file("Ready/a", b"ready without xz")
+        self.file("Later/b", b"retrieve with xz")
+        initial = self.plan()
+        packages = self.data(initial)
+        blocked = packages["Later"]["id"]
+        ready = packages["Ready"]["id"]
+        plan = approved_call(
+            self.app,
+            "revise",
+            {"plan_id": initial["id"], "codec_changes": {blocked: {"codec": "xz", "level": 3}}},
+        )
+        root = Path(self.build(plan)["path"])
+        output = self.base / "fresh"
+        args = {"bundle": str(root), "output": str(output)}
+        collection = {"bundles": [str(root)], "output": str(output)}
+        self.source.rename(self.base / "offline-source")
+        with recovery.scratch_scope(self.standalone_scratch()), mock.patch.dict(
+            sys.modules, {"lzma": None}
+        ):
+            for action, options in (
+                ("preflight_restore", args),
+                ("preflight_collection_restore", collection),
+            ):
+                with self.subTest(action=action), self.assertRaisesRegex(
+                    recovery.RecoveryError, blocked + ".*xz"
+                ):
+                    self.app.call(action, options)
+                self.app.call(action, {**options, "packages": [ready]})
+                self.assertFalse(output.exists())
+            self.workspace.rename(self.base / "offline-workspace")
+            with self.assertRaisesRegex(recovery.RecoveryError, blocked + ".*xz"):
+                reviewed_restore(root, output)
+            self.assertFalse(output.exists())
+            self.assertFalse(list(self.base.glob(".fresh.partial-*")))
+            result = reviewed_restore(root, output, packages=[ready])
+        self.assertEqual(result["selected_package_ids"], [ready])
+        self.assertEqual(
+            [p.read_bytes() for p in output.rglob("*") if p.is_file()], [b"ready without xz"]
+        )
+        with recovery.scratch_scope(self.standalone_scratch()):
+            self.assertEqual(recovery.run(root)["state"], "CONTENTS_VERIFIED")
 
     def test_reprice_move_extend_compare_interrupt_and_restore_away_from_originals(self):
         self.file("Images/a.bin", os.urandom(19041))

@@ -54,6 +54,12 @@ from the catalogue, preserving case and spaces. A directory can span packages.
 Leave package IDs blank to include every part of the tree in the plan.
 The desktop accepts one path per line. Use the shell for names with line breaks.
 
+A review checks the decoders used by selected packages on the attached
+media. If a decoder is missing, note the reported package ID. Connect the
+matching reader or select independent packages by ID. A member filter
+alone cannot skip verification of other packages in the selection. Repeat
+the review after reconnecting media or changing the available tools.
+
 The reader checks all the bytes in each chosen package. A missing volume keeps
 the session waiting even when some requested files are present. Once all
 selected manifests are available, any unmatched path blocks publication.

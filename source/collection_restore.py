@@ -1015,6 +1015,12 @@ def preflight(
 
 
 def _review(state, progress):
+    checked = set()
+    for row in state["rows"].values():
+        # Restored rows are read back from the destination. Offline rows
+        # may arrive in a later media turn with different tools available.
+        if row["available"] and row["state"] != "RESTORED":
+            recovery.require_decoder(row["receipt"], checked)
     with _paths(state, progress) as db:
         largest = db.execute(
             "SELECT COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
