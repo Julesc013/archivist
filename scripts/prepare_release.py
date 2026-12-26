@@ -19,7 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from archivist import __commit__, __version__
+from archivist import __version__
+from archivist._version import REVISION
 from scripts import build_tutorial, prepare_ltfs_fixture
 from scripts.patch_release_support import (
     adversarial_evidence,
@@ -1613,10 +1614,12 @@ def handoff_evidence(inputs, commit):
 
 
 def assembly_channel(version, commit):
-    """Allow a clean matching alpha to rehearse without opening a publication channel."""
+    """Bind every assembly to its clean checkout, including unversioned alpha rehearsals."""
+    require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected an exact source commit")
+    require(REVISION == commit, "Assembly requires the matching clean source revision")
     if re.fullmatch(r"3\.0\.0-alpha\.g[0-9a-f]{12}", version):
         require(
-            commit == __commit__ and version.endswith(".g" + commit[:12]),
+            version.endswith(".g" + commit[:12]),
             "Development build does not match the rehearsal commit",
         )
         return "development"
@@ -1624,7 +1627,6 @@ def assembly_channel(version, commit):
 
 
 def prepare(inputs, output, commit, run_url):
-    require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected an exact source commit")
     channel = assembly_channel(__version__, commit)
     require(not output.exists(), "Release output must be new")
     qualified = inputs / "qualified-distributions"

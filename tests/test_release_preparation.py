@@ -21,6 +21,7 @@ from test_tutorial_builder import (
 
 
 FIXTURE_VERSION = "3.0.0-beta.1"
+FIXTURE_COMMIT = "a" * 40
 READER = (prepare_release.ROOT / "source/recovery.py").read_bytes()
 
 
@@ -251,6 +252,9 @@ class ReleasePreparationTests(unittest.TestCase):
         version = mock.patch.object(prepare_release, "__version__", FIXTURE_VERSION)
         version.start()
         self.addCleanup(version.stop)
+        revision = mock.patch.object(prepare_release, "REVISION", FIXTURE_COMMIT)
+        revision.start()
+        self.addCleanup(revision.stop)
         # Unit fixture only: actual native cross-host evidence is exercised by
         # qualify_handoff.py and the real release workflow, not by fake receipts.
         gate = mock.patch.object(
@@ -263,7 +267,7 @@ class ReleasePreparationTests(unittest.TestCase):
         (root / "source").mkdir()
         (root / "source/recovery.py").write_bytes(READER)
         inputs = root / "inputs"
-        commit = "a" * 40
+        commit = FIXTURE_COMMIT
 
         def write(name, value):
             path = inputs / name
@@ -1179,10 +1183,13 @@ class ReleasePreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             inputs, _ = self.fixture(root)
-            with self.assertRaisesRegex(ValueError, "different commit"):
-                prepare_release.prepare(
-                    inputs, root / "out", "b" * 40, "https://example.invalid/run"
-                )
+            # The checkout matches the requested revision. Only the reports are stale.
+            commit = "b" * 40
+            with mock.patch.object(prepare_release, "REVISION", commit):
+                with self.assertRaisesRegex(ValueError, "different commit"):
+                    prepare_release.prepare(
+                        inputs, root / "out", commit, "https://example.invalid/run"
+                    )
             self.assertFalse((root / "out").exists())
 
     def test_each_native_extension_is_required(self):

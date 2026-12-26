@@ -20,12 +20,27 @@ ALPHA = "3.0.0-alpha.g0123456789ab"
 
 
 class BuildIdentity(unittest.TestCase):
+    def test_assembly_requires_the_clean_checkout_even_for_numbered_builds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "release"
+            for version in (ALPHA, "3.0.0-beta.1", "3.0.0-rc.1", "3.0.0"):
+                with mock.patch.object(prepare_release, "__version__", version):
+                    for revision in (SHA[:-1] + "0", SHA + ".dirty", "unknown"):
+                        with self.subTest(version=version, revision=revision):
+                            with mock.patch.object(prepare_release, "REVISION", revision):
+                                with self.assertRaisesRegex(ValueError, "clean source revision"):
+                                    prepare_release.prepare(
+                                        root, output, SHA, "https://example.invalid"
+                                    )
+                            self.assertFalse(output.exists())
+
     def test_product_package_and_publication_are_separate(self):
         self.assertEqual(build.product_version("3.0.0-alpha", SHA), ALPHA)
         self.assertEqual(build.package_version(ALPHA), "3.0.0a0+g0123456789ab")
         self.assertEqual(build.product_version("3.0.0-beta.1", SHA), "3.0.0-beta.1")
         self.assertEqual(build.product_version("3.0.0", SHA), "3.0.0")
-        with mock.patch.object(prepare_release, "__commit__", SHA):
+        with mock.patch.object(prepare_release, "REVISION", SHA):
             self.assertEqual(prepare_release.assembly_channel(ALPHA, SHA), "development")
             with self.assertRaises(ValueError):
                 prepare_release.assembly_channel(ALPHA, SHA[:-1] + "0")
