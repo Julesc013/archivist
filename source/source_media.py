@@ -267,39 +267,48 @@ def current_assignments(policy):
     return document["assignments"]
 
 
+def _domains(identity):
+    yield "volume", identity["volume"]
+    if identity["pool"]:
+        yield "pool", identity["pool"]
+    for name in identity["backing"]:
+        yield "backing", name
+
+
 def require_targets(targets, policy, *, recheck_sources=True):
     assignments = (
         current_assignments(policy) if recheck_sources else validate(policy)["assignments"]
     )
     if not assignments:
         return
-    cache = {}
+    # The index lives for one review. Keep the first assignment in policy
+    # order when multiple sources share a disk or capacity pool.
+    platform = assignments[0]["identity"]["platform"]
+    unknown = "Cross-host source-media identities need current reassignment"
+    owners = {}
+    for position, item in enumerate(assignments):
+        protected = item["identity"]
+        require(protected["platform"] == platform, "SOURCE_MEDIA_UNKNOWN", unknown)
+        for domain in _domains(protected):
+            owners.setdefault(domain, position)
+    checked = set()
     for target in targets:
         path, device = target["path"], target.get("kind") == "device"
         key = (path, device)
-        if key not in cache:
-            cache[key] = source_media_native.observe(path, device=device)
-        observed = cache[key]
-        for item in assignments:
-            protected = item["identity"]
-            require(
-                observed["platform"] == protected["platform"],
-                "SOURCE_MEDIA_UNKNOWN",
-                "Cross-host source-media identities need current reassignment",
-            )
-            overlap = (
-                observed["volume"] == protected["volume"]
-                or bool(set(observed["backing"]) & set(protected["backing"]))
-                or bool(observed["pool"] and observed["pool"] == protected["pool"])
-            )
-            require(
-                not overlap,
+        if key in checked:
+            continue
+        observed = source_media_native.observe(path, device=device)
+        require(observed["platform"] == platform, "SOURCE_MEDIA_UNKNOWN", unknown)
+        conflict = min((owners[d] for d in _domains(observed) if d in owners), default=None)
+        if conflict is not None:
+            raise Problem(
                 "SOURCE_MEDIA_PROTECTED",
                 "Every writable role is denied on designated source media and its observed shared backing or pool",
-                source=item["root"],
+                source=assignments[conflict]["root"],
                 target=path,
                 role=target.get("role"),
             )
+        checked.add(key)
 
 
 def _roots(roots):

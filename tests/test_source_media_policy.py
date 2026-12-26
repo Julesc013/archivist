@@ -307,6 +307,30 @@ class SourceMediaPolicyTests(unittest.TestCase):
             "SOURCE_MEDIA_TRANSFER", lambda: source_media.require_transfer_supported(self.control)
         )
 
+    def test_last_backing_conflict_wins_even_if_volume_and_pool_names_are_reused(self):
+        policy = source_media.empty()
+        assignments = policy["assignments"]
+        for i in range(640):
+            identity = dict(
+                self.observe(self.source),
+                volume=f"source-{i}",
+                pool="output",
+                backing=[f"disk-{i}"],
+            )
+            assignments.append({"root": str(self.source / str(i)), "identity": identity})
+        target = {"path": str(self.output), "role": "stage"}
+        # A pool called "output" is distinct from a volume called "output".
+        source_media.require_targets([target], policy, recheck_sources=False)
+        assignments[-1]["identity"]["backing"].append("model-disk:output")
+        with self.assertRaises(Problem) as refused:
+            source_media.require_targets([target], policy, recheck_sources=False)
+        self.assertEqual(refused.exception.code, "SOURCE_MEDIA_PROTECTED")
+        self.assertEqual(refused.exception.detail["source"], assignments[-1]["root"])
+        assignments[2]["identity"]["volume"] = "output"
+        with self.assertRaises(Problem) as refused:
+            source_media.require_targets([target], policy, recheck_sources=False)
+        self.assertEqual(refused.exception.detail["source"], assignments[2]["root"])
+
     def test_large_policy_reopens_only_with_room_for_every_assignment(self):
         self.approve_control([str(self.source)])
         policy = source_media.read(self.control)
