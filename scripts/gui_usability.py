@@ -440,10 +440,13 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--browser", choices=("chromium", "firefox", "webkit"), default="chromium")
     p.add_argument("--executable")
+    p.add_argument("--native-zoom", action="store_true", help="Check 200% in full Chromium")
     p.add_argument(
         "--portable-dist", type=Path, help="Use a previously qualified portable build directory"
     )
     args = p.parse_args()
+    if args.native_zoom and args.browser != "chromium":
+        p.error("--native-zoom requires Chromium")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     report = {
         "status": "FAILED",
@@ -477,7 +480,11 @@ def main():
                 browser = getattr(pw, args.browser).launch(**launch)
                 report["browser_version"] = browser.version
                 if args.browser == "chromium":
-                    report["portable_desktop"] = portable_desktop(browser, args.portable_dist)
+                    report["portable_desktop"] = portable_desktop(
+                        browser,
+                        args.portable_dist,
+                        zoom_browser=pw.chromium if args.native_zoom else None,
+                    )
                 page = browser.new_page(viewport={"width": 830, "height": 860}, color_scheme="dark")
                 page.set_default_timeout(15000)
                 page.on("pageerror", lambda error: report["javascript_errors"].append(str(error)))

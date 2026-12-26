@@ -28,6 +28,7 @@ from scripts.patch_release_support import (
 )
 from scripts.release_channel import release_channel
 from scripts.release_support import (
+    native_zoom_evidence,
     operation_details_evidence,
     usability_evidence,
     workspace_permission_evidence,
@@ -434,6 +435,7 @@ def portable_desktop_evidence(row, system, commit):
         "Incomplete or mismatched portable desktop launch evidence",
     )
     installer_evidence(row.get("installer_lifecycle"))
+    native_zoom_evidence(row.get("native_zoom"))
     tabs = row.get("project_tabs")
     require(
         isinstance(tabs, dict)

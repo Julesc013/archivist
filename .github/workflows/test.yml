@@ -248,7 +248,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ github.run_id }}" --name qualified-distributions --dir "${{ runner.temp }}/first-use"
       - name: Launch the exact portable download
-        run: python scripts/gui_usability.py --portable-dist "${{ runner.temp }}/first-use/dist" --output browser-usability/usability.json
+        run: python scripts/gui_usability.py --native-zoom --portable-dist "${{ runner.temp }}/first-use/dist" --output browser-usability/usability.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

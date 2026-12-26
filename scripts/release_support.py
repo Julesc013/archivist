@@ -36,6 +36,41 @@ REVIEW_CONTROLS = (
 )
 
 
+def native_zoom_evidence(row):
+    """Require a real browser zoom transition independent of density and pinch."""
+
+    def viewport(value):
+        return (
+            isinstance(value, dict)
+            and type(value.get("width")) is int
+            and value["width"] > 0
+            and type(value.get("ratio")) in (int, float)
+            and value["ratio"] > 0
+        )
+
+    if not isinstance(row, dict):
+        raise ValueError("Missing portable desktop native zoom evidence")
+    before, after, steps = row.get("before"), row.get("after"), row.get("keyboard")
+    if not (
+        type(row.get("initial")) in (int, float)
+        and row["initial"] == 1
+        and row.get("actual") == 2
+        and type(row.get("pinch")) in (int, float)
+        and row["pinch"] == 1
+        and viewport(before)
+        and viewport(after)
+        and abs(2 * before["ratio"] - after["ratio"]) < 0.01
+        and abs(2 * after["width"] - before["width"]) <= 2
+        and type(after.get("scroll")) is int
+        and 0 < after["scroll"] <= after["width"] + 1
+        and row.get("focus_returned") is True
+        and row.get("accessible_review") is True
+        and isinstance(steps, dict)
+        and all(type(steps.get(k)) is int and steps[k] > 0 for k in ("scan", "cancel"))
+    ):
+        raise ValueError("Invalid portable desktop native zoom evidence")
+
+
 def usability_evidence(workflow):
     """Reject absent/failed rendered-control evidence and incomplete first use."""
 

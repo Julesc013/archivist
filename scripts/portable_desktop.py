@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from archivist import __commit__, __version__
+from scripts import browser_zoom
 from scripts.build_release import DEFAULT_EPOCH, build
 from scripts.check_release import check_installer, extract_verified, sha256
 
@@ -219,7 +220,40 @@ def check_project_close(browser, root, work, source):
     )
 
 
-def check(browser, distribution=None):
+def scan_review(page, source, *, touch=False):
+    """Exercise the same scan form, review and cancellation at each tested layout."""
+    from playwright.sync_api import expect
+
+    keyboard = {}
+    scan = page.locator("#new-scan")
+    if touch:
+        scan.tap()
+    else:
+        scan.focus()
+        page.keyboard.press("Enter")
+    field = page.get_by_role("textbox", name="Source directory", exact=True)
+    field.fill(str(source))
+    keyboard["scan"] = tab_to(page, page.locator("#dialog-submit"))
+    page.keyboard.press("Enter")
+    expect(page.locator("#dialog-title")).to_have_text("Review scan")
+    expect(page.locator("#dialog-body")).to_contain_text(str(source))
+    cancel = page.get_by_role("button", name="Cancel", exact=True)
+    expect(cancel).to_be_visible()
+    accessible = page.locator("#dialog").aria_snapshot()
+    assert "Review scan" in accessible and 'button "Cancel"' in accessible
+    display = page.evaluate("""() => ({
+        locale: navigator.language, touch: navigator.maxTouchPoints,
+        ratio: devicePixelRatio, width: innerWidth, scroll: document.documentElement.scrollWidth,
+        root_px: parseFloat(getComputedStyle(document.documentElement).fontSize)
+    })""")
+    keyboard["cancel"] = tab_to(page, cancel)
+    page.keyboard.press("Enter")
+    expect(page.locator("#dialog")).to_be_hidden()
+    expect(scan).to_be_focused()
+    return keyboard, display
+
+
+def check(browser, distribution=None, *, zoom_browser=None):
     from playwright.sync_api import expect
 
     errors = []
@@ -271,32 +305,18 @@ def check(browser, distribution=None):
             page.keyboard.press("Escape")
             expect(menu).to_be_focused()
 
-            scan = page.locator("#new-scan")
-            scan.tap()
-            field = page.get_by_role("textbox", name="Source directory", exact=True)
-            field.fill(str(source))
-            keyboard["scan"] = tab_to(page, page.locator("#dialog-submit"))
-            page.keyboard.press("Enter")
-            expect(page.locator("#dialog-title")).to_have_text("Review scan")
-            expect(page.locator("#dialog-body")).to_contain_text(str(source))
-            cancel = page.get_by_role("button", name="Cancel", exact=True)
-            expect(cancel).to_be_visible()
-            accessible = page.locator("#dialog").aria_snapshot()
-            assert "Review scan" in accessible and 'button "Cancel"' in accessible
-            display = page.evaluate("""() => ({
-                locale: navigator.language, touch: navigator.maxTouchPoints,
-                ratio: devicePixelRatio, width: innerWidth, scroll: document.documentElement.scrollWidth,
-                root_px: parseFloat(getComputedStyle(document.documentElement).fontSize)
-            })""")
+            steps, display = scan_review(page, source, touch=True)
+            keyboard.update(steps)
             assert (
                 display["touch"] > 0 and display["ratio"] == 2 and display["locale"] == "de-DE"
             ), display
             assert display["width"] == 320 and display["scroll"] <= 321, display
             assert display["root_px"] == 32, display
-            keyboard["cancel"] = tab_to(page, cancel)
-            page.keyboard.press("Enter")
-            expect(page.locator("#dialog")).to_be_hidden()
-            expect(scan).to_be_focused()
+            zoom = None
+            if zoom_browser is not None:
+                zoom = browser_zoom.check(
+                    zoom_browser, work, url, lambda tab: scan_review(tab, source)
+                )
             page.locator("#file-menu summary").tap()
             page.get_by_role("button", name="Quit service").tap()
             page.locator("#dialog-submit").tap()
@@ -317,6 +337,7 @@ def check(browser, distribution=None):
             version=__version__,
             source_commit=__commit__,
             display=display,
+            native_zoom=zoom,
             pending_until_approval=True,
             keyboard_tabs=keyboard,
             project_tabs=tabs,

@@ -109,8 +109,14 @@ with `-I -S` to restore one Unicode member and then the whole tree.
 Compare paths, bytes, the empty directory and scratch cleanup. Match
 the reader digest to this revision across all packages and native hosts.
 
-Browser emulation still leaves human screen-reader, physical touch and
-native zoom observations to be recorded separately.
+Run first use with `--native-zoom`. A disposable Chromium test profile
+uses the tab zoom API to change from 100% to 200% on the extracted
+desktop. Require a halved layout width, doubled pixel ratio, unchanged
+pinch scale and no horizontal overflow. Reach scan review and cancel
+by keyboard, check the accessible names and return focus to the caller.
+The receipt requires the actual transition on each host. Headless shell
+checks without full Chromium cannot supply it. Human screen-reader and
+physical touch observations remain separate.
 
 ## Qualification matrix
 

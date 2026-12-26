@@ -61,6 +61,16 @@ def synthetic_desktop(system, commit):
         source_commit=commit,
         display=dict(locale="de-DE", ratio=2, width=320, scroll=320, touch=1, root_px=32),
         keyboard_tabs=dict(review=3, approve=2, scan=7, cancel=3),
+        native_zoom=dict(
+            initial=1,
+            actual=2,
+            pinch=1,
+            before=dict(width=1366, ratio=1.25),
+            after=dict(width=683, ratio=2.5, scroll=683),
+            keyboard=dict(scan=10, cancel=3),
+            focus_returned=True,
+            accessible_review=True,
+        ),
         project_tabs=dict(
             stale_close_retired=True,
             same_plan=True,
@@ -1293,6 +1303,28 @@ History.
             ):
                 with self.assertRaisesRegex(ValueError, "portable desktop"):
                     check(invalid, system, "a" * 40)
+
+    def test_native_zoom_cannot_be_substituted_by_density_pinch_or_resizing(self):
+        check = prepare_release.portable_desktop_evidence
+        valid = synthetic_desktop("Linux", "a" * 40)
+        zoom = valid["native_zoom"]
+        check(valid, "Linux", "a" * 40)
+        for change in (
+            {"initial": True},
+            {"actual": 1},
+            {"pinch": 2},
+            {"before": None},
+            {"after": {**zoom["after"], "ratio": 1.25}},
+            {"after": {**zoom["after"], "width": 1366}},
+            {"after": {**zoom["after"], "scroll": 1000}},
+            {"keyboard": {"scan": 10, "cancel": 0}},
+            {"focus_returned": False},
+            {"accessible_review": False},
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "native zoom"):
+                check({**valid, "native_zoom": {**zoom, **change}}, "Linux", "a" * 40)
+        with self.assertRaisesRegex(ValueError, "native zoom"):
+            check({**valid, "native_zoom": None}, "Linux", "a" * 40)
 
     def test_every_browser_path_requires_each_new_completed_workflow(self):
         with tempfile.TemporaryDirectory() as temporary:
