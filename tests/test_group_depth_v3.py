@@ -206,6 +206,26 @@ class GroupingTests(Fixture):
         self.assertGreater(near["target"], 200 * 10**9)
         self.assertEqual(near["maximum"], planning.recovery.MAX_BYTES)
 
+    def test_direct_planner_resolves_partial_policy_against_the_same_offline_roots(self):
+        from archivist.progress import Progress
+        from archivist.store import Store
+
+        self.file("file", b"x" * 29000)
+        sid = self.scan()["snapshot_id"]
+        self.source.rename(self.base / "offline")
+        for policy in ({}, {"maximum": 65536}, {"target": 32768}, {"minimum": 32000}):
+            with self.subTest(policy=policy):
+                expected = self.app.call("preflight_plan", dict(snapshots=[sid], policy=policy))
+                original = policy.copy()
+                with Store(self.workspace) as store:
+                    plan = planning.create_plan(store, [sid], Progress(), policy=policy)
+                self.assertEqual(policy, original)
+                expected_policy = planning.resolve_policy(expected["arguments"]["policy"]).record()
+                self.assertEqual(plan["policy"], expected_policy)
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            planning.create_plan(store, [sid], Progress(), policy=dict(target=32768, maximum=16384))
+        self.assertEqual(caught.exception.code, "POLICY_LIMIT")
+
     def test_skip_mix_cache_preserves_members_and_recalculates_offline(self):
         from archivist import composition
         from archivist.store import Store

@@ -1048,7 +1048,7 @@ def finalize(
     }
 
 
-def resolve_policy(policy, *, fresh=False):
+def resolve_policy(policy, *, fresh=False, inventory=None):
     require(
         policy is None
         or isinstance(policy, dict)
@@ -1057,16 +1057,19 @@ def resolve_policy(policy, *, fresh=False):
         "Unknown planning option",
     )
     values = dict(policy or {})
-    if fresh:
-        values = package_sizes(new_sizes(values))
     values["codec"], values["level"] = compression.recipe(
         values.get("codec", Policy.codec), values.get("level")
     )
+    if inventory is not None:
+        store, snapshots = inventory
+        values = size_for_inventory(store, snapshots, new_sizes(values))
+    elif fresh:
+        values = package_sizes(new_sizes(values))
     return Policy(**values).validate()
 
 
 def create_plan(store, snapshots, progress, label="Archive plan", policy=None, *, commit=True):
-    policy = resolve_policy(policy)
+    policy = resolve_policy(policy, inventory=(store, snapshots))
     try:
         planner = Planner(store, policy, progress, label, snapshots)
         progress.phase("Plan directories", None, "directories")

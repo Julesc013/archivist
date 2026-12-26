@@ -150,6 +150,12 @@ def run(work, n, size, policies):
                 )
             else:
                 check(counts == [n], "unexpected package split")
+                # The generated PAX file needs the per-entry metadata charge
+                # and one archive tail. The raw file size alone cannot fit.
+                expected_size = cost + planning.PACKAGE_OVERHEAD
+                check(packages[0][2] == expected_size, "wrong PAX allowance")
+                fits = expected_size <= plan["policy"]["maximum"]
+                check(plan["state"] == ("READY" if fits else "BLOCKED"), "wrong fit decision")
             # This generated inventory has dense IDs, one root and no exclusions.
             # Reconcile physical rows directly, independently of the runtime view.
             expected = {row[0]: row[1] for row in packages}
@@ -213,10 +219,30 @@ def main():
         n = 20000001
         emit(phase="receipt", members=n, refused=receipt_probe(base, n))
         big = 100 * 10**12
-        run(base / "one", 1, big, [{}, {"maximum": big}, {"maximum": big + 1024**2}])
+        exact = tar_cost(big, 96) + planning.PACKAGE_OVERHEAD
+        run(
+            base / "one",
+            1,
+            big,
+            [
+                {},
+                {"maximum": big},
+                {"maximum": exact - 1},
+                {"maximum": exact},
+                {"maximum": exact + 1},
+                {"maximum": big + 1024**2},
+            ],
+        )
         if args.large:
             check(shutil.disk_usage(base).free > 15 * 10**9, "need 15 GB free")
-            run(base / "many", n, 0, [{"minimum": 0}])
+            # Make member count the sole constraint. Automatic sizing would
+            # intentionally choose many smaller independent restore units.
+            run(
+                base / "many",
+                n,
+                0,
+                [dict(minimum=0, target=recovery.MAX_BYTES, maximum=recovery.MAX_BYTES)],
+            )
 
 
 if __name__ == "__main__":
