@@ -608,14 +608,14 @@ def _inspect(
         "RESTORE_LTFS",
         "Restore expanded files to ordinary disk storage",
     )
-    missing = sorted(selected - set(rows)) if declared else []
+    missing = selected - rows.keys() if declared else set()
     absent_ranges = []
     if groups is not None and not packages:
-        missing = sorted(groups.metadata.keys() - rows.keys())
+        missing = groups.metadata.keys() - rows.keys()
         absent_ranges = groups.absent_ranges(rows)
-    unavailable = sorted(
+    unavailable = {
         ident for ident, row in rows.items() if not row["available"] and row["state"] != "RESTORED"
-    )
+    }
     expected_count = len(selected) if packages or declared else identity["planned_packages"]
     missing_count = expected_count - len(rows) + len(unavailable)
     require(
@@ -634,10 +634,56 @@ def _inspect(
         "native_metadata": native_metadata,
         "selected": sorted(selected),
         "expected_count": expected_count,
-        "missing_packages": sorted(set(missing + unavailable)),
+        "missing_packages": missing | unavailable,
+        "groups": groups,
         "missing_count": missing_count,
         "absent_ranges": absent_ranges,
     }
+
+
+def _media_request(state, pending, count):
+    """Suggest one useful next set without inferring a volume or expanding missing spans."""
+
+    # Canonical package IDs are padded to *at least* six digits.
+    def order(ident):
+        return len(ident), ident
+
+    ids = sorted(pending, key=order)
+    ranges = state["absent_ranges"]
+    report = {
+        "missing_package_ids": ids,
+        "missing_payload_ranges": ranges,
+        "missing_packages": count,
+        "offline_roots": state["offline_roots"],
+    }
+    if not count:
+        return report
+
+    identity = state["intent"]["collection"]
+    groups = state["groups"]
+    target = {
+        "collection_id": identity["collection_id"],
+        "plan_id": identity["plan_id"],
+    }
+    # An older partial catalogue may declare only a count. Never invent IDs.
+    ident = ids[0] if ids else None
+    if ranges and (not ident or order(ranges[0][0]) < order(ident)):
+        ident, target["through_package_id"] = ranges[0]
+    action = "Attach another archive set for this collection"
+    if ident and re.fullmatch(r"P[0-9]{6,}", ident):
+        action = f"Attach an archive set containing {ident}"
+        target["package_id"] = ident
+        if ident in state["rows"]:
+            row = state["rows"][ident]
+            target["last_seen_root"] = row["root"]
+            target["source_namespace"] = row["receipt"]["source_namespace"]
+        elif groups is not None:
+            target["source_namespace"] = groups.namespace(ident)
+    report["next_media"] = target
+    report["next_action"] = (
+        action + ", or any other missing set. Review the same session to continue."
+    )
+    return report
 
 
 @contextlib.contextmanager
@@ -1015,10 +1061,7 @@ def preflight(
         "output": str(state["output"]),
         "selected_package_ids": sorted(state["rows"]),
         "expected_packages": state["expected_count"],
-        "missing_package_ids": state["missing_packages"],
-        "missing_payload_ranges": state["absent_ranges"],
-        "missing_packages": state["missing_count"],
-        "offline_roots": state["offline_roots"],
+        **_media_request(state, state["missing_packages"], state["missing_count"]),
         "logical_bytes_available": total,
         "members_available": count,
         "largest_expanded_file": largest,
@@ -1527,6 +1570,7 @@ def restore(
             db.commit()
             return {
                 "state": "WAITING_MEDIA",
+                **({"scope": "SELECTED_PACKAGES"} if state["intent"]["requested"] else {}),
                 **(state["selection"].evidence() if state["selection"] else {}),
                 "retained_partials": capacity["retained_partials"],
                 "execution_state": "WAITING",
@@ -1535,11 +1579,7 @@ def restore(
                 "published": False,
                 "packages": len(results),
                 "expected_packages": state["expected_count"],
-                "missing_packages": missing_count,
-                "missing_package_ids": sorted(pending),
-                "missing_payload_ranges": state["absent_ranges"],
-                "offline_roots": state["offline_roots"],
-                "next_action": "Attach the missing archive sets, review this owned session, and continue.",
+                **_media_request(state, pending, missing_count),
                 "results": results,
                 **native_report,
             }

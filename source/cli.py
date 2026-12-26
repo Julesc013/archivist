@@ -1180,6 +1180,21 @@ def print_result(value, machine=False):
     if machine:
         print(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
         return
+    if isinstance(value, dict) and value.get("state") == "WAITING_MEDIA" and "next_media" in value:
+        target = value["next_media"]
+        print("WAITING_MEDIA · output unpublished ·", value["missing_packages"], "packages needed")
+        print("Collection", ascii(target["collection_id"]), "· plan", ascii(target["plan_id"]))
+        if value.get("member_paths") or value.get("scope") == "SELECTED_PACKAGES":
+            print("Only the requested selection and required metadata will be restored.")
+        print(value["next_action"])
+        if "through_package_id" in target:
+            print("Missing interval", target["package_id"], "through", target["through_package_id"])
+        if "source_namespace" in target:
+            print("Source namespace", ascii(target["source_namespace"]))
+        if "last_seen_root" in target:
+            print("Last seen at", ascii(target["last_seen_root"]), "· recheck the attached set")
+        print("Continue with --session", ascii(value["session"]))
+        return
     if isinstance(value, dict) and isinstance(value.get("recoveries"), list):
         if not value["available"]:
             print("This runtime needs a disk import to reopen saved projects.")

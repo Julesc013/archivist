@@ -1,6 +1,8 @@
 """Owned multi-set restore, missing media and actual interruption boundaries."""
 
+import contextlib
 import faulthandler
+import io
 import json
 import os
 import shutil
@@ -12,7 +14,7 @@ from unittest import mock
 
 from test_core import Fixture, ROOT
 from approval_helpers import approved_call, reviewed_app
-from archivist import catalogue_format, recovery, collection_restore
+from archivist import catalogue_format, cli, recovery, collection_restore
 from archivist.progress import Progress
 from archivist.jobs import Coordinator
 from archivist.util import Problem, hash_file
@@ -296,6 +298,27 @@ class CollectionRestoreTests(Fixture):
         self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
         self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
 
+    def test_missing_ranges_compare_numerically_without_guessing_unseen_media(self):
+        state = {
+            "intent": {"collection": {"collection_id": "archive", "plan_id": "plan"}},
+            "rows": {"P1000000": {"root": "/old", "receipt": {"source_namespace": "data"}}},
+            "absent_ranges": [["P999999", "P999999"], ["P1000001", "P1000000000000"]],
+            "offline_roots": [],
+            "groups": None,
+        }
+        request = collection_restore._media_request
+        self.assertEqual(
+            request(state, {"P1000000"}, 999999000002)["next_media"]["package_id"], "P999999"
+        )
+        state["absent_ranges"].pop(0)
+        target = request(state, {"P1000000"}, 999999000001)["next_media"]
+        self.assertEqual(target["last_seen_root"], "/old")
+        self.assertEqual(target["source_namespace"], "data")
+        state["absent_ranges"].clear()
+        unknown = request(state, set(), 2)
+        self.assertEqual(unknown["next_media"], {"collection_id": "archive", "plan_id": "plan"})
+        self.assertNotIn("next_media", request(state, set(), 0))
+
     def test_directory_groups_resume_across_two_detached_paged_sets(self):
         with mock.patch.object(
             catalogue_format, "_expanded_header_bytes", return_value=recovery.MAX_JSON + 1
@@ -307,10 +330,29 @@ class CollectionRestoreTests(Fixture):
         self.assertEqual(waiting["state"], "WAITING_MEDIA")
         self.assertTrue(review["missing_payload_ranges"])
         self.assertEqual(review["missing_payload_ranges"], waiting["missing_payload_ranges"])
+        target = waiting["next_media"]
+        self.assertEqual(target, review["next_media"])
+        self.assertEqual(target["collection_id"], index["collection_id"])
+        self.assertEqual(target["plan_id"], index["plan_id"])
+        self.assertEqual(
+            target["source_namespace"],
+            recovery.DirectoryGroups(index).namespace(target["package_id"]),
+        )
+        self.assertNotIn("last_seen_root", target)
+        for machine in (True, False):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                cli.print_result(waiting, machine=machine)
+            if machine:
+                self.assertEqual(json.loads(output.getvalue())["next_media"], target)
+            else:
+                self.assertIn(target["package_id"], output.getvalue())
+                self.assertIn("--session", output.getvalue())
         self.assertFalse(self.output.exists())
         self.sets[0].rename(self.base / "offline-set")
         restored, review = self.run_restore([self.sets[1]], Path(waiting["session"]))
         self.assertTrue(review["can_complete"])
+        self.assertNotIn("next_media", review)
+        self.assertNotIn("next_media", restored)
         self.assertEqual(restored["state"], "RESTORED_VERIFIED")
         self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
         self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
@@ -322,6 +364,9 @@ class CollectionRestoreTests(Fixture):
         self.assertFalse(self.output.exists())
         self.assertGreater(waiting["missing_packages"], 0)
         self.assertTrue(first_review["missing_package_ids"])
+        target = waiting["next_media"]
+        self.assertIn(target["package_id"], first_review["missing_package_ids"])
+        self.assertEqual(first_review["next_media"], target)
         session = Path(waiting["session"])
         file = next((session / "data").rglob("one.txt"))
         inode = file.stat().st_ino
