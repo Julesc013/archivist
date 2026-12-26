@@ -108,6 +108,22 @@ class AutomaticBudgets(Fixture):
         ledger.start()
         self.addCleanup(ledger.stop)
 
+    def test_work_and_scratch_databases_share_live_cache_sizing(self):
+        with patch.object(resources, "window", return_value=resources.Window(64_000_000)), Store(
+            self.workspace
+        ) as store:
+            first = store.db.execute("PRAGMA cache_size").fetchone()[0]
+            self.assertEqual(first, -(resources.Window(64_000_000).cache // 1024))
+            for room in (64_000_000, 1 << 20, 4 * 10**15, 0):
+                with self.subTest(room=room), patch.object(
+                    resources, "window", return_value=resources.Window(room)
+                ), store.temporary_database("cache-price-") as scratch:
+                    expected = -max(1, min((1 << 31) - 1, resources.Window(room).cache // 1024))
+                    self.assertEqual(scratch.execute("PRAGMA cache_size").fetchone()[0], expected)
+                    self.assertEqual(scratch.execute("PRAGMA temp_store").fetchone()[0], 2)
+            self.assertEqual(store.db.execute("PRAGMA cache_size").fetchone()[0], first)
+        self.assertFalse(list(self.workspace.glob("cache-price-*")))
+
     def test_scan_and_export_reprice_without_approval_drift(self):
         self.file("doc/sample")
         args = dict(root=str(self.source), output=str(self.base / "save.ap2"))

@@ -35,6 +35,36 @@ class ScratchFileTests(unittest.TestCase):
         review = write_access.review_targets(targets)
         return write_access.authorized_scope(review, review["approval"])
 
+    def test_database_cache_follows_approved_scope_and_resets_for_independent_reader(self):
+        cache = mock.Mock()
+        with self.scope():
+            with recovery.scratch_scope(self.scratch, cache=cache):
+                with recovery.scratch_scope(self.scratch), recovery.temporary_database() as db:
+                    cache.assert_called_once_with(db)
+                    self.assertEqual(db.execute("PRAGMA temp_store").fetchone()[0], 2)
+            with recovery.scratch_scope(self.scratch), recovery.temporary_database() as db:
+                self.assertEqual(db.execute("SELECT 1").fetchone(), (1,))
+                cache.assert_called_once()
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_database_setup_error_survives_close_failure_and_removes_directory(self):
+        primary = recovery.sqlite3.OperationalError("setup failed")
+        connection = mock.Mock()
+        connection.close.side_effect = OSError("close failed")
+        configure = mock.Mock(side_effect=primary)
+        with self.scope(), recovery.scratch_scope(self.scratch, cache=configure):
+            with mock.patch.object(recovery.sqlite3, "connect", return_value=connection):
+                with self.assertRaises(type(primary)) as caught:
+                    with recovery.temporary_database():
+                        self.fail("setup failed")
+                self.assertIs(caught.exception, primary)
+                self.assertEqual(primary.scratch_cleanup_errors, ["close failed"])
+                connection.close.assert_called_once_with()
+                with self.assertRaisesRegex(OSError, "close failed"):
+                    with recovery.temporary_database(cache=lambda db: None):
+                        pass
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
     def test_named_file_keeps_identity_when_wrapping_descriptor_and_removes_after_close(self):
         with self.scope(), recovery.scratch_scope(self.scratch):
             with recovery.temporary_file() as stream:

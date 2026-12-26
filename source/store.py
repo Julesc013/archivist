@@ -182,7 +182,7 @@ class Store:
     @contextmanager
     def temporary_database(self, prefix):
         if self.memory_limit is None:
-            with recovery.temporary_database(prefix) as db:
+            with recovery.temporary_database(prefix, cache=resources.configure_cache) as db:
                 yield db
         else:
             with closing(sqlite3.connect(":memory:")) as db:
@@ -237,8 +237,7 @@ class Store:
             self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
             self.db.execute("PRAGMA temp_store=MEMORY")
             # SQLite takes a KiB hint per connection and grows on demand.
-            kib = max(1, min((1 << 31) - 1, resources.window().cache // 1024))
-            self.db.execute("PRAGMA cache_size=-" + str(kib))
+            resources.configure_cache(self.db)
             if new:
                 # Publish schema, version and identity in one durable transaction.
                 # executescript without BEGIN commits each DDL statement separately.

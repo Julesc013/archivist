@@ -519,7 +519,9 @@ class Application:
             )
         p = progress or Progress()
         with execution_evidence.scope(p, action):
-            with workspace_access.scope(self.workspace), recovery.scratch_scope(self.workspace):
+            with workspace_access.scope(self.workspace), recovery.scratch_scope(
+                self.workspace, cache=resources.configure_cache
+            ):
                 with recovery.native_write_scope(
                     write_access.require_write
                 ), recovery.native_command_scope(execution_evidence.start):
@@ -1807,8 +1809,9 @@ class Application:
             "RESTORE_READ_ONLY",
             "Restore destination is mounted read-only",
         )
-        with recovery.temporary_database() as paths, progress.sqlite(paths):
-            paths.execute("PRAGMA cache_size=-4096")
+        with recovery.temporary_database(cache=resources.configure_cache) as paths, progress.sqlite(
+            paths
+        ):
             allocation = recovery.RestoreAllocation(output, native_metadata)
             profiles, total, members = recovery.prepare_paths(
                 root, refs, paths, callback, allocation=allocation, selection=selection

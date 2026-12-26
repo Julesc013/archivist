@@ -256,6 +256,12 @@ def window(*, fresh=False):
     return _last
 
 
+def configure_cache(db):
+    """Request a SQLite cache in KiB. This hint allocates no pages on its own."""
+    kib = max(1, min((1 << 31) - 1, window().cache // KIB))
+    db.execute("PRAGMA cache_size=-" + str(kib))
+
+
 def observed_window():
     """Reuse the latest sample in passive code that must not probe the host."""
     return _last if _last is not None else Window(None)

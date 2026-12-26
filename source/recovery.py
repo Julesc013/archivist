@@ -142,14 +142,17 @@ def decoder_arguments(executable):
 
 
 @contextlib.contextmanager
-def scratch_scope(path):
+def scratch_scope(path, *, cache=None):
     """Use explicitly assigned scratch; never discover writable system temp paths."""
     root = no_links(Path(path))
     check(root.is_dir(), "Approved scratch storage must be an existing directory")
     facts = filesystem_facts(root)
     check(facts.get("read_only") is not True, "Approved scratch storage is read-only")
     check("ltfs" not in str(facts.get("driver", "")).lower(), "Scratch cannot use LTFS")
-    token = _scratch_root.set(str(root))
+    parent = _scratch_root.get()
+    if cache is None and parent is not None:
+        cache = parent[1]
+    token = _scratch_root.set((str(root), cache))
     try:
         yield root
     finally:
@@ -157,9 +160,9 @@ def scratch_scope(path):
 
 
 def scratch_directory():
-    path = _scratch_root.get()
-    check(path is not None, "Scratch storage needs explicit assignment and approval")
-    return path
+    scope = _scratch_root.get()
+    check(scope is not None, "Scratch storage needs explicit assignment and approval")
+    return scope[0]
 
 
 @contextlib.contextmanager
@@ -224,17 +227,38 @@ def temporary_file(prefix="archivist-scratch-", *, discard_on_close=False):
 
 
 @contextlib.contextmanager
-def temporary_database(prefix="archivist-index-"):
-    with tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_directory()) as folder:
-        db = sqlite3.connect(str(Path(folder) / "index.sqlite"))
+def _scratch_cleanup(cleanup):
+    """Report cleanup faults without obscuring a failed operation."""
+    try:
+        yield
+    except BaseException as primary:
         try:
+            cleanup()
+        except BaseException as secondary:
+            primary.scratch_cleanup_errors = getattr(primary, "scratch_cleanup_errors", []) + [
+                str(secondary)
+            ]
+        raise
+    else:
+        cleanup()
+
+
+@contextlib.contextmanager
+def temporary_database(prefix="archivist-index-", *, cache=None):
+    folder = tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_directory())
+    with _scratch_cleanup(folder.cleanup):
+        db = sqlite3.connect(str(Path(folder.name) / "index.sqlite"))
+        with _scratch_cleanup(db.close):
             # SQLite's anonymous temporary files otherwise follow process-wide
             # environment paths that may refer to protected source media.
             db.execute("PRAGMA temp_store=MEMORY")
-            db.execute("PRAGMA cache_size=-4096")
+            # The independent reader can use SQLite's native cache default.
+            # A host application can supply its live sizing policy.
+            if cache is None:
+                cache = _scratch_root.get()[1]
+            if cache is not None:
+                cache(db)
             yield db
-        finally:
-            db.close()
 
 
 @contextlib.contextmanager
@@ -5298,9 +5322,7 @@ def run(
             "Restore destination overlaps archive set",
         )
     partial = None
-    with tempfile.TemporaryDirectory(prefix="ap20-recovery-", dir=scratch_directory()) as td:
-        db = sqlite3.connect(str(Path(td) / "paths.sqlite"))
-        db.execute("PRAGMA temp_store=MEMORY")
+    with temporary_database("ap20-recovery-") as db:
         try:
             allocation = RestoreAllocation(output, native_metadata) if output else None
             profiles, total, members = prepare_paths(
@@ -5557,8 +5579,6 @@ def run(
             if partial and partial.exists():
                 print("Partial restore retained: " + str(partial), file=sys.stderr)
             raise
-        finally:
-            db.close()
 
 
 def main():
