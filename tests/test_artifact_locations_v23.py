@@ -79,6 +79,55 @@ class ArtifactLocationTests(Fixture):
             result = self.app.call("copy", {**args, "approval": review["approval"]})
             self.assertEqual(result["state"], "COPY_READBACK")
 
+    def test_collection_accounts_for_each_kit_and_rolls_back_failed_placements(self):
+        from archivist.capacity import COPY_SET_ALLOWANCE_BYTES
+
+        plan, packages, roots = self.staged_pair()
+        for kind in ("disk", "ltfs"):
+            with self.subTest(kind=kind):
+
+                def allocate(media):
+                    return self.app.call(
+                        "collection_allocate", {"plan_id": plan["id"], "media": media}
+                    )
+
+                all_space = dict(id="all", kind=kind, capacity=1 << 29)
+                (combined,) = allocate([all_space])["media"]
+                self.assertEqual(len(combined["copy_groups"]), len(roots))
+                self.assertEqual(
+                    combined["set_allowance_bytes"], len(roots) * COPY_SET_ALLOWANCE_BYTES
+                )
+                self.assertGreater(combined["recovery_kit_bytes"], 0)
+                self.assertEqual(combined["protocol_metadata_bytes"] > 0, kind == "ltfs")
+                self.assertEqual(
+                    combined["used"],
+                    sum(
+                        combined[k]
+                        for k in (
+                            "package_bytes",
+                            "set_allowance_bytes",
+                            "recovery_kit_bytes",
+                            "protocol_metadata_bytes",
+                        )
+                    ),
+                )
+                self.assertEqual(
+                    combined["directory_metadata_package_ids"],
+                    sorted(p["id"] for p in packages if p["kind"] == "directories"),
+                )
+                small = dict(all_space, id="small", capacity=combined["used"] - 1)
+                refused = dict(all_space, id="refused", max_file=1)
+                split = allocate([refused, small, all_space])
+                self.assertFalse(split["unallocated"])
+                empty, first, last = split["media"]
+                self.assertEqual(
+                    (empty["used"], empty["packages"], empty["copy_groups"]), (0, [], [])
+                )
+                self.assertEqual(first["used"] + last["used"], combined["used"])
+                self.assertEqual(first["set_allowance_bytes"], COPY_SET_ALLOWANCE_BYTES)
+                self.assertEqual(last["set_allowance_bytes"], COPY_SET_ALLOWANCE_BYTES)
+                self.assertEqual(sorted(first["packages"] + last["packages"]), combined["packages"])
+
     def test_offline_staging_is_not_measured_available_capacity(self):
         plan, _, roots = self.staged_pair()
         first_ids = {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import capacity, recovery
+from . import capacity, placement, recovery
 from .util import Problem, canonical, no_links, now, require, root_identity, uid
 
 
@@ -208,8 +208,6 @@ def measured_sets(store, plan_id, progress, preservation=None):
 
 def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=None):
     """Fit complete independently recoverable copy groups from many staging roots."""
-    from . import planning
-
     plan = store.need("plans", plan_id)
     from .selections import filter_packages
 
@@ -218,11 +216,12 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
     )
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
     roots, unavailable = measured_sets(store, plan_id, progress, preservation)
-    # Reuse the established strict capacity validation, including LTFS kind.
-    validated = planning.allocate([], media)["media"]
-    bins = [{**m, "copy_groups": []} for m in validated]
+    bins = placement.media_bins(media)
+    copies = [{} for _ in bins]
+    prices = {}
     chosen = {}
     for package in all_packages:
+        progress.check()
         group = {package["id"], *dependencies.get(package["id"], [])}
         for source in roots:
             if group <= source["packages"].keys():
@@ -232,55 +231,28 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
 
     def try_place(ident):
         source, group = chosen[ident]
-        for medium in bins:
-            progress.check()
-            if medium["usable"] <= 0:
-                continue
-            previous = next(
-                (g for g in medium["copy_groups"] if g["bundle"] == source["root"]), None
-            )
-            ids = group | (set(previous["packages"]) if previous else set())
-            packages = [source["packages"][p] for p in sorted(ids)]
+        root = source["root"]
+        if root not in prices:
             kit = source["measurement"].get("recovery_kit", {})
-            candidate = planning.allocate(
-                packages,
-                [
-                    {
-                        "id": medium.get("id"),
-                        "capacity": medium["usable"],
-                        "kind": medium["kind"],
-                        "max_file": medium["max_file"],
-                    }
-                ],
-                set_allowance_bytes=capacity.COPY_SET_ALLOWANCE_BYTES,
-                recovery_kit_bytes=kit.get("recovery_kit_bytes", 0),
-                set_largest_file_bytes=kit.get("largest_file_bytes", 0),
-                paged_kit=kit.get("paged"),
-                dependencies={key: value for key, value in dependencies.items() if key in ids},
-                metadata_package_ids=set(metadata_ids) & ids,
-                progress=progress,
+            prices[root] = placement.PackageCosts(
+                source["packages"],
+                capacity.COPY_SET_ALLOWANCE_BYTES,
+                kit.get("recovery_kit_bytes", 0),
+                kit.get("largest_file_bytes", 0),
+                kit.get("paged"),
             )
-            if candidate["unallocated"]:
+        for medium, sets in zip(bins, copies):
+            progress.check()
+            if not medium["usable"]:
                 continue
-            group_bytes = candidate["media"][0]["used"]
-            total = medium["used"] - (previous["required_bytes"] if previous else 0) + group_bytes
-            if total > medium["usable"]:
-                continue
-            if previous:
-                medium["copy_groups"].remove(previous)
-            medium["copy_groups"].append(
-                {
-                    "bundle": source["root"],
-                    "plan_id": plan_id,
-                    "packages": sorted(ids),
-                    "required_bytes": group_bytes,
-                    "metadata_completeness": "complete",
-                }
-            )
-            medium["used"] = total
-            placed.update(ids)
-            medium["packages"] = sorted(set(medium["packages"]) | ids)
-            return
+            copy = sets.get(root) or placement.CopySet(prices[root])
+            if copy.try_add(medium, group):
+                # Keep the existing last-updated group order. Sort member
+                # lists once, after placement of all payload and metadata.
+                sets.pop(root, None)
+                sets[root] = copy
+                placed.update(group)
+                return
 
     payload = [p["id"] for p in all_packages if p["kind"] == "data" and p["id"] in chosen]
     for ident in sorted(
@@ -294,6 +266,18 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
     for ident in sorted(set(metadata_ids) - placed):
         if ident in chosen:
             try_place(ident)
+    placement.summarize(bins, [sets.values() for sets in copies], set(metadata_ids))
+    for medium, sets in zip(bins, copies):
+        medium["copy_groups"] = [
+            {
+                "bundle": root,
+                "plan_id": plan_id,
+                "packages": sorted(copy.selected),
+                "required_bytes": copy.used,
+                "metadata_completeness": "complete",
+            }
+            for root, copy in sets.items()
+        ]
     missing = sorted({p["id"] for p in all_packages} - placed)
     return {
         "plan_id": plan_id,
