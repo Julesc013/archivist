@@ -68,7 +68,7 @@ def deep_requests(app, project, count):
             )
         )
         identities = {
-            int(name[6:-4]): ident
+            int(name[6:-4].split("-", 1)[0]): ident
             for name, ident in store.db.execute("SELECT name,id FROM nodes WHERE kind='file'")
         }
     assert len(identities) == count and len(directories) == EDITS
@@ -79,18 +79,23 @@ def deep_requests(app, project, count):
     return requests, [identities[i] for i in range(count)]
 
 
-def edit(root, count, *, exceptions=False):
+def edit(root, count, *, exceptions=False, long_components=False):
     source = root / "Source"
     folders = branches(count) if exceptions else [("scattered", range(count))]
+    suffix = "-" + "é" * 119 if long_components else ""
     for name, entries in folders:
         folder = source / name
         if exceptions:
-            folder = (source / "collection" / name).joinpath(
-                *(["nested"] * (96 if not entries.start else 4))
-            )
+            levels = ["nested"] * (96 if not entries.start else 4)
+            if long_components:
+                levels[:4] = ["nested-" + "é" * 124] * 4
+            folder = (source / "collection" / name).joinpath(*levels)
         folder.mkdir(parents=True)
         for i in entries:
-            (folder / f"entry-{i:06}.txt").write_bytes(f"{i:08}\n".encode())
+            leaf = f"entry-{i:06}{suffix}.txt"
+            if long_components:
+                assert len(os.fsencode(leaf)) == 255
+            (folder / leaf).write_bytes(f"{i:08}\n".encode())
     app = reviewed_app(root / "Control")
     first = submit(
         app,
@@ -198,6 +203,11 @@ def main():
         action="store_true",
         help="Move 64 subtrees and retain alternate filenames at depths up to 96",
     )
+    parser.add_argument(
+        "--long-components",
+        action="store_true",
+        help="Use 255-byte UTF-8 filenames and four equally long nested names per subtree",
+    )
     args = parser.parse_args()
     n = args.files
     if (
@@ -217,6 +227,7 @@ def main():
                 files=n,
                 changes=EDITS,
                 folder_exceptions=args.folder_exceptions,
+                long_components=args.long_components,
                 python=sys.version.split()[0],
                 sqlite=sqlite3.sqlite_version,
             )
@@ -232,7 +243,11 @@ def main():
             (reopen, "stream", 0),
             (reopen, "saved", 0),
         ]:
-            kwargs = {"exceptions": args.folder_exceptions} if action is edit else {}
+            kwargs = (
+                dict(exceptions=args.folder_exceptions, long_components=args.long_components)
+                if action is edit
+                else {}
+            )
             child = get_context("spawn").Process(target=action, args=(root, arg), kwargs=kwargs)
             child.start()
             child.join()
