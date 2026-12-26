@@ -6,6 +6,9 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Workspace review and restart](docs/validation/3.0-alpha-workspace-review.md) checks
+  all 640 protections, the exported operation and keyboard use in the portable ZIP.
+
 - [Protected sources](docs/validation/3.0-alpha-protected-sources.md) compares
   2,048 modelled sources with 2,048 targets and checks a final backing conflict.
 

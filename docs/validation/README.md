@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Workspace review and restart](3.0-alpha-workspace-review.md) checks
+  all 640 protections, the exported operation and keyboard use in the portable ZIP.
+
 - [Protected sources](3.0-alpha-protected-sources.md) compares
   2,048 modelled sources with 2,048 targets and checks a final backing conflict.
 
