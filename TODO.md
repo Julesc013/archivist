@@ -6,6 +6,11 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Standalone reader and AP2 checks](docs/validation/3.0-alpha-reader-memory.md)
+  cover ZIP64 and 7z restores under a process limit, automatic splitting
+  and a real million-file scan. Repeat with larger dictionaries, longer
+  names and different native storage. Measure the AP2 save peak separately
+  from the SQLite allowance.
 - [Queue shutdown and catalogue memory](docs/validation/3.0-alpha-queue-and-catalogue.md)
   covers the two-runtime cancellation correction, stops during AP2 import
   and grouped catalogue keys at the 64,000,000-byte process boundary.
@@ -104,7 +109,9 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 passed all 42 required jobs on `32c249d`. Publication and download checks
 were skipped on dev. [Run 282](https://github.com/Julesc013/archivist/actions/runs/51906461020)
 passed all 42 required jobs on `3ad3ece` after retrying a macOS producer
-that had no assigned runner. Both runs predate later recovery changes.
+that had no assigned runner. [Run 283](https://github.com/Julesc013/archivist/actions/runs/51913571631)
+passed all 42 required jobs on `7a1320b`. These runs predate the compact
+ZIP and 7z readers.
 For the candidate, record the [software gates](docs/plans/3.0/Delivery.md#decision-gates)
 against the exact revision, including skips and the same-run release receipt.
 

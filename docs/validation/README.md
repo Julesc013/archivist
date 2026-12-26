@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Standalone reader memory and a million-file AP2 save](3.0-alpha-reader-memory.md)
+  records both allocation failures, identical-archive comparisons and
+  offline recovery of two checked saves.
 - [Queue shutdown, AP2 imports and catalogue memory](3.0-alpha-queue-and-catalogue.md)
   records the cancellation regression, its correction and the measured
   cost of one million synthetic package IDs.

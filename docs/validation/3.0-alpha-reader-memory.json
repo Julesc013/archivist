@@ -1,0 +1,1287 @@
+{
+  "date": "2026-12-26",
+  "scope": "Linux development observations with overlapping workloads",
+  "drivers": {
+    "reverse": "26c23d349e58c45191c7dd20d4a326ba38981906",
+    "zip64": "6a4a6ef09d41b0e6448ce74dd1d6e86978898939",
+    "timestamp_only_zip64": "b238fef9adb1249719aa3b4f7f2f9af51270dd89",
+    "other": "same commit as each record"
+  },
+  "baseline": {
+    "commit": "243cd78a0fa3b10cfcc4360c5e6f584ad242d5a0",
+    "tree": "457c1b4195a7e86b8f2d94effebf64d0c012643d",
+    "python312": {
+      "product_version": "3.0.0-alpha.g243cd78a0fa3",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "run": 2015,
+      "passed": 1996,
+      "skipped": 19,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 312.4916264960011,
+      "created_utc": "2026-12-26T08:00:38.011334+00:00",
+      "skips": {
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "python38": {
+      "product_version": "3.0.0-alpha.g243cd78a0fa3",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+      "sqlite": "3.46.0",
+      "run": 2015,
+      "passed": 1982,
+      "skipped": 33,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 356.4679429600001,
+      "created_utc": "2026-12-26T08:01:22.103856+00:00",
+      "skips": {
+        "test_ap2_projects.ProjectFormats.test_ram_reader_accepts_exact_schema_ten_receipts_offline": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_ram_reader_checks_the_receipt_descriptor_and_original_image_together": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion": "SQLite RAM reader",
+        "test_build_identity_v3.BuildIdentity.test_reused_build_backend_does_not_cache_a_previous_revision": "Optional Python build dependencies unavailable",
+        "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client": "Optional actual Chromium check",
+        "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan": "Optional actual Chromium check",
+        "test_issue_storage_v3.Diagnostics.test_old_save_upgrades_only_in_private_memory": "RAM restore unavailable",
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_ram_recovery_v3.Checkpoints.test_history_cannot_run_commands_or_silently_accept_different_decisions": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_missing_changed_partial_and_cancelled_work_leave_an_empty_session": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_reopen_with_source_offline_and_replay_branched_changes": "needs SQLite deserialize",
+        "test_resource_claims.ImageTests.test_strict_and_automatic_save_compete_for_temporary_copies": "Needs SQLite serialize",
+        "test_resource_policy.AutomaticBudgets.test_strict_export_stops_on_known_shortfall_and_keeps_project": "needs SQLite serialize",
+        "test_resource_policy.ReopenedStore.test_cancel_copy_before_install": "SQLite image support",
+        "test_resource_policy.ReopenedStore.test_copy_releases_loader_and_keeps_verified_pages": "SQLite image support",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "linux_handoffs": [
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "ordinary",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 3,
+          "exact_tree": true,
+          "logical_bytes": 19,
+          "ordinary_files": 2,
+          "requested": 3,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "mixed",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 6,
+          "exact_tree": true,
+          "logical_bytes": 184120,
+          "ordinary_files": 5,
+          "requested": 6,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "xattrs",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": null
+      }
+    ],
+    "portable": [
+      {
+        "archive": "archivist-3.0.0-alpha.g243cd78a0fa3.zip",
+        "sha256": "6e30c3c99e0bdbaed4f8741b43959ac695cec782e6a6015afe62a3318868de93",
+        "bytes": 3064839
+      },
+      {
+        "archive": "archivist-3.0.0-alpha.g243cd78a0fa3.tar.gz",
+        "sha256": "366497457a774264ee0eeffb6b18020d724f620247721e0547014010f930d3ff",
+        "bytes": 2632551
+      }
+    ],
+    "distributions": [
+      {
+        "file": "archivist_archive-3.0.0a0+g243cd78a0fa3-py3-none-any.whl",
+        "bytes": 848446,
+        "sha256": "541688bc6e1691d54803910a9863683c35dc3853aa530f0a1a63d971b52c20c5"
+      },
+      {
+        "file": "archivist_archive-3.0.0a0+g243cd78a0fa3.tar.gz",
+        "bytes": 2641368,
+        "sha256": "5835dde2bf7f50731802d808789c88e48fd6eb4d1bb052f70b2021ee313847f9"
+      }
+    ],
+    "browser": {
+      "playwright_version": "1.62.0",
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "count": 74,
+      "javascript_errors": [],
+      "status": "PASS",
+      "user_xattrs_requested": true,
+      "parity_percent": 5,
+      "screenshots": 36
+    },
+    "reverse": [
+      {
+        "commit": "243cd78a0fa3b10cfcc4360c5e6f584ad242d5a0",
+        "python": "3.12.16",
+        "files": 65536,
+        "bytes": 3798179,
+        "sha256": "1e2cf14304c0639feb47fa28991c040e53d11cc5659deb33d8b2f7976a9d799b",
+        "address_space_bytes": null,
+        "peak_before_kib": 29152,
+        "peak_kib": 72100,
+        "read_seconds": 1.0907,
+        "status": "PASS",
+        "cleanup": true
+      },
+      {
+        "commit": "243cd78a0fa3b10cfcc4360c5e6f584ad242d5a0",
+        "python": "3.12.16",
+        "files": 65536,
+        "bytes": 3798179,
+        "sha256": "1e2cf14304c0639feb47fa28991c040e53d11cc5659deb33d8b2f7976a9d799b",
+        "address_space_bytes": 64000000,
+        "peak_before_kib": 29144,
+        "peak_kib": 39972,
+        "read_seconds": 0.25,
+        "status": "MemoryError",
+        "cleanup": true
+      }
+    ]
+  },
+  "compact_seven": {
+    "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+    "tree": "7f6267da297c3684ad6cbaa7364bb59531d6ac6f",
+    "python312": {
+      "product_version": "3.0.0-alpha.g26c23d349e58",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "run": 2017,
+      "passed": 1998,
+      "skipped": 19,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 347.7394265570001,
+      "created_utc": "2026-12-26T08:06:07.313357+00:00",
+      "skips": {
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "python38": {
+      "product_version": "3.0.0-alpha.g26c23d349e58",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+      "sqlite": "3.46.0",
+      "run": 2017,
+      "passed": 1984,
+      "skipped": 33,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 360.9347757070009,
+      "created_utc": "2026-12-26T08:08:56.004730+00:00",
+      "skips": {
+        "test_ap2_projects.ProjectFormats.test_ram_reader_accepts_exact_schema_ten_receipts_offline": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_ram_reader_checks_the_receipt_descriptor_and_original_image_together": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion": "SQLite RAM reader",
+        "test_build_identity_v3.BuildIdentity.test_reused_build_backend_does_not_cache_a_previous_revision": "Optional Python build dependencies unavailable",
+        "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client": "Optional actual Chromium check",
+        "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan": "Optional actual Chromium check",
+        "test_issue_storage_v3.Diagnostics.test_old_save_upgrades_only_in_private_memory": "RAM restore unavailable",
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_ram_recovery_v3.Checkpoints.test_history_cannot_run_commands_or_silently_accept_different_decisions": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_missing_changed_partial_and_cancelled_work_leave_an_empty_session": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_reopen_with_source_offline_and_replay_branched_changes": "needs SQLite deserialize",
+        "test_resource_claims.ImageTests.test_strict_and_automatic_save_compete_for_temporary_copies": "Needs SQLite serialize",
+        "test_resource_policy.AutomaticBudgets.test_strict_export_stops_on_known_shortfall_and_keeps_project": "needs SQLite serialize",
+        "test_resource_policy.ReopenedStore.test_cancel_copy_before_install": "SQLite image support",
+        "test_resource_policy.ReopenedStore.test_copy_releases_loader_and_keeps_verified_pages": "SQLite image support",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "linux_handoffs": [
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "ordinary",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 3,
+          "exact_tree": true,
+          "logical_bytes": 19,
+          "ordinary_files": 2,
+          "requested": 3,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "mixed",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 6,
+          "exact_tree": true,
+          "logical_bytes": 184120,
+          "ordinary_files": 5,
+          "requested": 6,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "xattrs",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": null
+      }
+    ],
+    "portable": [
+      {
+        "archive": "archivist-3.0.0-alpha.g26c23d349e58.zip",
+        "sha256": "dc7231f27454e2ed5b9a6dc3adf0e24d6941c04fdc0f08a465550d5eedaa86f3",
+        "bytes": 3065812
+      },
+      {
+        "archive": "archivist-3.0.0-alpha.g26c23d349e58.tar.gz",
+        "sha256": "6a01e78528656993cb3fddfa5d843e47eb437649e739deab2afa85d4a815b294",
+        "bytes": 2633581
+      }
+    ],
+    "distributions": [
+      {
+        "file": "archivist_archive-3.0.0a0+g26c23d349e58-py3-none-any.whl",
+        "bytes": 849010,
+        "sha256": "0330847e426b52fc2fd78994d7f3e38aa28b59693c9cb370708c4c5322033925"
+      },
+      {
+        "file": "archivist_archive-3.0.0a0+g26c23d349e58.tar.gz",
+        "bytes": 2642737,
+        "sha256": "2253a1ede0e1002ee07cac3e3fd3d16915d098634d0c74993efd2bbfe7b77c8c"
+      }
+    ],
+    "browser": {
+      "playwright_version": "1.62.0",
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "count": 74,
+      "javascript_errors": [],
+      "status": "PASS",
+      "user_xattrs_requested": true,
+      "parity_percent": 5,
+      "screenshots": 36
+    },
+    "reverse": [
+      {
+        "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+        "python": "3.12.16",
+        "files": 65536,
+        "bytes": 3798179,
+        "sha256": "1e2cf14304c0639feb47fa28991c040e53d11cc5659deb33d8b2f7976a9d799b",
+        "address_space_bytes": null,
+        "peak_before_kib": 29236,
+        "peak_kib": 34812,
+        "read_seconds": 1.4717,
+        "status": "PASS",
+        "cleanup": true
+      },
+      {
+        "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+        "python": "3.12.16",
+        "files": 65536,
+        "bytes": 3798179,
+        "sha256": "1e2cf14304c0639feb47fa28991c040e53d11cc5659deb33d8b2f7976a9d799b",
+        "address_space_bytes": 64000000,
+        "peak_before_kib": 29168,
+        "peak_kib": 34800,
+        "read_seconds": 1.8519,
+        "status": "PASS",
+        "cleanup": true
+      },
+      {
+        "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+        "python": "3.8.20",
+        "files": 65536,
+        "bytes": 3798179,
+        "sha256": "1e2cf14304c0639feb47fa28991c040e53d11cc5659deb33d8b2f7976a9d799b",
+        "address_space_bytes": 64000000,
+        "peak_before_kib": 31160,
+        "peak_kib": 37552,
+        "read_seconds": 1.8162,
+        "status": "PASS",
+        "cleanup": true
+      }
+    ],
+    "archives": {
+      "depth": [
+        {
+          "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+          "event": "environment",
+          "mode": "depth",
+          "python": "3.12.16",
+          "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+          "reader_address_space": 64000000,
+          "sqlite": "3.55.0",
+          "version": "3.0.0-alpha.g26c23d349e58"
+        },
+        {
+          "event": "scan",
+          "files": 3,
+          "payload_digest": "3fa0414b4cdeba89bb7cbd547dd77f82f45d63800fc6ac42566fe70b54744966",
+          "relative_bytes": 29855,
+          "seconds": 0.43734523999955854
+        },
+        {
+          "bytes": 179555,
+          "codec": "7z-copy",
+          "event": "verified",
+          "external_status": 0,
+          "members": 3,
+          "seconds": 1.863864282000577,
+          "sha256": "41907f752532c556b1ba69e40cc0c67fb2a01142bb7b1a9b3611d205eada8769"
+        },
+        {
+          "codec": "7z-copy",
+          "event": "restore",
+          "payload_digest": "3fa0414b4cdeba89bb7cbd547dd77f82f45d63800fc6ac42566fe70b54744966",
+          "peak_kib": {
+            "VmHWM": 29868,
+            "VmPeak": 48492
+          },
+          "readback": {
+            "files": 3,
+            "logical_bytes": 277,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 2.390008547999969
+        },
+        {
+          "event": "complete",
+          "mode": "depth",
+          "sets": 1
+        },
+        {
+          "complete": true,
+          "event": "cleanup"
+        }
+      ],
+      "count": [
+        {
+          "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+          "event": "environment",
+          "mode": "count",
+          "python": "3.12.16",
+          "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+          "reader_address_space": 64000000,
+          "sqlite": "3.55.0",
+          "version": "3.0.0-alpha.g26c23d349e58"
+        },
+        {
+          "event": "scan",
+          "files": 65536,
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "relative_bytes": 5,
+          "seconds": 7.371692532000452
+        },
+        {
+          "bytes": 3696144,
+          "codec": "7z-copy",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 21.620229587000722,
+          "sha256": "cb7926cca96e8e9bb0bb52e980ec404f04f6e5c17c979c2be491bf03bc4c54eb"
+        },
+        {
+          "codec": "7z-copy",
+          "event": "automatic_split",
+          "files": [
+            32768,
+            32769
+          ]
+        },
+        {
+          "codec": "7z-copy",
+          "event": "restore",
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "peak_kib": {
+            "VmHWM": 36348,
+            "VmPeak": 55492
+          },
+          "readback": {
+            "files": 65536,
+            "logical_bytes": 1396634,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 33.58122686099887
+        },
+        {
+          "event": "complete",
+          "mode": "count",
+          "sets": 1
+        },
+        {
+          "complete": true,
+          "event": "cleanup"
+        }
+      ],
+      "lzma": [
+        {
+          "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+          "event": "environment",
+          "mode": "count",
+          "python": "3.12.16",
+          "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+          "reader_address_space": 64000000,
+          "sqlite": "3.55.0",
+          "version": "3.0.0-alpha.g26c23d349e58"
+        },
+        {
+          "event": "scan",
+          "files": 65536,
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "relative_bytes": 5,
+          "seconds": 9.0453892000005
+        },
+        {
+          "bytes": 3726396,
+          "codec": "7z-lzma2",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 20.84961475000091,
+          "sha256": "bc4669ffb0c7f8d0aefe141ee62f4c133776972ceaf8b9f6609b6bd9f0752346"
+        },
+        {
+          "codec": "7z-lzma2",
+          "event": "restore",
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "peak_kib": {
+            "VmHWM": 36132,
+            "VmPeak": 55496
+          },
+          "readback": {
+            "files": 65536,
+            "logical_bytes": 1396634,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 35.63744714800123
+        },
+        {
+          "event": "complete",
+          "mode": "count",
+          "sets": 1
+        },
+        {
+          "complete": true,
+          "event": "cleanup"
+        }
+      ]
+    },
+    "zip64": [
+      [
+        {
+          "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+          "event": "environment",
+          "mode": "count",
+          "python": "3.12.16",
+          "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+          "reader_address_space": 64000000,
+          "sqlite": "3.55.0",
+          "version": "3.0.0-alpha.g26c23d349e58"
+        },
+        {
+          "event": "scan",
+          "files": 65536,
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "relative_bytes": 5,
+          "seconds": 10.899676537999767
+        },
+        {
+          "bytes": 8620818,
+          "codec": "zip-deflate",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 35.71222647200011,
+          "sha256": "f428ef4be3128faf81ab58308c1eda7287eb888dd98009eec61beb34ed49f335"
+        },
+        {
+          "codec": "zip-deflate",
+          "event": "automatic_split",
+          "files": [
+            32768,
+            32769
+          ]
+        },
+        {
+          "codec": "zip-deflate",
+          "error": "MemoryError",
+          "event": "restore_error",
+          "status": 1
+        },
+        {
+          "complete": true,
+          "event": "cleanup"
+        }
+      ]
+    ],
+    "timestamp_only_zip64": [
+      {
+        "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+        "event": "environment",
+        "mode": "count",
+        "python": "3.12.16",
+        "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+        "reader_address_space": 64000000,
+        "sqlite": "3.55.0",
+        "version": "3.0.0-alpha.g26c23d349e58"
+      },
+      {
+        "event": "scan",
+        "files": 65536,
+        "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+        "relative_bytes": 5,
+        "seconds": 7.167001035000794
+      },
+      {
+        "bytes": 8620818,
+        "codec": "zip-deflate",
+        "event": "verified",
+        "external_status": 0,
+        "members": 65536,
+        "seconds": 23.607867839999017,
+        "sha256": "3afee834658483b649dc98b03a972791da57a134d91627750a6e86c5036c3516"
+      },
+      {
+        "codec": "zip-deflate",
+        "event": "automatic_split",
+        "files": [
+          32768,
+          32769
+        ]
+      },
+      {
+        "codec": "zip-deflate",
+        "error": "MemoryError",
+        "event": "restore_error",
+        "status": 1
+      },
+      {
+        "complete": true,
+        "event": "cleanup"
+      }
+    ],
+    "first_zip64": [
+      {
+        "commit": "26c23d349e58c45191c7dd20d4a326ba38981906",
+        "event": "environment",
+        "mode": "count",
+        "python": "3.12.16",
+        "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+        "reader_address_space": 64000000,
+        "sqlite": "3.55.0",
+        "version": "3.0.0-alpha.g26c23d349e58"
+      },
+      {
+        "event": "scan",
+        "files": 65536,
+        "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+        "relative_bytes": 5,
+        "seconds": 6.044245724000575
+      },
+      {
+        "bytes": 8620818,
+        "codec": "zip-deflate",
+        "event": "verified",
+        "external_status": 0,
+        "members": 65536,
+        "seconds": 17.168952594000075,
+        "sha256": "455f4c2e0644390ce3eb95003e1ca4c4138ec8b37e06ec2eae8eba6924f7371f"
+      },
+      {
+        "codec": "zip-deflate",
+        "event": "automatic_split",
+        "files": [
+          32768,
+          32769
+        ]
+      },
+      {
+        "event": "restore_error",
+        "error": "MemoryError",
+        "location": "zipfile.ZipFile._RealGetContents",
+        "source": "stderr",
+        "cleanup": "not reported"
+      }
+    ]
+  },
+  "compact_zip": {
+    "commit": "b238fef9adb1249719aa3b4f7f2f9af51270dd89",
+    "tree": "c7f574ca0770ce55a5e59be2018ca2b0efc2ac06",
+    "python312": {
+      "product_version": "3.0.0-alpha.gb238fef9adb1",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "run": 2025,
+      "passed": 2006,
+      "skipped": 19,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 431.77393898100127,
+      "created_utc": "2026-12-26T08:22:30.864818+00:00",
+      "skips": {
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "python38": {
+      "product_version": "3.0.0-alpha.gb238fef9adb1",
+      "platform": "Linux kernel 6.18.64; machine x86_64; Python 64-bit process",
+      "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+      "sqlite": "3.46.0",
+      "run": 2025,
+      "passed": 1992,
+      "skipped": 33,
+      "failed": 0,
+      "errors": 0,
+      "workers": 4,
+      "seconds": 462.14326585100025,
+      "created_utc": "2026-12-26T08:23:01.128877+00:00",
+      "skips": {
+        "test_ap2_projects.ProjectFormats.test_ram_reader_accepts_exact_schema_ten_receipts_offline": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_ram_reader_checks_the_receipt_descriptor_and_original_image_together": "SQLite RAM reader required",
+        "test_ap2_projects.ProjectFormats.test_reopen_accounts_for_other_jobs_and_rechecks_after_expansion": "SQLite RAM reader",
+        "test_build_identity_v3.BuildIdentity.test_reused_build_backend_does_not_cache_a_previous_revision": "Optional Python build dependencies unavailable",
+        "test_desktop_startup.DesktopStartupTests.test_confirmed_scan_uses_the_live_review_in_the_extracted_client": "Optional actual Chromium check",
+        "test_desktop_startup.DesktopStartupTests.test_visible_sources_and_cancel_saved_scan": "Optional actual Chromium check",
+        "test_issue_storage_v3.Diagnostics.test_old_save_upgrades_only_in_private_memory": "RAM restore unavailable",
+        "test_native_capture.NativeCaptureHostTests.test_actual_apple_resource_fork_and_selected_attributes_are_captured": "Requires actual macOS resource-fork APIs",
+        "test_native_capture.NativeCaptureHostTests.test_actual_windows_file_and_directory_ads_are_captured": "Requires actual Windows ADS APIs",
+        "test_native_storage_v24.NativePoolTests.test_native_apfs_descendant_has_observed_pool_and_matches_mount_root": "Requires a native macOS mounted volume",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_directory_ads_descriptor_keeps_directory_owner_binding": "Directory data streams require Windows",
+        "test_native_stream_write_access.NativeStreamWriteAccessTests.test_native_stream_open_and_fdopen_keep_ordinary_data_unchanged": "Native streams require their host OS",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_modern_powershell_standard_roundtrip": "Native PowerShell qualification runs on Windows",
+        "test_operation_explanation_v242.ShellRoundTripTests.test_real_windows_powershell_legacy_safe_subset_and_refusals": "Native PowerShell qualification runs on Windows",
+        "test_ram_recovery_v3.Checkpoints.test_history_cannot_run_commands_or_silently_accept_different_decisions": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_missing_changed_partial_and_cancelled_work_leave_an_empty_session": "needs SQLite deserialize",
+        "test_ram_recovery_v3.Checkpoints.test_reopen_with_source_offline_and_replay_branched_changes": "needs SQLite deserialize",
+        "test_resource_claims.ImageTests.test_strict_and_automatic_save_compete_for_temporary_copies": "Needs SQLite serialize",
+        "test_resource_policy.AutomaticBudgets.test_strict_export_stops_on_known_shortfall_and_keeps_project": "needs SQLite serialize",
+        "test_resource_policy.ReopenedStore.test_cancel_copy_before_install": "SQLite image support",
+        "test_resource_policy.ReopenedStore.test_copy_releases_loader_and_keeps_verified_pages": "SQLite image support",
+        "test_runtime.FailureBoundaryTests.test_windows_double_click_bootstrap": "Native Windows launcher execution requires Windows",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_cannot_mutate_a_protected_source": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_case_alias_is_rejected_by_export_preflight": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_native_workspace_alias_is_refused_before_source_scan_writes": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_restore_review_refuses_native_archive_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_scratch_refuses_native_archive_alias_before_run": "The owned fixture filesystem is case-sensitive",
+        "test_source_alias_boundaries.NativeCaseSourceAliasTests.test_standalone_transport_refuses_native_image_alias": "The owned fixture filesystem is case-sensitive",
+        "test_source_media_policy.NativeSourceMediaObservation.test_native_backing_identity_of_owned_siblings_is_equal_when_observable": "Required native backing is unavailable: Cannot establish native source-media separation",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_attribute_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_case_capability_matches_actual_owned_name_lookup": "Darwin volume capabilities require macOS",
+        "test_storage_capabilities.StorageCapabilityTests.test_darwin_native_statfs_layout_matches_compiler_headers": "Darwin header ABI oracle requires macOS",
+        "test_windows_paths.WindowsJunctionTests.test_junction_root_refused_and_descendant_excluded": "Requires actual Windows junction/reparse semantics"
+      }
+    },
+    "linux_handoffs": [
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "ordinary",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 3,
+          "exact_tree": true,
+          "logical_bytes": 19,
+          "ordinary_files": 2,
+          "requested": 3,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "mixed",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": {
+          "directories": 6,
+          "exact_tree": true,
+          "logical_bytes": 184120,
+          "ordinary_files": 5,
+          "requested": 6,
+          "scope": "PARTIAL_PLAN",
+          "state": "RESTORED_VERIFIED"
+        }
+      },
+      {
+        "source_host": "linux",
+        "target_host": "linux",
+        "scenario": "xattrs",
+        "outcome": "RESTORED_VERIFIED",
+        "state": "PASS",
+        "selection": null
+      }
+    ],
+    "portable": [
+      {
+        "archive": "archivist-3.0.0-alpha.gb238fef9adb1.zip",
+        "sha256": "41630da11631f4c9ddbc526b9df2614d14d96b56a65cf981f4069dd5fa65e3c0",
+        "bytes": 3070461
+      },
+      {
+        "archive": "archivist-3.0.0-alpha.gb238fef9adb1.tar.gz",
+        "sha256": "3b69309bfe7d4adf5aa63683757acec6ff75e90411789a29825892af9cd34b99",
+        "bytes": 2637972
+      }
+    ],
+    "distributions": [
+      {
+        "file": "archivist_archive-3.0.0a0+gb238fef9adb1-py3-none-any.whl",
+        "bytes": 851006,
+        "sha256": "82aed7538465cac7bc9b39016e7bedca0ae570aac9805d13d41a208f328779f0"
+      },
+      {
+        "file": "archivist_archive-3.0.0a0+gb238fef9adb1.tar.gz",
+        "bytes": 2646839,
+        "sha256": "e2136348af169a3a0672065f28e37d29b3d23e2041719c4318d31e55e15eca9f"
+      }
+    ],
+    "browser": {
+      "playwright_version": "1.62.0",
+      "browser": "chromium",
+      "browser_version": "158.0.8127.0",
+      "count": 74,
+      "javascript_errors": [],
+      "status": "PASS",
+      "user_xattrs_requested": true,
+      "parity_percent": 5,
+      "screenshots": 36
+    },
+    "archives": {
+      "count": [
+        {
+          "commit": "b238fef9adb1249719aa3b4f7f2f9af51270dd89",
+          "event": "environment",
+          "mode": "count",
+          "python": "3.12.16",
+          "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+          "reader_address_space": 64000000,
+          "sqlite": "3.55.0",
+          "version": "3.0.0-alpha.gb238fef9adb1"
+        },
+        {
+          "event": "scan",
+          "files": 65536,
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "relative_bytes": 5,
+          "seconds": 6.585043962999407
+        },
+        {
+          "bytes": 8620818,
+          "codec": "zip-deflate",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 24.181914081000286,
+          "sha256": "dd133f19d0db1520ee7e58122f14fff218df3830ea450086829e5de3111229b0"
+        },
+        {
+          "bytes": 3696144,
+          "codec": "7z-copy",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 21.33312107999882,
+          "sha256": "7871bcb4547f3c3cbbe95449760812160b0348877c1004d5d896032dc16f9c15"
+        },
+        {
+          "bytes": 3726396,
+          "codec": "7z-lzma2",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 22.894610737999756,
+          "sha256": "4a36a6ef9720411b982a00c698ab3564f2133c8a2bd6e07306f32463353da156"
+        },
+        {
+          "codec": "zip-deflate",
+          "event": "automatic_split",
+          "files": [
+            32768,
+            32769
+          ]
+        },
+        {
+          "codec": "7z-copy",
+          "event": "automatic_split",
+          "files": [
+            32768,
+            32769
+          ]
+        },
+        {
+          "codec": "7z-lzma2",
+          "event": "automatic_split",
+          "files": [
+            32768,
+            32769
+          ]
+        },
+        {
+          "codec": "zip-deflate",
+          "event": "restore",
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "peak_kib": {
+            "VmHWM": 29220,
+            "VmPeak": 47784
+          },
+          "readback": {
+            "files": 65536,
+            "logical_bytes": 1396634,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 48.634010948999276
+        },
+        {
+          "codec": "7z-copy",
+          "event": "restore",
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "peak_kib": {
+            "VmHWM": 34508,
+            "VmPeak": 53756
+          },
+          "readback": {
+            "files": 65536,
+            "logical_bytes": 1396634,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 47.71319408199997
+        },
+        {
+          "codec": "7z-lzma2",
+          "event": "restore",
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "peak_kib": {
+            "VmHWM": 36632,
+            "VmPeak": 55816
+          },
+          "readback": {
+            "files": 65536,
+            "logical_bytes": 1396634,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 71.86466968199966
+        },
+        {
+          "event": "complete",
+          "mode": "count",
+          "sets": 3
+        },
+        {
+          "complete": true,
+          "event": "cleanup"
+        }
+      ]
+    },
+    "zip64": [
+      [
+        {
+          "commit": "b238fef9adb1249719aa3b4f7f2f9af51270dd89",
+          "event": "environment",
+          "mode": "count",
+          "python": "3.12.16",
+          "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+          "reader_address_space": 64000000,
+          "sqlite": "3.55.0",
+          "version": "3.0.0-alpha.gb238fef9adb1"
+        },
+        {
+          "event": "scan",
+          "files": 65536,
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "relative_bytes": 5,
+          "seconds": 11.399632144999487
+        },
+        {
+          "bytes": 8620818,
+          "codec": "zip-deflate",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 30.181435668999256,
+          "sha256": "f428ef4be3128faf81ab58308c1eda7287eb888dd98009eec61beb34ed49f335"
+        },
+        {
+          "codec": "zip-deflate",
+          "event": "automatic_split",
+          "files": [
+            32768,
+            32769
+          ]
+        },
+        {
+          "codec": "zip-deflate",
+          "event": "restore",
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "peak_kib": {
+            "VmHWM": 29216,
+            "VmPeak": 47784
+          },
+          "readback": {
+            "files": 65536,
+            "logical_bytes": 1396634,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 62.224412616000336
+        },
+        {
+          "event": "complete",
+          "mode": "count",
+          "sets": 1
+        },
+        {
+          "complete": true,
+          "event": "cleanup"
+        }
+      ],
+      [
+        {
+          "commit": "b238fef9adb1249719aa3b4f7f2f9af51270dd89",
+          "event": "environment",
+          "mode": "count",
+          "python": "3.8.20",
+          "reader": "7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21",
+          "reader_address_space": 64000000,
+          "sqlite": "3.46.0",
+          "version": "3.0.0-alpha.gb238fef9adb1"
+        },
+        {
+          "event": "scan",
+          "files": 65536,
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "relative_bytes": 5,
+          "seconds": 16.04908572900058
+        },
+        {
+          "bytes": 8620818,
+          "codec": "zip-deflate",
+          "event": "verified",
+          "external_status": 0,
+          "members": 65536,
+          "seconds": 75.83550707700124,
+          "sha256": "f428ef4be3128faf81ab58308c1eda7287eb888dd98009eec61beb34ed49f335"
+        },
+        {
+          "codec": "zip-deflate",
+          "event": "automatic_split",
+          "files": [
+            32768,
+            32769
+          ]
+        },
+        {
+          "codec": "zip-deflate",
+          "event": "restore",
+          "payload_digest": "6d042ee9619d8b89c782e75fff26a6e5af10e4e44940b3a447ac3aba57d52b56",
+          "peak_kib": {
+            "VmHWM": 28236,
+            "VmPeak": 45000
+          },
+          "readback": {
+            "files": 65536,
+            "logical_bytes": 1396634,
+            "state": "DESTINATION_READBACK_VERIFIED"
+          },
+          "seconds": 75.33645840899953
+        },
+        {
+          "event": "complete",
+          "mode": "count",
+          "sets": 1
+        },
+        {
+          "complete": true,
+          "event": "cleanup"
+        }
+      ]
+    ],
+    "mixed": {
+      "10000": [
+        {
+          "commit": "b238fef9adb1249719aa3b4f7f2f9af51270dd89",
+          "python": "3.12.16",
+          "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "sqlite": "3.55.0",
+          "files": 10000,
+          "logical": 80000644040,
+          "written": 5000,
+          "separate_devices": false
+        },
+        {
+          "stage": "scan-and-plan",
+          "seconds": 2.0933308109997597,
+          "write_bytes": 32768,
+          "current_rss_bytes": 35692544,
+          "peak_rss_bytes": 35393536
+        },
+        {
+          "assignment": "bc25cd66b469580357fe800d6387ec4bd6cbd1c5d4318ccf03b41ee41a89602f",
+          "files": 10000,
+          "groups": 91,
+          "database": 2617344,
+          "plan": "224ffaa2fce955278b18035727b6c2718c17f71c8e2e4c03012d8bf9da711062",
+          "scan": "f5fcd36f30f5d775a43ffb4fe76c2dbe240549803de574de72227ba776780363"
+        },
+        {
+          "stage": "auto",
+          "seconds": 0.34780641999896034,
+          "write_bytes": 1196032,
+          "current_rss_bytes": 36327424,
+          "peak_rss_bytes": 38170624
+        },
+        {
+          "database_image": "memory",
+          "database_bytes": 2617344,
+          "bytes": 866336,
+          "format": "AP2/12",
+          "sha256": "9ffbe3b3bc0383b11ff52f4dd293464256f2d2922b205c3e813d4d38c1908d8e"
+        },
+        {
+          "stage": "strict",
+          "seconds": 0.4333988540001883,
+          "write_bytes": 1212416,
+          "current_rss_bytes": 38359040,
+          "peak_rss_bytes": 38170624
+        },
+        {
+          "database_image": "memory",
+          "database_bytes": 2617344,
+          "bytes": 866335,
+          "format": "AP2/12",
+          "sha256": "3f6e4a20e3af5cce40222d38a27d05c4b38bd95eb401c53c07e71304c51e4c0f"
+        },
+        {
+          "stage": "reopen-0",
+          "seconds": 0.3746576110006572,
+          "write_bytes": 32768,
+          "current_rss_bytes": 36384768,
+          "peak_rss_bytes": 38572032
+        },
+        {
+          "offline": true,
+          "equivalent": true
+        },
+        {
+          "stage": "reopen-1",
+          "seconds": 0.6740368580012728,
+          "write_bytes": 32768,
+          "current_rss_bytes": 36347904,
+          "peak_rss_bytes": 38547456
+        },
+        {
+          "offline": true,
+          "equivalent": true
+        },
+        {
+          "cleanup": true
+        }
+      ],
+      "1000000": [
+        {
+          "commit": "b238fef9adb1249719aa3b4f7f2f9af51270dd89",
+          "python": "3.12.16",
+          "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+          "sqlite": "3.55.0",
+          "files": 1000000,
+          "logical": 8000064496928,
+          "written": 500000,
+          "separate_devices": false
+        },
+        {
+          "stage": "scan-and-plan",
+          "seconds": 245.09765030800008,
+          "write_bytes": 32768,
+          "current_rss_bytes": 267583488,
+          "peak_rss_bytes": 267055104
+        },
+        {
+          "assignment": "d76e5bc55554d30297f9b712620d71f997d5bafd3e482b928e8315f6806d49a5",
+          "files": 1000000,
+          "groups": 1000,
+          "database": 185798656,
+          "plan": "b85ea7e6d4f2436529c3d5eeadad855efe1728778fcc25756d1d6c0368c2b5f3",
+          "scan": "24d0918433f450d2ed3f178dab57db5a3632e7fe489b6491d4db57cc52bdb421"
+        },
+        {
+          "stage": "auto",
+          "seconds": 8.099892942000224,
+          "write_bytes": 78376960,
+          "current_rss_bytes": 267816960,
+          "peak_rss_bytes": 638771200
+        },
+        {
+          "database_image": "memory",
+          "database_bytes": 185798656,
+          "bytes": 78045602,
+          "format": "AP2/12",
+          "sha256": "ac19ac84c4ecd34e0169781105904cbf4f09e410c12bff2a1848604166f9c805"
+        },
+        {
+          "stage": "strict",
+          "seconds": 7.806570168999315,
+          "write_bytes": 78393344,
+          "current_rss_bytes": 267816960,
+          "peak_rss_bytes": 638992384
+        },
+        {
+          "database_image": "memory",
+          "database_bytes": 185798656,
+          "bytes": 78045601,
+          "format": "AP2/12",
+          "sha256": "32a45d47d478399efe35fbea182c4749bfd44c16e5991beb3b0cbc036416b62f"
+        },
+        {
+          "stage": "reopen-0",
+          "seconds": 34.86799502199938,
+          "write_bytes": 32768,
+          "current_rss_bytes": 230203392,
+          "peak_rss_bytes": 415199232
+        },
+        {
+          "offline": true,
+          "equivalent": true
+        },
+        {
+          "stage": "reopen-1",
+          "seconds": 34.745315737000055,
+          "write_bytes": 32768,
+          "current_rss_bytes": 230236160,
+          "peak_rss_bytes": 415199232
+        },
+        {
+          "offline": true,
+          "equivalent": true
+        },
+        {
+          "cleanup": true
+        }
+      ]
+    }
+  }
+}
