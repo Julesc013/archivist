@@ -107,6 +107,28 @@ class PagedReader(Fixture):
         ):
             recovery.validate_kit(self.root)
 
+    def test_selection_and_slices_read_each_needed_page_once(self):
+        expected = self.index["packages"]
+        self.replace_index(framed(self.index))
+        with patch.object(recovery, "MAX_LINE", 160):
+            checked = recovery.validate_kit(self.root)
+        refs = checked["index"]["packages"]
+        requested = expected[-1]["package_id"]
+        with patch.object(recovery, "validate_kit", return_value=checked), patch.object(
+            refs, "_page", wraps=refs._page
+        ) as reads:
+            selected = recovery.inspect(self.root, [requested])[2]
+            self.assertEqual(selected, expected[-1:])
+            self.assertEqual(reads.call_count, 1)
+            self.assertEqual(reads.call_args.args[1], len(refs.pages) - 1)
+            with self.assertRaisesRegex(recovery.RecoveryError, "Unknown requested"):
+                recovery.inspect(self.root, [requested, "P999999"])
+        refs = recovery.read_catalogue(self.path)[0]["packages"]
+        with patch.object(refs, "_page", wraps=refs._page) as reads:
+            self.assertEqual(refs[::-1], expected[::-1])
+            self.assertEqual(reads.call_count, 1)
+            self.assertEqual(refs[::2], expected[::2])
+
     def test_refuse_missing_capability_feature_and_inconsistent_framing(self):
         data = framed(self.index)
         for name, bad in (

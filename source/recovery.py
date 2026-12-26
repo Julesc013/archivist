@@ -24,6 +24,7 @@ import contextlib
 import contextvars
 import gzip
 import hashlib
+import io
 import itertools
 import json
 import os
@@ -2748,15 +2749,18 @@ class PackagePages(Sequence):
         self.ends.append(count)
         self.last_ids.append(last_id)
 
+    def select(self, requested):
+        """Read each matching page once, preserving the verified catalogue order."""
+        pages = {bisect.bisect_left(self.last_ids, ident) for ident in requested}
+        with no_links(self.path).open("rb") as stream:
+            for page in sorted(pages):
+                if page < len(self.pages):
+                    for ref in self._page(stream, page):
+                        if ref["package_id"] in requested:
+                            yield ref
+
     def find(self, ident):
-        """Use only after catalogue_references has verified strict ID order."""
-        page = bisect.bisect_left(self.last_ids, ident)
-        if page < len(self.pages):
-            with no_links(self.path).open("rb") as stream:
-                for ref in self._page(stream, page):
-                    if ref["package_id"] == ident:
-                        return ref
-        return None
+        return next(self.select({ident}), None)
 
     def __len__(self):
         return self.ends[-1] if self.ends else 0
@@ -2769,7 +2773,7 @@ class PackagePages(Sequence):
             len(data) == length and hashlib.sha256(data).digest() == digest,
             "Catalogue page changed after validation",
         )
-        for line in data.splitlines(keepends=True):
+        for line in io.BytesIO(data):
             yield _catalogue_row(line)
 
     def __iter__(self):
@@ -2779,7 +2783,16 @@ class PackagePages(Sequence):
 
     def __getitem__(self, index):
         if isinstance(index, slice):
-            return [self[i] for i in range(*index.indices(len(self)))]
+            positions = range(*index.indices(len(self)))
+            result = []
+            with no_links(self.path).open("rb") as stream:
+                for page, indexes in itertools.groupby(
+                    positions, lambda i: bisect.bisect_right(self.ends, i)
+                ):
+                    start = self.ends[page - 1] if page else 0
+                    rows = list(self._page(stream, page))
+                    result.extend(rows[i - start] for i in indexes)
+            return result
         if index < 0:
             index += len(self)
         if index < 0 or index >= len(self):
@@ -2793,18 +2806,40 @@ class PackagePages(Sequence):
         return (
             isinstance(other, (list, PackagePages))
             and len(self) == len(other)
-            and all(a == b for a, b in zip(self, other))
+            and all(canonical(a) == canonical(b) for a, b in zip(self, other))
         )
+
+
+def _check_reference(ref, previous=None):
+    check(isinstance(ref, dict), "Invalid package reference")
+    ident = ref.get("package_id")
+    check(
+        isinstance(ident, str) and re.fullmatch(r"P\d{6,}", ident) is not None,
+        "Invalid catalogue package ID",
+    )
+    segments = parts(ref.get("receipt"))
+    if previous is not None:
+        # Ordered IDs and a distinct directory per ID prove uniqueness even
+        # across page boundaries without retaining all IDs and paths.
+        check(ident > previous, "Duplicate or unordered paged package ID")
+        check(
+            len(segments) >= 3 and segments[-2:] == [ident, "receipt.json"],
+            "Paged receipt path differs from its package ID",
+        )
+    check(sha_text(ref.get("receipt_sha256")), "Invalid receipt checksum")
+    return ident
 
 
 def read_catalogue(path, progress=None):
     """Return the logical document and the digest of its exact wire bytes."""
+    check(path.is_file(), "Missing or oversized JSON: " + str(path))
     size = path.stat().st_size
     with path.open("rb") as stream:
         prefix = stream.read(len(CATALOGUE_PREFIX))
         if prefix != CATALOGUE_PREFIX:
             check(size <= MAX_JSON, "Missing or oversized JSON: " + str(path))
-            data = prefix + stream.read(max(0, size - len(prefix)))
+            stream.seek(0)
+            data = stream.read(size)
             check(
                 len(data) == size and not stream.read(1), "JSON changed while reading: " + str(path)
             )
@@ -2831,16 +2866,17 @@ def read_catalogue(path, progress=None):
         offset = stream.tell()
         count = 0
         page = bytearray()
+        previous = ""
         while True:
             line = stream.readline(MAX_JSON + 1)
-            ref = _catalogue_row(line)
+            previous = _check_reference(_catalogue_row(line), previous)
             count += 1
             page.extend(line)
             more = line.endswith(b",\n")
             if len(page) >= MAX_LINE or not more:
                 check(stream.tell() <= size, "Catalogue grew during validation")
                 digest.update(page)
-                refs.append_page(offset, page, count, ref.get("package_id"))
+                refs.append_page(offset, page, count, previous)
                 offset += len(page)
                 page.clear()
                 pulse(progress, "Check catalogue pages", offset, size, str(path))
@@ -2883,36 +2919,28 @@ def catalogue_references(index):
         (scope == "COMPLETE_PLAN") == (len(refs) == planned),
         "Archive-set scope differs from package counts",
     )
+    if isinstance(refs, PackagePages):
+        # read_catalogue checked each row before indexing it. All later reads
+        # must match the checksums of those exact pages.
+        check(index.get("catalogue_layout") == PAGED_CATALOGUE, "Missing catalogue layout")
+        return refs
+    if "catalogue_layout" in index:
+        previous = ""
+        for ref in refs:
+            previous = _check_reference(ref, previous)
+        return refs
     identifiers = set()
     receipt_paths = set()
-    previous = ""
     for ref in refs:
-        check(isinstance(ref, dict), "Invalid package reference")
-        ident = ref.get("package_id")
+        ident = _check_reference(ref)
+        name = ref["receipt"]
+        check(ident not in identifiers, "Duplicate package ID in catalogue")
+        identifiers.add(ident)
         check(
-            isinstance(ident, str) and re.fullmatch(r"P\d{6,}", ident) is not None,
-            "Invalid catalogue package ID",
+            name not in receipt_paths and name not in ROOT_CONTROL_FILES,
+            "Duplicate or reserved receipt path",
         )
-        name = ref.get("receipt")
-        segments = parts(name)
-        if "catalogue_layout" in index:
-            # Strict order and a distinct directory per ID prove uniqueness
-            # across page boundaries without retaining two archive-sized sets.
-            check(ident > previous, "Duplicate or unordered paged package ID")
-            check(
-                len(segments) >= 3 and segments[-2:] == [ident, "receipt.json"],
-                "Paged receipt path differs from its package ID",
-            )
-            previous = ident
-        else:
-            check(ident not in identifiers, "Duplicate package ID in catalogue")
-            identifiers.add(ident)
-            check(
-                name not in receipt_paths and name not in ROOT_CONTROL_FILES,
-                "Duplicate or reserved receipt path",
-            )
-            receipt_paths.add(name)
-        check(sha_text(ref.get("receipt_sha256")), "Invalid receipt checksum")
+        receipt_paths.add(name)
     return refs
 
 
@@ -3421,7 +3449,8 @@ def inspect(root, packages=None, progress=None, *, _pending_copy=None):
     if not requested:
         return root, index, refs
     selected = []
-    for ref in refs:
+    candidates = refs.select(requested) if isinstance(refs, PackagePages) else refs
+    for ref in candidates:
         if ref["package_id"] in requested:
             selected.append(ref)
             requested.remove(ref["package_id"])
