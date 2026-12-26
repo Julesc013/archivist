@@ -13,6 +13,8 @@ from . import (
     analytics,
     artifact_locations,
     build_service,
+    build_history,
+    kit_publication,
     capacity,
     destinations,
     parity,
@@ -33,6 +35,7 @@ from .util import (
     uid,
     within,
     hash_file,
+    json_read,
 )
 
 
@@ -330,12 +333,33 @@ def allocate(
         footprints[ident] = encoded + manifest + base["receipt_bytes"] + sidecars
         largest[ident] = max(encoded, manifest, base["receipt_bytes"], sidecars)
     members, offline, domains = _members(store, pool, plan_id, progress)
+    namespaces = {
+        row["snapshot_id"]: row["namespace"]
+        for row in store.rows(
+            "SELECT snapshot_id,namespace FROM plan_sources WHERE plan_id=?", (plan_id,)
+        )
+    }
     native_measured = set()
+
+    def measure_native(root, ref, receipt):
+        ident = ref["package_id"]
+        if preservation in preservation_profiles.NATIVE and ident in requested:
+            sizes = [
+                recovery.located(root, item["path"]).stat().st_size
+                for item in recovery.package_objects(receipt, ref)
+            ]
+            footprints[ident] = sum(sizes)
+            largest[ident] = max(sizes)
+            native_measured.add(ident)
+
     for member in members:
         output = Path(member["root"]) / plan_id
         member["reusable"] = set()
-        if (output / "ARCHIVE.json").is_file():
-            _, index, refs = recovery.inspect(output, progress=progress.recovery_callback())
+        view = kit_publication.inspect(output, progress.recovery_callback())
+        member["publication_pending"] = view["pending"]
+        index = view["index"]
+        if index is not None:
+            refs = index["packages"]
             require(
                 index["plan_id"] == plan_id and index["plan_fingerprint"] == plan["fingerprint"],
                 "STAGING_PLAN",
@@ -352,31 +376,35 @@ def allocate(
                     output, ref, progress.recovery_callback(), hash_payload=False
                 )
                 package = by_id.get(ref["package_id"])
-                require(
-                    package is not None
-                    and receipt["plan_id"] == plan_id
-                    and receipt["logical_package_id"] == package["logical_id"]
-                    and receipt["codec"] == package["codec"]
-                    and receipt["level"] == package["level"]
-                    and receipt.get("tar_format", "pax") == policy.headers(package),
-                    "RESUME_MISMATCH",
-                    "Existing staging package does not implement the saved recipe",
+                build_history.require_recipe(
+                    receipt, plan_id, package, policy, preservation, parity_percent
                 )
-                require(
-                    receipt.get("preservation", preservation_profiles.BASE) == preservation
-                    and receipt.get("parity_percent", 0) == parity_percent,
-                    "RESUME_OPTIONS",
-                    "Existing staging package has different preservation or parity options",
-                )
-                if preservation in preservation_profiles.NATIVE and package["id"] in requested:
-                    sizes = [
-                        recovery.located(output, item["path"]).stat().st_size
-                        for item in recovery.package_objects(receipt, ref)
-                    ]
-                    footprints[package["id"]] = sum(sizes)
-                    largest[package["id"]] = max(sizes)
-                    native_measured.add(package["id"])
+                measure_native(output, ref, receipt)
             member["reusable"] = {r["package_id"] for r in refs}
+        # Committed packages omitted from the last checkpoint occupy disk
+        # already, but still need the writer's independent readback and seal.
+        member["unsealed"] = set()
+        marker = output / "BUILD.json"
+        if marker.is_file():
+            state = json_read(no_links(marker))
+            require(
+                state.get("plan_fingerprint") == plan["fingerprint"],
+                "STAGING_PLAN",
+                "Staging build belongs to another plan",
+            )
+            unfinished = (by_id[i] for i in sorted(requested - member["reusable"]))
+            for ref, receipt in build_history.pending_packages(
+                output,
+                plan_id,
+                unfinished,
+                namespaces,
+                policy,
+                preservation,
+                parity_percent,
+                progress,
+            ):
+                member["unsealed"].add(ref["package_id"])
+                measure_native(output, ref, receipt)
     native_review = None
     if preservation in preservation_profiles.NATIVE:
         unbuilt = [by_id[ident] for ident in sorted(requested - native_measured)]
@@ -425,10 +453,11 @@ def allocate(
             if preferred and member["volume_id"] != preferred:
                 continue
             additions = group - member["packages"]
-            new_objects = additions - member["reusable"]
+            to_seal = additions - member["reusable"]
+            new_objects = to_seal - member["unsealed"]
             allowance = (
                 capacity.STAGING_SET_ALLOWANCE_BYTES
-                if new_objects and not member.get("write_allowance")
+                if (to_seal or member["publication_pending"]) and not member.get("write_allowance")
                 else 0
             )
             amount = sum(footprints[i] for i in new_objects) + allowance
@@ -487,9 +516,12 @@ def allocate(
                     **member,
                     "packages": packages_on_disk,
                     "reusable": sorted(member["reusable"]),
+                    "unsealed": sorted(member["unsealed"] & member["packages"]),
                     "output": str(Path(member["root"]) / plan_id),
                     "package_estimates": {
-                        ident: 0 if ident in member["reusable"] else footprints[ident]
+                        ident: 0
+                        if ident in member["reusable"] or ident in member["unsealed"]
+                        else footprints[ident]
                         for ident in packages_on_disk
                     },
                 }
@@ -537,6 +569,8 @@ def preflight(
     )
     for placement in report["placements"]:
         remaining = sorted(set(placement["packages"]) - set(placement["reusable"]))
+        if placement["publication_pending"] and not remaining:
+            remaining = placement["packages"]
         placement["build_packages"] = remaining
         if remaining:
             placement["build_review"] = preflight_build(

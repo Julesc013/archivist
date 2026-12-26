@@ -91,7 +91,7 @@ def record(store, root, index, catalogue_sha256):
     store.commit()
 
 
-def pending_receipts(
+def pending_packages(
     root, plan_id, candidates, namespaces, policy, preservation, parity_percent, progress
 ):
     """Price already committed directories without declaring their payloads verified.
@@ -101,9 +101,8 @@ def pending_receipts(
     """
     from .planning import package_path
 
-    pending = {}
     if not (root / "packages").is_dir():
-        return pending
+        return
     for package in candidates:
         progress.check()
         namespace = namespaces[package["snapshot_id"]]
@@ -133,8 +132,7 @@ def pending_receipts(
             "Expected an independently verified package in this namespace",
         )
         require_recipe(receipt, plan_id, package, policy, preservation, parity_percent)
-        pending[package["id"]] = ref["receipt_sha256"]
-    return pending
+        yield ref, receipt
 
 
 def require_recipe(receipt, plan_id, package, policy, preservation, parity_percent):

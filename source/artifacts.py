@@ -548,7 +548,7 @@ def preflight_build(
         if remaining:
             features, _ = _archive_features(all_packages, policy, preservation, parity_percent)
             _require_reader(old, len(all_packages), features)
-    pending = build_history.pending_receipts(
+    unsealed = build_history.pending_packages(
         output,
         plan_id,
         remaining,
@@ -558,6 +558,7 @@ def preflight_build(
         parity_percent,
         progress,
     )
+    pending = {ref["package_id"]: ref["receipt_sha256"] for ref, _ in unsealed}
     remaining = [p for p in remaining if p["id"] not in pending]
     if remaining:
         parity.check_options(parity_percent)

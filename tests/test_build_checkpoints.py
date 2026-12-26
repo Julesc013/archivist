@@ -6,6 +6,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
+from approval_helpers import approved_call
 from test_core import Fixture, ROOT
 from archivist import artifacts, build_history, recovery
 from archivist.store import Store
@@ -142,3 +143,37 @@ app.call('build',dict(args,approval=review['approval']))
             self.app.call("preflight_build", dict(plan_id=plan["id"], output=str(root)))
         self.assertFalse(package.exists())
         self.assertEqual(recovery.run(root)["packages"], 4)
+
+    def test_pool_retry_reserves_new_objects_once_and_seals_pending_only_after_readback(self):
+        plan = self.many(6)
+        disk = approved_call(
+            self.app, "destination", {"path": str(self.base / "stage"), "label": "stage"}
+        )
+        pool = self.app.call(
+            "staging_pool_save", {"label": "pool", "members": [{"destination_id": disk["id"]}]}
+        )
+        args = dict(pool_id=pool["id"], plan_id=plan["id"])
+        initial = self.app.call("preflight_staging_build", args)
+        original = artifacts.build_package
+        calls = []
+
+        def stop(*args, **kwargs):
+            ref = original(*args, **kwargs)
+            calls.append(ref["package_id"])
+            if len(calls) == 7:
+                raise Problem("CANCELLED", "Interrupted before the last publication")
+            return ref
+
+        with patch.object(artifacts, "build_package", stop):
+            self.assert_problem(
+                "CANCELLED", "staging_build", dict(args, approval=initial["approval"])
+            )
+        self.source.rename(self.base / "offline")
+        review = self.app.call("preflight_staging_build", args)
+        (placement,) = review["placements"]
+        self.assertEqual(placement["unsealed"], sorted(calls[4:]))
+        self.assertEqual(placement["reusable"], sorted(calls[:4]))
+        self.assertEqual(placement["used"], placement["write_allowance"])
+        self.assertEqual(sum(placement["package_estimates"].values()), 0)
+        self.app.call("staging_build", dict(args, approval=review["approval"]))
+        self.assertEqual(recovery.run(placement["output"])["logical_bytes"], 6 * 18000)
