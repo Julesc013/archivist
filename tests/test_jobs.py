@@ -15,7 +15,7 @@ from unittest import mock
 
 from test_core import Fixture, ROOT
 from approval_helpers import approved_arguments, approved_call, external_change, reviewed_app
-from archivist.jobs import Coordinator, Journal
+from archivist.jobs import STOPPED, Coordinator, Journal
 from archivist.progress import Progress
 from archivist.cli import execute, parser
 from archivist.store import Store
@@ -23,14 +23,60 @@ from archivist.util import Problem, digest, no_links
 
 
 class JobTests(Fixture):
-    def wait(self, app, ident, states=("COMPLETE",), timeout=5):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    def wait(self, app, ident, states=("COMPLETE",), timeout=5, *, idle_timeout=None):
+        now = time.monotonic()
+        deadline = now + timeout
+        limit = deadline
+        previous = None
+        row = None
+        while now < limit:
             row = app.call("job", {"job_id": ident})
             if row["state"] in states:
                 return row
+            if row["state"] in STOPPED:
+                break
+            if idle_timeout is not None:
+                # Heartbeats and elapsed time alone do not prove forward progress.
+                progress = row.get("progress") or {}
+                checkpoint = (
+                    row["state"],
+                    progress.get("phase"),
+                    progress.get("done"),
+                    (progress.get("overall") or {}).get("done"),
+                )
+                if checkpoint != previous:
+                    previous = checkpoint
+                    limit = min(deadline, now + idle_timeout)
             time.sleep(0.02)
+            now = time.monotonic()
         self.fail("Job did not reach {}: {}".format(states, row))
+
+    def wait_for_build(self, app, ident):
+        # A shared Intel Mac was already verifying recovery checksums at 30s.
+        # Keep the original stall budget and a separate total time bound.
+        return self.wait(app, ident, timeout=90, idle_timeout=30)
+
+    def test_build_wait_requires_completion_and_bounded_activity(self):
+        def active(done, elapsed=0):
+            return {"state": "RUNNING", "progress": {"done": done, "elapsed_seconds": elapsed}}
+
+        complete = {"state": "COMPLETE"}
+        for name, ticks, rows, ok in (
+            ("slow", [0, 24, 43], [active(1), active(2), complete], True),
+            ("heartbeat", [0, 24, 30], [active(1), active(1, 24)], False),
+            ("overall bound", [0, 25, 50, 75, 90], [active(n) for n in range(4)], False),
+            ("stopped", [0, 1], [active(1), {"state": "FAILED"}], False),
+        ):
+            with self.subTest(name=name), mock.patch(__name__ + ".time") as clock:
+                clock.monotonic.side_effect = ticks
+                app = mock.Mock()
+                app.call.side_effect = rows
+                if ok:
+                    self.assertIs(self.wait_for_build(app, "task"), complete)
+                else:
+                    with self.assertRaisesRegex(AssertionError, "Job did not reach"):
+                        self.wait_for_build(app, "task")
+                self.assertEqual(app.call.call_count, len(rows))
 
     def enqueue_scan(self, key=None):
         return self.app.call(
@@ -706,7 +752,7 @@ class JobTests(Fixture):
                 args = {"plan_id": plan["id"], "output": str(self.base / "rollback-build")}
                 args["approval"] = app.call("preflight_build", args)["approval"]
                 build = journal.enqueue(app, "build", args)
-                row = self.wait(app, build["id"], timeout=30)
+                row = self.wait_for_build(app, build["id"])
                 self.assertFalse(
                     any(
                         event["code"] == "PROGRESS_OBSERVER_FAILED"
@@ -1525,7 +1571,7 @@ with locked(workspace/'.jobs.lock'):
         job = self.app.call("job_submit", {"action": "build", "arguments": args})
         coordinator = Coordinator(self.app)
         try:
-            row = self.wait(self.app, job["id"], timeout=30)
+            row = self.wait_for_build(self.app, job["id"])
             self.assertEqual(row["result"]["state"], "COMPLETE")
             with Store(self.workspace) as store:
                 steps = store.rows("SELECT state FROM job_steps WHERE job_id=?", (job["id"],))
