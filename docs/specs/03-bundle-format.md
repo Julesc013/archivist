@@ -212,11 +212,14 @@ above 100,000 requires `large-plan-count-v1` and fits a positive signed
 64-bit integer. Count only the references actually present for coverage.
 Never allocate space for the missing entries based on the count.
 
-Optional helper capabilities are unique lowercase ASCII letters, digits
-or hyphens in tokens of 1 to 80 characters within the same document budget.
-Extra tokens do not disable a positively declared `explicit-write-approval-v1`
-interface. If the interface is uncertain, withhold command suggestions.
-Reject unsupported required features. Check retained helper support before
+Optional helper capabilities are unique nonempty tokens of lowercase ASCII
+letters, digits or hyphens. The enclosing document bounds their total size.
+Earlier readers may reject a token longer than 80 characters. The writer
+continues to emit the existing short identifiers. Extra promises do not
+disable a positively declared `explicit-write-approval-v1` interface.
+Withhold commands when the interface is uncertain or required features
+do not agree with the supported archive profile. An optional promise
+cannot satisfy a new mandatory feature. Check retained helper support before
 extending a partial set and at publication. Preserve a usable sealed set if
 the extension needs a newer helper.
 

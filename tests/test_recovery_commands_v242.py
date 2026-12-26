@@ -81,7 +81,7 @@ class RecoveryCommandTests(Fixture):
         self.assertEqual((bundle / "RESTORE.py").read_bytes(), frozen)
 
     def test_additional_promises_do_not_hide_a_known_reader_or_grant_new_features(self):
-        extra = [f"optional-{n}" for n in range(64)]
+        extra = [f"optional-{n}" for n in range(64)] + ["provider-" + "x" * 1024]
         caps = [recovery.WRITE_APPROVAL_CAPABILITY, *extra]
         index = dict(format="AP20Archive/1", helper_capabilities=caps)
         recovery.format_features(index, "Archive")
@@ -93,13 +93,30 @@ class RecoveryCommandTests(Fixture):
         self.assertFalse(
             recovery_commands.commands(dict(index, helper_capabilities=extra))["available"]
         )
-        for invalid in (caps + [caps[0]], caps + ["bad token"], caps + [None], "abc"):
+        for invalid in (caps + [caps[0]], caps + ["bad token"], caps + [""], caps + [None], "abc"):
             broken = dict(index, helper_capabilities=invalid)
             with self.subTest(invalid=invalid), self.assertRaises(recovery.RecoveryError):
                 recovery.format_features(broken, "Archive")
             self.assertFalse(recovery_commands.commands(broken)["available"])
         with self.assertRaises(recovery.RecoveryError):
             recovery.format_features(dict(index, required_features=[extra[0]]), "Archive")
+
+    def test_helper_promises_do_not_enable_unsupported_required_features(self):
+        for feature in ("future-fidelity-v1", "future-parts-v1", "future-protection-v1"):
+            index = dict(
+                format="AP20Archive/2",
+                helper_capabilities=[recovery.WRITE_APPROVAL_CAPABILITY, feature],
+                required_features=[feature],
+            )
+            with self.subTest(feature=feature):
+                result = recovery_commands.commands(index, root="set", scratch="tmp", output="new")
+                self.assertFalse(result["available"])
+                self.assertFalse(result["runnable"])
+                self.assertIn(feature, result["reason"])
+                self.assertNotIn("restore_argv", result)
+                self.assertEqual(recovery_commands.guidance(index), (result, None, None))
+                with self.assertRaisesRegex(recovery.RecoveryError, feature):
+                    recovery.format_features(index, "Archive")
 
     def test_unknown_or_incomplete_interface_never_claims_runnable(self):
         for index, packages, complete in (

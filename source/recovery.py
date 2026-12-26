@@ -346,7 +346,7 @@ def valid_helper_capabilities(items):
     """Optional promises share the enclosing document's byte budget."""
     return (
         isinstance(items, list)
-        and all(isinstance(item, str) and re.fullmatch(r"[a-z0-9-]{1,80}", item) for item in items)
+        and all(isinstance(item, str) and re.fullmatch(r"[a-z0-9-]+", item) for item in items)
         and len(items) == len(set(items))
     )
 
@@ -454,13 +454,17 @@ def format_features(document, kind):
             "The sealed helper does not declare native-stream support",
         )
     features = document.get("required_features", [])
-    check(
-        isinstance(features, list)
-        and all(isinstance(item, str) for item in features)
-        and len(features) == len(set(features))
-        and set(features) == expected,
-        "Unsupported or contradictory required features",
-    )
+    check(valid_helper_capabilities(features), "Invalid required features")
+    for feature in features:
+        if feature not in expected:
+            display = feature if len(feature) <= 80 else feature[:80] + "..."
+            raise RecoveryError(
+                "Unsupported or contradictory required features ("
+                + display
+                + "). Check the original set and use a matching reader."
+            )
+    missing = expected.difference(features)
+    check(not missing, "Missing required features (" + ", ".join(sorted(missing)) + ")")
     required_format = "AP20" + kind + ("/2" if expected else "/1")
     check(
         document.get("format") == required_format,

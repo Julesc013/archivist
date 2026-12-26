@@ -43,11 +43,14 @@ def commands(
     capabilities = index.get("helper_capabilities", []) if known else []
     # A positive interface declaration survives unrelated future capabilities.
     # Infer the legacy interface only for declarations we understand completely.
-    valid = recovery.valid_helper_capabilities(capabilities) and (
-        recovery.WRITE_APPROVAL_CAPABILITY in capabilities
-        or all(item in KNOWN_CAPABILITIES for item in capabilities)
-    )
-    if known and not valid:
+    if known:
+        try:
+            recovery.format_features(index, "Archive")
+        except recovery.RecoveryError as exc:
+            return {"available": False, "runnable": False, "reason": str(exc)}
+    if recovery.WRITE_APPROVAL_CAPABILITY not in capabilities and any(
+        item not in KNOWN_CAPABILITIES for item in capabilities
+    ):
         return {
             "available": False,
             "runnable": False,
