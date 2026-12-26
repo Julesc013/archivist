@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Offline placement](3.0-alpha-offline-placement.md) compares one and 256 sets
+  with alternating revisions and repeats interrupted recovery.
 - [Desktop shutdown](3.0-alpha-desktop-shutdown.md) checks two-tab discard,
   preference writes and exit from the extracted ZIP.
 - [Collection placement](3.0-alpha-collection-placement.md) compares placement
