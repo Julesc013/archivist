@@ -5,13 +5,22 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 from pathlib import Path
 
-from . import archive_catalogues, destinations, recovery, replicas, selections, storage_capabilities
+from . import (
+    archive_catalogues,
+    destinations,
+    recovery,
+    replicas,
+    resources,
+    selections,
+    storage_capabilities,
+)
+from .compat import sql_bytes
 from .util import Problem, canonical, digest, no_links, now, require, uid
 
 FORMAT = "ArchivistReplicationBatch/1"
-MAX_MANIFEST = 768 * 1024
 WAIT_CODES = frozenset(
     (
         "MISSING_PATH",
@@ -27,6 +36,46 @@ WAIT_CODES = frozenset(
         "STORAGE_IO",
     )
 )
+
+
+def _manifest_limit(store):
+    """An intent may use the normal queue allowance and must fit a SQLite value."""
+    room = resources.window(fresh=True).queue
+    if hasattr(store.db, "getlimit"):
+        return min(room, store.db.getlimit(sqlite3.SQLITE_LIMIT_LENGTH))
+    # The Python 3.8 floor exposes only the compile-time SQLite limit.
+    for (setting,) in store.db.execute("PRAGMA compile_options"):
+        if setting.startswith("MAX_LENGTH="):
+            return min(room, int(setting.partition("=")[2]))
+    return min(room, (1 << 31) - 1)
+
+
+def _check_size(size, allowance):
+    require(
+        size <= allowance,
+        "BATCH_LIMIT",
+        "The batch exceeds current working space. Free memory or use a smaller selection.",
+        requested_bytes=size,
+        available_bytes=allowance,
+    )
+
+
+def _summary(store, ident):
+    return store.one(
+        "SELECT id,created,label,manifest_sha256,state,updated,local_authority,detail,"
+        f"{sql_bytes('manifest')} AS manifest_bytes FROM archive_batches WHERE id=?",
+        (ident,),
+    )
+
+
+def _stored(store, header):
+    row = store.one(
+        "SELECT * FROM archive_batches WHERE id=? AND manifest_sha256=? "
+        f"AND {sql_bytes('manifest')}=?",
+        (header["id"], header["manifest_sha256"], header["manifest_bytes"]),
+    )
+    require(row is not None, "BATCH_CHANGED", "Recorded batch changed while opening")
+    return row
 
 
 def error_record(exc):
@@ -207,6 +256,7 @@ def plan(store, copies, progress, label="Archive replication", purpose="duplicat
     )
     items, seen, logical, closures = [], set(), {}, {}
     source_cache = {}
+    allowance = _manifest_limit(store)
     item_bytes = 0
     for value in copies:
         progress.check()
@@ -250,7 +300,7 @@ def plan(store, copies, progress, label="Archive replication", purpose="duplicat
         )
         accepted_closures.add(closure)
         item_bytes += len(canonical(item)) + 1
-        require(item_bytes <= MAX_MANIFEST, "BATCH_LIMIT", "Batch manifest exceeds its byte budget")
+        _check_size(item_bytes, allowance)
         items.append(item)
     manifest = {
         "format": FORMAT,
@@ -260,11 +310,7 @@ def plan(store, copies, progress, label="Archive replication", purpose="duplicat
         "purpose": purpose,
         "items": items,
     }
-    require(
-        len(canonical(manifest)) <= MAX_MANIFEST,
-        "BATCH_LIMIT",
-        "Batch manifest is too large; use compact selections or smaller batches",
-    )
+    _check_size(len(canonical(manifest)), _manifest_limit(store))
     return {
         "batch_id": manifest["id"],
         "manifest_sha256": digest(manifest),
@@ -283,9 +329,12 @@ def _manifest(store, manifest=None, batch_id=None):
         "Provide one manifest or recorded batch ID",
     )
     row = None
+    allowance = _manifest_limit(store)
     if batch_id is not None:
-        row = store.one("SELECT * FROM archive_batches WHERE id=?", (batch_id,))
-        require(row is not None, "BATCH", "Batch not found")
+        header = _summary(store, batch_id)
+        require(header is not None, "BATCH", "Batch not found")
+        _check_size(header["manifest_bytes"], allowance)
+        row = _stored(store, header)
         manifest = json.loads(row["manifest"])
     require(
         isinstance(manifest, dict)
@@ -303,9 +352,7 @@ def _manifest(store, manifest=None, batch_id=None):
         "BATCH_FORMAT",
         "Invalid immutable batch manifest",
     )
-    require(
-        len(canonical(manifest)) <= MAX_MANIFEST, "BATCH_LIMIT", "Batch manifest exceeds its bound"
-    )
+    _check_size(len(canonical(manifest)), allowance)
     seen, closures = set(), set()
     for item in manifest["items"]:
         require(
@@ -353,7 +400,11 @@ def _manifest(store, manifest=None, batch_id=None):
             "Equivalent source closure is repeated for one target",
         )
         closures.add(closure)
-    row = row or store.one("SELECT * FROM archive_batches WHERE id=?", (manifest["id"],))
+    if row is None:
+        header = _summary(store, manifest["id"])
+        if header is not None:
+            _check_size(header["manifest_bytes"], allowance)
+            row = _stored(store, header)
     if row:
         require(
             row["manifest_sha256"] == digest(manifest)
@@ -556,7 +607,7 @@ def preflight(store, progress, manifest=None, batch_id=None):
 
 
 def _ensure(store, manifest):
-    row = store.one("SELECT * FROM archive_batches WHERE id=?", (manifest["id"],))
+    row = store.one("SELECT id FROM archive_batches WHERE id=?", (manifest["id"],))
     if row:
         return
     stamp = now()
@@ -731,23 +782,29 @@ def run(store, progress, approval, manifest=None, batch_id=None):
                         exc.detail["batch_journal_error"] = str(secondary)
                     raise exc from secondary
             active = active_operation = None
-        summary = get(store, ident)
-        states = [row["state"] for row in summary["items"]]
+        counts = dict(
+            store.db.execute(
+                "SELECT state,COUNT(*) FROM archive_batch_items WHERE batch_id=? GROUP BY state",
+                (ident,),
+            )
+        )
+        total = sum(counts.values())
+        require(total == len(review["items"]), "BATCH_CHANGED", "Recorded batch membership changed")
+        detail = {
+            "complete": counts.get("COMPLETE", 0),
+            "waiting": counts.get("WAITING", 0),
+            "failed": counts.get("FAILED", 0),
+            "items": total,
+        }
         state = (
             "COMPLETE"
-            if all(value == "COMPLETE" for value in states)
+            if detail["complete"] == total
             else "PARTIAL"
-            if "COMPLETE" in states
+            if detail["complete"]
             else "FAILED"
-            if "FAILED" in states
+            if detail["failed"]
             else "WAITING"
         )
-        detail = {
-            "complete": states.count("COMPLETE"),
-            "waiting": states.count("WAITING"),
-            "failed": states.count("FAILED"),
-            "items": len(states),
-        }
         store.db.execute(
             "UPDATE archive_batches SET state=?,updated=?,detail=? WHERE id=?",
             (state, now(), canonical(detail).decode(), ident),
@@ -755,8 +812,8 @@ def run(store, progress, approval, manifest=None, batch_id=None):
         store.commit()
         progress.set_batch(
             ident,
-            len(states),
-            len(states),
+            total,
+            total,
             detail["complete"],
             review["items"][-1]["destination_id"],
         )
@@ -810,8 +867,23 @@ def run(store, progress, approval, manifest=None, batch_id=None):
 
 
 def get(store, batch_id):
-    row = store.one("SELECT * FROM archive_batches WHERE id=?", (batch_id,))
-    require(row is not None, "BATCH", "Batch not found")
+    header = _summary(store, batch_id)
+    require(header is not None, "BATCH", "Batch not found")
+    if header["manifest_bytes"] > _manifest_limit(store):
+        header["detail"] = json.loads(header["detail"])
+        running = store.one(
+            "SELECT 1 FROM archive_batch_items WHERE batch_id=? AND state='RUNNING' LIMIT 1",
+            (batch_id,),
+        )
+        return dict(
+            header,
+            details_omitted=True,
+            manifest=None,
+            items=[],
+            needs_reconciliation=bool(running),
+            next_action="Free memory and reopen this batch to inspect the saved targets.",
+        )
+    row = _stored(store, header)
     for key in ("manifest", "detail"):
         row[key] = json.loads(row[key])
     row["items"] = store.rows(
@@ -841,7 +913,8 @@ def listing(store, limit=100, offset=0):
 
 
 def cancel(store, batch_id):
-    row = get(store, batch_id)
+    row = _summary(store, batch_id)
+    require(row is not None, "BATCH", "Batch not found")
     require(
         row["local_authority"] == 1,
         "BATCH_IMPORTED",

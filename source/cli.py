@@ -1803,6 +1803,15 @@ def _require_intent_policy(intent, workspace):
         )
 
 
+def _batch_input(path):
+    from . import intent_files, resources
+
+    raw = intent_files.read_regular(
+        Path(path), resources.window(fresh=True).queue, code="BATCH_LIMIT"
+    )
+    return parse_json(raw.decode("utf-8-sig"))
+
+
 def execute(argv, *, session_app=None):
     global_parser = argparse.ArgumentParser(add_help=False)
     global_parser.add_argument("--workspace")
@@ -2318,10 +2327,10 @@ def execute(argv, *, session_app=None):
     if command == "batch":
         operation = args.pop("batch_command")
         if operation == "plan":
-            args["copies"] = json_read(Path(args["copies"]))
+            args["copies"] = _batch_input(args["copies"])
         elif operation in ("review", "copy"):
             if args.get("manifest"):
-                supplied = json_read(Path(args["manifest"]), limit=1024 * 1024)
+                supplied = _batch_input(args["manifest"])
                 args["manifest"] = (
                     supplied.get("manifest", supplied) if isinstance(supplied, dict) else supplied
                 )

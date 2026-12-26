@@ -75,7 +75,7 @@ Report a changed selection and require a fresh submission.
 | job_submit / job_pause / job_cancel / job_reconcile / job_resume | Frozen action/arguments or exact job ID | Durable queue/control, explicit retry and no uncertain native replay; see spec 14 |
 | volumes / volume_history | Optional paging; volume_id for history | Stable medium identity and separate observed attachment history |
 | artifact_locations / register_artifacts | Optional plan/paging; bundle and selected packages for registration | Historical locations; registration requires full readback and may not reactivate retired staging |
-| batch_plan | 1–256 copies; optional label and purpose=duplicate/migrate | Immutable bounded manifest binding source/object closure and target identities; no payload copy or write approval |
+| batch_plan | One or more copies, optional label and purpose=duplicate/migrate | Immutable bounded manifest binding source/object closure and target identities; no payload copy or write approval |
 | preflight_batch_copy / batch_copy | Exact manifest or recorded batch_id; current approval for execution | Per-target readiness/shared capacity, durable sequential copy/readback, partial outcomes and reviewed reuse |
 | batches / batch / batch_history | Page or exact batch_id | Bounded summaries, immutable intent and target attempt evidence; recorded RUNNING can require reconciliation |
 | batch_cancel | batch_id | Abandon stopped remaining intent without deleting source/target files or completed evidence; use durable job control for an active worker |

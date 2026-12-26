@@ -10,10 +10,10 @@ from unittest import mock
 from test_core import Fixture, ROOT
 from approval_helpers import approved_call, reviewed_app, reviewed_restore
 from test_native_capture import NativeCaptureModel
-from archivist import batches, parity, recovery
+from archivist import batches, cli, parity, recovery, resources
 from archivist.progress import Progress
 from archivist.store import Store
-from archivist.util import Problem, digest, hash_file
+from archivist.util import Problem, canonical, digest, hash_file
 
 
 class BatchTests(Fixture):
@@ -61,6 +61,59 @@ class BatchTests(Fixture):
             text=True,
             timeout=45,
         )
+
+    def test_large_manifest_uses_current_room_and_can_still_be_cancelled_when_it_shrinks(self):
+        self.file("nested/data", b"one real verified input")
+        built = self.build()
+        count = 1600
+        copies = [{"bundle": built["path"], "destination": f"disk-{i}"} for i in range(count)]
+        high, low = resources.Window(256 * resources.MIB), resources.Window(4 * resources.MIB)
+        with Store(self.workspace) as store:
+            # Offline registration records. No synthetic target receives a copy.
+            store.db.executemany(
+                "INSERT INTO destinations(id,label,path,kind,identity,reserve) VALUES (?,?,?,'disk',?,0)",
+                [
+                    (
+                        item["destination"],
+                        "Disk",
+                        str(self.base / item["destination"]),
+                        json.dumps({"marker_sha256": "a" * 64, "media_id": item["destination"]}),
+                    )
+                    for item in copies
+                ],
+            )
+            store.commit()
+            with mock.patch.object(resources, "window", return_value=high):
+                manifest = batches.plan(store, copies, Progress())["manifest"]
+                size = len(canonical(manifest))
+                self.assertGreater(size, resources.MIB)
+                saved = self.base / "replication.json"
+                saved.write_bytes(canonical(manifest))
+                self.assertEqual(cli._batch_input(saved), manifest)
+                self.assertEqual(len(manifest["items"]), count)
+                self.assertEqual(batches._manifest(store, manifest)[0], manifest)
+                batches._ensure(store, manifest)
+            ident = manifest["id"]
+            with mock.patch.object(resources, "window", return_value=low):
+                with self.assertRaises(Problem) as refused:
+                    batches._manifest(store, batch_id=ident)
+                self.assertEqual(refused.exception.code, "BATCH_LIMIT")
+                self.assertEqual(refused.exception.detail["requested_bytes"], size)
+                with self.assertRaises(Problem) as refused:
+                    cli._batch_input(saved)
+                self.assertEqual(refused.exception.code, "BATCH_LIMIT")
+                with self.assertRaises(Problem) as refused:
+                    batches.plan(store, copies, Progress())
+                self.assertEqual(refused.exception.code, "BATCH_LIMIT")
+                row = batches.cancel(store, ident)
+                self.assertTrue(row["details_omitted"])
+                self.assertEqual(row["state"], "CANCELLED")
+            with mock.patch.object(resources, "window", return_value=high):
+                restored = batches.get(store, ident)
+                self.assertEqual(restored["manifest"], manifest)
+                self.assertEqual(saved.read_bytes(), canonical(manifest))
+                self.assertEqual(len(restored["items"]), count)
+                self.assertTrue(all(row["state"] == "CANCELLED" for row in restored["items"]))
 
     def test_two_targets_full_readback_and_offline_source_retry_do_not_duplicate(self):
         built, targets, plan = self.fixture_plan()

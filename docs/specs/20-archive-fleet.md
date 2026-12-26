@@ -101,8 +101,12 @@ external catalogue can plan a whole set or explicit package IDs while offline;
 execution still requires the current source. A cached legacy subset without a
 metadata-dependency declaration needs its source attached for inspection.
 
-The resulting `ArchivistReplicationBatch/1` manifest is immutable and bounded
-to 768 KiB. It binds each source catalogue, plan fingerprint, package/object
+The resulting `ArchivistReplicationBatch/1` manifest is immutable. Its
+canonical byte count must fit both the current queue allowance and SQLite's
+value length limit. Row overhead and storage availability can further
+constrain recording. A saved intent that no longer fits remains intact.
+A reduced status response marks `details_omitted` and still permits
+cancelling pending local work. The manifest binds each source catalogue, plan fingerprint, package/object
 closure digest, target ID, target marker and medium kind. Paths are frozen as
 absolute paths. Duplicate logical payload work on the same source/target is
 refused; necessary directory metadata may accompany distinct payload subsets.
