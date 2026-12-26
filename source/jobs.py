@@ -623,12 +623,15 @@ class Journal:
         )
 
     def poller(self, row, generation):
+        # Polling can outlive execution on an interrupted job. Keep only
+        # the immutable identity required to read this generation's inbox.
+        binding = {"id": row["id"], "intent_digest": row["intent_digest"]}
         previous = [0.0, None]
 
         def poll():
             stamp = time.monotonic()
             if stamp - previous[0] >= 0.1:
-                previous[:] = [stamp, self.inbox_request(self.inbox(row, generation))]
+                previous[:] = [stamp, self.inbox_request(self.inbox(binding, generation))]
             return previous[1]
 
         return poll
@@ -875,7 +878,7 @@ class Journal:
                 "has_more": more,
             }
 
-    def enqueue(self, app, action, arguments, idempotency_key=None, *, _inline=None):
+    def enqueue(self, app, action, arguments, idempotency_key=None, *, detail=True, _inline=None):
         require(_queueable(action), "ACTION", "Only work/review actions can be queued")
         require(isinstance(arguments, dict), "ARGUMENTS", "Job arguments must be an object")
         if idempotency_key is not None:
@@ -916,14 +919,18 @@ class Journal:
         with self.connection() as store:
             store.db.execute("BEGIN IMMEDIATE")
             if idempotency_key is not None:
-                old = store.one("SELECT * FROM jobs WHERE idempotency_key=?", (idempotency_key,))
+                old = store.one(
+                    f"SELECT {_SUMMARY} FROM jobs WHERE idempotency_key=?", (idempotency_key,)
+                )
                 if old:
                     require(
                         old["intent_digest"] == fingerprint,
                         "IDEMPOTENCY_CONFLICT",
                         "The key already identifies a different immutable job",
                     )
-                    return self.decode(old)
+                    if detail:
+                        old = _intent_row(store, old["id"])
+                    return self.decode(old, detail=detail)
             progress = Progress()
             store.db.execute(
                 "INSERT INTO jobs(id,action,arguments,settings_revision,settings_origins,"
@@ -947,7 +954,8 @@ class Journal:
                 # A shell-only project must never be left queued for a different
                 # process, even if the owner dies immediately after this commit.
                 self._start(store, ident, 1, *_inline)
-            row = store.one("SELECT * FROM jobs WHERE id=?", (ident,))
+            columns = _SUMMARY + ",settings_origins" if detail else _SUMMARY
+            row = store.one(f"SELECT {columns} FROM jobs WHERE id=?", (ident,))
             store.db.commit()
         with self.control_lock():
             # A worker may already hold SQLite. Its claim/retry/finish publishes
@@ -963,7 +971,12 @@ class Journal:
                     "JOB_CONTROL_CORRUPT",
                     "Existing control binding does not match the accepted intent",
                 )
-        return self.decode(row)
+        # The normalized intent is already a private copy. Re-reading and
+        # decoding it here would double peak memory for large submissions.
+        row = self.decode(row, detail=detail)
+        if detail:
+            row.update(arguments=frozen, result=None)
+        return row
 
     def claim(self, ident, owner):
         with self.control_lock(), self.connection(impatient=True) as store:
@@ -1499,7 +1512,7 @@ class Coordinator:
 
     def submit(self, action, args, workspace_generation=None, idempotency_key=None):
         with self._binding(workspace_generation, mutation=True) as (app, journal):
-            row = journal.enqueue(app, action, args, idempotency_key)
+            row = journal.enqueue(app, action, args, idempotency_key, detail=False)
             with self.lock:
                 if row["state"] == "QUEUED" and not self.closed:
                     if not self._backlog and self._can_schedule():
@@ -1733,8 +1746,8 @@ class Coordinator:
             with self.lock:
                 record["row"] = journal.compact(row)
                 self._remember(row)
+                record["control_row"] = record["row"]
             p.control_poll = journal.poller(row, row["control_generation"])
-            record["control_row"] = row
             p.check()
             _require_intent(row)
             try:
@@ -1743,7 +1756,7 @@ class Coordinator:
                 self._publish_observation()
             except Exception as exc:
                 self.monitor_error = _error(exc)
-            result = record["app"].call(row["action"], row["arguments"], p)
+            result = record["app"].call(row["action"], row.pop("arguments"), p)
             if isinstance(result, dict) and result.get("execution_state") == "WAITING":
                 terminal = "WAITING"
         except BaseException as exc:

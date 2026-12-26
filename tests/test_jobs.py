@@ -129,6 +129,51 @@ class JobTests(Fixture):
         finally:
             coordinator.close()
 
+    def test_duplicate_desktop_acknowledgement_never_reloads_arguments_or_results(self):
+        args = {"paths": ["unchanged"]}
+        key = "completed request"
+        journal = Journal(self.workspace)
+        job = journal.enqueue(self.app, "verify", args, key)
+        attempt = journal.claim(job["id"], "worker")
+        receipt = {"payload": "x" * (2 << 20)}
+        journal.finish(job["id"], attempt, "COMPLETE", Progress().state(), receipt)
+        coordinator = Coordinator(self.app)
+        connection = coordinator.journal.connection
+        reads = set()
+
+        def observe(operation, table, column, *_):
+            if operation == sqlite3.SQLITE_READ and table == "jobs":
+                reads.add(column)
+            return sqlite3.SQLITE_OK
+
+        @contextlib.contextmanager
+        def monitor(*args, **kwargs):
+            with connection(*args, **kwargs) as store:
+                store.db.set_authorizer(observe)
+                yield store
+
+        try:
+            with mock.patch.object(coordinator.journal, "connection", monitor):
+                self.assertEqual(coordinator.submit("verify", args, idempotency_key=key), job["id"])
+                with self.assertRaises(Problem) as caught:
+                    coordinator.submit("verify", {"paths": ["changed"]}, idempotency_key=key)
+        finally:
+            coordinator.close()
+        self.assertEqual(caught.exception.code, "IDEMPOTENCY_CONFLICT")
+        self.assertIn("intent_digest", reads)
+        self.assertFalse(reads.intersection({"arguments", "settings_origins", "result"}), reads)
+        self.assertEqual(journal.show(job["id"])["result"], receipt)
+
+    def test_control_poller_keeps_only_the_claim_identity(self):
+        row = self.enqueue_scan()
+        journal = Journal(self.workspace)
+        poll = journal.poller(row, row["control_generation"])
+        with mock.patch.object(journal, "inbox", return_value=None) as read:
+            self.assertIsNone(poll())
+        read.assert_called_once_with(
+            {"id": row["id"], "intent_digest": row["intent_digest"]}, row["control_generation"]
+        )
+
     def test_idempotent_enqueue_and_conflicting_intent(self):
         first = self.enqueue_scan("browser-request-1")
         second = self.enqueue_scan("browser-request-1")
