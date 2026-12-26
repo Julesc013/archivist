@@ -25,6 +25,45 @@ def result(stdout="", status=0, stderr=""):
 
 
 class HealthTests(unittest.TestCase):
+    def test_node_binding_handles_unavailable_paths_and_opaque_addresses(self):
+        with mock.patch.object(health, "os", name="os") as platform:
+            platform.name = "posix"
+            self.assertIsNone(health.bind_device("controller,0"))
+            platform.stat.assert_not_called()
+            platform.stat.side_effect = FileNotFoundError(2, "gone")
+            missing = health.bind_device("/dev/fixture")
+            platform.stat.side_effect = None
+            stat = platform.stat.return_value
+            stat.st_dev, stat.st_ino, stat.st_rdev, stat.st_ctime_ns = 1, 2, 3, 4
+            with self.assertRaises(Problem) as changed:
+                health.bind_device("/dev/fixture", missing)
+            self.assertEqual(changed.exception.code, "HEALTH_CHANGED")
+            selected = health.bind_device("/dev/fixture")
+            self.assertEqual(health.bind_device("/dev/fixture", selected), selected)
+            for attribute in ("st_dev", "st_ino", "st_rdev", "st_ctime_ns"):
+                with self.subTest(attribute=attribute):
+                    original = getattr(stat, attribute)
+                    setattr(stat, attribute, original + 1)
+                    with self.assertRaises(Problem) as changed:
+                        health.bind_device("/dev/fixture", selected)
+                    self.assertEqual(changed.exception.code, "HEALTH_CHANGED")
+                    setattr(stat, attribute, original)
+
+    def test_device_change_during_version_or_observation_cannot_certify_the_result(self):
+        for nodes in (["A", "B"], ["A", "A", "B"]):
+            with self.subTest(nodes=nodes), mock.patch.object(
+                health, "_device_node", side_effect=nodes
+            ), mock.patch.object(
+                health.shutil, "which", return_value="smartctl"
+            ), mock.patch.object(
+                health,
+                "run_tool",
+                side_effect=[result("smartctl 7.5"), result('{"smart_status":{"passed":true}}')],
+            ) as run, self.assertRaises(Problem) as changed:
+                health.inspect("/dev/example")
+            self.assertEqual(changed.exception.code, "HEALTH_CHANGED")
+            self.assertEqual(run.call_count, len(nodes) - 1)
+
     def test_missing_tool_is_unavailable_and_no_device_is_opened(self):
         with mock.patch.object(health.shutil, "which", return_value=None), mock.patch.object(
             health, "run_tool"

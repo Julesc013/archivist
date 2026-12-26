@@ -501,6 +501,45 @@ class JobTests(Fixture):
                 self.assertEqual(row["arguments"], expected)
                 self.assertEqual(args, original)
 
+    def test_delayed_health_probe_cannot_follow_a_replaced_device_node(self):
+        from archivist import health
+        from test_health_v21 import result
+
+        args = {"device": "/dev/example"}
+        journal = Journal(self.workspace)
+        with mock.patch.object(
+            health, "_device_node", return_value="first"
+        ) as node, mock.patch.object(
+            health.shutil, "which", return_value="smartctl"
+        ), mock.patch.object(
+            health,
+            "run_tool",
+            side_effect=[result("smartctl 7.5"), result('{"smart_status":{"passed":true}}')],
+        ) as run:
+            job = journal.enqueue(self.app, "drive_health", args)
+            run.assert_not_called()
+            node.return_value = "replacement"
+            reopened = reviewed_app(self.workspace)
+            coordinator = Coordinator(reopened)
+            try:
+                stopped = self.wait(reopened, job["id"], states=("FAILED", "COMPLETE"))
+                self.assertEqual(stopped["state"], "FAILED")
+                self.assertEqual(stopped["error"]["code"], "HEALTH_CHANGED")
+            finally:
+                coordinator.close()
+            run.assert_not_called()
+            with self.assertRaises(Problem) as stale:
+                journal.enqueue(reopened, "drive_health", job["arguments"])
+            self.assertEqual(stale.exception.code, "HEALTH_CHANGED")
+            fresh = journal.enqueue(reopened, "drive_health", args)
+            coordinator = Coordinator(reopened)
+            try:
+                self.wait(reopened, fresh["id"])
+            finally:
+                coordinator.close()
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args[0][0][-1], args["device"])
+
     def test_queued_pool_save_cannot_follow_a_new_attachment_of_the_same_volume(self):
         bay = self.base / "bay"
 

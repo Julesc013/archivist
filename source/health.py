@@ -9,13 +9,14 @@ is performed. A successful observation is not a prediction of media reliability.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from typing import Optional
 
 from .tooling import run_tool
 from . import native_command_recipes
-from .util import Problem, now, require
+from .util import Problem, digest, now, require
 
 
 def _capability(tool: str, progress=None) -> dict:
@@ -54,21 +55,21 @@ def capabilities(progress=None) -> dict:
     return {name: _capability(name, progress) for name in ("smartctl", "sg_logs")}
 
 
-def inspect(
-    device: str,
-    tool: str = "smartctl",
-    tape: bool = False,
-    timeout: float = 15,
-    progress=None,
-    device_type: Optional[str] = None,
-) -> dict:
-    """Observe one explicitly named device and return bounded raw evidence.
+def _device_node(device):
+    # Tool-specific addresses and Windows device names are not POSIX files.
+    if os.name != "posix" or not device.startswith("/dev/"):
+        return None
+    try:
+        node = os.stat(device)
+    except OSError as exc:
+        # Keep unavailable-tool diagnostics usable. A newly present node
+        # must not silently inherit a request for a missing path.
+        return digest({"device": device, "unobserved": exc.errno})
+    return digest([device, node.st_dev, node.st_ino, node.st_rdev, node.st_ctime_ns])
 
-    Smartctl status is a bitmask, not a conventional success/failure integer.
-    Tape statistics and sg_logs text are retained without inventing a generic
-    health verdict. Commands can wake devices; they do not write user data or
-    request configuration changes. The caller retains this returned observation.
-    """
+
+def bind_device(device, expected=None):
+    """Observe only the selected path. This cannot identify media inside the drive."""
     require(
         isinstance(device, str)
         and 0 < len(device) <= 4096
@@ -77,6 +78,34 @@ def inspect(
         "HEALTH_DEVICE",
         "Specify one device path without control characters or options",
     )
+    current = _device_node(device)
+    require(
+        expected is None or expected == current,
+        "HEALTH_CHANGED",
+        "The device path changed. Check the intended drive and submit a new health query.",
+    )
+    return current
+
+
+def inspect(
+    device: str,
+    tool: str = "smartctl",
+    tape: bool = False,
+    timeout: float = 15,
+    progress=None,
+    device_type: Optional[str] = None,
+    expected_node: Optional[str] = None,
+) -> dict:
+    """Observe one explicitly named device and return bounded raw evidence.
+
+    Smartctl status is a bitmask, not a conventional success/failure integer.
+    Tape statistics and sg_logs text are retained without inventing a generic
+    health verdict. Commands can wake devices; they do not write user data or
+    request configuration changes. The caller retains this returned observation.
+    """
+    if progress:
+        progress.check()
+    expected_node = bind_device(device, expected_node)
     require(type(tape) is bool, "HEALTH_ARGUMENT", "tape must be a boolean")
     require(
         type(timeout) in (int, float) and 0 < timeout <= 120,
@@ -110,12 +139,16 @@ def inspect(
         return {**record, "status": capability["status"]}
     executable = capability["path"]
     argv = native_command_recipes.device_observation(executable, tool, device, tape, device_type)
+    if expected_node is not None:
+        bind_device(device, expected_node)
     try:
         result = run_tool(argv, timeout=timeout, progress=progress, output_limit=262144)
     except Problem as exc:
         if exc.code in ("CANCELLED", "PAUSED"):
             raise
         return {**record, "status": "ERROR", "error": exc.record()}
+    if expected_node is not None:
+        bind_device(device, expected_node)
     record["evidence"] = result.record()
     if tool == "sg_logs":
         return {

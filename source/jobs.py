@@ -925,6 +925,12 @@ class Journal:
             from .legacy_input import select
 
             frozen["expected_legacy"], _, _ = select(frozen["input"], frozen.get("expected_legacy"))
+        if action == "drive_health":
+            from .health import bind_device
+
+            node = bind_device(frozen.get("device"), frozen.get("expected_node"))
+            if node is not None:
+                frozen["expected_node"] = node
         if action == "staging_pool_save":
             from .staging import bind_attachments
 

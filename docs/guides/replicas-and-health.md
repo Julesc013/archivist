@@ -79,6 +79,14 @@ and TapeAlert page 0x2e are deliberately absent. See the
 [upstream manual](https://github.com/smartmontools/smartmontools/blob/master/smartmontools/smartctl.8.in)
 and [release notes](https://github.com/smartmontools/smartmontools/blob/master/smartmontools/NEWS).
 
+For a POSIX path under `/dev/`, a queued request records the device node
+at submission. Archivist checks for changes before the observation and
+again before accepting the result. A replacement or a change from a missing
+path to a present node stops the query with `HEALTH_CHANGED`. Select the
+drive again. This check cannot identify a cartridge, guarantee an open
+handle across a swap, or resolve a tool-specific address or Windows
+device name. Check the returned drive identity before relying on a report.
+
 Returned evidence includes the exact command, tool version, bounded output,
 process return code, any reported identity and interpretation basis. SMART uses
 a return bitmask: a reported health warning is distinct from a failed command.
