@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Mount and desktop checks](3.0-alpha-mounts-and-first-use.md) separate Linux
+  software results from missing full-browser zoom evidence.
 - [Offline placement](3.0-alpha-offline-placement.md) compares one and 256 sets
   with alternating revisions and repeats interrupted recovery.
 - [Desktop shutdown](3.0-alpha-desktop-shutdown.md) checks two-tab discard,
