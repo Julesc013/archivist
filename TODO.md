@@ -15,7 +15,9 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
   writing only selected entries and parents. An existing session retains its
   selection. Require the extended native handoff matrix on the release source.
 
-- [AP2/11](docs/plans/3.0/AP2.md) is the current editable project. The
+- [AP2/12](docs/plans/3.0/AP2.md) is the current editable project.
+  [Indexed catalogues](docs/specs/20-archive-fleet.md) retain a verified
+  header and per-package object lists. The earlier
   [Linux checks](docs/validation/3.0-alpha-ap2-11.md) cover a schema 10
   handoff, exact counts above 8 EiB, offline plan changes and recovery.
   Older software needs an older copy. Keep the [AP2/10 baseline](docs/validation/3.0-alpha-ap2-10.md)

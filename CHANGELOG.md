@@ -10,6 +10,12 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Store offline package records in indexed rows. Remove the 64 MiB combined
+  catalogue evidence limit and preserve earlier adopted history. Back up
+  [older workspaces](docs/guides/migration.md) before migration.
+- Resolve partially specified package sizes against the offline inventory
+  in the direct planner as well as in application and CLI reviews.
+
 - [Restore individual files and subtrees](docs/guides/quickstart.md) from a
   single set or across media. Repeat `--member` or add paths from search.
   Approve the exact selection, retain it on resume and check complete packages.
@@ -57,7 +63,7 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
   no longer assumes a 6 TB cartridge or stops after 50 media. Large results
   appear in pages. Actual writes still check the selected destination.
 - Save editable projects as [AP2](docs/plans/3.0/AP2.md) (`.ap2`) from
-  schema 10. Write `AP2/11` and read `AP2/10`, `AP2Workspace/10` and earlier
+  schema 10. Write `AP2/12` and read `AP2/11`, `AP2/10`, `AP2Workspace/10` and earlier
   `.ap20` copies. Older alphas need a current reader for new saves.
   Suggest a new path beside the workspace. Existing archive and restore
   formats stay unchanged.

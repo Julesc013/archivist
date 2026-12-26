@@ -194,6 +194,25 @@ All three use the copied helper with site imports disabled,
 a 64,000,000-byte child address-space limit and Linux process high-water
 measurements. Fixture preparation is outside that limit.
 
+## Read a large adopted catalogue offline
+
+Use Linux with a disposable ext4 parent, enough free bytes and inodes for the
+generated archive, project and transaction files, and a short scratch path.
+The driver builds real 18,016-byte files under 16 long Unicode components.
+Start small before exercising the previous 64 MiB combined metadata boundary.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests"
+TMPDIR="$scratch" python3 -B review/scale/offline_catalogue.py 9
+TMPDIR="$scratch" python3 -B review/scale/offline_catalogue.py 2650
+```
+
+The driver takes the source and original workspace offline, adopts the whole
+set in a new workspace, then detaches the archive. It compares the last
+indexed receipt to the sealed reference. Check `above_previous_limit` before
+claiming the larger boundary. Byte totals sum encoded package records and
+exclude SQLite page overhead. The process peak covers the whole exercise.
+
 ## Measure build checkpoints and a small staging volume
 
 Run on Linux from a clean checkout. Use a disposable local filesystem

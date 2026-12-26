@@ -17,7 +17,7 @@ both use the same application operations. No cloud account is required.
   observations. [Choose scan options and estimate costs](docs/guides/scan-options.md).
   On dev, start with **Scan a source**. Scans are saved by default.
   Keep a temporary plan in memory if needed, then continue on disk
-  without rescanning. **Save project** creates a portable [AP2/11](docs/plans/3.0/AP2.md)
+  without rescanning. **Save project** creates a portable [AP2/12](docs/plans/3.0/AP2.md)
   copy on dev. [Keep older projects](docs/guides/migration.md) for older readers.
   [Recover a saved project](docs/guides/scan-options.md#recover-a-ram-project)
   and rebuild later grouping changes offline.

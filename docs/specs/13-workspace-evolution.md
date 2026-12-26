@@ -58,12 +58,12 @@ Keep identifiers, individual file lengths, package records and offsets in
 their original domains. Desktop clients transmit large counts as decimal
 strings to avoid rounding.
 
-## Schema 11 on dev
+## Schema 12 on dev
 
-The 3.0 development workspace uses `user_version=11` and exports
-`AP2/11` (`.ap2`). New versions keep the AP2 name with their
+The 3.0 development workspace uses `user_version=12` and exports
+`AP2/12` (`.ap2`). New versions keep the AP2 name with their
 actual schema number. The current reader accepts earlier `AP20Workspace/1`
-through `/10` projects, `AP2/10` and the alpha spelling `AP2Workspace/10`. Detect the
+through `/10` projects, `AP2/11`, `AP2/10` and the alpha spelling `AP2Workspace/10`. Detect the
 format from the descriptor and check it against the SQLite snapshot. Save
 to a new path. Readers limited to the earlier spellings cannot open new saves. Migration leaves archive
 payloads intact. See [AP2 project files](../plans/3.0/AP2.md).
@@ -78,6 +78,16 @@ the old database, backup, replacement trees and transaction journal. Free
 pages in a migrated database may be reused later. The measured sizes of
 fresh workspaces do not predict immediate shrinkage after an upgrade.
 Opening the automatic desktop default never performs migration.
+
+Schema 12 creates `archive_catalogue_packages` with a primary key of
+`(catalogue_id, position)` and unique `(catalogue_id, package_id)`. Each
+row holds one ordered package record with its object list. The parent is
+`archive_catalogues`. Earlier embedded lists remain readable until fresh
+adoption. A schema 11 upgrade creates the table in the backed-up transaction
+without re-encoding historical records. A private RAM recovery updates only
+a checked disposable copy. Restore the original backup into a separate
+workspace to use the previous program. Downgrading a version field would
+hide the package records from the older reader.
 
 Schemas 1–9 also convert diagnostics inside that transaction. `issue_groups`
 interns the observation, severity, code, exact detail and directory prefix.

@@ -24,9 +24,14 @@ and the new failed operation. A cancelled first attempt creates no catalogue.
 
 The schema stores external build and plan identifiers as external data, with no
 foreign key pretending they are locally reproducible source observations. Cached
-catalogue/package/object metadata has a 64 MiB per-set bound. It includes codec,
+metadata in [AP2/12](13-workspace-evolution.md#schema-12-on-dev) uses a
+catalogue header, readback digest and ordered rows. Each row records codec,
 preservation, member and byte counts, source namespace, immutable object paths
-and seals. It does not duplicate source file contents or package payloads.
+and seals. Verify all available package contents before committing rows. Bind
+the catalogue digest again during measurement. Replace the header and package
+index atomically. The earlier 64 MiB per-set JSON limit is retired. SQLite,
+storage, reader and individual record bounds still apply. Preserve embedded
+history when opening earlier workspaces. Store no payload data in this index.
 
 `catalogues`, `catalogue` and `catalogue_packages` expose this evidence. Package
 pages are limited by the shared 1–1,000-row paging contract and do not access the

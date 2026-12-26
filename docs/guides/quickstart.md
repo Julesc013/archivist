@@ -75,7 +75,7 @@ that download. Launch the GUI directly or use the following terminal shortcut.
 python3 archivist.py --workspace ./demo/control gui
 ```
 
-Use a fresh control directory for this walkthrough. Check the [schema 11
+Use a fresh control directory for this walkthrough. Check the [schema 12
 upgrade notice](migration.md#trying-30-development-builds) before using an
 older workspace. On supported Linux and macOS configurations a validated
 private default can open directly. Windows still requires workspace review.

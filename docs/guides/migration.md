@@ -8,14 +8,18 @@ choose a fresh workspace and save to a new file. Keep the original if you
 need to use the older software. Renaming a project does not convert it.
 
 Use fresh control storage for testing. The development workspace is at
-**schema 11**. Published older versions cannot open it. If a recognised
+**schema 12**. Published older versions cannot open it. If a recognised
 older default is offered for review, choose a separate folder to preserve
 the original. Automatic desktop startup never upgrades it. An explicitly
 approved upgrade retains a checked database backup under `migrations/`.
 Do not share one control directory between development and published builds.
 Keep an independent copy of the original before trying the upgrade.
-A schema 10 upgrade needs room for a checked backup and bookkeeping.
-It checks existing quantities before changing the version. Earlier upgrades
+Schema 10 and 11 upgrades need room for the checked backup, the new package
+index and bookkeeping. Old adopted catalogues keep their embedded records.
+A successful fresh adoption creates indexed rows. Preserve a separate original
+if you need to reopen a project in a schema 11 reader. The supported rollback
+is to open the prior backup in a new workspace with the corresponding reader.
+The upgrade checks existing quantities before changing the version. Earlier upgrades
 also need room for replacement tables. Allow at least the reported space
 and keep room for journal growth. Conversion checks
 older SHA-256 encodings and ownership keys where applicable. Schema 7

@@ -1,19 +1,24 @@
 # AP2 project files
 
-**Decision of 25 December 2026 for Archivist 3.0.** Name saved editable projects **AP2** from workspace schema 10 onwards. Suggest `.ap2` for new files. Preserve the precise filename reviewed by the operator, including an explicit path supplied by an older script. Detect the format by content. Never silently change an approved path or rewrite a previous save.
+**Decision of 25 December 2026 for Archivist 3.0, amended 26 December.** Name saved editable projects **AP2** from workspace schema 10 onwards. Suggest `.ap2` for new files. Preserve the precise filename reviewed by the operator, including an explicit path supplied by an older script. Detect the format by content. Never silently change an approved path or rewrite a previous save.
 
 ## Format boundary
 
 | Object | Identity | Rule |
 | --- | --- | --- |
-| New project | `AP2/11`, `workspace_schema=11` | The numeric suffix tracks the supported SQLite schema. Later writers use AP2 and declare their actual version. |
-| Previous alpha | `AP2/10` and `AP2Workspace/10` | Accept only at schema 10. Record the original ID in `AP2Import/1`. A new copy uses `AP2/11`. |
+| New project | `AP2/12`, `workspace_schema=12` | The numeric suffix tracks the supported SQLite schema. Later writers use AP2 and declare their actual version. |
+| Previous alpha | `AP2/11` | Schema 11 with exact wide totals. Preserve existing adopted evidence on upgrade. |
+| Earlier alpha | `AP2/10` and `AP2Workspace/10` | Accept only at schema 10. Record the original ID in `AP2Import/1`. A new copy uses `AP2/12`. |
 | Earlier project | `AP20Workspace/1` through `AP20Workspace/10` | Import from a checked copy, including the previous schema 10 alpha. Keep the upper legacy limit fixed at 10. Only version 1 may omit the schema field. |
-| Local RAM recovery | Local completed job receipt and the exact saved file | Accept AP2/11 and all three schema 10 spellings with an exact receipt match, plus the existing schema 9 control. Validate the receipt, descriptor and original database before any private upgrade. Imported receipts carry no local authority. |
+| Local RAM recovery | Local completed job receipt and the exact saved file | Accept AP2/12, AP2/11 and all three schema 10 spellings with an exact receipt match, plus the existing schema 9 control. Validate the receipt, descriptor and original database before any private upgrade. Imported receipts carry no local authority. |
 | Live workspace | SQLite application ID `0x41503230` and integer user version | Preserve the existing database identity. No page rewrite or schema bump just to rename the portable envelope. |
 | Independent recovery | Existing archive, manifest, package and destination records | The restore kit can read the data without opening a project. Keep its established signatures, locks and device markers. |
 
-Keep a separate schema 10 copy for older readers. A schema 11 save needs a schema 11 reader even if its counts are small. Renaming the file cannot change its descriptor. The [storage contract](../../specs/13-workspace-evolution.md#exact-byte-counts) defines the fields that can grow beyond a signed integer.
+Keep the older project for earlier readers. New saves require schema 12 support
+even if the offline package index is empty. An upgraded workspace has a checked
+backup. Use that backup in a separate directory to go back. Schema 12 stores
+[offline catalogue entries](../../specs/20-archive-fleet.md) in a separate
+ordered table so the reader can fetch one page after the archive is detached. Renaming the file cannot change its descriptor. The [storage contract](../../specs/13-workspace-evolution.md#exact-byte-counts) defines the fields that can grow beyond a signed integer.
 
 A project is a ZIP with exactly two members. The writer streams a consistent `workspace.sqlite` snapshot, then `FORMAT.json` with the format, integer schema, length and SHA-256 of that image. Check the declared image size against the SQLite page layout, reader capabilities and available space. Reject unknown combinations, wrong lengths, duplicated members and disagreement with the database. Check the complete compressed result before publishing a new name. The digest detects accidental damage. It does not identify a trusted author.
 
@@ -53,7 +58,7 @@ Keep **RAM · Unsaved** until there is a checked save of this revision.
 the project even if its plan ID is unchanged. Show unsaved again after
 that change. A locally replayable revision and a portable copy are different
 claims. Never start execution or retire the working area from a save receipt.
-Use **AP2** in ordinary UI text. Show `AP2/11` in file details, errors,
+Use **AP2** in ordinary UI text. Show `AP2/12` in file details, errors,
 machine output and support records. Keep `export` as the established operation
 name. Leave existing receipt, report and recovery identifiers alone.
 
@@ -153,14 +158,13 @@ execution paths keep the existing reader. A cache never owns a selection.
   reusable pages separately. Block unresolved writes and changed generations.
   Exercise restore and interruption on a new copy before retiring anything.
   That workflow remains proposed.
-- Keep **AP2/11** for reader, caching, indexing strategy and UI changes
-  that preserve the contract. Use **AP2/12** for a changed persistent
-  schema, such as durable reverse lookups or revised ownership that old
-  readers cannot interpret. Require explicit migration and downgrade advice.
+- Keep **AP2/12** for reader, caching and UI changes that preserve the
+  contract. The separate package table changes persistent ownership of
+  evidence, so AP2/11 readers cannot interpret new projects. A subsequent
+  incompatible schema would use **AP2/13**. Require explicit migration and downgrade advice.
   Reserve **AP3/1** for a replacement contract, for example independently
   addressed sections that let a reader verify and open part of a huge
-  project without materialising a single SQLite image. Neither reader exists
-  today. A product major version or a faster private cache needs no new ID.
+  project without materialising a single SQLite image. AP3 remains a proposal. A product major version or a faster private cache needs no new ID.
 - Change this decision when a matched alternative reduces a demonstrated
   bottleneck **after** charging reverse indexes, peak memory, temporary
   writes, cold open and verification. Reproduce the same ordering, edits,

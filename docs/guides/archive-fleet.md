@@ -120,6 +120,12 @@ package identities, namespace, encoding, preservation profile, member/byte
 counts and sealed object counts. It is not a complete offline filename-search
 index. **Reverify catalogue…** requires the archive to be accessible again.
 
+In AP2/12, each newly adopted package has a separate record. Loading a page
+reads only those package records. Existing embedded catalogues are still
+available. Run a fresh verification to replace one with the indexed layout.
+A stopped replacement preserves the previous records as historical evidence.
+Keep the archive and its reader together. The saved index contains no payloads.
+
 **Create replication batch…** beside a catalogue starts a batch from that exact
 catalogue ID. The catalogue remains independent of the workspace that built the
 archive. Its original sealed recovery helper is retained.
