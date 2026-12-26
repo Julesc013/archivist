@@ -53,58 +53,62 @@ def check_installer(root, work, version):
         raise ValueError("Installation left files behind")
 
 
+def extract_verified(archive: Path, work: Path):
+    """Check every portable member before using this extraction for launch tests."""
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as z:
+            if z.testzip() is not None:
+                raise ValueError("ZIP CRC failure")
+            if len(z.namelist()) != len(set(z.namelist())):
+                raise ValueError("Duplicate ZIP member")
+            if (
+                len(z.infolist()) > 10000
+                or sum(info.file_size for info in z.infolist()) > 1024 * 1024 * 1024
+            ):
+                raise ValueError("Distribution exceeds qualification extraction limits")
+            for info in z.infolist():
+                target = work.joinpath(*relative_name(info.filename).parts)
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as contents, target.open("xb") as output:
+                    shutil.copyfileobj(contents, output, 1024 * 1024)
+                permissions = (info.external_attr >> 16) & 0o777
+                if permissions:
+                    target.chmod(permissions & 0o755)
+    else:
+        with tarfile.open(archive) as tar:
+            extract_plain_tar(tar, work)
+    roots = list(work.iterdir())
+    if len(roots) != 1 or not roots[0].is_dir():
+        raise ValueError("Expected one release root")
+    root = roots[0]
+    sealed = set()
+    actual = {
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*")
+        if path.is_file() and path.relative_to(root).as_posix() != "SHA256SUMS"
+    }
+    for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+        expected, name = line.split("  ", 1)
+        if name in sealed:
+            raise ValueError("Unsafe seal path")
+        path = root.joinpath(*relative_name(name).parts)
+        if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
+            raise ValueError("Invalid seal hash")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise ValueError("Seal mismatch: " + name)
+        sealed.add(name)
+    if not sealed or sealed != actual or "archivist.py" not in sealed:
+        raise ValueError("Release seal does not cover exactly all source files")
+    return root, sealed
+
+
 def verify(archive: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="archivist-release-") as temp:
         work = Path(temp)
-        if archive.suffix == ".zip":
-            with zipfile.ZipFile(archive) as z:
-                if z.testzip() is not None:
-                    raise ValueError("ZIP CRC failure")
-                if len(z.namelist()) != len(set(z.namelist())):
-                    raise ValueError("Duplicate ZIP member")
-                if (
-                    len(z.infolist()) > 10000
-                    or sum(info.file_size for info in z.infolist()) > 1024 * 1024 * 1024
-                ):
-                    raise ValueError("Distribution exceeds qualification extraction limits")
-                for info in z.infolist():
-                    target = work.joinpath(*relative_name(info.filename).parts)
-                    if info.is_dir():
-                        target.mkdir(parents=True, exist_ok=True)
-                        continue
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with z.open(info) as contents, target.open("xb") as output:
-                        shutil.copyfileobj(contents, output, 1024 * 1024)
-                    permissions = (info.external_attr >> 16) & 0o777
-                    if permissions:
-                        target.chmod(permissions & 0o755)
-        else:
-            with tarfile.open(archive) as tar:
-                extract_plain_tar(tar, work)
-        roots = list(work.iterdir())
-        if len(roots) != 1 or not roots[0].is_dir():
-            raise ValueError("Expected one release root")
-        root = roots[0]
-        count = 0
-        sealed = set()
-        actual = {
-            path.relative_to(root).as_posix()
-            for path in root.rglob("*")
-            if path.is_file() and path.relative_to(root).as_posix() != "SHA256SUMS"
-        }
-        for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
-            expected, name = line.split("  ", 1)
-            if name in sealed:
-                raise ValueError("Unsafe seal path")
-            path = root.joinpath(*relative_name(name).parts)
-            if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
-                raise ValueError("Invalid seal hash")
-            if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-                raise ValueError("Seal mismatch: " + name)
-            sealed.add(name)
-            count += 1
-        if not sealed or sealed != actual or "archivist.py" not in sealed:
-            raise ValueError("Release seal does not cover exactly all source files")
+        root, sealed = extract_verified(archive, work)
         run = subprocess.run(
             [
                 sys.executable,
@@ -147,7 +151,7 @@ def verify(archive: Path) -> dict:
             "archive": archive.name,
             "sha256": sha256(archive),
             "bytes": archive.stat().st_size,
-            "sealed_files": count,
+            "sealed_files": len(sealed),
             "version": doctor["version"],
             "product_version": doctor["version"],
             "source_commit": commit
