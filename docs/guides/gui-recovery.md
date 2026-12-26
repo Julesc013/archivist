@@ -84,8 +84,11 @@ operator explicitly allows one separate request after reviewing the duplicate-
 work consequence. This allowance does not submit anything, cancel the original
 or discard its receipt. It is consumed by one later matching submission, whose
 normal preflight/approval still applies. Unrelated arguments remain usable.
-There are at most 64 retained receipts per tab; reconcile rather than silently
-evicting unresolved evidence.
+The allowance expires on reload. Each new receipt uses its own storage
+entry. An earlier receipt list remains readable. There is no fixed number
+of pending receipts. If the browser runs out of storage, the affected
+receipt stays in memory. Keep that tab open and check acceptance in Jobs.
+An unrelated request does not evict unresolved evidence.
 
 ## Collection recovery capacity
 

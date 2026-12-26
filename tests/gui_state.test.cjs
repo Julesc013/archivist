@@ -73,6 +73,18 @@ function allocatedGroup(group, bundle, medium, basis = 'measured', count = group
     const receipt = selectionReceipt('plan-one', { selection_id: 'selection-' + bundle }, { package_count: count, matched_count: count, metadata_count: 1 });
     return Object.assign({}, group, { packages_count: count, packages_omitted: count - group.packages.length, metadata_completeness: 'complete', selection: receipt, selection_state: 'FROZEN', copy_ready: basis === 'measured', allocation_binding: { format: 'ArchivistAllocatedGroup/1', plan_id: 'plan-one', plan_fingerprint: receipt.plan_fingerprint, selection_digest: receipt.selection_digest, medium_label: medium, source_bundle: bundle, measurement_basis: basis, payload_verified: false, execution_approved: false, binding_sha256: 'd'.repeat(64) } });
 }
+function receiptStorage() {
+    const stored = new Map();
+    return {
+        stored,
+        get length() { return stored.size; },
+        key: i => Array.from(stored.keys())[i],
+        getItem: key => stored.get(key) || null,
+        setItem: (key, value) => stored.set(key, value),
+        removeItem: key => stored.delete(key)
+    };
+}
+
 function harness(options = {}) {
     const incompleteReview = options.incompleteReview;
     const elements = new Map();
@@ -1194,12 +1206,13 @@ async function check(name, fn) {
         assert.equal(h.requests.length, 1); assert.equal(h.requests[0].options.method, 'POST');
     });
     await check('Lost submission acknowledgement reconnects by saved key without another POST', async () => {
-        const stored = new Map(), storage = { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) };
+        const storage = receiptStorage(), stored = storage.stored;
         const h = harness({ storage, crypto: require('node:crypto').webcrypto }); let task = null;
         h.respond((url, options) => {
             if (url === '/api/task') {
-                const body = JSON.parse(options.body), receipts = JSON.parse(stored.get('Archivist.PendingSubmissions/1'));
-                assert.equal(receipts[0].key, body.idempotency_key); assert(!stored.get('Archivist.PendingSubmissions/1').includes('/private-source')); assert(!stored.get('Archivist.PendingSubmissions/1').includes('private-approval'));
+                const body = JSON.parse(options.body), receipt = stored.get('Archivist.PendingSubmission/2/' + body.idempotency_key);
+                assert.equal(JSON.parse(receipt).key, body.idempotency_key);
+                assert(!receipt.includes('/private-source')); assert(!receipt.includes('private-approval'));
                 task = { id: 'accepted-once', action: body.action, idempotency_key: body.idempotency_key, state: 'COMPLETE', progress: { phase: 'Done', unit: 'items', done: 1, total: 1, elapsed_seconds: 1, idle_seconds: 0 }, result: { ok: true } };
                 throw new Error('Response connection lost');
             }
@@ -1209,14 +1222,14 @@ async function check(name, fn) {
             return baseRead(url);
         });
         const result = await h.api.work('scan', { root: '/private-source', approval: 'private-approval' });
-        assert.equal(result.ok, true); assert.equal(posted(h, 'scan').length, 1); assert.equal(h.api.submissionReceipts.size, 0); assert.equal(JSON.parse(stored.get('Archivist.PendingSubmissions/1')).length, 0);
+        assert.equal(result.ok, true); assert.equal(posted(h, 'scan').length, 1); assert.equal(h.api.submissionReceipts.size, 0); assert.equal(stored.size, 0);
     });
     await check('Unconfirmed receipts survive reload and protect matching intents without blocking unrelated work', async () => {
-        const stored = new Map(), storage = { getItem: key => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) }, crypto = require('node:crypto').webcrypto;
+        const storage = receiptStorage(), stored = storage.stored, crypto = require('node:crypto').webcrypto;
         const h = harness({ storage, crypto }), args = { root: '/source-one', hash_files: false };
         h.respond(url => { if (url === '/api/task') throw new Error('acknowledgement lost'); return { job: null }; });
-        await assert.rejects(h.api.work('scan', args), /could not be confirmed/); const saved = JSON.parse(stored.get('Archivist.PendingSubmissions/1'));
-        assert.equal(saved.length, 1); assert.match(saved[0].fingerprint, /^[0-9a-f]{64}$/); assert.equal(saved[0].uncertain, true);
+        await assert.rejects(h.api.work('scan', args), /could not be confirmed/); const saved = Array.from(stored.values(), text => JSON.parse(text));
+        assert.equal(saved.length, 1); assert.match(saved[0].fingerprint, /^[0-9a-f]{64}$/); assert.equal(h.api.submissionReceipts.get(saved[0].key).uncertain, true);
         const restored = harness({ storage, crypto });
         restored.respond(url => readAction(url) === 'jobs' ? [] : { error: { code: 'FIXTURE_REFUSED', message: 'No work accepted in this fixture' } });
         await assert.rejects(restored.api.work('scan', { hash_files: false, root: '/source-one' }), /matching earlier request/); assert.equal(posted(restored, 'scan').length, 0);
@@ -1225,6 +1238,38 @@ async function check(name, fn) {
         assert(restored.node('dialog-body').textContent.includes('may already exist')); await submit(restored); assert.equal(posted(restored, 'scan').length, 1);
         await assert.rejects(restored.api.work('scan', args), /FIXTURE_REFUSED/); assert.equal(posted(restored, 'scan').length, 2); assert.equal(restored.api.submissionReceipts.size, 1);
         await assert.rejects(restored.api.work('scan', args), /matching earlier request/); assert.equal(posted(restored, 'scan').length, 2);
+    });
+    await check('An unreadable entry and full session storage preserve older receipts and matching protection', async () => {
+        const storage = receiptStorage(), legacy = 'Archivist.PendingSubmissions/1';
+        const old = { key: 'gui-old', action: 'scan', workspace: '/workspace', created: 'now', separateAllowed: true };
+        storage.setItem(legacy, JSON.stringify([old]));
+        storage.setItem('Archivist.PendingSubmission/2/gui-bad', '{');
+        const wide = { ...old, key: 'gui-next', workspace: '/' + 'a'.repeat(5000) };
+        storage.setItem('Archivist.PendingSubmission/2/gui-next', JSON.stringify(wide));
+        storage.setItem('another-app', 'keep');
+        storage.setItem = () => { throw new Error('quota'); };
+        const h = harness({ storage });
+        assert.equal(h.api.submissionReceipts.size, 2);
+        assert(!h.api.submissionReceipts.get(old.key).separateAllowed);
+        assert.equal(h.api.submissionReceipts.get(wide.key).workspace, wide.workspace);
+        h.respond(url => url === '/api/task' ? Promise.reject(new Error('offline')) : { job: null });
+        await assert.rejects(h.api.work('scan', {root: '/new'}), /could not save/);
+        assert(h.node('submission-recovery-list').textContent.includes('in memory only'));
+        await assert.rejects(h.api.work('scan', {root: '/new'}), /matching earlier request/);
+        assert.equal(posted(h, 'scan').length, 1);
+        assert.equal(storage.getItem(legacy), JSON.stringify([old]));
+        assert.equal(storage.getItem('another-app'), 'keep');
+    });
+    await check('An allowance to risk duplicate work never survives a reload', async () => {
+        const storage = receiptStorage(), crypto = require('node:crypto').webcrypto;
+        const h = harness({storage, crypto}), args = {root: '/new'};
+        h.respond(url => url === '/api/task' ? Promise.reject(new Error('offline')) : { job: null });
+        await assert.rejects(h.api.work('scan', args), /could not be confirmed/);
+        const allow = descendants(h.node('submission-recovery-list'), 'BUTTON').find(b => b.textContent === 'Allow a separate request…');
+        await allow.listeners.click[0](); await submit(h);
+        const reopened = harness({storage, crypto});
+        await assert.rejects(reopened.api.work('scan', args), /matching earlier request/);
+        assert.equal(posted(reopened, 'scan').length, 0);
     });
     await check('An inconclusive acceptance lookup retains its receipt without resubmission', async () => {
         const h = harness(); h.respond(url => url === '/api/task' ? Promise.reject(new Error('offline')) : { job: null });

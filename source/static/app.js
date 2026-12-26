@@ -8,7 +8,8 @@ const S = { status: null, doctor: null, scans: [], plans: [], builds: [], replic
 const listButtons = { scans: 'scan-load-more', plans: 'plan-load-more', builds: 'build-load-more', replicas: 'replica-load-more' };
 const waitingTasks = new Map();
 const submittedWork = new Map(), readVersions = {}, pendingLists = {};
-const submissionReceipts = new Map(), SUBMISSION_STORAGE = 'Archivist.PendingSubmissions/1';
+const submissionReceipts = new Map();
+const LEGACY_RECEIPTS = 'Archivist.PendingSubmissions/1', RECEIPT_PREFIX = 'Archivist.PendingSubmission/2/';
 let submissionSerial = 0;
 let settingsRecord = null, settingsSchema = null, settingsDirty = false, settingsBusy = false;
 const settingsInputs = new Map();
@@ -1542,25 +1543,65 @@ $('refresh').onclick = safe(() => {
     return refresh();
 });
 function submissionWorkspace() { return S.status && S.status.workspace || ''; }
-function saveSubmissionReceipts() {
+function saveSubmissionReceipt(record) {
+    // Save only this request before posting. A reload makes every survivor uncertain.
     if (typeof window === 'undefined') return false;
+    const {key, action, workspace, created, fingerprint} = record;
     try {
-        const records = Array.from(submissionReceipts.values()).map(record => ({ key: record.key, action: record.action, workspace: record.workspace, created: record.created, fingerprint: record.fingerprint, uncertain: record.uncertain, separateAllowed: record.separateAllowed || false }));
-        const text = JSON.stringify(records); if (text.length > 65536) return false;
-        window.sessionStorage.setItem(SUBMISSION_STORAGE, text); return true;
+        window.sessionStorage.setItem(RECEIPT_PREFIX + key, JSON.stringify({key, action, workspace, created, fingerprint}));
+        return true;
     } catch (error) { return false; }
+}
+function retireSubmissionReceipt(record) {
+    submissionReceipts.delete(record.key);
+    if (!record.persisted) return;
+    try {
+        const storage = window.sessionStorage;
+        if (record.legacy) {
+            const old = JSON.parse(storage.getItem(LEGACY_RECEIPTS) || '[]');
+            const keep = old.filter(item => !item || item.key !== record.key);
+            if (keep.length) storage.setItem(LEGACY_RECEIPTS, JSON.stringify(keep));
+            else storage.removeItem(LEGACY_RECEIPTS);
+        }
+        storage.removeItem(RECEIPT_PREFIX + record.key);
+    } catch (error) { notice('The saved request receipt could not be cleared. Check Jobs if it returns after reload.', true); }
+}
+function rememberSubmissionReceipt(record, expected) {
+    if (!record || typeof record.key !== 'string' || !/^gui-[a-z0-9-]{1,120}$/.test(record.key) ||
+        typeof record.action !== 'string' || !/^[a-z_]{1,80}$/.test(record.action) ||
+        typeof record.workspace !== 'string' || (expected && record.key !== expected)) return false;
+    // Permission to make a separate request belongs only to the current page.
+    submissionReceipts.set(record.key, {
+        key: record.key, action: record.action, workspace: record.workspace,
+        created: String(record.created || '').slice(0,40),
+        fingerprint: typeof record.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(record.fingerprint) ? record.fingerprint : null,
+        uncertain: true, persisted: true, legacy: !expected
+    });
+    return true;
 }
 function loadSubmissionReceipts() {
     if (typeof window === 'undefined') return;
+    let unreadable = false;
     try {
-        const text = window.sessionStorage.getItem(SUBMISSION_STORAGE); if (!text) return;
-        if (text.length > 65536) throw new Error('Pending request record is too large');
-        const records = JSON.parse(text); if (!Array.isArray(records) || records.length > 64) throw new Error('Unsupported pending request records');
-        for (const record of records) {
-            if (!record || typeof record.key !== 'string' || !/^gui-[a-z0-9-]{1,120}$/.test(record.key) || typeof record.action !== 'string' || !/^[a-z_]{1,80}$/.test(record.action) || typeof record.workspace !== 'string' || record.workspace.length > 4096) continue;
-            submissionReceipts.set(record.key, { key: record.key, action: record.action, workspace: record.workspace, created: String(record.created || '').slice(0,40), fingerprint: typeof record.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(record.fingerprint) ? record.fingerprint : null, uncertain: true, separateAllowed: record.separateAllowed === true });
+        const storage = window.sessionStorage;
+        const text = storage.getItem(LEGACY_RECEIPTS);
+        if (text) {
+            try {
+                const records = JSON.parse(text);
+                if (!Array.isArray(records)) unreadable = true;
+                else for (const record of records) if (!rememberSubmissionReceipt(record)) unreadable = true;
+            } catch (error) { unreadable = true; }
         }
-    } catch (error) { notice('Saved request receipts could not be read. Review Jobs before repeating earlier work. ' + error.message, true); }
+        for (let i = 0; i < storage.length; i++) {
+            const name = storage.key(i);
+            if (!name || !name.startsWith(RECEIPT_PREFIX)) continue;
+            try {
+                const expected = name.slice(RECEIPT_PREFIX.length);
+                if (!expected || !rememberSubmissionReceipt(JSON.parse(storage.getItem(name)), expected)) unreadable = true;
+            } catch (error) { unreadable = true; }
+        }
+    } catch (error) { unreadable = true; }
+    if (unreadable) notice('Some saved request receipts could not be read. Review Jobs before repeating earlier work.', true);
 }
 function canonicalArguments(value) {
     if (Array.isArray(value)) return value.map(canonicalArguments);
@@ -1598,16 +1639,17 @@ function renderSubmissionReceipts() {
         row.append(button('Check acceptance', async () => {
             const workspace = workspaceVersion, job = await lookupSubmission(record); if (workspace !== workspaceVersion) return;
             if (!job) { record.message = 'No committed job was found at this check. The original request could still commit. No work was submitted.'; setText(state, record.message); return; }
-            submissionReceipts.delete(record.key); saveSubmissionReceipts(); renderSubmissionReceipts(); await openJobs(0); await showJob(job.id);
+            retireSubmissionReceipt(record); renderSubmissionReceipts(); await openJobs(0); await showJob(job.id);
             notice('Recovered accepted job ' + job.id + '. No operation was submitted again.');
         }));
         row.append(button('Allow a separate request…', () => {
             const workspace = workspaceVersion;
             dialog('Start a separate request', [el('p', 'The earlier ' + record.action.replace(/_/g, ' ') + ' request may already exist. A separate request could duplicate work or encounter its owned output.'), el('p', 'This allows one new matching submission after its normal review. It does not cancel, resume or erase the earlier request; this receipt remains available.', 'review-note'), el('p', record.key, 'path')], 'Allow one separate request', () => {
                 if (workspace !== workspaceVersion) throw new Error('Workspace changed; review this receipt again.');
-                record.separateAllowed = true; saveSubmissionReceipts(); closeDialog(); notice('One separate matching request is allowed. Reopen and review the intended operation; the earlier receipt remains in Jobs.');
+                record.separateAllowed = true; closeDialog(); notice('One separate matching request is allowed. Reopen and review the intended operation; the earlier receipt remains in Jobs.');
             });
         }));
+        if (!record.persisted) row.append(el('p', 'This receipt is in memory only. Keep this tab open until you check acceptance.', 'review-note'));
         if (!record.fingerprint) row.append(el('p', 'This browser could not persist an argument fingerprint. Matching-request protection is limited to this open tab; review this receipt before repeating work after reload.', 'muted'));
         body.append(row);
     }
@@ -1640,22 +1682,22 @@ async function runWork(action, args, completed) {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed before submission. Reopen the operation.');
         const matching = Array.from(submissionReceipts.values()).find(record => record.uncertain && record.workspace === submissionWorkspace() && record.action === action && (record.operationKey === operationKey || fingerprint && record.fingerprint === fingerprint));
         if (matching && !matching.separateAllowed) { renderSubmissionReceipts(); throw new Error('Acceptance of a matching earlier request is unconfirmed. Open Jobs to check acceptance or explicitly allow one separate request. No operation was resubmitted.'); }
-        if (submissionReceipts.size >= 64) throw new Error('Pending request receipts reached their bounded limit. Reconcile recorded acceptance in Jobs before submitting more work.');
         if (matching) matching.separateAllowed = false;
         const receipt = { key: newSubmissionKey(), action, workspace: submissionWorkspace(), created: new Date().toISOString(), fingerprint, operationKey, uncertain: false };
-        submissionReceipts.set(receipt.key, receipt); const persisted = saveSubmissionReceipts();
+        receipt.persisted = saveSubmissionReceipt(receipt);
+        submissionReceipts.set(receipt.key, receipt);
         let response;
         try { response = await request('/api/task', { action, args, idempotency_key: receipt.key }); }
         catch (error) {
-            if (error.status && error.status < 500) { submissionReceipts.delete(receipt.key); saveSubmissionReceipts(); throw error; }
-            receipt.uncertain = true; saveSubmissionReceipts(); renderSubmissionReceipts();
+            if (error.status && error.status < 500) { retireSubmissionReceipt(receipt); throw error; }
+            receipt.uncertain = true; renderSubmissionReceipts();
             let accepted = null;
             try { accepted = await lookupSubmission(receipt); } catch (lookupError) { receipt.message = 'Acceptance lookup failed: ' + lookupError.message; }
             if (accepted) response = { task_id: accepted.id };
-            else throw new Error('Submission could not be confirmed. Open Jobs → Unconfirmed requests to check the saved receipt; the service may already have accepted it. ' + (persisted ? '' : 'This browser could not save the receipt across reload; keep this tab open. ') + error.message);
+            else throw new Error('Submission could not be confirmed. Open Jobs → Unconfirmed requests to check the saved receipt; the service may already have accepted it. ' + (receipt.persisted ? '' : 'This browser could not save the receipt across reload; keep this tab open. ') + error.message);
         }
-        if (!response || typeof response.task_id !== 'string') { receipt.uncertain = true; saveSubmissionReceipts(); renderSubmissionReceipts(); throw new Error('The service did not confirm a durable job ID. Review the saved request receipt in Jobs before repeating work.'); }
-        submissionReceipts.delete(receipt.key); saveSubmissionReceipts(); renderSubmissionReceipts();
+        if (!response || typeof response.task_id !== 'string') { receipt.uncertain = true; renderSubmissionReceipts(); throw new Error('The service did not confirm a durable job ID. Review the saved request receipt in Jobs before repeating work.'); }
+        retireSubmissionReceipt(receipt); renderSubmissionReceipts();
         if (action === 'scan' && scanAttempt && !scanAttempt.id) scanAttempt.id = response.task_id;
         // The activity footer follows the accepted job. Leave errors in
         // place until dismissed, and retire an older success receipt.
