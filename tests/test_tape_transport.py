@@ -19,10 +19,11 @@ from archivist import (
     storage_capabilities,
     tape_transport,
     transport_reader,
+    web,
 )
 from archivist.progress import Progress
 from archivist.store import Store
-from archivist.util import Problem
+from archivist.util import MAX_AGGREGATE, Problem
 
 
 class VolumeFitTests(unittest.TestCase):
@@ -226,6 +227,57 @@ class TapeTransportTests(Fixture):
             }
         ]
         return built, media
+
+    def test_medium_budget_is_independent_of_each_transport_file_limit(self):
+        built, media = self.prepare()
+        medium = media[0]
+        bundles = [built["path"]]
+        capacity = 8 * 10**21 + 1
+        medium.update(capacity=capacity, reserve=capacity - 10_000_000)
+        media_path = self.base / "wide.json"
+        media_path.write_text(json.dumps(media), encoding="ascii")
+        with contextlib.redirect_stdout(io.StringIO()):
+            planned = cli.execute(
+                [
+                    "--yes",
+                    "--workspace",
+                    str(self.workspace),
+                    "--quiet",
+                    "--json",
+                    "transport-plan",
+                    "--bundle",
+                    built["path"],
+                    "--media",
+                    str(media_path),
+                ]
+            )
+        options = dict(bundles=bundles, media=media)
+        for action in ("preflight_transport_write", "transport_write"):
+            decoded = web.desktop_arguments(action, web.desktop_values(options))
+            self.assertEqual(decoded, options)
+            with self.assertRaises(Problem):
+                web.desktop_arguments(action, options)
+        desktop = self.app.call("preflight_transport_write", decoded)
+        self.assertEqual(desktop["approval"], planned["approval"])
+        self.assertEqual(planned["volumes"][0]["capacity"], capacity)
+        with Store(self.workspace) as store:
+            for amount in (True, -1, medium["reserve"], MAX_AGGREGATE + 1):
+                with self.subTest(amount=amount), self.assertRaises(Problem) as caught:
+                    tape_transport.preflight(store, bundles, [dict(medium, capacity=amount)])
+                self.assertEqual(caught.exception.code, "TAPE_CAPACITY")
+            checked = tape_transport.preflight(store, bundles, media)
+            self.assertEqual(checked["volumes"], planned["volumes"])
+            result = tape_transport.write(store, bundles, media, checked["approval"])
+        self.assertEqual(result["state"], "TRANSPORT_READBACK_VERIFIED")
+        root = Path(medium["path"])
+        device = transport_reader.read_record(root / "DEVICE.json")
+        for field in ("capacity", "reserve"):
+            self.assertEqual(device[field + "_decimal"], str(medium[field]))
+            self.assertNotIn(field, device)
+        self.assertEqual(
+            checked["volumes"][0]["image_file_bytes"],
+            sum(p.stat().st_size for p in root.rglob("*") if p.is_file()),
+        )
 
     def test_image_budget_includes_every_written_sidecar_and_helper(self):
         built, media = self.prepare()

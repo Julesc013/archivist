@@ -458,11 +458,11 @@ int main(void) {
 
 
 class NativeTransportWorkflowTests(Fixture):
-    def prepare_image(self):
+    def prepare_image(self, capacity=10000000):
         self.file("Native café/file.txt", b"native tape fixture data " * 200)
         built = self.build()
         media = [
-            {"id": "A", "path": str(self.base / "image"), "capacity": 10000000, "reserve": 1000}
+            {"id": "A", "path": str(self.base / "image"), "capacity": capacity, "reserve": 1000}
         ]
         args = {"bundles": [built["path"]], "media": media}
         review = self.app.call("preflight_transport_write", args)
@@ -470,7 +470,8 @@ class NativeTransportWorkflowTests(Fixture):
         return media[0]["path"]
 
     def test_native_write_and_independent_capture_preserve_exact_tape_files(self):
-        image = self.prepare_image()
+        capacity = 8 * 10**21 + 1
+        image = self.prepare_image(capacity)
         drive = MemoryDrive()
         args = {
             "image": image,
@@ -484,6 +485,8 @@ class NativeTransportWorkflowTests(Fixture):
             "archivist.native_transport.linux_tape.LinuxTape", side_effect=drive.factory
         ):
             review = native_transport.preflight_write(store, **args)
+            self.assertEqual(review["configured_native_capacity"], capacity)
+            self.assertEqual(review["configured_reserve"], 1000)
             result = native_transport.write(store, approval=review["approval"], **args)
             self.assertEqual(result["state"], "NATIVE_TAPE_READBACK_VERIFIED")
             self.assertFalse(result["physical_tape_qualified"])

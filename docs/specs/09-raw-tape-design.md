@@ -193,7 +193,8 @@ by [Microsoft](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-f
 Records are canonical ASCII JSON with sorted keys, compact separators, no
 nonfinite/floating numbers and no duplicate keys. A record is at most 16 MiB;
 a group has at most 4096 objects; a volume has fewer than 100000 groups; each
-object is at most 256 TiB. A complete image must also fit the position
+object and each framed tape file is at most 256 TiB. Total medium capacity
+and reserve use the application's aggregate byte range. A complete image must also fit the position
 limit including the bootstrap and terminal. The writer counts the exact
 JSON bytes for both inventories, including feature changes, comma separators
 and decimal position widths. When the next complete group would exceed
@@ -227,6 +228,13 @@ when earlier fully verified groups remain independently recoverable.
 ### File-backed device model
 
 A new image directory contains `DEVICE.json` (`ArchivistTapeImage/1`) and `tape/`.
+The advisory capacity and reserve in the device marker use the original
+integer fields for up to 20 digits. Larger values use `capacity_decimal`
+or `reserve_decimal` instead, each a canonical string of decimal bytes.
+Those fields are optional for recovery. Both representation choices leave
+the transport's numeric parser, file lengths and group identities unchanged.
+The desktop exchanges large byte values as decimal strings. Count the actual
+encoded marker and all image files against the backing filesystem.
 Tape files are `000000.tar`, `000001.tar`, and so on. A synchronized modeled
 filemark is an exclusive `NNNNNN.mark.json` with format
 `ArchivistTapeFilemark/1`, volume ID, position, length and SHA-256. A TAR without

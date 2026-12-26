@@ -17,7 +17,16 @@ from pathlib import Path
 
 from . import destinations, linux_tape, storage_capabilities, transport_reader
 from .progress import Progress
-from .util import canonical, digest, disjoint, fsync_dir, no_links, require, root_identity
+from .util import (
+    MAX_AGGREGATE,
+    canonical,
+    digest,
+    disjoint,
+    fsync_dir,
+    no_links,
+    require,
+    root_identity,
+)
 
 CHUNK = 1024 * 1024
 MODEL_OVERHEAD = 64 * 1024
@@ -142,6 +151,24 @@ def write_tar(device, entries, progress):
     return writer.finish()
 
 
+def _device_record(volume, approval):
+    """Keep advisory aggregate budgets independent of bounded tape-file lengths."""
+    marker = {
+        "format": "ArchivistTapeImage/1",
+        "volume_id": volume["volume_id"],
+        "approval": approval,
+        "model": "sequential-filemarks-v1",
+    }
+    for field in ("capacity", "reserve"):
+        value = volume[field]
+        # Original independent readers accept at most 20 digits per JSON integer.
+        if value < 10**20:
+            marker[field] = value
+        else:
+            marker[field + "_decimal"] = str(value)
+    return canonical(marker)
+
+
 class FileTape:
     """Deterministic file-backed device with retained partials and bounded faults.
 
@@ -157,18 +184,7 @@ class FileTape:
         self.path.mkdir(mode=0o700)
         (self.path / "tape").mkdir(mode=0o700)
         with (self.path / "DEVICE.json").open("xb") as output:
-            output.write(
-                canonical(
-                    {
-                        "format": "ArchivistTapeImage/1",
-                        "volume_id": volume["volume_id"],
-                        "capacity": volume["capacity"],
-                        "reserve": volume["reserve"],
-                        "approval": volume["approval"],
-                        "model": "sequential-filemarks-v1",
-                    }
-                )
-            )
+            output.write(_device_record(volume, volume["approval"]))
             output.flush()
             os.fsync(output.fileno())
         fsync_dir(self.path)
@@ -465,14 +481,7 @@ class _VolumeFit:
 
 def _image_sidecar_bytes(volume, helpers):
     """Exact logical lengths outside TAR files; metadata allowance is separate."""
-    marker = {
-        "format": "ArchivistTapeImage/1",
-        "volume_id": volume["volume_id"],
-        "capacity": volume["capacity"],
-        "reserve": volume["reserve"],
-        "approval": "0" * 64,
-        "model": "sequential-filemarks-v1",
-    }
+    marker = _device_record(volume, "0" * 64)
     lengths = (
         [volume["bootstrap_bytes"]]
         + [g["bytes"] for g in volume["groups"]]
@@ -495,7 +504,7 @@ def _image_sidecar_bytes(volume, helpers):
     helper_bytes = sum(
         item["bytes"] for name, item in helpers if name in ("READ_TAPE.py", "READ_NATIVE_TAPE.py")
     )
-    return len(canonical(marker)) + marks + helper_bytes
+    return len(marker) + marks + helper_bytes
 
 
 def preflight(store, bundles, media, progress=None):
@@ -546,7 +555,7 @@ def preflight(store, bundles, media, progress=None):
             and 1 <= len(label) <= 128
             and type(capacity) is int
             and type(reserve) is int
-            and 0 <= reserve < capacity <= transport_reader.MAX_BYTES,
+            and 0 <= reserve < capacity <= MAX_AGGREGATE,
             "TAPE_CAPACITY",
             "Use explicit native byte budgets and a nonnegative reserve",
         )

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import destinations, linux_tape, storage_capabilities, transport_reader
 from .progress import Progress
-from .util import Problem, digest, no_links, require, root_identity
+from .util import MAX_AGGREGATE, Problem, digest, no_links, require, root_identity
 
 
 def _source(store, image, progress):
@@ -84,6 +84,26 @@ def _selection(observed):
     }
 
 
+def _image_budget(marker, field):
+    """Native captures can omit the image writer's advisory budgets."""
+    wide = field + "_decimal"
+    if wide not in marker:
+        return marker.get(field)
+    text = marker[wide]
+    require(
+        field not in marker
+        and isinstance(text, str)
+        and 20 < len(text) <= len(str(MAX_AGGREGATE))
+        and text.isascii()
+        and text.isdecimal()
+        and not text.startswith("0")
+        and int(text) <= MAX_AGGREGATE,
+        "NATIVE_IMAGE",
+        "Invalid decimal image budget",
+    )
+    return int(text)
+
+
 def preflight_write(
     store,
     image,
@@ -97,6 +117,8 @@ def preflight_write(
     progress = progress or Progress()
     _check_opt_in(experimental, blank_medium)
     root, report, marker, files, event = _source(store, image, progress)
+    capacity = _image_budget(marker, "capacity")
+    reserve = _image_budget(marker, "reserve")
     progress.phase("Inspect native tape", None, "queries")
     with linux_tape.LinuxTape(device, check_cancel=progress.check) as session:
         observed = session.bind(expected_drive_serial, expected_medium_serial, writing=True)
@@ -114,8 +136,8 @@ def preflight_write(
         **selection,
         "approval": digest(selection),
         "required_bytes": sum(item["bytes"] for item in files),
-        "configured_native_capacity": marker.get("capacity"),
-        "configured_reserve": marker.get("reserve"),
+        "configured_native_capacity": capacity,
+        "configured_reserve": reserve,
         "blank_medium_proof": "After approval: position at logical EOD, require exact zero logical objects/filemarks, then verify rewind to BOT; no movement during preflight",
         "readback": "Separate sequential pass after synchronized volume closure; no automatic rewind after uncertain write",
         "staging_retained": True,

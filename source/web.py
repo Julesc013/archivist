@@ -180,6 +180,8 @@ def desktop_arguments(action, args):
         "allocate",
         "collection_allocate",
         "freeze_allocation",
+        "preflight_transport_write",
+        "transport_write",
         "plan_review",
         "export_review",
         "preflight_export_review",
