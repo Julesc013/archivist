@@ -2422,8 +2422,12 @@ function revisionDecision(args, review) {
         const move = review.movement;
         const target = args.move.target || 'a new package';
         if (move) {
-            lines.push(move.files + ' selected files · ' + byteLabel(move.logical_bytes) + ' → ' + target + ' · ' + encodingLabel(move.codec, move.level));
+            lines.push(move.files + (move.files === 1 ? ' selected file · ' : ' selected files · ') + byteLabel(move.logical_bytes) + ' → ' + target + ' · ' + encodingLabel(move.codec, move.level));
             lines.push(move.examples.map(name => name || 'Entire source').join(', '));
+            if (move.kept) {
+                lines.push(move.kept.files + (move.kept.files === 1 ? ' file staying in place · ' : ' files staying in place · ') + byteLabel(move.kept.logical_bytes));
+                lines.push('Kept entries include ' + move.kept.examples.join(', '));
+            }
             if (move.directories) lines.push('All selected descendants across the plan keep their original paths. Directory metadata stays in place.');
         } else lines.push('Move ' + args.move.node_ids.length + ' selections to ' + target);
     }
@@ -2891,6 +2895,80 @@ $('merge-packages').onclick = safe(async () => {
     await reviewAndRun('revise', { plan_id: plan, merge }, edited, current);
 });
 $('move-members').onclick = safe(() => moveMembers([...S.members]));
+function moveExceptions(plan, snapshot, roots, current) {
+    const panel = el('div', undefined, 'move-exceptions');
+    const kept = new Set(), covered = new Map();
+    const status = el('p', '', 'muted'), browser = el('div');
+    const summary = el('p', '', 'review-note'), reset = button('Clear exceptions', resetAll);
+    let ticket = 0, shown = null;
+    status.setAttribute('role', 'status'); summary.setAttribute('role', 'status');
+    function changed() {
+        reset.hidden = summary.hidden = kept.size === 0;
+        summary.textContent = kept.size + (kept.size === 1 ? ' entry' : ' entries') + ' will stay in place. Review the file count and size before confirming.';
+    }
+    function resetAll() {
+        kept.clear(); covered.clear(); changed();
+        if (shown) render(shown);
+    }
+    async function load(location, offset = 0) {
+        const request = ++ticket;
+        const node = location.previous ? location.node : roots[location.root];
+        const page = await read('browse', { plan_id: plan, snapshot_id: snapshot, node_id: node, offset, limit: PAGE_SIZE });
+        if (request !== ticket || !current() || !$('dialog-body').contains(panel)) return;
+        shown = { location, page, offset };
+        render(shown);
+        status.focus();
+    }
+    function render(view) {
+        const { location, page, offset } = view;
+        const { previous, root } = location;
+        const head = el('div', undefined, 'pager'), list = el('div', undefined, 'exception-list'), pages = el('div', undefined, 'pager');
+        status.textContent = 'Keep in place under ' + (page.directory.path || 'the source root');
+        if (previous) {
+            head.append(button('Up one folder', () => load(previous.location, previous.offset)));
+        } else if (roots.length > 1) {
+            pager(head, roots.length, root, 1, n => load({ root: n }));
+        }
+        for (const item of page.rows) {
+            if (!item.eligible || (item.kind !== 'file' && item.kind !== 'directory')) continue;
+            const folder = item.kind === 'directory';
+            const label = folder ? item.name + ' · ' + item.total_files + ' files' : item.name + ' · ' + byteLabel(item.size);
+            const row = el('div'), choice = checkbox(label, kept.has(item.id));
+            choice.input.setAttribute('aria-label', 'Keep ' + item.path + ' in place');
+            row.append(choice.label);
+            let open;
+            if (folder) {
+                open = button('Open ' + item.name, () => load({ root, node: item.id, previous: { location, offset } }), 'link');
+                open.disabled = choice.input.checked || !item.total_files;
+                choice.input.disabled = !item.total_files || !!covered.get(item.id);
+                if (covered.get(item.id)) row.append(el('small', 'Contains exceptions. Clear them before keeping the whole folder.'));
+                row.append(open);
+            }
+            choice.input.onchange = () => {
+                const selected = choice.input.checked;
+                if (selected) kept.add(item.id);
+                else kept.delete(item.id);
+                if (open) open.disabled = selected;
+                for (let level = location; level.previous; level = level.previous.location) {
+                    const count = (covered.get(level.node) || 0) + (selected ? 1 : -1);
+                    if (count) covered.set(level.node, count);
+                    else covered.delete(level.node);
+                }
+                changed();
+            };
+            list.append(row);
+        }
+        pager(pages, page.total, offset, PAGE_SIZE, n => load(location, n));
+        clear(browser).append(head, list, pages);
+    }
+    status.tabIndex = -1;
+    panel.append(button('Choose exceptions…', () => load({ root: 0 })),
+        el('p', 'Keep selected files or subfolders in their current packages. Browse the recorded scan without reconnecting the source.', 'muted'),
+        status, browser, summary, reset);
+    changed();
+    return { panel, ids: () => [...kept] };
+}
+
 async function moveMembers(nodeIds, parent) {
     if (!nodeIds.length) throw new Error('Select files or folders first.');
     const planId = S.plan, packageId = S.package, workspace = workspaceVersion;
@@ -2920,10 +2998,17 @@ async function moveMembers(nodeIds, parent) {
         pager(pages, r.total, offset, PAGE_SIZE, loadTargets);
     }
     search.input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); safe(() => loadTargets())(); } });
-    const args = () => ({ plan_id: planId, move: { node_ids: nodeIds, target: target.input.value || null } });
+    const exceptions = folders ? moveExceptions(planId, source.snapshot_id, nodeIds, current) : null;
+    const args = () => {
+        const move = { node_ids: nodeIds, target: target.input.value || null };
+        const keep = exceptions && exceptions.ids();
+        if (keep && keep.length) move.keep_node_ids = keep;
+        return { plan_id: planId, move };
+    };
     const note = folders ? 'This includes every eligible file below ' + (parent || 'the selected folders') + ' across all archives in this plan. Empty folders and directory records stay in place.' : nodeIds.length + ' selected files.';
     taskPage(folders ? 'Move folder contents' : 'Move selected files', [el('p', note, 'review-note'), search.label,
         button('Search targets', () => loadTargets()), target.label, hint, pages,
+        ...(exceptions ? [exceptions.panel] : []),
         el('p', 'Original paths stay unchanged. Only the new revision will use this assignment.', 'muted')
     ], 'Save revision', async () => {
         if (!current()) throw new Error('Reopen this selection on the current plan.');

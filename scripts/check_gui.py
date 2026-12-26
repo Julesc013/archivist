@@ -1552,6 +1552,32 @@ def main():
                     page.get_by_role("checkbox", name="Select Projects", exact=True).check()
                     page.locator("#move-members").click()
                     expect(page.locator("#dialog-body")).to_contain_text("across all archives")
+                    page.get_by_role("button", name="Choose exceptions…", exact=True).click()
+                    page.get_by_role("button", name="Open Small App", exact=True).click()
+                    kept = page.get_by_role(
+                        "checkbox", name="Keep Projects/Small App/README.md in place", exact=True
+                    )
+                    kept.check()
+                    page.get_by_role("button", name="Up one folder", exact=True).click()
+                    expect(
+                        page.get_by_role(
+                            "checkbox", name="Keep Projects/Small App in place", exact=True
+                        )
+                    ).to_be_disabled()
+                    page.get_by_role("button", name="Open Small App", exact=True).click()
+                    expect(kept).to_be_checked()
+                    page.get_by_role("button", name="Save revision", exact=True).click()
+                    expect(page.locator("#dialog-body")).to_contain_text("1 selected file")
+                    expect(page.locator("#dialog-body")).to_contain_text("1 file staying in place")
+                    expect(page.locator("#dialog-body")).to_contain_text(
+                        "Projects/Small App/README.md"
+                    )
+                    page.locator("#dialog-close").click()
+                    expect(page.locator("#plan-select")).to_have_value(revision_id)
+                    passed(
+                        "Retained subtree choices survive navigation and appear in a cancellable move review"
+                    )
+                    page.locator("#move-members").click()
                     page.get_by_role("button", name="Save revision", exact=True).click()
                     expect(page.locator("#dialog-body")).to_contain_text("2 selected files")
                     expect(page.locator("#dialog-body")).to_contain_text("Projects")

@@ -1700,3 +1700,11 @@ body { font-variant-numeric:tabular-nums; }
   .activity .toolbar > .end { margin-left:0; }
   .activity #show-activity { margin-left:auto; }
 }
+
+/* Browse frozen folder exceptions inside the existing move task. */
+.move-exceptions { margin: 12px 0; min-width: 0; }
+.move-exceptions [role="status"], .exception-list { overflow-wrap: anywhere; }
+.exception-list { max-height: 35vh; overflow: auto; }
+.exception-list > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 3px; }
+.exception-list .check { flex: 1 1 14rem; min-width: 0; }
+.exception-list button { max-width: 100%; white-space: normal; text-align: left; }
