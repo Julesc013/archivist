@@ -2,6 +2,9 @@
 
 import json
 import shutil
+import subprocess
+import sys
+from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture
@@ -42,6 +45,122 @@ class VolumeAttachmentTests(Fixture):
         rows = {row["id"]: row for row in self.app.call("volumes")}
         self.assertEqual(rows[first["id"]]["availability"], "ATTACHED")
         self.assertEqual(rows[second["id"]]["availability"], "OFFLINE_OR_CHANGED")
+
+    def test_reconnection_requires_fresh_copy_review_but_reuses_checked_replica(self):
+        self.file("one.bin", b"verified data")
+        built = self.build()
+        bay = self.base / "mount"
+        disk = self.register(bay, media_id="A")
+        args = {"bundle": built["path"], "destination": disk["id"]}
+        review = self.app.call("preflight_copy", args)
+        prior = dict(args, approval=review["approval"])
+        saved = self.app.call("copy", prior)
+        bay.rename(self.base / "A")
+        self.register(bay, media_id="B")
+        self.assert_problem("DEST_CHANGED", "copy", prior)
+        bay.rename(self.base / "B")
+        (self.base / "A").rename(bay)
+        self.register(bay, media_id="A")
+        self.assert_problem("APPROVAL", "copy", prior)
+        result = approved_call(self.app, "copy", args)
+        self.assertTrue(result["reused"])
+        self.assertEqual(result["replica_id"], saved["replica_id"])
+        self.assertEqual(result["path"], saved["path"])
+
+    def test_reconnection_expires_a_staging_review_without_moving_the_set(self):
+        self.file("entry", b"retained")
+        plan = self.plan()
+        bay = self.base / "mount"
+        disk = self.register(bay, media_id="A")
+        pool = self.app.call(
+            "staging_pool_save",
+            {"label": "Bay", "members": [{"destination_id": disk["id"]}]},
+        )
+        args = dict(pool_id=pool["id"], plan_id=plan["id"])
+        review = self.app.call("preflight_staging_build", args)
+        bay.rename(self.base / "A")
+        self.register(bay, media_id="B")
+        bay.rename(self.base / "B")
+        (self.base / "A").rename(bay)
+        self.register(bay, media_id="A")
+        self.assert_problem("APPROVAL", "staging_build", dict(args, approval=review["approval"]))
+        self.assertEqual(self.app.call("staging_reservations"), [])
+        output = Path(review["placements"][0]["output"])
+        self.assertFalse(output.exists())
+        built = approved_call(self.app, "staging_build", args)
+        self.assertEqual(built["state"], "VERIFIED")
+        self.assertEqual(Path(built["sets"][0]["path"]), output)
+
+    def test_single_bay_copy_via_bounded_spool_resumes_after_another_disk_visit(self):
+        payload = b"retained input" * 2048
+        self.file("tree/data.bin", payload)
+        built = self.build()
+        bay = self.base / "mount"
+        first = self.register(bay, media_id="A")
+        original = approved_call(
+            self.app, "copy", dict(bundle=built["path"], destination=first["id"])
+        )
+        shutil.rmtree(self.source)
+        shutil.rmtree(built["path"])
+        spool = self.base / "spool"
+        dest = self.register(spool, media_id="spool")
+        args = dict(bundle=original["path"], destination=dest["id"])
+        needed = self.app.call("preflight_copy", args)["estimated_additional_bytes"]
+        self.register(spool, media_id="spool", capacity=needed - 1)
+        self.assert_problem("DEST_CAPACITY", "preflight_copy", args)
+        self.assertFalse((spool / destinations.DATA).exists())
+        self.register(spool, media_id="spool", capacity=needed)
+        staged = approved_call(self.app, "copy", args)
+        self.assertEqual(staged["state"], "COPY_READBACK")
+
+        bay.rename(self.base / "A")
+        target = self.register(bay, media_id="B")
+        args = dict(bundle=staged["path"], destination=target["id"])
+        review = self.app.call("preflight_copy", args)
+        prior = dict(args, approval=review["approval"])
+        with mock.patch.object(
+            destinations.recovery, "run", side_effect=OSError("lost readback")
+        ), self.assertRaisesRegex(OSError, "lost readback"):
+            self.app.call("copy", prior)
+        self.assertFalse(Path(review["target"]).exists())
+        bay.rename(self.base / "B")
+        (self.base / "A").rename(bay)
+        self.register(bay, media_id="A")
+        self.assert_problem("DEST_CHANGED", "copy", prior)
+        bay.rename(self.base / "A")
+        (self.base / "B").rename(bay)
+        self.register(bay, media_id="B")
+        self.assert_problem("APPROVAL", "copy", prior)
+        refreshed = self.app.call("preflight_copy", args)
+        self.assertEqual(refreshed["target"], review["target"])
+        self.assertEqual(refreshed["capacity_breakdown"]["package_bytes"], 0)
+        result = self.app.call("copy", dict(args, approval=refreshed["approval"]))
+        self.assertEqual(result["state"], "COPY_READBACK")
+        spool.rename(self.base / "offline-spool")
+        self.workspace.rename(self.base / "offline-project")
+        folder = Path(result["path"])
+        restored = self.base / "restored"
+        read = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(folder / "RESTORE.py"),
+                str(folder),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--to",
+                str(restored),
+                "--yes",
+            ],
+            cwd=self.base,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        self.assertEqual(read.returncode, 0, read.stderr)
+        self.assertEqual([f.read_bytes() for f in restored.rglob("data.bin")], [payload])
+        self.assertEqual(list(self.standalone_scratch().iterdir()), [])
 
     def test_marker_survives_failed_database_registration_and_retry_reconciles_it(self):
         path = self.base / "disk"

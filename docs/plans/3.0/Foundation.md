@@ -43,6 +43,22 @@ For each later wave add a small fixture and independent assertion now. These are
 | Beta 4 · protection and spanning | Reference a required protection profile and ordered parts. Remove a part, swap its identity or omit recovery material. | No secret stored in a manifest, no plaintext fallback, no false success, no overwrite. Record dependency closure and require a reader before enabling a writer. |
 | Stable · additions and rollbacks | Replay every beta's golden projects, commands, results and kits. Include a future schema and an interrupted upgrade. | Recover supported inputs, or clearly refuse unsupported pre-stable data with a matching reader route. Once stable, prior stable 3.x support is mandatory. |
 
+[One drive bay](../../../tests/test_volumes_v23.py) uses two directory
+trees at a single path and a separate intermediate replica. Exercise its
+exact configured budget and a one-byte deficit. Interrupt the second
+copy before readback. Require a new review after registration changes
+while keeping validated partial objects. Restore with the isolated
+reader after disconnecting the input, project and intermediate set.
+This checks the two-copy protocol on disposable paths. Automation,
+streaming between media and physical removal remain separate.
+
+[Observation comparison](../../../tests/test_observation_diff_v23.py)
+exercises the skipped sequence and a changed snapshot. The
+[shared ledger](../../../tests/test_claim_ledger.py) covers competing
+processes and a killed owner. [Pool checks](../../../tests/test_pool_accounting_v24.py)
+cover shared capacity across distinct paths. These are contract tests
+for later incremental and rolling workflows.
+
 The [unchecked sibling fixture](../../../tests/test_retention_v23.py)
 models a written copy beside a real checked copy. Reopening twice must
 leave both the staging catalogue and the unchecked receipt intact. It

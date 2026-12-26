@@ -392,6 +392,7 @@ def check_destination(store, ident):
         "DEST_CHANGED",
         "This medium has no current matching path attachment; register the attached medium again",
     )
+    dest["attachment_id"] = attachment["id"]
     return dest, path
 
 
@@ -701,7 +702,22 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         "capacity_breakdown": capacity_breakdown,
         "target": str(final),
         "publication": "exclusive-copy-v1" if exclusive else "atomic-no-replace",
-        "approval": key,
+        # Partial and finished copies keep the original selection digest on
+        # media. A fresh attachment needs new consent to use those same bytes.
+        "selection_digest": key,
+        "attachment_id": dest["attachment_id"],
+        "approval": digest(
+            {
+                "selection": key,
+                "attachment": dest["attachment_id"],
+                "source": str(root),
+                "source_identity": root_identity(root),
+                "target": str(final),
+                "capacity": dest["capacity"],
+                "reserve": dest["reserve"],
+                "max_file": dest["max_file"],
+            }
+        ),
         "verification": "Logical readback; does not claim an independent offline/remount or second-drive test",
         **capacity.metadata_plan_selection(
             [reference["package_id"] for reference in refs],
@@ -870,25 +886,26 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
         "Copy requires confirmation of the current destination and selection",
         required=review["approval"],
     )
+    selection = review["selection_digest"]
     dest, path = check_destination(store, destination)
     dest["max_file"] = review["effective_max_file_bytes"]
     with locked(path / ".ap20-write.lock"):
         check_destination(store, destination)
         if dest["kind"] == "ltfs":
             return copy_exclusive(
-                store, root, index, refs, files, kit, dest, final, review, progress, approval
+                store, root, index, refs, files, kit, dest, final, review, progress, selection
             )
         if final.exists():
             receipt = json_read(no_links(final / "REPLICA.json"))
             require(
-                receipt.get("approval") == approval,
+                receipt.get("approval") == selection,
                 "REPLICA_CONFLICT",
                 "Existing replica has a different identity",
             )
             result = recovery.run(final, progress=recovery_progress(progress))
             check_destination(store, destination)
             reconciled = reconcile_replica(
-                store, receipt, final, index["build_id"], destination, approval
+                store, receipt, final, index["build_id"], destination, selection
             )
             return {
                 "state": "COPY_READBACK",
@@ -906,14 +923,14 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
         if marker.exists():
             state = json_read(no_links(marker), 16384)
             require(
-                state.get("approval") == approval and state.get("format") == "AP20Copy/1",
+                state.get("approval") == selection and state.get("format") == "AP20Copy/1",
                 "COPY_CONFLICT",
                 "Partial copy belongs to a different operation",
             )
         else:
             state = {
                 "format": "AP20Copy/1",
-                "approval": approval,
+                "approval": selection,
                 "created": now(),
                 "state": "INCOMPLETE",
             }
@@ -987,13 +1004,13 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
             "id": uid("replica"),
             "build_id": index["build_id"],
             "destination_id": destination,
-            "approval": approval,
+            "approval": selection,
             "created": now(),
             "state": "COPY_READBACK",
             "verification": catalogue_format.verification_record(result),
             "finalization": "Files closed and fsynced where supported; LTFS must still be safely unmounted/reloaded and verified independently",
         }
-        completion = {"format": "AP20Copy/1", "approval": approval, "state": "COMPLETE"}
+        completion = {"format": "AP20Copy/1", "approval": selection, "state": "COMPLETE"}
         check_copy_metadata(
             partial,
             dest,
@@ -1011,7 +1028,7 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
         require(not final.exists(), "REPLICA_CONFLICT", "Final replica already exists")
         recovery.publish_new(partial, final)
         fsync_dir(final.parent)
-        reconcile_replica(store, receipt, final, index["build_id"], destination, approval)
+        reconcile_replica(store, receipt, final, index["build_id"], destination, selection)
         return {
             "state": "COPY_READBACK",
             "path": str(final),

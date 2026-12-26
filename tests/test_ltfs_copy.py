@@ -171,6 +171,12 @@ class LTFSServiceTests(Fixture):
     def test_partial_commit_resumes_without_replacing_immutable_controls(self):
         review = self.app.call("preflight_copy", self.arguments)
         self.register("tape-one", capacity=review["estimated_additional_bytes"])
+        self.assert_problem("APPROVAL", "copy", dict(self.arguments, approval=review["approval"]))
+        self.assertFalse(Path(review["target"]).exists())
+        refreshed = self.app.call("preflight_copy", self.arguments)
+        self.assertEqual(refreshed["selection_digest"], review["selection_digest"])
+        self.assertNotEqual(refreshed["approval"], review["approval"])
+        review = refreshed
         native_control = ltfs_publication.write_control
 
         def interrupt_commit(target, data, progress, context):

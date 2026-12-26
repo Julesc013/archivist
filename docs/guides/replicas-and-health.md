@@ -17,6 +17,24 @@ may be a disk label or cartridge barcode. It is recorded alongside the medium
 marker's identity; a label alone does not authenticate a cartridge. A changed
 marker, copy receipt or catalogue is an error, not a prompt to bless new bytes.
 
+## When two disks share one drive bay
+
+If you register a different disk at the same path and later reconnect the
+first one, register it again and review the proposed copy or staging build.
+An approval from the previous attachment will be refused. Copy approval
+also expires after changes to the configured capacity, reserve, effective
+file limit or selected input directory. A fresh review
+can reuse matching objects in a partial copy and recheck an existing
+replica at the same target. A changed marker or different contents still
+require investigation.
+
+For a manual transfer, use a separate disk with room for the entire
+selected set and its recovery kit. Confirm readback of that intermediate
+copy before changing disks. Use the checked intermediate set as the
+source of the next copy. Retain it until you have independently checked
+the final destination. This sequence requires two reviewed copies.
+An automatic migration using a smaller rolling buffer is future work.
+
 ## Reverify after reconnecting
 
 ```sh

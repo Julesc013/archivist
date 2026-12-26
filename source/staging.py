@@ -291,6 +291,7 @@ def _members(store, pool, plan_id, progress):
                     "available_bytes": free,
                     "binding": report["binding"],
                     "destination_identity": json.loads(dest["identity"]),
+                    "attachment_id": dest["attachment_id"],
                     "max_file": storage_capabilities.effective_file_limit(dest["max_file"], report),
                     "other_reservations": outstanding[domain],
                     "pending_write_bytes": inflight,
@@ -647,6 +648,7 @@ def preflight(
                 "packages",
                 "binding",
                 "destination_identity",
+                "attachment_id",
             )
         }
         for row in report["placements"]
@@ -751,6 +753,7 @@ def build(
             dest, _, attached = _attached_member(store, row)
             require(
                 attached["binding"] == row["binding"]
+                and dest["attachment_id"] == row["attachment_id"]
                 and json.loads(dest["identity"]) == row["destination_identity"],
                 "STAGING_CHANGED",
                 "The selected staging path changed after review",
