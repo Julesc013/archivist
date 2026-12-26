@@ -2,8 +2,10 @@
 
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -117,6 +119,47 @@ class DirectoryGroupReader(TestCase):
             )
         with patch.object(recovery, "MAX_JSON", expanded - 1):
             self.assertEqual(catalogue_format.with_dependencies(index, packages), grouped)
+
+    def test_repeatable_database_keys_match_flat_and_grouped_bytes_across_id_widths(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute(
+            "CREATE TABLE packages(plan_id,id,snapshot_id,kind,codec,PRIMARY KEY(plan_id,id))"
+        )
+        rows = [
+            dict(id=f"P{n:06d}", snapshot_id=owner, kind=kind, codec="store")
+            for n, owner, kind in (
+                (1000000, "a", "data"),
+                (999998, "b", "data"),
+                (999999, "a", "data"),
+                (1000002, "b", "directories"),
+                (999996, "a", "directories"),
+                (999997, "a", "data"),
+            )
+        ]
+        for ident in ("current", "other"):
+            db.executemany(
+                "INSERT INTO packages VALUES(?, ?, ?, ?, ?)",
+                ((ident, row["id"], row["snapshot_id"], row["kind"], row["codec"]) for row in rows),
+            )
+        index = dict(
+            format="AP20Archive/1",
+            planned_packages=len(rows),
+            packages=[],
+            sources=[
+                dict(namespace="one", snapshot_id="a"),
+                dict(namespace="two", snapshot_id="b"),
+            ],
+            helper_capabilities=list(recovery.HELPER_CAPABILITIES),
+        )
+        keys = catalogue_format.PlanPackages(SimpleNamespace(db=db), "current")
+        for bound in (1, recovery.MAX_JSON):
+            with self.subTest(bound=bound), patch.object(recovery, "MAX_JSON", bound):
+                expected = catalogue_format.with_dependencies(index, rows)
+                actual = catalogue_format.with_dependencies(index, keys)
+                self.assertEqual(recovery.canonical(expected), recovery.canonical(actual))
+        self.assertEqual(len(keys.formats()), 2)
 
     def test_noncontiguous_splits_and_seven_digit_ids_preserve_their_numbering(self):
         rows = [

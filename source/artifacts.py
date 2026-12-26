@@ -414,7 +414,7 @@ def preflight_build(
     requested = set(packages or [])
     # The retained reader must support future groups too. Its requirements
     # depend only on the distinct formats and the verified package count.
-    formats = store.rows("SELECT DISTINCT kind,codec FROM packages WHERE plan_id=?", (plan_id,))
+    formats = catalogue_format.PlanPackages(store, plan_id).formats()
     require(
         preservation == preservation_profiles.BASE
         or not any(p["codec"] in recovery.ZIP_METHODS for p in formats),
@@ -1620,12 +1620,10 @@ def publish_bundle(
         ):
             return
     expected = json.loads(plan["counts"])["packages"]
-    all_packages = store.rows(
-        "SELECT id,snapshot_id,kind,codec FROM packages WHERE plan_id=? ORDER BY id", (plan["id"],)
-    )
+    all_packages = catalogue_format.PlanPackages(store, plan["id"])
     consistency = source_consistency(store, sources.values(), progress, validate=False)
     features, fields = _archive_features(
-        all_packages, Policy(**json.loads(plan["policy"])), preservation, parity_percent
+        all_packages.formats(), Policy(**json.loads(plan["policy"])), preservation, parity_percent
     )
     index = {
         **({"converted_from": converted_from} if converted_from else {}),

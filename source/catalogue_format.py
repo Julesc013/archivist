@@ -14,6 +14,46 @@ from . import recovery
 from .util import canonical, kit_file, require
 
 
+class PlanPackages:
+    """Repeatable key scans for one immutable plan using its (plan_id, id) index."""
+
+    def __init__(self, store, plan_id):
+        self.db = store.db
+        self.plan_id = plan_id
+
+    def formats(self):
+        return list(
+            self.db.execute(
+                "SELECT DISTINCT kind,codec FROM packages WHERE plan_id=?", (self.plan_id,)
+            )
+        )
+
+    def __iter__(self):
+        return self.db.execute(
+            "SELECT id,snapshot_id,kind FROM packages WHERE plan_id=? ORDER BY id",
+            (self.plan_id,),
+        )
+
+    def numeric(self):
+        # P999999 precedes P1000000 numerically. Sorting all keys by
+        # length in SQLite would build a plan-sized temporary B-tree in RAM.
+        widths = sorted(
+            row[0]
+            for row in self.db.execute(
+                "SELECT DISTINCT length(id) FROM packages WHERE plan_id=?", (self.plan_id,)
+            )
+        )
+        if len(widths) == 1:
+            yield from self
+            return
+        for width in widths:
+            yield from self.db.execute(
+                "SELECT id,snapshot_id,kind FROM packages "
+                "WHERE plan_id=? AND length(id)=? ORDER BY id",
+                (self.plan_id, width),
+            )
+
+
 def _canonical_chunks(value):
     """Canonical JSON for a document with one repeatable package sequence."""
     yield b"{"
@@ -62,7 +102,7 @@ def verification_record(report):
     return record
 
 
-def _expanded_header_bytes(index, packages, directories):
+def _expanded_header_bytes(index, packages, directories, *, limit=None):
     """Price the conventional JSON header without building its repeated arrays."""
     header = {k: v for k, v in index.items() if k != "packages"}
     header.update(
@@ -84,6 +124,8 @@ def _expanded_header_bytes(index, packages, directories):
             size += (
                 comma + len(canonical(package["id"])) + 1 + prices.get(package["snapshot_id"], 2)
             )
+            if limit is not None and size > limit:
+                break
             comma = 1
     return size
 
@@ -96,7 +138,10 @@ def with_dependencies(index, packages):
             directories.setdefault(package["snapshot_id"], []).append(package["id"])
     for values in directories.values():
         values.sort()
-    if _expanded_header_bytes(index, packages, directories) <= recovery.MAX_JSON:
+    if (
+        _expanded_header_bytes(index, packages, directories, limit=recovery.MAX_JSON)
+        <= recovery.MAX_JSON
+    ):
         return dict(
             index,
             directory_metadata_dependencies={
@@ -113,7 +158,12 @@ def with_dependencies(index, packages):
     )
     namespaces = {src["snapshot_id"]: src["namespace"] for src in index["sources"]}
     by_source = {}
-    for package in sorted(packages, key=lambda p: (len(p["id"]), p["id"])):
+    ordered = (
+        packages.numeric()
+        if isinstance(packages, PlanPackages)
+        else sorted(packages, key=lambda p: (len(p["id"]), p["id"]))
+    )
+    for package in ordered:
         key = package["snapshot_id"]
         if key not in by_source:
             by_source[key] = dict(
