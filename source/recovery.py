@@ -16,6 +16,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import bisect
 import base64
 import binascii
 import struct
@@ -37,6 +38,7 @@ import time
 import unicodedata
 import uuid
 import zipfile
+from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -64,9 +66,13 @@ MAX_MEMBER_PATH_BYTES = 32_768
 MAX_BYTES = 256 * 1024**4
 LEGACY_PLAN_COUNT = 100_000
 # A count on a partial set never authorizes allocation of missing entries.
-# The actual local catalogue must still fit MAX_JSON.
+# Inline catalogues and each independent JSON record remain bounded.
 MAX_PACKAGES = (1 << 63) - 1
 LARGE_PLAN_CAPABILITY = "large-plan-count-v1"
+PAGED_CATALOGUE = "package-pages-v1"
+CATALOGUE_PREFIX = b'{"catalogue_layout":"package-pages-v1",\n'
+PACKAGE_PREFIX = b'"packages":[\n'
+CATALOGUE_END = b"]}\n"
 MAX_SELECTION_BYTES = MAX_PACKAGES * MAX_BYTES
 BASE_PROFILE = "logical-files-v1"
 XATTR_PROFILE = "posix-user-xattrs-v1"
@@ -86,6 +92,7 @@ HELPER_CAPABILITIES = (
     TAR_HEADER_FEATURE,
     WRITE_APPROVAL_CAPABILITY,
     LARGE_PLAN_CAPABILITY,
+    PAGED_CATALOGUE,
 )
 NATIVE_EXPORT_ROOT = ".archivist-native-metadata"
 NATIVE_POLICIES = ("native", "portable", "discard")
@@ -393,6 +400,14 @@ def format_features(document, kind):
         check("copy_approval" not in document, "Undeclared copy publication identity")
     capabilities = document.get("helper_capabilities", [])
     check(valid_helper_capabilities(capabilities), "Invalid helper capability declaration")
+    if "catalogue_layout" in document:
+        check(
+            kind == "Archive"
+            and document["catalogue_layout"] == PAGED_CATALOGUE
+            and PAGED_CATALOGUE in capabilities,
+            "Unsupported catalogue layout or sealed reader",
+        )
+        expected.add(PAGED_CATALOGUE)
     if publication:
         check(
             "exclusive-copy-v1" in capabilities,
@@ -2705,6 +2720,129 @@ def decoded(path, codec, tar_bytes):
                 proc.wait()
 
 
+def _catalogue_row(line):
+    check(
+        line.endswith(b"\n") and len(line) <= MAX_JSON, "Oversized or incomplete package reference"
+    )
+    payload = line[:-2] if line.endswith(b",\n") else line[:-1]
+    ref = _decode_json(payload)
+    check(isinstance(ref, dict), "Invalid package reference")
+    return ref
+
+
+class PackagePages(Sequence):
+    """A sparse index of the verified file. No open handle survives a traversal.
+
+    Newlines delimit records on media. Group them into byte ranges locally,
+    so the writer's resources never dictate read sizes on a later machine.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.pages = []
+        self.ends = []
+
+    def append_page(self, offset, data, count):
+        self.pages.append((offset, len(data), hashlib.sha256(data).digest()))
+        self.ends.append(count)
+
+    def __len__(self):
+        return self.ends[-1] if self.ends else 0
+
+    def _page(self, stream, position):
+        offset, length, digest = self.pages[position]
+        stream.seek(offset)
+        data = stream.read(length)
+        check(
+            len(data) == length and hashlib.sha256(data).digest() == digest,
+            "Catalogue page changed after validation",
+        )
+        for line in data.splitlines(keepends=True):
+            yield _catalogue_row(line)
+
+    def __iter__(self):
+        with no_links(self.path).open("rb") as stream:
+            for position in range(len(self.pages)):
+                yield from self._page(stream, position)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        if index < 0:
+            index += len(self)
+        if index < 0 or index >= len(self):
+            raise IndexError(index)
+        page = bisect.bisect_right(self.ends, index)
+        within = index - (self.ends[page - 1] if page else 0)
+        with no_links(self.path).open("rb") as stream:
+            return next(itertools.islice(self._page(stream, page), within, None))
+
+    def __eq__(self, other):
+        return (
+            isinstance(other, (list, PackagePages))
+            and len(self) == len(other)
+            and all(a == b for a, b in zip(self, other))
+        )
+
+
+def read_catalogue(path, progress=None):
+    """Return the logical document and the digest of its exact wire bytes."""
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        prefix = stream.read(len(CATALOGUE_PREFIX))
+        if prefix != CATALOGUE_PREFIX:
+            check(size <= MAX_JSON, "Missing or oversized JSON: " + str(path))
+            data = prefix + stream.read(max(0, size - len(prefix)))
+            check(
+                len(data) == size and not stream.read(1), "JSON changed while reading: " + str(path)
+            )
+            index = _decode_json(data)
+            check(
+                not isinstance(index, dict) or "catalogue_layout" not in index,
+                "Catalogue framing differs from its declared layout",
+            )
+            return index, hashlib.sha256(data).hexdigest()
+
+        digest = hashlib.sha256(prefix)
+        header = stream.readline(MAX_JSON + 1)
+        check(header.endswith(b",\n") and len(header) <= MAX_JSON, "Invalid paged catalogue header")
+        index = _decode_json(b"{" + header[:-2] + b"}")
+        check(
+            "packages" not in index and "catalogue_layout" not in index, "Duplicate catalogue field"
+        )
+        index["catalogue_layout"] = PAGED_CATALOGUE
+        format_features(index, "Archive")
+        check(stream.read(len(PACKAGE_PREFIX)) == PACKAGE_PREFIX, "Missing catalogue packages")
+        digest.update(header)
+        digest.update(PACKAGE_PREFIX)
+        refs = PackagePages(path)
+        offset = stream.tell()
+        count = 0
+        page = bytearray()
+        while True:
+            line = stream.readline(MAX_JSON + 1)
+            _catalogue_row(line)
+            count += 1
+            page.extend(line)
+            more = line.endswith(b",\n")
+            if len(page) >= MAX_LINE or not more:
+                check(stream.tell() <= size, "Catalogue grew during validation")
+                digest.update(page)
+                refs.append_page(offset, page, count)
+                offset += len(page)
+                page.clear()
+                pulse(progress, "Check catalogue pages", offset, size, str(path))
+            if not more:
+                break
+        check(
+            stream.read(len(CATALOGUE_END) + 1) == CATALOGUE_END and stream.tell() == size,
+            "Invalid paged catalogue ending or changed length",
+        )
+        digest.update(CATALOGUE_END)
+        index["packages"] = refs
+        return index, digest.hexdigest()
+
+
 def catalogue_references(index):
     """Validate the catalogue's own identity and completeness claims."""
     check(
@@ -2714,7 +2852,10 @@ def catalogue_references(index):
     format_features(index, "Archive")
     refs = index.get("packages")
     planned = index.get("planned_packages")
-    check(isinstance(refs, list) and 0 < len(refs) <= MAX_PACKAGES, "Invalid package catalogue")
+    check(
+        isinstance(refs, (list, PackagePages)) and 0 < len(refs) <= MAX_PACKAGES,
+        "Invalid package catalogue",
+    )
     check(
         type(planned) is int and len(refs) <= planned <= MAX_PACKAGES,
         "Invalid planned package count",
@@ -2732,6 +2873,7 @@ def catalogue_references(index):
     )
     identifiers = set()
     receipt_paths = set()
+    previous = ""
     for ref in refs:
         check(isinstance(ref, dict), "Invalid package reference")
         ident = ref.get("package_id")
@@ -2739,15 +2881,25 @@ def catalogue_references(index):
             isinstance(ident, str) and re.fullmatch(r"P\d{6,}", ident) is not None,
             "Invalid catalogue package ID",
         )
-        check(ident not in identifiers, "Duplicate package ID in catalogue")
-        identifiers.add(ident)
         name = ref.get("receipt")
-        parts(name)
-        check(
-            name not in receipt_paths and name not in ROOT_CONTROL_FILES,
-            "Duplicate or reserved receipt path",
-        )
-        receipt_paths.add(name)
+        segments = parts(name)
+        if "catalogue_layout" in index:
+            # Strict order and a distinct directory per ID prove uniqueness
+            # across page boundaries without retaining two archive-sized sets.
+            check(ident > previous, "Duplicate or unordered paged package ID")
+            check(
+                len(segments) >= 3 and segments[-2:] == [ident, "receipt.json"],
+                "Paged receipt path differs from its package ID",
+            )
+            previous = ident
+        else:
+            check(ident not in identifiers, "Duplicate package ID in catalogue")
+            identifiers.add(ident)
+            check(
+                name not in receipt_paths and name not in ROOT_CONTROL_FILES,
+                "Duplicate or reserved receipt path",
+            )
+            receipt_paths.add(name)
         check(sha_text(ref.get("receipt_sha256")), "Invalid receipt checksum")
     return refs
 
@@ -2766,13 +2918,12 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
     # standalone recovery always reads both from the same root.
     controls = root if control_root is None else no_links(Path(control_root))
     index_path = located(controls, "ARCHIVE.json")
-    data = _json_bytes(index_path, MAX_JSON)
-    catalogue_sha = hashlib.sha256(data).hexdigest()
-    stored_index = _decode_json(data)
-    del data
+    stored_index, catalogue_sha = read_catalogue(index_path, progress)
     if index is not None:
         check(
-            canonical(index) == canonical(stored_index),
+            index == stored_index
+            if isinstance(stored_index, dict) and "catalogue_layout" in stored_index
+            else canonical(index) == canonical(stored_index),
             "Supplied catalogue differs from its sealed file",
         )
     index = stored_index

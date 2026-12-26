@@ -1,0 +1,134 @@
+"""Exercise an independently framed package catalogue before relying on its writer."""
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import patch
+
+from test_core import Fixture
+from archivist import recovery
+from archivist.util import hash_file, json_read
+
+
+def framed(index):
+    """The wire representation is also a single valid ordinary JSON object."""
+    header = dict(index)
+    header.pop("catalogue_layout")
+    refs = header.pop("packages")
+    return (
+        b'{"catalogue_layout":"package-pages-v1",\n'
+        + json.dumps(header).encode()[1:-1]
+        + b',\n"packages":[\n'
+        + b",\n".join(json.dumps(ref).encode() for ref in refs)
+        + b"\n]}\n"
+    )
+
+
+def paged(index):
+    return dict(
+        index,
+        format="AP20Archive/2",
+        catalogue_layout="package-pages-v1",
+        required_features=sorted(index.get("required_features", []) + ["package-pages-v1"]),
+    )
+
+
+class PagedReader(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.file("tiny", b"verified")
+        self.root = Path(self.build()["path"])
+        self.path = self.root / "ARCHIVE.json"
+        self.index = paged(json_read(self.path))
+        self.assertGreaterEqual(len(self.index["packages"]), 2)
+
+    def replace_index(self, data):
+        old = hash_file(self.path)
+        self.path.write_bytes(data)
+        seal = self.root / "SHA256SUMS"
+        seal.write_bytes(seal.read_bytes().replace(old.encode(), hash_file(self.path).encode()))
+
+    def test_isolated_reader_accepts_pages_and_existing_package_formats(self):
+        data = framed(self.index)
+        self.assertEqual(json.loads(data), self.index)
+        self.replace_index(data)
+        checked = recovery.validate_kit(self.root, self.index)
+        self.assertEqual(checked["catalogue_sha256"], hashlib.sha256(data).hexdigest())
+        refs = checked["index"]["packages"]
+        self.assertIsInstance(refs, recovery.PackagePages)
+        self.assertEqual(refs, self.index["packages"])
+        self.assertEqual(refs[-1], self.index["packages"][-1])
+        self.assertEqual(refs[:1], self.index["packages"][:1])
+        output = self.base / "restore"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                "RESTORE.py",
+                ".",
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--to",
+                str(output),
+                "--yes",
+            ],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["state"], "RESTORED_VERIFIED")
+        self.assertEqual(
+            (output / self.index["sources"][0]["namespace"] / "tiny").read_bytes(), b"verified"
+        )
+
+    def test_rechecks_each_page_after_reopen_and_detects_cross_page_duplicates(self):
+        raw = framed(self.index)
+        self.replace_index(raw)
+        with patch.object(recovery, "MAX_LINE", 160):
+            refs = recovery.validate_kit(self.root)["index"]["packages"]
+        self.assertGreater(len(refs.pages), 1)
+        last = refs[-1]["package_id"].encode()
+        self.path.write_bytes(
+            raw[: raw.rindex(last)] + b"P900001" + raw[raw.rindex(last) + len(last) :]
+        )
+        self.assertEqual(refs[0], self.index["packages"][0])
+        with self.assertRaisesRegex(recovery.RecoveryError, "page changed"):
+            list(refs)
+        self.index["packages"][-1] = self.index["packages"][0]
+        self.replace_index(framed(self.index))
+        with patch.object(recovery, "MAX_LINE", 160), self.assertRaisesRegex(
+            recovery.RecoveryError, "Duplicate or unordered"
+        ):
+            recovery.validate_kit(self.root)
+
+    def test_refuse_missing_capability_feature_and_inconsistent_framing(self):
+        data = framed(self.index)
+        for name, bad in (
+            ("layout", json.dumps(self.index).encode()),
+            ("reader", framed(dict(self.index, helper_capabilities=[]))),
+            ("required", framed(dict(self.index, required_features=[]))),
+            ("end", data[:-1]),
+            ("trailing", data + b"\n"),
+            ("duplicate", data.replace(b'"packages":[', b'"scope":"PARTIAL_PLAN",\n"packages":[')),
+            ("wrong path", data.replace(b"/P000001/receipt.json", b"/P000002/receipt.json")),
+        ):
+            with self.subTest(name=name), self.assertRaises(recovery.RecoveryError):
+                self.replace_index(bad)
+                recovery.validate_kit(self.root)
+
+    def test_page_scan_cancellation_closes_input_and_leaves_no_scratch(self):
+        self.replace_index(framed(self.index))
+
+        def stop(phase, *_):
+            if phase == "Check catalogue pages":
+                raise InterruptedError("cancel")
+
+        with self.assertRaisesRegex(InterruptedError, "cancel"):
+            recovery.validate_kit(self.root, progress=stop)
+        self.path.rename(self.root / "moved")
