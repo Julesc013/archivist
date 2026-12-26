@@ -23,6 +23,7 @@ from . import (
     __version__,
     build_history,
     capacity,
+    catalogue_format,
     conversion,
     conversion_cache,
     kit_publication,
@@ -1562,7 +1563,6 @@ def publish_bundle(
     all_packages = store.rows(
         "SELECT id,snapshot_id,kind,codec FROM packages WHERE plan_id=? ORDER BY id", (plan["id"],)
     )
-    dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
     consistency = source_consistency(store, sources.values(), progress, validate=False)
     features, fields = _archive_features(
         all_packages, Policy(**json.loads(plan["policy"])), preservation, parity_percent
@@ -1583,8 +1583,6 @@ def publish_bundle(
         "preservation": preservation,
         "human_manifest": "ARCHIVE.html",
         "consistency": "See each source's recorded consistency evidence; separate source snapshots are not necessarily simultaneous",
-        "directory_metadata_dependencies": dependencies,
-        "directory_metadata_packages": metadata_ids,
         "sources": [
             {
                 "source_id": r["id"],
@@ -1613,6 +1611,7 @@ def publish_bundle(
         if previous.get("helper_capabilities"):
             index["helper_capabilities"] = list(previous["helper_capabilities"])
     _require_reader(index, expected, features)
+    index = catalogue_format.with_dependencies(index, all_packages)
     commands, verify_command, restore_command = recovery_commands.guidance(index)
     if commands["available"]:
         recovery_steps = (

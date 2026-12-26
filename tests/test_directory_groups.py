@@ -5,10 +5,12 @@ from pathlib import Path
 import subprocess
 import sys
 from unittest import TestCase
+from unittest.mock import patch
 
 from test_core import Fixture
 from archivist import recovery, capacity, collection_restore, tape_transport
-from archivist.util import hash_file
+from archivist import catalogue_format
+from archivist.util import hash_file, Problem
 
 
 def declaration(end=10**12):
@@ -62,6 +64,65 @@ class DirectoryGroupReader(TestCase):
         self.assertEqual(
             tape_transport._selections(index), [["P000001", "P000004"], ["P000004", "P000009"]]
         )
+
+    def test_real_size_boundary_uses_runs_without_constructing_the_cross_product(self):
+        def package(n):
+            return dict(
+                id=f"P{n:06d}", snapshot_id="first", kind="data" if n <= 4096 else "directories"
+            )
+
+        packages = [package(n) for n in range(1, 5121)]
+        index = dict(
+            format="AP20Archive/1",
+            sources=[dict(namespace="one", snapshot_id="first")],
+            packages=[],
+            planned_packages=len(packages),
+            helper_capabilities=list(recovery.HELPER_CAPABILITIES),
+        )
+        prices = {
+            "first": [package["id"] for package in packages if package["kind"] == "directories"]
+        }
+        expanded = catalogue_format._expanded_header_bytes(index, packages, prices)
+        self.assertGreater(expanded, recovery.MAX_JSON)
+        grouped = catalogue_format.with_dependencies(index, packages)
+        self.assertLess(len(recovery.canonical(grouped)), 12000)
+        self.assertEqual(grouped["directory_metadata_groups"][0]["payloads"], [[1, 4096]])
+        lookup, metadata = recovery.directory_dependencies(grouped)
+        self.assertEqual(lookup.get("P000001"), metadata)
+        self.assertEqual(lookup.get("P004096"), metadata)
+        self.assertEqual(len(metadata), 1024)
+        with self.assertRaises(Problem) as error:
+            catalogue_format.with_dependencies(dict(index, helper_capabilities=[]), packages)
+        self.assertEqual(error.exception.code, "CATALOGUE_HELPER")
+        with patch.object(recovery, "MAX_JSON", expanded):
+            flat = catalogue_format.with_dependencies(index, packages)
+            self.assertIn("directory_metadata_dependencies", flat)
+            self.assertIs(
+                flat["directory_metadata_dependencies"]["P000001"],
+                flat["directory_metadata_dependencies"]["P004096"],
+            )
+        with patch.object(recovery, "MAX_JSON", expanded - 1):
+            self.assertEqual(catalogue_format.with_dependencies(index, packages), grouped)
+
+    def test_noncontiguous_splits_and_seven_digit_ids_preserve_their_numbering(self):
+        rows = [
+            dict(id=f"P{n:06d}", snapshot_id="a", kind="data") for n in [1000000, 999997, 999999]
+        ]
+        index = dict(
+            format="AP20Archive/1",
+            planned_packages=3,
+            packages=[],
+            sources=[dict(namespace="one", snapshot_id="a")],
+            helper_capabilities=list(recovery.HELPER_CAPABILITIES),
+        )
+        with patch.object(
+            catalogue_format, "_expanded_header_bytes", return_value=recovery.MAX_JSON + 1
+        ):
+            value = catalogue_format.with_dependencies(index, rows)
+        self.assertEqual(
+            value["directory_metadata_groups"][0]["payloads"], [[999997, 999997], [999999, 1000000]]
+        )
+        self.assertFalse(recovery.directory_dependencies(value)[0].knows("P999998"))
 
     def test_collisions_counts_endpoints_and_unknown_sources_fail_closed(self):
         for key, value in (

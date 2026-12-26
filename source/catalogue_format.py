@@ -62,6 +62,83 @@ def verification_record(report):
     return record
 
 
+def _expanded_header_bytes(index, packages, directories):
+    """Price the conventional JSON header without building its repeated arrays."""
+    header = {k: v for k, v in index.items() if k != "packages"}
+    header.update(
+        format="AP20Archive/2",
+        required_features=sorted(
+            set(index.get("required_features", ())) | {recovery.PAGED_CATALOGUE}
+        ),
+        directory_metadata_dependencies={},
+        directory_metadata_packages=sorted(
+            ident for group in directories.values() for ident in group
+        ),
+    )
+    # The header's braces are replaced by a comma and LF in the page envelope.
+    size = len(canonical(header))
+    prices = {key: len(canonical(ids)) for key, ids in directories.items()}
+    comma = 0
+    for package in packages:
+        if package["kind"] == "data":
+            size += (
+                comma + len(canonical(package["id"])) + 1 + prices.get(package["snapshot_id"], 2)
+            )
+            comma = 1
+    return size
+
+
+def with_dependencies(index, packages):
+    """Share one directory list per source, switching the wire layout only when needed."""
+    directories = {}
+    for package in packages:
+        if package["kind"] == "directories":
+            directories.setdefault(package["snapshot_id"], []).append(package["id"])
+    for values in directories.values():
+        values.sort()
+    if _expanded_header_bytes(index, packages, directories) <= recovery.MAX_JSON:
+        return dict(
+            index,
+            directory_metadata_dependencies={
+                p["id"]: directories.get(p["snapshot_id"], [])
+                for p in packages
+                if p["kind"] == "data"
+            },
+            directory_metadata_packages=sorted(i for ids in directories.values() for i in ids),
+        )
+    require(
+        recovery.DIRECTORY_GROUPS in index.get("helper_capabilities", ()),
+        "CATALOGUE_HELPER",
+        "The directory map needs grouped dependencies. Build into a fresh stage with a current helper.",
+    )
+    namespaces = {src["snapshot_id"]: src["namespace"] for src in index["sources"]}
+    by_source = {}
+    for package in sorted(packages, key=lambda p: (len(p["id"]), p["id"])):
+        key = package["snapshot_id"]
+        if key not in by_source:
+            by_source[key] = dict(
+                namespace=namespaces[key], directories=directories.get(key, []), payloads=[]
+            )
+        if package["kind"] == "data":
+            ordinal = recovery.DirectoryGroups.ordinal(package["id"])
+            require(ordinal is not None, "PACKAGE_ID", "Cannot group a noncanonical package ID")
+            runs = by_source[key]["payloads"]
+            if runs and runs[-1][1] + 1 == ordinal:
+                runs[-1][1] = ordinal
+            else:
+                runs.append([ordinal, ordinal])
+    result = dict(
+        index,
+        format="AP20Archive/2",
+        required_features=sorted(
+            set(index.get("required_features", ())) | {recovery.DIRECTORY_GROUPS}
+        ),
+        directory_metadata_groups=sorted(by_source.values(), key=lambda row: row["namespace"]),
+    )
+    recovery.directory_dependencies(result)
+    return result
+
+
 def _fits_inline(index):
     remaining = recovery.MAX_JSON - 1  # terminating newline
     for block in _canonical_chunks(index):

@@ -247,6 +247,25 @@ class CollectionRestoreTests(Fixture):
         self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
         self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
 
+    def test_directory_groups_resume_across_two_detached_paged_sets(self):
+        with mock.patch.object(
+            catalogue_format, "_expanded_header_bytes", return_value=recovery.MAX_JSON + 1
+        ), mock.patch.object(catalogue_format, "_fits_inline", return_value=False):
+            self.prepare_sets()
+        index = recovery.validate_kit(self.sets[0])["index"]
+        self.assertIn("directory_metadata_groups", index)
+        waiting, review = self.run_restore([self.sets[0]])
+        self.assertEqual(waiting["state"], "WAITING_MEDIA")
+        self.assertTrue(review["missing_payload_ranges"])
+        self.assertEqual(review["missing_payload_ranges"], waiting["missing_payload_ranges"])
+        self.assertFalse(self.output.exists())
+        self.sets[0].rename(self.base / "offline-set")
+        restored, review = self.run_restore([self.sets[1]], Path(waiting["session"]))
+        self.assertTrue(review["can_complete"])
+        self.assertEqual(restored["state"], "RESTORED_VERIFIED")
+        self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
+        self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
+
     def test_one_cartridge_at_a_time_keeps_verified_bytes_and_applies_directories_last(self):
         self.prepare_sets()
         waiting, first_review = self.run_restore([self.sets[0]])

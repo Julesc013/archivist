@@ -26,7 +26,7 @@ def package_metadata_dependencies(packages):
     for values in metadata.values():
         values.sort()
     dependencies = {
-        package["id"]: list(metadata.get(package["snapshot_id"], ()))
+        package["id"]: metadata.get(package["snapshot_id"], [])
         for package in packages
         if package["kind"] == "data"
     }
