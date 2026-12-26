@@ -143,7 +143,23 @@ class AnalyticsTests(Fixture):
 
             store.db.executemany("INSERT INTO measurements VALUES(?,?,?,?,?)", reports())
             store.commit()
-            result = analytics.estimates(store, plan["id"])
+
+            def estimate_exact():
+                reads = 0
+                decode = analytics._measurement
+
+                def counted(raw):
+                    nonlocal reads
+                    reads += 1
+                    return decode(raw)
+
+                with mock.patch.object(analytics, "_measurement", counted):
+                    answer = analytics.estimates(store, plan["id"])
+                # One validation pass and one exact lookup. No ratio scan.
+                self.assertEqual(reads, 4098 + 1)
+                return answer
+
+            result = estimate_exact()
             self.assertEqual(result["history_samples"], 4098)
             self.assertFalse(result["history_truncated"])
             self.assertIsNone(result["history_limit"])
@@ -151,7 +167,7 @@ class AnalyticsTests(Fixture):
             self.assertTrue(best["exact_observation"])
             self.assertEqual(best["forecast_encoded_bytes"], actual)
             with mock.patch.object(analytics, "_history_budget", return_value=0):
-                self.assertEqual(analytics.estimates(store, plan["id"]), result)
+                self.assertEqual(estimate_exact(), result)
             self.assertFalse(list(self.workspace.glob("archivist-history-*")))
 
             store.db.execute("DELETE FROM measurements WHERE id=?", (row["id"],))

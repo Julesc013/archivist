@@ -6,6 +6,7 @@ describe their measured inputs; even a matching class is not a capacity promise.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 import json
@@ -462,6 +463,29 @@ def _measurement(raw):
     return (*measured.key, dialect), measured, report
 
 
+def _history_ids(scratch, groups, key, scope):
+    """Seek the latest exact observation first. All other ranges are unordered evidence."""
+    if scratch is not None:
+        for comparison, order in (("=", " ORDER BY created DESC,id DESC"), ("<>", "")):
+            for (ident,) in scratch.execute(
+                "SELECT id FROM history WHERE kind=? AND scope" + comparison + "?" + order,
+                (key, scope),
+            ):
+                yield ident
+        return
+    rows = groups.get(key, ())
+    first = bisect_left(rows, (scope,))
+    end = first
+    while end < len(rows) and rows[end][0] == scope:
+        end += 1
+    for i in range(end - 1, first - 1, -1):
+        yield rows[i][2]
+    for i in range(first):
+        yield rows[i][2]
+    for i in range(end, len(rows)):
+        yield rows[i][2]
+
+
 @contextmanager
 def _history(store, progress):
     """Freeze the pre-build selection. Keep only lookup keys and ordering, never decoded reports."""
@@ -477,12 +501,12 @@ def _history(store, progress):
                 scratch = stack.enter_context(store.temporary_database("archivist-history-"))
                 stack.enter_context(progress.sqlite(scratch))
                 scratch.execute(
-                    "CREATE TABLE history(kind BLOB,created TEXT,id TEXT,"
-                    "PRIMARY KEY(kind,created,id)) WITHOUT ROWID"
+                    "CREATE TABLE history(kind BLOB,scope BLOB,created TEXT,id TEXT,"
+                    "PRIMARY KEY(kind,scope,created,id)) WITHOUT ROWID"
                 )
             scratch.executemany(
-                "INSERT INTO history VALUES(?,?,?)",
-                ((key, created, ident) for key, rows in groups.items() for created, ident in rows),
+                "INSERT INTO history VALUES(?,?,?,?)",
+                ((key, *entry) for key, rows in groups.items() for entry in rows),
             )
             groups.clear()
             retained = 0
@@ -492,18 +516,22 @@ def _history(store, progress):
             (resources.window().queue,),
         ):
             progress.check()
-            key = canonical(_measurement(raw)[0])
+            kind, _, observed = _measurement(raw)
+            key = canonical(kind)
+            scope = canonical([observed.get("logical_id"), observed.get("namespace")])
+            del raw, observed
             if key not in groups:
                 groups[key] = []
                 retained += sys.getsizeof(key) + sys.getsizeof(groups[key])
             entries = groups[key]
             before = sys.getsizeof(entries)
-            pair = created, ident
-            entries.append(pair)
+            entry = scope, created, ident
+            entries.append(entry)
             retained += (
                 sys.getsizeof(entries)
                 - before
-                + sys.getsizeof(pair)
+                + sys.getsizeof(entry)
+                + sys.getsizeof(scope)
                 + sys.getsizeof(created)
                 + sys.getsizeof(ident)
             )
@@ -514,23 +542,16 @@ def _history(store, progress):
         if scratch is not None:
             spill()
         else:
-            for bucket in groups.values():
-                bucket.sort(reverse=True)
-            if groups:
-                del bucket
+            for key in groups:
+                groups[key].sort()
 
-        def candidates(kind):
+        def candidates(kind, package):
+            if not scanned:
+                return
             if groups and retained + sys.getsizeof(groups) > _history_budget():
                 spill()
-            key = canonical(kind)
-            if scratch is not None:
-                rows = scratch.execute(
-                    "SELECT created,id FROM history WHERE kind=? ORDER BY created DESC,id DESC",
-                    (key,),
-                )
-            else:
-                rows = groups.get(key, ())
-            for _, ident in rows:
+            scope = canonical([package["logical_id"], _namespace(store, package)])
+            for ident in _history_ids(scratch, groups, canonical(kind), scope):
                 progress.check()
                 row = store.db.execute(
                     f"SELECT {report} FROM measurements WHERE id=?",
@@ -761,7 +782,7 @@ def _estimate(store, package, profile, policy, history, p):
     else:
         basis = composition.lookup(store, package, p)
     key = package["codec"], package["level"], profile, basis["class"], policy.headers(package)
-    candidates = history(key) if package["kind"] == "data" else ()
+    candidates = history(key, package) if package["kind"] == "data" else ()
     samples = logical = encoded = tar = 0
     low, high = math.inf, 0.0
     exact = None
