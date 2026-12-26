@@ -10,6 +10,10 @@ A successful arithmetic test cannot qualify the corresponding hardware.
 
 ## One cumulative beta campaign
 
+Use the [RC 1 acceptance plan](docs/plans/3.0/RC1.md) to connect each beta to
+the disposable hardware rehearsal, a recoverable real-data pilot and the
+separate stable decision.
+
 Publish Beta 1 once its software is complete and the exact candidate passes software qualification. Start Beta 2 immediately while users exercise the released Beta 1. Apply this overlap throughout the campaign. Record feedback against the published build and carry fixes forward.
 
 **Physical qualification follows the last beta and precedes RC 1.** This timing supersedes earlier plans. Each beta still exercises native hosts, disposable files, image devices, generated scale cases, failure injection, clean recovery and distribution packages. Mark hardware results pending. Neither early user testing nor a successful simulator run qualifies physical media.

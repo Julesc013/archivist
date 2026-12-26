@@ -54,7 +54,10 @@ payload is opened. Retain the individual record and decoder bounds. Use
 [negotiated catalogue paging](../../specs/03-bundle-format.md#paged-recovery-catalogues)
 for larger local reference sets. Repeat at,
 below and above each count and byte boundary for all editing and import routes.
-Repeat native handoffs on beta candidates. Run dense physical trials after the betas.
+Repeat native handoffs on beta candidates. Each ordinary and mixed-codec
+host pair also restores exact files and directory trees with the copied reader.
+Compare every selected byte and the complete output tree to the source fixture.
+A full restore alone cannot satisfy the partial recovery check. Run dense physical trials after the betas.
 
 ## First development sequence
 
