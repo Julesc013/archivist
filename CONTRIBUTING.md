@@ -102,8 +102,8 @@ receipt retains original corpus bytes and their hashes. These checks do not
 qualify physical storage hardware or every possible input.
 
 After those jobs succeed, a read-only release-evidence rehearsal collects their
-actual same-run artifacts and executes the complete preparer. It uploads only
-receipt/checksums and publishes nothing. Explicit input patterns exclude rehearsal
+actual same-run artifacts and executes the complete preparer. It retains the
+receipt, checksums and consumer reports without publishing. Explicit input patterns exclude rehearsal
 outputs and generated evidence archives from later collection.
 
 The release job requires a successful rehearsal and an explicit marker on

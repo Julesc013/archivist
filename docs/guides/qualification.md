@@ -95,6 +95,32 @@ Recorded ordinary mode/time differences remain visible. `--allow-dirty` is for
 development diagnosis only and cannot satisfy publication. No corpus operation
 uses the operator's original media or qualifies a physical tape drive.
 
+Nine additional mixed-format restores bring the archive matrix to 39 cells.
+The portable plan matrix separately checks all nine ordered host pairs. Each
+producer supplies the plan, a saved AP2 project and an expected CLI transcript.
+Every receiver must reopen the project with both sources unbound, match the
+original plan and examine package 101. It must then reconcile the portable
+plan, build, copy and independently restore the generated collection.
+
+### Replay a saved project from an earlier build
+
+From the earlier release's verified `qualification-evidence.zip`, extract
+`extension-handoff-linux`, `extension-handoff-windows` or
+`extension-handoff-darwin`. Keep the producer report, `project.ap2`
+and `project-commands.json` together. In the newer checkout use a fresh
+output filename.
+
+```sh
+python scripts/qualify_handoff.py replay-project --inputs extension-handoff-linux --output replay-linux.json
+```
+
+The check imports a disposable copy. It runs fixed `list sources`, `list plans`
+and `packages` requests. The saved transcript supplies only expected arguments
+and results. Compare the producer and reader revisions in the report. Repeat
+for the other producers. A replay checks selected fields from an earlier
+version. The nine native handoffs still need the same release revision at
+both ends. Before stable, document any intentional break and recovery path.
+
 ## Pinned native tool acquisition
 
 [`qualification-tools.json`](../../scripts/qualification-tools.json) is the
@@ -263,17 +289,18 @@ a destination action from the stale tab. It requires HTTP 400
 catalogue entry. The report retains those outcomes separately from ordinary
 navigation and successful foreground work.
 
-Every qualifying branch or pull-request workflow runs a separate
-`release-evidence-rehearsal` job after those gates. It downloads only the named
-qualification artifact families from that run and executes the same preparer
-against their actual files. Its token has read-only Actions/content permissions;
-it uploads only the resulting receipt and checksums. This tests real evidence
-assembly before a publication request. It does not create a release, and its
-receipt/checksums or generated evidence ZIP are never fed back as qualification
-inputs. The final release job depends on this successful rehearsal, re-collects
-the same qualified inputs and repeats preparation.
+The read-only `release-evidence-rehearsal` job assembles the eight assets
+from this run's qualified inputs. It checks staged copies against the
+qualified digests, then tests both portable launchers, the isolated wheel,
+a rebuild from the source distribution and independent recovery. It retains
+the receipt, checksums and consumer reports. It never publishes. The release
+job uses the original inputs and repeats assembly.
 
-Publication is a separate intentional main-branch `[release]` action. The final
-receipt and evidence ZIP are attached with portable ZIP/TAR.GZ, wheel, sdist and
-checksums; no PyPI upload or cryptographic signing is implied. See the current
-[validation record](../validation/README.md) for actual outcomes.
+Publication requires an intentional push to main with `[prerelease]` for a
+numbered beta or RC, or `[release]` for an approved stable version. A
+prerelease leaves the latest stable download unchanged. The eight downloads
+are the portable ZIP and TAR.GZ, wheel, source archive, tutorial, qualification
+evidence, receipt and checksum manifest. A separate job checks the tag,
+channel and manifest against the pre-upload digest, verifies each downloaded
+file and repeats the consumer checks. No PyPI upload or signature is implied.
+See the [validation record](../validation/README.md) for observed outcomes.
