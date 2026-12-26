@@ -123,6 +123,27 @@ keeps the sparse terabyte observation independent of the wide timestamp
 cases. A manual merge, missing observations, uncaught overflow or
 incomplete disconnected restore invalidates the release receipt.
 
+### Software scale evidence
+
+The Linux scaling job runs the following cases in sequence to release scratch
+between runs. Release preparation checks the revision and version of every
+report, validates its contents and records the report digest.
+
+| Input | Required result |
+| --- | --- |
+| One million imported EFU records | Complete counts, exact membership and query checks |
+| One million empty regular files on the filesystem | 1,000 groups plus the root, all 1,000,000 files, 1,001,001 members and a ready plan |
+| Five sparse trees at 0.5, 1, 2, 5 and 10 decimal TB | 1,000 files each, matching logical totals, observed allocation and the expected sparse expansion notice |
+| Synthetic catalogue with 20,000,001 files | Reconcile each stored span against the generated IDs. Produce two legal data packages. Refuse the single over-limit receipt |
+| One synthetic 100 TB file | Block at one byte below the required PAX allowance. Accept at the exact allowance and one byte above |
+
+Use [the benchmark](../../../scripts/benchmark_v2.py) with one of
+`--million-only`, `--filesystem-million` or `--sparse-sweep` per invocation.
+[The catalogue trial](../../../review/scale/boundaries.py) uses `--large`
+and `--evidence` on a clean checkout. Keep synthetic records, empty files
+and sparse allocation separate from dense payload throughput and physical
+readback. Time and scratch guards apply to the disposable jobs only.
+
 ## Qualification matrix
 
 Use [the acquisition protocol](../../../review/acquisition-study/README.md) and [workshop fixtures](../../../review/workshop/README.md). Maintain a stable input manifest and independently generated truth list. Report host OS, driver and version, volume role and filesystem, storage type, controller, runtime and build, provider state, file and directory counts, name lengths, sparse versus allocated bytes, interruptions and exclusions. Record wall time, time to first progress, last source read and handle release, physical bytes where observable, process high-water memory, allocated database, WAL, journal, temp and export sizes, restarts, slowest query, UI stalls and recovery results. Preserve raw runs. Never substitute apparent TB divided by metadata time for throughput.

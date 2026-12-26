@@ -400,7 +400,7 @@ jobs:
   scaling:
     needs: [preflight]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -410,6 +410,12 @@ jobs:
         run: python review/field/field_probe.py --sparse --transfer --evidence extension-validation/field.json
       - run: python scripts/benchmark_v2.py --million-only --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/scaling.json
       - run: python scripts/benchmark_v2.py --filesystem-only --repetitions 3 --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/scan-topology.json
+      - name: Scan and reconcile one million actual empty files
+        run: python scripts/benchmark_v2.py --filesystem-million --temporary-parent "$RUNNER_TEMP" --max-seconds 1200 --output extension-validation/filesystem-million.json
+      - name: Plan fixed-count sparse trees from 0.5 to 10 TB
+        run: python scripts/benchmark_v2.py --sparse-sweep --temporary-parent "$RUNNER_TEMP" --max-seconds 600 --output extension-validation/sparse-sweep.json
+      - name: Check the 100 TB file boundary and split 20,000,001 synthetic file records
+        run: python -B review/scale/boundaries.py "$RUNNER_TEMP" --large --evidence extension-validation/catalogue-boundaries.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

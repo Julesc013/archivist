@@ -11,6 +11,7 @@ from unittest import mock
 
 from scripts import build_tutorial, portable_desktop, prepare_ltfs_fixture, prepare_release
 from scripts.field_evidence import CASES, check_field
+from test_scale_evidence import catalogue_fixture, tree_fixture
 from test_patch_release_support import write_adversarial_evidence, write_cross_host_evidence
 from test_tutorial_builder import (
     synthetic_operation_details,
@@ -890,6 +891,9 @@ class ReleasePreparationTests(unittest.TestCase):
                 },
             )
         write("extension-scaling/field.json", synthetic_field(commit))
+        write("extension-scaling/filesystem-million.json", tree_fixture(False))
+        write("extension-scaling/sparse-sweep.json", tree_fixture(True))
+        write("extension-scaling/catalogue-boundaries.json", catalogue_fixture())
         write(
             "extension-scaling/scaling.json",
             {
@@ -1879,6 +1883,9 @@ History.
             "extension-filesystems/filesystems.json",
             "extension-filesystems/additional-filesystems.json",
             "extension-scaling/scaling.json",
+            "extension-scaling/filesystem-million.json",
+            "extension-scaling/sparse-sweep.json",
+            "extension-scaling/catalogue-boundaries.json",
         )
         for report in reports:
             for field, invalid, error in (
@@ -2129,6 +2136,9 @@ History.
                     "scaling",
                     "field",
                     "scan-topology",
+                    "filesystem-million",
+                    "sparse-sweep",
+                    "catalogue-boundaries",
                     "adversarial",
                     "cross-host",
                     "recovery-orders",

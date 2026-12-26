@@ -27,6 +27,7 @@ from scripts.patch_release_support import (
     recovery_order_evidence,
 )
 from scripts.field_evidence import check_field
+from scripts.scale_evidence import check_catalogue, check_tree, filesystem_runs
 from scripts.release_channel import release_channel
 from scripts.release_support import (
     native_zoom_evidence,
@@ -837,20 +838,7 @@ def browser_evidence(row, engine, *, fallback=False):
 
 
 def scan_topology_evidence(row):
-    require(
-        row.get("state") == "PASS"
-        and row.get("filesystem_only") is True
-        and row.get("repetitions") == 3
-        and row.get("million_only") is False
-        and row.get("implementation_frozen") is True
-        and row.get("source_unchanged_during_run") is True
-        and row.get("working_tree_still_matches_tested_snapshot") is True
-        and row.get("temporary_root_exists_after_cleanup") is False
-        and bool(row.get("tested_source_sha256"))
-        and "setup_or_cleanup_error" not in row,
-        "Filesystem scaling source identity, repetitions or cleanup evidence is incomplete",
-    )
-    runs = row.get("runs", [])
+    runs = filesystem_runs(row, "filesystem_only", 3)
     expected = {
         (name, repeat)
         for name in ("filesystem-wide", "filesystem-deep", "filesystem-hashed")
@@ -868,39 +856,15 @@ def scan_topology_evidence(row):
     )
     for run in runs:
         fixture, measured = run.get("fixture", {}), run.get("measurement", {})
-        invariants, counts = measured.get("invariants", {}), measured.get("counts", {})
-        require(
-            run.get("status") == "COMPLETE"
-            and fixture.get("mode") == "filesystem"
-            and counts.get("files") == fixture.get("expected_files")
-            and type(counts.get("files")) is int
-            and counts["files"] > 0
-            and counts.get("directories") == fixture.get("expected_directories")
-            and counts.get("logical_bytes") == fixture.get("expected_bytes")
-            and measured.get("recorded_members") == counts["files"] + counts["directories"]
-            and {
-                "counts_match_fixture",
-                "membership_covers_each_file_and_directory",
-                "exact_once_reported",
-                "requested_hashes_match_independent_fixture",
-                "acquisition_complete",
-                "plan_ready",
-            }
-            <= set(invariants)
-            and all(value is True for value in invariants.values())
-            and measured.get("progress", {}).get("callbacks", 0) > 0,
-            "Filesystem scaling observed membership, hashes or progress is incomplete",
-        )
+        counts = measured["counts"]
         for key in ("acquisition_seconds", "plan_seconds"):
             require(
-                type(measured.get(key)) in (float, int)
-                and math.isfinite(measured[key])
-                and 0 <= measured[key] <= 300,
+                measured[key] <= 300,
                 "Filesystem scaling time exceeds the declared qualification envelope",
             )
         peak = measured.get("memory", {}).get("after_queries", {}).get("peak_rss_bytes")
         require(
-            type(peak) is int and 0 < peak <= 256 * 1024 * 1024,
+            peak <= 256 * 1024 * 1024,
             "Filesystem scaling worker RSS exceeds the 256 MiB qualification envelope",
         )
         frontier = measured.get("traversal", {})
@@ -1467,26 +1431,26 @@ def extension_evidence(inputs, commit):
         "evidence": additional[0].relative_to(inputs).as_posix(),
         "sha256": sha256(additional[0]),
     }
-    field = inputs / "extension-scaling" / "field.json"
-    field_row = read(field)
-    provenance(field_row, commit, "Field reproduction")
-    check_field(field_row, commit)
-    result["field"] = {
-        "state": "PASS",
-        "evidence": field.relative_to(inputs).as_posix(),
-        "sha256": sha256(field),
-    }
-    topology = list((inputs / "extension-scaling").rglob("scan-topology.json"))
-    require(len(topology) == 1, "Expected exactly one filesystem scan-topology report")
-    topology_row = read(topology[0])
-    provenance(topology_row, commit, "Filesystem scaling")
-    scan_topology_evidence(topology_row)
-    result["scan-topology"] = {
-        "state": "PASS",
-        "evidence": topology[0].relative_to(inputs).as_posix(),
-        "sha256": sha256(topology[0]),
-        "runs": len(topology_row["runs"]),
-    }
+    for name, validate in (
+        ("field", lambda row: check_field(row, commit)),
+        ("scan-topology", scan_topology_evidence),
+        ("filesystem-million", lambda row: check_tree(row, sparse=False)),
+        ("sparse-sweep", lambda row: check_tree(row, sparse=True)),
+        ("catalogue-boundaries", check_catalogue),
+    ):
+        paths = list((inputs / "extension-scaling").rglob(name + ".json"))
+        require(len(paths) == 1, f"Expected exactly one {name} report")
+        path = paths[0]
+        evidence = read(path)
+        provenance(evidence, commit, name)
+        validate(evidence)
+        result[name] = {
+            "state": "PASS",
+            "evidence": path.relative_to(inputs).as_posix(),
+            "sha256": sha256(path),
+        }
+        if "runs" in evidence:
+            result[name]["runs"] = len(evidence["runs"])
     for host in REQUIRED_NATIVE_FILESYSTEMS:
         name = "native-filesystems-" + host
         paths = list((inputs / ("extension-" + name)).rglob("native-filesystems.json"))
