@@ -97,13 +97,15 @@ for name in ("application", "artifacts", "handoff", "tape_transport"):
                 self.assertFalse(self.workspace.exists())
 
     def test_gui_launch_defers_application_initialization_to_browser(self):
-        with mock.patch("archivist.web.serve", return_value="pending") as serve, mock.patch(
-            "archivist.application.Application"
-        ) as application:
+        # launch imports desktop lazily. Replacing the class at import time
+        # would leave a mock bound inside that module after the test ends.
+        with mock.patch("archivist.web.serve", return_value="pending") as serve, mock.patch.object(
+            Application, "__init__", side_effect=AssertionError("unexpected workspace open")
+        ) as initialize, mock.patch.object(Application, "review_workspace") as review:
             result = cli.execute(["--workspace", str(self.workspace), "gui", "--no-browser"])
         self.assertEqual(result, "pending")
-        application.assert_not_called()
-        application.review_workspace.assert_not_called()
+        initialize.assert_not_called()
+        review.assert_not_called()
         serve.assert_called_once_with(
             None, workspace=str(self.workspace), port=8765, open_browser=False
         )
