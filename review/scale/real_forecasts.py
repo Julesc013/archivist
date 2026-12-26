@@ -26,17 +26,17 @@ group = parser.add_mutually_exclusive_group()
 group.add_argument(
     "--wide",
     action="store_true",
-    help="Lab only, raise the file ceiling to 256 with 2 and 32 MiB budgets",
+    help="Compare 2 and 32 MiB read budgets on the same workloads",
 )
 group.add_argument(
     "--default-budget",
     action="store_true",
-    help="Measure the 32 MiB user default on the same six compression profiles",
+    help="Measure the historical 32 MiB budget on the same six compression profiles",
 )
 group.add_argument(
     "--planned",
     action="store_true",
-    help="Measure the automatic planned setting with its 32 MiB limit, including eligible complete trials",
+    help="Measure the automatic planned setting with a 32 MiB allowance, including eligible complete trials",
 )
 args = parser.parse_args()
 repo, bundle = (value.resolve(strict=True) for value in (args.checkout, args.portable))
@@ -114,10 +114,6 @@ def main():
     )
     limits = [32 * 1024**2] if args.default_budget or args.planned else [98304, 524288, 2097152]
     if args.wide:
-        from archivist import composition
-
-        assert composition.MAX_FILES == 48
-        composition.MAX_FILES = 256
         limits = [2 * 1024**2, 32 * 1024**2]
     for name, files in workloads():
         for limit in limits:
@@ -135,20 +131,15 @@ def main():
                         limit=limit,
                         planned=args.planned,
                     )
-                    if (
-                        (len(files) <= 48 or (args.planned and row["whole"]))
-                        and row["logical"] <= limit
-                        and row["read"] != row["logical"]
-                    ):
-                        raise RuntimeError(
-                            "The small complete corpus did not receive its stated budget"
-                        )
+                    if row["read"] > limit or (row["whole"] and row["read"] != row["logical"]):
+                        raise RuntimeError("Read budget or full coverage mismatch")
+                    if row["logical"] <= limit and not row["whole"]:
+                        raise RuntimeError("Insufficient working memory for this complete trial")
                     emit(
                         limit=limit,
                         at_default=default,
                         planned=args.planned,
                         seconds=round(time.monotonic() - start, 5),
-                        **({"file_limit": 256} if args.wide else {}),
                         **row,
                     )
     assert git("rev-parse", "HEAD").decode().strip() == head and not git("status", "--porcelain")
