@@ -132,8 +132,10 @@ passed all 42 required jobs on `32c249d`. Publication and download checks
 were skipped on dev. [Run 282](https://github.com/Julesc013/archivist/actions/runs/51906461020)
 passed all 42 required jobs on `3ad3ece` after retrying a macOS producer
 that had no assigned runner. [Run 283](https://github.com/Julesc013/archivist/actions/runs/51913571631)
-passed all 42 required jobs on `7a1320b`. These runs predate the compact
-ZIP and 7z readers.
+passed all 42 required jobs on `7a1320b`. [Run 284](https://github.com/Julesc013/archivist/actions/runs/51921033293)
+passed all 42 required jobs on `2507582` after retrying the unassigned
+macOS ARM interpreter job. This covered the compact ZIP and 7z readers.
+Later transport, desktop launch and recovery order checks need a new run.
 For the candidate, record the [software gates](docs/plans/3.0/Delivery.md#decision-gates)
 against the exact revision, including skips and the same-run release receipt.
 
