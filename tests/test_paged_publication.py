@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import test_build_generations
 import test_copy_commit_reader
+from approval_helpers import approved_call
 from test_core import Fixture
 
 from archivist import catalogue_format, kit_publication, recovery
@@ -61,3 +62,26 @@ class PagedPublicationTests(Fixture):
         self.assertEqual(failure.exception.code, "CATALOGUE_HELPER")
         self.assertEqual(controls(root), before)
         self.assertEqual(recovery.validate_kit(root)["index"]["scope"], "PARTIAL_PLAN")
+
+    def test_disk_copy_preserves_full_and_selected_kits_on_retry(self):
+        self.file("payload", b"data")
+        with patch.object(catalogue_format, "_fits_inline", return_value=False):
+            root = Path(self.build()["path"])
+        source = recovery.validate_kit(root)["index"]
+        refs = source["packages"]
+        self.assertGreater(len(refs), 1)
+        dest = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "disk"}
+        )
+        for selection in ({}, {"packages": [refs[0]["package_id"]]}):
+            args = dict(bundle=str(root), destination=dest["id"], **selection)
+            review = self.app.call("preflight_copy", args)
+            result = self.app.call("copy", dict(args, approval=review["approval"]))
+            self.assertEqual(result["state"], "COPY_READBACK")
+            target = Path(result["path"])
+            index = recovery.validate_kit(target)["index"]
+            self.assertEqual(index["scope"], "PARTIAL_PLAN" if selection else "COMPLETE_PLAN")
+            self.assertEqual(index["packages"], refs[:1] if selection else refs)
+            self.assertTrue(
+                self.app.call("copy", dict(args, approval=review["approval"]))["reused"]
+            )

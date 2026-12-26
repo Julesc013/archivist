@@ -16,7 +16,7 @@ from unittest import mock
 from test_core import Fixture
 from approval_helpers import approved_call
 from test_ltfs_publication import CancelAfterChunk
-from archivist import destinations, ltfs_publication, recovery
+from archivist import catalogue_format, destinations, ltfs_publication, recovery
 from archivist.store import Store
 from archivist.util import Problem, canonical, hash_file, root_identity
 
@@ -78,6 +78,18 @@ class LTFSServiceTests(Fixture):
         self.assertFalse((target / "COMMIT.json").exists())
         self.assertEqual(self.app.call("replicas"), [])
         return review, target
+
+    def test_paged_copy_commits_exact_wire_digest_and_resumes(self):
+        with mock.patch.object(catalogue_format, "_fits_inline", return_value=False):
+            _, root = self.interrupted_readback()
+            first = self.copy()
+            self.assertTrue(self.copy()["reused"])
+        index = recovery.validate_kit(root)["index"]
+        self.assertIsInstance(index["packages"], recovery.PackagePages)
+        self.assertEqual(
+            first["verification"]["catalogue_sha256"], hash_file(root / "ARCHIVE.json")
+        )
+        self.assertEqual(first["verification"]["publication_state"], "COMMITTED")
 
     def test_exact_capacity_readback_retry_and_idempotent_identity(self):
         initial, target = self.interrupted_readback()

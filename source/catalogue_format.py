@@ -16,11 +16,37 @@ from . import recovery
 from .util import canonical, draft_file, fsync_dir, require
 
 
+def _canonical_chunks(value):
+    """Canonical JSON for a document with one repeatable package sequence."""
+    yield b"{"
+    for position, key in enumerate(sorted(value)):
+        if position:
+            yield b","
+        yield canonical(key) + b":"
+        if key != "packages":
+            yield canonical(value[key])
+            continue
+        yield b"["
+        for row, ref in enumerate(value[key]):
+            if row:
+                yield b","
+            yield canonical(ref)
+        yield b"]"
+    yield b"}"
+
+
+def selection_digest(selection):
+    """Keep the existing copy approval bytes, including for a paged source."""
+    digest = hashlib.sha256()
+    for block in _canonical_chunks(selection):
+        digest.update(block)
+    return digest.hexdigest()
+
+
 def _fits_inline(index):
-    # Count the header with empty brackets, then add each item and delimiter.
-    remaining = recovery.MAX_JSON - len(canonical(dict(index, packages=[]))) - 1
-    for position, ref in enumerate(index["packages"]):
-        remaining -= len(canonical(ref)) + int(position > 0)
+    remaining = recovery.MAX_JSON - 1  # terminating newline
+    for block in _canonical_chunks(index):
+        remaining -= len(block)
         if remaining < 0:
             return False
     return True
@@ -46,9 +72,12 @@ def for_publication(index):
 
 def chunks(index):
     if "catalogue_layout" not in index:
-        data = canonical(index) + b"\n"
-        recovery.check(len(data) <= recovery.MAX_JSON, "Oversized inline catalogue")
-        yield data
+        remaining = recovery.MAX_JSON - 1
+        for block in _canonical_chunks(index):
+            remaining -= len(block)
+            recovery.check(remaining >= 0, "Oversized inline catalogue")
+            yield block
+        yield b"\n"
         return
 
     recovery.format_features(index, "Archive")

@@ -13,6 +13,7 @@ from pathlib import Path
 from . import (
     archive_html,
     capacity,
+    catalogue_format,
     kit_publication,
     ltfs_publication,
     quantities,
@@ -71,7 +72,7 @@ def selected_index(index, refs, kit, *, exclusive=False, approval=None):
         value.pop("required_features", None)
     if "ARCHIVE.html" in kit["files"]:
         value["human_manifest"] = "ARCHIVE.html"
-    return value
+    return catalogue_format.for_publication(value)
 
 
 def readme_bytes(source, expected_sha, scope):
@@ -94,7 +95,7 @@ def prepare_exclusive_kit(root, index, refs, kit, folder):
     (folder / "README.txt").write_bytes(
         readme_bytes(no_links(root / "README.txt"), kit["files"]["README.txt"], index["scope"])
     )
-    (folder / "ARCHIVE.json").write_bytes(canonical(index) + b"\n")
+    catalogue_format.write(folder / "ARCHIVE.json", index)
     paths = {"RESTORE.py": no_links(root / "RESTORE.py")}
     names = ["README.txt", "ARCHIVE.json"]
     if index.get("human_manifest") == "ARCHIVE.html":
@@ -107,10 +108,18 @@ def prepare_exclusive_kit(root, index, refs, kit, folder):
         "COPY_KIT_CHANGED",
         "Sealed recovery helper changed after preflight",
     )
-    hashes.update({ref["receipt"]: ref["receipt_sha256"] for ref in refs})
-    kit_publication.write_seals(
-        folder / "SHA256SUMS", ((name, hashes[name]) for name in sorted(hashes))
-    )
+
+    def seals():
+        if "catalogue_layout" in index:
+            yield from sorted(hashes.items())
+            for ref in refs:
+                yield ref["receipt"], ref["receipt_sha256"]
+        else:
+            # Retain original lexical order for resumable inline copies.
+            hashes.update({ref["receipt"]: ref["receipt_sha256"] for ref in refs})
+            yield from sorted(hashes.items())
+
+    kit_publication.write_seals(folder / "SHA256SUMS", seals(), index=index)
     paths["SHA256SUMS"] = folder / "SHA256SUMS"
     return {
         name: {"source": path, "size": path.stat().st_size, "sha256": hash_file(path)}
@@ -131,7 +140,7 @@ def exclusive_replica(index, context, destination):
         "verification": {
             "state": "CONTENTS_VERIFIED",
             "packages": len(index["packages"]),
-            "catalogue_sha256": hashlib.sha256(canonical(index) + b"\n").hexdigest(),
+            "catalogue_sha256": catalogue_format.checksum(index),
             "publication_state": "INCOMPLETE",
             "method": "Full encoded checksums, decoded TAR members and preservation metadata checked before commit",
         },
@@ -635,7 +644,7 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         "destination": destination,
         "identity": dest["identity"],
     }
-    key = digest(selection)
+    key = catalogue_format.selection_digest(selection)
     final = path / DATA / ("replica-" + key[:20])
     partial = final.with_name("." + final.name + ".partial")
     bytes_total = sum(f["size"] for f in files.values())
@@ -715,7 +724,7 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         "capacity_breakdown": capacity_breakdown,
         "target": str(final),
         "publication": "exclusive-copy-v1" if exclusive else "atomic-no-replace",
-        "approval": digest(selection),
+        "approval": key,
         "verification": "Logical readback; does not claim an independent offline/remount or second-drive test",
         **capacity.metadata_plan_selection(
             [reference["package_id"] for reference in refs],
@@ -983,7 +992,7 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
         if "ARCHIVE.html" in kit["files"]:
             new_index["human_manifest"] = "ARCHIVE.html"
             archive_html.write_catalogue(partial, new_index)
-        atomic_json(partial / "ARCHIVE.json", new_index)
+        catalogue_format.write(partial / "ARCHIVE.json", new_index, replace=True)
 
         def copied_seals():
             for name in ("ARCHIVE.json", "README.txt", "RESTORE.py", "ARCHIVE.html"):
@@ -993,7 +1002,9 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
                 name = ref["receipt"]
                 yield name, hash_file(recovery.located(partial, name))
 
-        kit_publication.write_seals(partial / "SHA256SUMS", copied_seals(), replace=True)
+        kit_publication.write_seals(
+            partial / "SHA256SUMS", copied_seals(), index=new_index, replace=True
+        )
         check_copy_metadata(partial, dest, review)
         progress.event("INFO", "READBACK_BEGIN", destination=destination)
         progress.set_overall(0, None, "verified packages")

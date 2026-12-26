@@ -50,6 +50,10 @@ class CatalogueWire(unittest.TestCase):
                 catalogue_format.write(path, large)
                 read, digest = recovery.read_catalogue(path)
                 self.assertEqual(large, read)
+                self.assertEqual(
+                    catalogue_format.selection_digest(read),
+                    hashlib.sha256(canonical(large)).hexdigest(),
+                )
                 self.assertEqual(digest, catalogue_format.checksum(read))
                 self.assertEqual(list(recovery.catalogue_references(read)), value["packages"])
 
