@@ -21,6 +21,16 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+[Run 289](https://github.com/Julesc013/archivist/actions/runs/51969533186)
+on `10b7165` passed 39 jobs, including both previously failing Intel Mac
+checks and all three cross-host recovery jobs. The nine portable handoffs
+each matched 120 files after accepting 244 metadata differences in regenerated
+inputs. [Firefox](https://github.com/Julesc013/archivist/actions/runs/51969533186/job/160681313406)
+reported a page crash while reading the batch destination options. Its cause
+is unconfirmed. Apple Silicon core and native filesystem jobs were cancelled
+before starting. Release rehearsal did not run. Repeat the full matrix with
+the individual destination assertions and the [RAM cleanup change](docs/validation/3.0-beta.1-memory.md).
+
 [Run 288](https://github.com/Julesc013/archivist/actions/runs/51960238827)
 passed the instrumented retirement case, all three portable launchers and
 the extended Linux software scale checks. Two Intel Mac job tests timed
