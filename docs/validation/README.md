@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Planning limits and the extracted desktop](3.0-alpha-portable-and-scale.md)
+  covers the 20,000,001-entry split, one-byte TAR boundary, the reserve
+  regression and the Linux first-use check against a checked ZIP.
 - [Standalone reader memory and a million-file AP2 save](3.0-alpha-reader-memory.md)
   records both allocation failures, identical-archive comparisons and
   offline recovery of two checked saves.

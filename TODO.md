@@ -6,6 +6,13 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Planning limits and first launch](docs/validation/3.0-alpha-portable-and-scale.md)
+  records 20,000,001 synthetic entries, the exact 100 TB TAR boundary and
+  a separately built Linux ZIP. Compare the same download on Windows and
+  macOS. Verify human screen reader use and actual browser zoom separately.
+- [Queued archive selection](docs/guides/durable-jobs.md) checks attached
+  directory and control file identities before and after kit inspection.
+  Verify remount and disconnected submissions with native providers.
 - [Standalone reader and AP2 checks](docs/validation/3.0-alpha-reader-memory.md)
   cover ZIP64 and 7z restores under a process limit, automatic splitting
   and a real million-file scan. Repeat with larger dictionaries, longer
