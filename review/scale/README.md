@@ -530,3 +530,20 @@ The deep test checks one digest and the complete path with the archive
 offline. [Recorded revisions and earlier drivers](../../docs/validation/3.0-alpha-offline-catalogues.md)
 also cover the mixed checkpoint, constrained process and large synthetic
 boundary tests above.
+
+## Measure a whole package beyond the earlier trial limits
+
+On Linux, use a fresh process and a disposable filesystem. The driver
+creates 1,800 files, including empty members, and checks the planned gzip
+size against a real build. It moves the source and workspace aside, restores
+both packages with the independent reader under a 64,000,000-byte address
+limit and compares every byte and filename. The reported application peak
+includes preparation. The child reader has its own measurement.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python3 review/scale/trial_members.py
+```
+
+A partial sample under memory pressure cannot pass this complete trial.
+The [unit tests](../../tests/test_stream_forecasts_v3.py) cover that fallback,
+the exact reservation boundary and cleanup after an interrupted read.
