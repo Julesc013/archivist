@@ -1,16 +1,18 @@
 """Measured multi-root allocation must retain every physical copy group."""
 
 import json
+import shutil
 from pathlib import Path
 import threading
 from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import approved_call
+from approval_helpers import approved_call, external_change
 from archivist import artifact_locations, recovery
 from archivist.jobs import Journal
 from archivist.progress import Progress
 from archivist.store import Store
+from archivist.util import Problem
 
 
 class ArtifactLocationTests(Fixture):
@@ -119,6 +121,78 @@ class ArtifactLocationTests(Fixture):
         with self.assertRaises(recovery.RecoveryError):
             self.app.call("register_artifacts", {"bundle": str(roots[0])})
         self.assertEqual(len(self.app.call("artifact_locations", {"plan_id": plan["id"]})), 4)
+
+    def test_registration_rejects_replacement_between_readback_and_recording(self):
+        self.file("file.txt", b"same packages, separate seals")
+        plan = self.plan()
+        builds = [self.build(plan, output=str(self.base / folder)) for folder in ("a", "b")]
+        self.assertEqual(builds[0]["verified_package_ids"], builds[1]["verified_package_ids"])
+        self.assertNotEqual(builds[0]["catalogue_sha256"], builds[1]["catalogue_sha256"])
+        roots = [Path(build["path"]) for build in builds]
+        query = {"plan_id": plan["id"]}
+        before = self.app.call("artifact_locations", query)
+        run = recovery.run
+
+        def swap():
+            # Keep the same directory identity while replacing its generation.
+            shutil.copytree(roots[1], roots[0], dirs_exist_ok=True)
+
+        def swap_after_readback(*args, **kwargs):
+            report = run(*args, **kwargs)
+            external_change(swap)
+            return report
+
+        with mock.patch.object(recovery, "run", swap_after_readback):
+            with self.assertRaises(Problem) as refused:
+                self.app.call("register_artifacts", {"bundle": str(roots[0])})
+        self.assertEqual(refused.exception.code, "ARTIFACT_CHANGED")
+        self.assertEqual(self.app.call("artifact_locations", query), before)
+
+    def test_same_control_bytes_on_a_replacement_directory_need_new_readback(self):
+        self.file("file.txt", b"unchanged length")
+        root = Path(self.build()["path"])
+        before = self.app.call("artifact_locations")
+        moved = self.base / "moved"
+        run = recovery.run
+
+        def swap():
+            root.rename(moved)
+            shutil.copytree(moved, root)
+
+        def swap_after_readback(*args, **kwargs):
+            report = run(*args, **kwargs)
+            external_change(swap)
+            return report
+
+        with mock.patch.object(recovery, "run", swap_after_readback):
+            self.assert_problem("ARTIFACT_CHANGED", "register_artifacts", {"bundle": str(root)})
+        self.assertEqual(self.app.call("artifact_locations"), before)
+        self.assertTrue(
+            self.app.call("register_artifacts", {"bundle": str(root)})["registered_packages"]
+        )
+
+    def test_registration_rolls_back_all_rows_if_seal_changes_during_insert(self):
+        self.file("file.txt", b"read back before recording")
+        built = self.build()
+        seal = Path(built["path"]) / "SHA256SUMS"
+        with Store(self.workspace) as store:
+            store.db.execute("DELETE FROM artifact_locations")
+            store.commit()
+        stamp = artifact_locations.now
+        calls = []
+
+        def change_last():
+            calls.append(stamp())
+            if len(calls) == len(built["verified_package_ids"]):
+                external_change(lambda: seal.write_bytes(seal.read_bytes() + b"\n"))
+            return calls[-1]
+
+        with mock.patch.object(artifact_locations, "now", change_last):
+            with self.assertRaises(Problem) as refused:
+                self.app.call("register_artifacts", {"bundle": built["path"]})
+        self.assertEqual(refused.exception.code, "ARTIFACT_CHANGED")
+        self.assertGreater(len(calls), 1)
+        self.assertEqual(self.app.call("artifact_locations"), [])
 
     def test_registration_survives_concurrent_journal_write_before_first_location_insert(self):
         self.file("document.txt", b"recorded artifact bytes")

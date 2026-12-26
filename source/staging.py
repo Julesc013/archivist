@@ -722,21 +722,14 @@ def build(
                 }
             reusable = sorted(set(row["reusable"]) & set(row["packages"]))
             if reusable:
-                recovery.run(
-                    row["output"], packages=reusable, progress=progress.recovery_callback()
-                )
-                root, _, refs = recovery.inspect(
-                    row["output"], reusable, progress.recovery_callback()
-                )
-                for ref in refs:
-                    receipt, _, _ = recovery.validate_receipt(
-                        root, ref, progress.recovery_callback(), hash_payload=False
-                    )
-                    recovery.sidecar_status(
-                        root, receipt, progress.recovery_callback(), required=True
-                    )
-                artifact_locations.record_verified(
-                    store, row["output"], reusable, progress, volume_id=row["volume_id"]
+                generation = result if row["build_packages"] else row["build_review"]
+                artifact_locations.verify_existing(
+                    store,
+                    row["output"],
+                    reusable,
+                    progress,
+                    generation["catalogue_sha256"],
+                    volume_id=row["volume_id"],
                 )
             store.db.executemany(
                 "UPDATE staging_reservations SET state='VERIFIED',updated=? WHERE id=? AND state='BUILDING'",

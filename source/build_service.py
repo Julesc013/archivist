@@ -11,7 +11,12 @@ def build(store, progress, **arguments):
         (
             "artifact_locations",
             lambda: artifact_locations.record_verified(
-                store, result["path"], result["verified_package_ids"], progress
+                store,
+                result["path"],
+                result["verified_package_ids"],
+                progress,
+                catalogue_sha256=result["catalogue_sha256"],
+                binding=result["root_identity"],
             ),
         ),
         (

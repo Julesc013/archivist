@@ -345,7 +345,12 @@ class ParityTests(ExtendedFixture):
         self.file("payload.bin", b"payload" * 200)
         bundle = Path(self.extended_build(parity_percent=5)["path"])
         reference, receipt = self.receipt(bundle)
-        (bundle / receipt["sidecars"][0]["path"]).unlink()
+        sidecar = bundle / receipt["sidecars"][0]["path"]
+        previous = self.app.call("artifact_locations")
+        sidecar.write_bytes(bytes(sidecar.stat().st_size))
+        self.assert_problem("ARTIFACT_PARITY", "register_artifacts", {"bundle": str(bundle)})
+        self.assertEqual(previous, self.app.call("artifact_locations"))
+        sidecar.unlink()
         result = reviewed_restore(bundle, self.base / "restored")
         self.assertEqual(result["parity_state"], "DEGRADED")
         self.assertEqual(

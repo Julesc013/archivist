@@ -1516,6 +1516,7 @@ def build(
             "state": state["state"],
             "packages": len(refs),
             "verified_package_ids": list(review["packages"]),
+            "root_identity": output_location["identity"],
             "catalogue_sha256": current_hash,
             "storage_check": storage_check,
         }

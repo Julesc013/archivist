@@ -6,22 +6,26 @@ import json
 from pathlib import Path
 
 from . import capacity, recovery
-from .util import Problem, canonical, hash_file, no_links, now, require, root_identity, uid
+from .util import Problem, canonical, no_links, now, require, root_identity, uid
 
 
-def record_verified(store, bundle, verified_ids, progress, *, volume_id=None):
+def record_verified(
+    store, bundle, verified_ids, progress, *, catalogue_sha256, binding, volume_id=None
+):
     """Record only packages just read back by the caller's checked execution path."""
-    root, index, refs = recovery.inspect(bundle, progress=progress.recovery_callback())
+    root, kit, refs = recovery.inspect_kit(bundle, progress=progress.recovery_callback())
+    require(
+        kit["catalogue_sha256"] == catalogue_sha256 and root_identity(root) == binding,
+        "ARTIFACT_CHANGED",
+        "Archive root or catalogue changed after package readback",
+    )
+    index = kit["index"]
     plan = store.need("plans", index["plan_id"])
     require(
         index["plan_fingerprint"] == plan["fingerprint"], "ARTIFACT_PLAN", "Artifact plan differs"
     )
-    verified = set(verified_ids)
-    require(
-        verified <= {r["package_id"] for r in refs}, "ARTIFACT_SCOPE", "Verified package is absent"
-    )
+    remaining = set(verified_ids)
     build = store.one("SELECT id FROM builds WHERE id=?", (index.get("build_id"),))
-    binding = root_identity(root)
     if volume_id is None:
         from .destinations import check_destination
         from .util import within
@@ -39,15 +43,17 @@ def record_verified(store, bundle, verified_ids, progress, *, volume_id=None):
         # This changes no rows and keeps nested savepoint rollback unchanged.
         store.db.execute("UPDATE artifact_locations SET id=id WHERE 0")
         for ref in refs:
-            if ref["package_id"] not in verified:
+            if not remaining:
+                break
+            if ref["package_id"] not in remaining:
                 continue
+            remaining.remove(ref["package_id"])
             progress.check()
             receipt, artifact, _ = recovery.validate_receipt(
                 root, ref, progress.recovery_callback(), hash_payload=False
             )
             objects = recovery.package_objects(receipt, ref)
             total = sum(recovery.located(root, obj["path"]).stat().st_size for obj in objects)
-            receipt_hash = hash_file(recovery.located(root, ref["receipt"]), progress)
             logical = store.one(
                 "SELECT logical_id,codec,level FROM packages WHERE plan_id=? AND id=?",
                 (plan["id"], ref["package_id"]),
@@ -62,6 +68,7 @@ def record_verified(store, bundle, verified_ids, progress, *, volume_id=None):
             )
             detail = {
                 "root_identity": binding,
+                "catalogue_sha256": catalogue_sha256,
                 "preservation": receipt.get("preservation", recovery.BASE_PROFILE),
                 "parity_percent": receipt.get("parity_percent", 0),
                 "reference": ref,
@@ -82,7 +89,7 @@ def record_verified(store, bundle, verified_ids, progress, *, volume_id=None):
                     str(root),
                     receipt["artifact_sha256"],
                     artifact.stat().st_size,
-                    receipt_hash,
+                    ref["receipt_sha256"],
                     total,
                     now(),
                     "VERIFIED",
@@ -90,6 +97,13 @@ def record_verified(store, bundle, verified_ids, progress, *, volume_id=None):
                 ),
             )
             updated.append(ref["package_id"])
+        require(not remaining, "ARTIFACT_SCOPE", "Verified package is absent")
+        require(
+            recovery.same_generation(root, kit, progress.recovery_callback())
+            and root_identity(root) == binding,
+            "ARTIFACT_CHANGED",
+            "Archive changed while recording package locations",
+        )
         store.db.execute("RELEASE artifact_locations")
         store.commit()
     except BaseException as exc:
@@ -106,11 +120,36 @@ def register(store, bundle, progress, packages=None):
     """Explicitly verify an external or historical set before adding locations."""
     from . import retention
 
-    root, index, refs = recovery.inspect(bundle, packages, progress.recovery_callback())
+    root, kit, _ = recovery.inspect_kit(bundle, packages, progress.recovery_callback())
+    index = kit["index"]
     if store.one("SELECT id FROM builds WHERE id=?", (index.get("build_id"),)):
         retention.require_available(store, index["build_id"], root)
-    recovery.run(root, packages=packages, progress=progress.recovery_callback())
-    return record_verified(store, root, [r["package_id"] for r in refs], progress)
+    return verify_existing(store, root, packages, progress, kit["catalogue_sha256"])
+
+
+def verify_existing(store, root, packages, progress, catalogue_sha256, *, volume_id=None):
+    """Keep the reviewed catalogue, decoded packages and recorded locations together."""
+    binding = recovery.directory_identity(root)
+    report = recovery.run(root, packages=packages, progress=progress.recovery_callback())
+    require(
+        report["catalogue_sha256"] == catalogue_sha256,
+        "ARTIFACT_CHANGED",
+        "Archive catalogue differs from the reviewed set",
+    )
+    require(
+        report["parity_state"] != "DEGRADED",
+        "ARTIFACT_PARITY",
+        "Cannot register a complete location with missing or damaged recovery sidecars",
+    )
+    return record_verified(
+        store,
+        root,
+        report["selected_package_ids"],
+        progress,
+        catalogue_sha256=catalogue_sha256,
+        binding=binding,
+        volume_id=volume_id,
+    )
 
 
 def listing(store, plan_id=None, *, limit=100, offset=0):
