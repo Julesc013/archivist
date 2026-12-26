@@ -1653,11 +1653,8 @@ class Application:
                 p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
             return result
         if action == "collection_restore":
-            args = dict(a)
-            args.pop("approval", None)
-            review = collection_restore.preflight(progress=p, **args)
-            self.restore_boundaries(s, Path(review["output"]))
-            self.restore_boundaries(s, Path(review["session"]))
+            # _read checked both boundaries for the current write approval.
+            # restore binds the execution state to that same reviewed intent.
             return collection_restore.restore(progress=p, **a)
         if action == "export":
             if "project" in a:

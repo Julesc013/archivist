@@ -357,6 +357,28 @@ class CollectionRestoreTests(Fixture):
         self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
         self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
 
+    def test_changed_set_after_approval_cannot_replace_the_reviewed_packages(self):
+        self.prepare_sets()
+        args = {"bundles": [str(self.sets[0])], "output": str(self.output)}
+        review = collection_restore.preflight(**args)
+        check = collection_restore.require
+        rotated = []
+
+        def replace_medium(ok, code, *details, **kwargs):
+            check(ok, code, *details, **kwargs)
+            if code == "APPROVAL" and not rotated:
+                self.sets[0].rename(self.base / "first-detached")
+                self.sets[1].rename(self.sets[0])
+                rotated.append(True)
+
+        with mock.patch.object(collection_restore, "require", replace_medium):
+            with self.assertRaises(Problem) as error:
+                collection_restore.restore(**args, approval=review["approval"])
+        self.assertTrue(rotated)
+        self.assertEqual(error.exception.code, "COLLECTION_MEDIA_CHANGED")
+        self.assertFalse(self.output.exists())
+        self.assertFalse(Path(review["session"]).exists())
+
     def test_one_cartridge_at_a_time_keeps_verified_bytes_and_applies_directories_last(self):
         self.prepare_sets()
         waiting, first_review = self.run_restore([self.sets[0]])

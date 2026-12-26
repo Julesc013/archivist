@@ -459,7 +459,8 @@ def _inspect(
             offline.append(str(root))
             continue
         require(disjoint(root, output), "RESTORE_OVERLAP", "Restore output overlaps an archive set")
-        root, index, refs = recovery.inspect(root, progress=callback)
+        root, kit, refs = recovery.inspect_kit(root, progress=callback)
+        index = kit["index"]
         observed = _identity(index)
         require(
             identity is None or identity == observed,
@@ -485,7 +486,8 @@ def _inspect(
         available.append(
             {
                 "root": str(root),
-                "catalogue_sha256": hash_file(root / "ARCHIVE.json"),
+                "catalogue_sha256": kit["catalogue_sha256"],
+                "seal_sha256": kit["seal_sha256"],
                 "index": declaration,
             }
         )
@@ -1008,6 +1010,10 @@ def preflight(
         native_metadata=native_metadata,
         member_paths=member_paths,
     )
+    return _review(state, progress)
+
+
+def _review(state, progress):
     with _paths(state, progress) as db:
         largest = db.execute(
             "SELECT COALESCE(MAX(size),0) FROM paths WHERE kind='file'"
@@ -1049,7 +1055,8 @@ def preflight(
         "session": str(state["session"]),
         "storage_binding": state["storage"]["binding"],
         "catalogues": [
-            {key: item[key] for key in ("root", "catalogue_sha256")} for item in state["available"]
+            {key: item[key] for key in ("root", "catalogue_sha256", "seal_sha256")}
+            for item in state["available"]
         ],
         "packages": [
             _package_identity(state["rows"][ident]["receipt"]) for ident in sorted(state["rows"])
@@ -1077,6 +1084,19 @@ def preflight(
         "scope": "Whole selected packages and their declared directory metadata dependencies",
         **(state["selection"].evidence() if state["selection"] else {}),
     }
+
+
+def _check_media(state, progress):
+    """A remounted path must still point to the approved generation."""
+    for item in state["available"]:
+        root = no_links(Path(item["root"]))
+        for filename, key in (("ARCHIVE.json", "catalogue_sha256"), ("SHA256SUMS", "seal_sha256")):
+            require(
+                hash_file(no_links(root / filename), progress) == item[key],
+                "COLLECTION_MEDIA_CHANGED",
+                "Archive set changed after review. Check the attached media and review again.",
+                root=str(root),
+            )
 
 
 def _initialize(state):
@@ -1159,6 +1179,7 @@ def _register(state, db, progress):
             )
     for row in state["rows"].values():
         _cache_manifest(state, row, progress)
+        row["manifest"] = state["session"] / "manifests" / (row["id"] + ".jsonl.gz")
         old = db.execute("SELECT state FROM packages WHERE id=?", (row["id"],)).fetchone()
         if old:
             db.execute(
@@ -1445,14 +1466,16 @@ def restore(
         "discard_xattrs": discard_xattrs,
         "native_metadata": native_metadata,
     }
-    review = preflight(progress=progress, **args)
+    # Review the same references that execution will use. Resolving the roots
+    # again after checking approval could silently select a replacement set.
+    state = _inspect(progress=progress, **args)
+    review = _review(state, progress)
     require(
         approval == review["approval"],
         "APPROVAL",
         "Collection restore needs its current review",
         required=review["approval"],
     )
-    state = _inspect(progress=progress, **args)
     has_native = any(
         row["receipt"].get("preservation") in recovery.NATIVE_PROFILES
         for row in state["rows"].values()
@@ -1480,18 +1503,21 @@ def restore(
         },
         native_policy=state["native_metadata"],
     )
+    _check_media(state, progress)
     with _paths(state, progress) as paths:
         capacity, _ = _capacity_review(state, paths, progress)
         _require_capacity(capacity, state["missing_count"] == 0)
     marker = _initialize(state)
     session = state["session"]
     progress.event("INFO", "RESTORE_SESSION", session=str(session), output=str(state["output"]))
-    with locked(session / "SESSION.lock"), _session_db(session) as db, _paths(
-        state, progress
-    ) as paths:
+    with locked(session / "SESSION.lock"), _session_db(
+        session
+    ) as db, contextlib.ExitStack() as stack:
         data = state["output"] if state["output"].exists() else session / "data"
         _check_destination(state, data)
         _register(state, db, progress)
+        # From here use the checksum-verified private copies, also on resume.
+        paths = stack.enter_context(_paths(state, progress))
         published = data == state["output"]
         if not published:
             _access_private_tree(data, paths, state["intent"]["permissions"], progress)
