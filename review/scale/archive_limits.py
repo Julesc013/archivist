@@ -16,9 +16,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest import mock
 
 from approval_helpers import approved_call, reviewed_app
-from archivist import __commit__, __version__, recovery
+from archivist import __commit__, __version__, inventory, recovery
 
 
 LIMIT = 65536
@@ -110,10 +111,22 @@ def run(base, mode, codecs, address_space):
     )
     check = files_at(source, names, count, True)
     app = reviewed_app(control)
+
+    def scan(number):
+        # Member paths contain the final eight digits of the observation ID.
+        # Fix only that test identity. A second scan gets its own ID.
+        original = inventory.uid
+
+        def identifier(prefix):
+            return f"scan-{number:016x}" if prefix == "scan" else original(prefix)
+
+        with mock.patch.object(inventory, "uid", identifier):
+            return approved_call(
+                app, "scan", dict(root=str(source), cross_mounts=True, hash_files=bool(names))
+            )
+
     start = time.monotonic()
-    snap = approved_call(
-        app, "scan", dict(root=str(source), cross_mounts=True, hash_files=bool(names))
-    )
+    snap = scan(1)
     assert snap["counts"]["eligible_files"] == count and not snap["counts"]["errors"]
     emit(
         event="scan",
@@ -170,7 +183,7 @@ def run(base, mode, codecs, address_space):
         stages.append((stage, index["sources"][0]["namespace"]))
     if mode == "count":
         (source / "extra").touch()
-        sid = approved_call(app, "scan", dict(root=str(source)))["snapshot_id"]
+        sid = scan(2)["snapshot_id"]
         for codec in codecs:
             _, groups = plan(sid, codec)
             sizes = sorted(g["file_count"] for g in groups)

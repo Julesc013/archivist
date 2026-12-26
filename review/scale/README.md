@@ -187,7 +187,9 @@ plan, build, independent container test, isolated restore and a separate
 comparison against generated contents. Only the standalone reader receives
 the address-space limit. The count case also plans one extra file for
 each codec and requires a lossless split into two groups. It fixes file
-timestamps for matching ZIP hashes across runs. Omit the allowance to
+timestamps and the two test scan IDs so the member namespace and ZIP
+timestamps agree across revisions. Compare archive digests to confirm
+identical bytes on the same filesystem and compressor. Omit the allowance to
 repeat the unrestricted ZIP64 and both 7z controls. Use disposable storage with space for all original and restored files.
 
 ## Measure directory dependency keys
