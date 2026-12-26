@@ -1816,6 +1816,10 @@ function reviewSpaces(action, review) {
     if (review.selection) panels.append(selectionSummary(review.selection));
     if (review.storage_inspection || review.storage) panels.append(storageReport(review.storage_inspection || review.storage));
     if (capacity.basis) panels.append(el('p', 'Capacity basis: ' + capacity.basis, 'muted'));
+    if (review.member_paths && review.member_paths.length) {
+        panels.append(el('h3', 'Partial restore'), el('p', 'Only these paths, their selected descendants and parent directories will be restored. The reader checks each selected package in full.'));
+        for (const path of review.member_paths) panels.append(el('p', path, 'path'));
+    }
     if (action === 'restore' || action === 'collection_restore') { const native = nativeMetadataReview(review); if (native) panels.append(native); }
     return panels;
 }
@@ -4417,7 +4421,7 @@ function clearRecoverySelection() {
 }
 function resetRecoverySearch() {
     beginRead('recovery');
-    clearRecoverySelection(); S.recoverySearch = null; S.recoveryOffset = 0;
+    clearRecoverySelection(); S.recoverySearch = null; S.recoveryOffset = 0; $('restore-members').value = '';
     $('use-recovery-matches').disabled = true;
     for (const id of ['recovery-search-summary', 'recovery-space', 'recovery-matches', 'recovery-pages', 'recovery-result']) clear($(id));
 }
@@ -4468,7 +4472,18 @@ async function findRecovery(offset = 0) {
     if (current !== identity) return;
     S.recoverySearch = Object.assign({}, r, { bundle: args.bundle, query: args.query, identity }); S.recoveryOffset = offset;
     const rows = clear($('recovery-matches'));
-    for (const m of r.rows) { const row = el('tr'); row.append(el('td', m.path, 'path'), el('td', m.kind || 'file'), el('td', m.package_id), el('td', byteLabel(m.size))); rows.append(row); }
+    for (const m of r.rows) {
+        const row = el('tr'), name = el('td', m.path, 'path');
+        if (!/[\r\n]/.test(m.path)) name.append(button('Add to restore', () => {
+            const input = $('restore-members'), paths = restorePaths(input);
+            if (!paths.includes(m.path)) paths.push(m.path);
+            input.value = paths.join('\n');
+            notice('Added to the restore selection. Review the paths below before restoring.');
+        }));
+        else name.append(el('p', 'Use the command line for paths containing line breaks.'));
+        row.append(name, el('td', m.kind || 'file'), el('td', m.package_id), el('td', byteLabel(m.size)));
+        rows.append(row);
+    }
     storageMap('recovery-space', 'Matching logical bytes on this page', r.rows.map((m,i) => ({
         key: m.package_id + '/' + m.path, label: m.path, bytes: m.size, row: rows.children[i]
     })), pageScope(offset, r.rows.length, r.total), item => highlightStorageRow(rows, item.row));
@@ -4484,7 +4499,7 @@ $('use-recovery-matches').onclick = safe(() => {
     if (!result || result.identity !== JSON.stringify(recoverySearchArgs())) throw new Error('Run the search again before choosing its packages.');
     if (!result.package_ids.length) throw new Error('No matching packages.');
     S.recoveryPackages = { bundle: result.bundle, ids: [...result.package_ids] };
-    $('recovery-selection').textContent = `${result.package_ids.length} complete packages selected. ${recoveryMetadataText(result)} Other members in those packages will also be restored. ${recoverySelectionText(result)}`;
+    $('recovery-selection').textContent = `${result.package_ids.length} complete packages selected. ${recoveryMetadataText(result)} Other members will also be restored unless you specify paths below. ${recoverySelectionText(result)}`;
     $('clear-recovery-selection').hidden = false;
 });
 function recoveryArgs() {
@@ -4496,6 +4511,16 @@ $('verify-set').onclick = safe(() => {
     const args = recoveryArgs(); $('recovery-result').hidden = true;
     return work('verify', args, result => showRecovery(result, 'recovery-result', args.bundle));
 });
+function restorePaths(input) {
+    // Spaces are data. Only line separators delimit archive names.
+    return Array.from(new Set(input.value.split(/\r?\n/).filter(Boolean)));
+}
+function restoreArgs() {
+    const args = Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') });
+    const paths = restorePaths($('restore-members'));
+    if (paths.length) args.member_paths = paths;
+    return args;
+}
 function collectionMode() {
     const resume = $('collection-mode').value === 'continue';
     $('collection-output-label').hidden = resume; $('collection-session-label').hidden = !resume; $('collection-options').hidden = resume;
@@ -4511,6 +4536,7 @@ function collectionRestoreArgs() {
         if (!roots.length) throw new Error('Enter at least one currently available archive set.');
         const output = $('collection-output').value.trim(); if (!output) throw new Error('Enter a new collection restore directory.');
         Object.assign(args, { output, permissions: $('collection-permissions').checked, discard_xattrs: $('collection-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('collection-native-metadata') });
+        const paths = restorePaths($('collection-members')); if (paths.length) args.member_paths = paths;
         const ids = packageIds($('collection-packages').value); if (ids.length) args.packages = ids;
     }
     return args;
@@ -4530,7 +4556,7 @@ function showCollectionRecovery(result) {
 }
 $('collection-mode').onchange = collectionMode;
 $('collection-review').onclick = safe(() => reviewAndRun('collection_restore', collectionRestoreArgs(), showCollectionRecovery));
-$('restore-set').onclick = safe(() => reviewAndRun('restore', Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') })));
+$('restore-set').onclick = safe(() => reviewAndRun('restore', restoreArgs()));
 $('source-bind').onclick = safe(async () => {
     const sources = await read('sources');
     if (!sources.length) throw new Error('No sources recorded.');
@@ -4884,7 +4910,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         $('batch-details').hidden = $('catalogue-details').hidden = true;
         stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
         for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows', 'transport-result']) clear($(id));
-        for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages']) $(id).value = '';
+        for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages', 'collection-members']) $(id).value = '';
         $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
         $('media-entry').value = 'uniform'; $('mixed-media').hidden = true;
         for (const id of ['media-adapter', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
@@ -5245,7 +5271,7 @@ function settingsDraftArguments() {
     return { changes, expected_revision: settingsRecord.revision };
 }
 attachOperationDetails('verify-set', 'verify', recoveryArgs);
-attachOperationDetails('restore-set', 'restore', () => Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') }));
+attachOperationDetails('restore-set', 'restore', restoreArgs);
 attachOperationDetails('find-recovery', 'recovery_find', recoverySearchArgs);
 attachOperationDetails('collection-review', 'collection_restore', collectionRestoreArgs);
 attachOperationDetails('settings-save', 'settings_update', settingsDraftArguments);

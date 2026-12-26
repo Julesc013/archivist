@@ -1768,6 +1768,25 @@ async function check(name, fn) {
         h.node('recover-max').value = '100'; await h.node('use-recovery-matches').onclick(); assert(h.node('notice').textContent.includes('Run the search again')); assert.equal(h.api.S.recoveryPackages, null);
         h.node('recover-min').value = '9007199254740992'; assert.throws(() => h.api.recoverySearchArgs(), /exact integer/);
     });
+    await check('Search results populate exact restore paths and review binds the partial selection', async () => {
+        const h = harness(); h.respond(baseRead);
+        h.node('recover-source').value = '/archive'; h.node('recover-query').value = 'report'; h.node('recover-output').value = '/new';
+        h.respondWork((action, args) => {
+            if (action === 'recovery_find') return { rows: [{ path: 'disk/ report ', size: 12, kind: 'file', package_id: 'p' }], package_ids: ['p'], total: 1 };
+            if (action === 'preflight_restore') return { ...args, approval: 'partial' };
+            return { state: 'RESTORED_VERIFIED', packages: 1, members: 1, logical_bytes: 12, output: '/new' };
+        });
+        await h.api.findRecovery();
+        const add = descendants(h.node('recovery-matches'), 'BUTTON')[0];
+        await add.listeners.click[0](); await add.listeners.click[0]();
+        assert.equal(h.node('restore-members').value, 'disk/ report ');
+        h.node('restore-members').value += '\n\ndisk/subtree';
+        await h.node('restore-set').onclick();
+        assert(h.node('dialog-body').textContent.includes('Partial restore'));
+        assert(h.node('dialog-body').textContent.includes('disk/ report '));
+        await submit(h);
+        assert.deepEqual(Array.from(posted(h, 'restore')[0].args.member_paths), ['disk/ report ', 'disk/subtree']);
+    });
     await check('Restoration requires explicit xattr-loss approval and displays degraded parity honestly', async () => {
         const h = harness(); h.respond(baseRead); h.node('recover-source').value = '/archive'; h.node('recover-output').value = '/restore'; h.node('restore-discard-xattrs').checked = true;
         h.respondWork((action, args) => action === 'preflight_restore' ? { ...args, approval: 'restore-review' } : { state: 'RESTORED_VERIFIED', packages: 1, members: 1, logical_bytes: 12, output: '/restore', metadata_loss: true, parity_state: 'DEGRADED', publication_state: 'COMMITTED' });
