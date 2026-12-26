@@ -115,6 +115,9 @@ with tempfile.TemporaryDirectory(
             assert (
                 ram["scan"]["fingerprint"] == scan["fingerprint"] and ram["payload_bytes_read"] == 0
             )
+            default_ram = Application.trial_plan(dict(root=str(tree)), Progress())
+            assert default_ram["scan"]["fingerprint"] == scan["fingerprint"]
+            assert default_ram["payload_bytes_read"] == 0
             tree.rename(root / "offline")
             rows = []
             profiles = (
@@ -150,7 +153,10 @@ with tempfile.TemporaryDirectory(
                     and not counts["excluded_observations"]
                 )
                 assert counts["files"] == 100000 and counts["logical_bytes"] == logical
-                if not depth and not merge:
+                if automatic:
+                    assert counts == default_ram["plan"]["counts"]
+                    assert made["policy"] == default_ram["plan"]["policy"]
+                elif not depth and not merge:
                     assert counts == ram["plan"]["counts"]
                 packages = []
                 while True:
