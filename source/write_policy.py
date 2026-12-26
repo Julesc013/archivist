@@ -437,7 +437,10 @@ def approval(raw, access):
             + "."
             + digest({"operation": raw["ordinary_binding"], "write_access": access["approval"]})
         )
-    return digest({"operation": raw["approval"], "write_access": access["approval"]})
+    binding = {"operation": raw["approval"], "write_access": access["approval"]}
+    if "catalogue_bindings" in raw:
+        binding["catalogues"] = raw["catalogue_bindings"]
+    return digest(binding)
 
 
 def public_review(store, action, arguments, raw):

@@ -1189,7 +1189,13 @@ class Application:
             self.restore_boundaries(s, Path(review["output"]))
             return review
         if action == "preflight_collection_restore":
-            review = collection_restore.preflight(progress=p, **a)
+            args = dict(a)
+            catalogues = args.pop("catalogue_ids", None)
+            review = collection_restore.preflight(progress=p, **args)
+            if catalogues is not None:
+                review["catalogue_bindings"] = archive_catalogues.check_restore_sources(
+                    s, catalogues, review["intent"]["collection"]
+                )
             self.restore_boundaries(s, Path(review["output"]))
             self.restore_boundaries(s, Path(review["session"]))
             return review
@@ -1655,7 +1661,9 @@ class Application:
         if action == "collection_restore":
             # _read checked both boundaries for the current write approval.
             # restore binds the execution state to that same reviewed intent.
-            return collection_restore.restore(progress=p, **a)
+            args = dict(a)
+            args.pop("catalogue_ids", None)
+            return collection_restore.restore(progress=p, **args)
         if action == "export":
             if "project" in a:
                 return self.trials.save(s, a, p)

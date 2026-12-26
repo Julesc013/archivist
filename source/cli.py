@@ -819,6 +819,12 @@ def parser(*, jobs_only=False):
     s.add_argument("bundles", nargs="*", help="Currently attached archive-set roots")
     s.add_argument("--output")
     s.add_argument("--session", help="Continue this owned restore session")
+    s.add_argument(
+        "--catalogue-id",
+        dest="catalogue_ids",
+        action="append",
+        help="Require the recorded catalogue's collection and immutable plan. Repeat for more sets.",
+    )
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument(
         "--member",

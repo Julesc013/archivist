@@ -225,7 +225,7 @@ _arguments(
 )
 _arguments(
     "collection_restore",
-    "bundles output session packages member_paths permissions discard_xattrs native_metadata",
+    "bundles output session packages catalogue_ids member_paths permissions discard_xattrs native_metadata",
     "bundles",
 )
 _arguments(
@@ -891,7 +891,7 @@ INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget conversion_scratch".split()
 )
 LIST_FIELDS = frozenset(
-    "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members member_paths keys sources roots protected_sources".split()
+    "packages package_ids catalogue_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members member_paths keys sources roots protected_sources".split()
 )
 OBJECT_FIELDS = frozenset(
     "policy criteria selection manifest changes compression trial codec_changes move split lock arguments draft intent bindings".split()
@@ -1032,6 +1032,7 @@ def _typed_arguments(action, arguments):
         if key in (
             "packages",
             "package_ids",
+            "catalogue_ids",
             "snapshots",
             "snapshot_ids",
             "job_ids",

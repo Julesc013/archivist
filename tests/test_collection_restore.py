@@ -357,6 +357,32 @@ class CollectionRestoreTests(Fixture):
         self.assertEqual(next(self.output.rglob("one.txt")).read_bytes(), b"source one")
         self.assertEqual(next(self.output.rglob("two.txt")).read_bytes(), b"source two")
 
+    def test_offline_catalogue_selection_binds_plan_without_requiring_the_same_location(self):
+        self.prepare_sets()
+        adopted = self.app.call("catalogue_adopt", {"bundle": str(self.sets[0])})
+        ids = [adopted["catalogue_id"]]
+        original = self.sets[0].rename(self.base / "detached-original")
+        args = {"bundles": [str(self.sets[1])], "output": str(self.output), "catalogue_ids": ids}
+        review = self.app.call("preflight_collection_restore", args)
+        self.assertEqual(
+            review["catalogue_bindings"][0]["catalogue_sha256"], adopted["catalogue_sha256"]
+        )
+        with self.assertRaises(Problem) as error:
+            self.app.call(
+                "collection_restore",
+                {**args, "catalogue_ids": None, "approval": review["approval"]},
+            )
+        self.assertEqual(error.exception.code, "APPROVAL")
+        self.assertFalse(Path(review["session"]).exists())
+        other = Path(self.build()["path"])
+        with self.assertRaises(Problem) as error:
+            self.app.call("preflight_collection_restore", {**args, "bundles": [str(other)]})
+        self.assertEqual(error.exception.code, "CATALOGUE_SELECTION")
+        waiting = self.app.call("collection_restore", {**args, "approval": review["approval"]})
+        self.assertEqual(waiting["state"], "WAITING_MEDIA")
+        complete, _ = self.run_restore([original], session=waiting["session"])
+        self.assertTrue(complete["published"])
+
     def test_changed_set_after_approval_cannot_replace_the_reviewed_packages(self):
         self.prepare_sets()
         args = {"bundles": [str(self.sets[0])], "output": str(self.output)}

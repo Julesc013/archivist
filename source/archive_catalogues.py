@@ -292,6 +292,32 @@ def get(store, catalogue_id):
     return row
 
 
+def check_restore_sources(store, catalogue_ids, collection):
+    """Allow separate sets and replicas of the same plan, never trust a cached location."""
+    require(
+        isinstance(catalogue_ids, list)
+        and catalogue_ids
+        and all(isinstance(item, str) and item for item in catalogue_ids),
+        "CATALOGUE_SELECTION",
+        "Select recorded catalogue IDs",
+    )
+    bindings = []
+    for ident in sorted(set(catalogue_ids)):
+        record = get(store, ident)
+        header = record["detail"]["catalogue"]
+        require(
+            all(
+                header.get(key) == collection[key]
+                for key in ("collection_id", "plan_id", "plan_fingerprint", "planned_packages")
+            ),
+            "CATALOGUE_SELECTION",
+            "The attached collection differs from the plan selected in the offline catalogue",
+            catalogue_id=ident,
+        )
+        bindings.append({"catalogue_id": ident, "catalogue_sha256": record["catalogue_sha256"]})
+    return bindings
+
+
 def listing(store, limit=100, offset=0):
     rows = store.rows(
         "SELECT id,catalogue_sha256,build_id,plan_id,plan_fingerprint,root,state,created,verified FROM archive_catalogues ORDER BY verified DESC,id LIMIT ? OFFSET ?",
