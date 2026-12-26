@@ -7,6 +7,11 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Collection placement](3.0-alpha-collection-placement.md) compares placement
+  costs and checks stale releases and replacement archive handling.
+- [Reporting and restore](3.0-alpha-reporting-and-restore.md) records exact
+  indexes, disk pressure, ZIP64 boundaries and two qualification failures.
+
 - [Offline projects](3.0-alpha-offline-projects.md) checks the multi-source
   AP2 round trip, replay under a lower address limit and two-tab discard.
 
