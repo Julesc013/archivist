@@ -444,7 +444,17 @@ Review creation before confirming. Listing packages only reads the plan.
 In **Create plan**, use the slider or type a grouping depth. Zero selects
 automatic descent. Under advanced options, match the outer folders to the
 preferred depth or keep the two independent. Matching depth zero sets a flat
-outer layout. Outer layout permits up to 32 levels. Restored paths stay intact.
+outer layout. The factory setting keeps up to four levels. Both depth
+controls accept the full range of the inventory (0 to 524,288). The
+recorded anchor determines how many levels can actually appear.
+Restored paths stay intact.
+
+Review the package paths on the intended stage and disk copy. Archivist
+checks known component and path limits, including temporary write names.
+When the destination cannot report a limit, a write can still fail. If
+the outer folders make paths too long, try a shorter destination root or
+review a new plan with fewer outer levels. Member names inside the
+archive must still fit the recovery format and the restore filesystem.
 
 ### Size a plan for a cartridge
 

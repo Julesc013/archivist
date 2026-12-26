@@ -77,11 +77,13 @@ The automatic policy omits the zero field from frozen records. A positive
 preference participates in the plan fingerprint and portable handoff.
 
 `--outer-depth` independently limits original anchor components outside
-the package (0–32, factory default 4). A paged `packages` response gives
+the package (0 to 524,288, factory default 4). A paged `packages` response gives
 the exact relative staging directory in `layout` for each returned ID,
 using the writer's path calculation. The namespace and package ID always
 remain. Neither setting truncates the observation or restored path.
-A displayed path does not imply that the target accepts it.
+Build and disk copy check known component and path bounds for the
+selected output, including private write names. A displayed path does
+not imply that the target accepts it.
 
 **PACK-02a · 3.0 development.** New automatic plans start with Zstandard level 3 over PAX TAR unless a workspace setting or the request selects another encoding. Use the explicit positive pooling threshold or the minimum. Zero for both disables automatic pooling. Pool compatible small root and sibling units from one observation and encoding, including level. Continue filling combined local groups towards the target, preserving intact projects. A remaining undersized pool can join a fitting established group even above target. If necessary reconsider its original parts separately. Recompute the TAR budget with one group allowance, then recheck complete logical membership. Keep directory records out of data groups. Changing defaults does not revise an existing plan. See [examples](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-packing.md).
 

@@ -171,7 +171,7 @@ class Policy:
             type(self.text_fraction) in (int, float)
             and 0 <= self.text_fraction <= 1
             and type(self.outer_depth) is int
-            and 0 <= self.outer_depth <= 32
+            and 0 <= self.outer_depth <= MAX_GROUP_DEPTH
             and type(self.group_depth) is int
             and 0 <= self.group_depth <= MAX_GROUP_DEPTH,
             "POLICY_RANGE",
@@ -233,7 +233,7 @@ def size_for_inventory(store, snapshots, policy):
 def package_path(namespace, package, outer_depth):
     """Relative directory shared by the page preview and staged writer."""
     anchor = package["anchor"]
-    outer = anchor.split("/")[:outer_depth] if anchor else []
+    outer = anchor.split("/", outer_depth)[:outer_depth] if anchor and outer_depth else []
     return "/".join(["packages", namespace, *outer, package["id"]])
 
 

@@ -223,9 +223,9 @@ FIELDS = (
         "integer",
         Policy.outer_depth,
         "Planning",
-        "Maximum original folder levels outside each archive. Does not limit scanning or grouping.",
+        "Original folder levels outside each archive. The actual layout must fit the selected destination.",
         minimum=0,
-        maximum=32,
+        maximum=MAX_GROUP_DEPTH,
     ),
     Field(
         "defaults.plan.group_depth",

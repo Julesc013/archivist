@@ -10,6 +10,10 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Allow more than 32 outer directory levels in plans. Check the actual
+  paths, including temporary names, against known stage and disk limits.
+  Both depth settings use the inventory path bound.
+
 - [Move a folder with exceptions](docs/guides/quickstart.md#move-files-and-folders-between-planned-archives).
   Review what will move and what stays in its original package while offline.
 - Share long path prefixes in the optional offline index. Read existing

@@ -894,6 +894,7 @@ class Application:
                 "preferences": configuration.preferences(s),
                 "operational_settings": configuration.read(s),
                 "default_flexibility": planning.AUTO_FLEXIBILITY,
+                "max_folder_depth": planning.MAX_GROUP_DEPTH,
                 "compression_profiles": compression.PROFILES,
                 "preservation": "logical-files-v1",
                 "hardware_qualified": False,

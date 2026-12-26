@@ -14,7 +14,7 @@ A directory shorthand is a promise about **which previously observed entries** t
 
 | Control | Meaning | Proposed operator behaviour |
 |---|---|---|
-| Outer directory depth | Maximum original anchor components outside the archive on a hierarchical destination | Keep `--outer-depth` and default 4. Zero is flat below the mandatory namespace. Existing range is 0–32. Show the actual resulting path. |
+| Outer directory depth | Maximum original anchor components outside the archive on a hierarchical destination | Keep `--outer-depth` and default 4. Zero is flat below the mandatory namespace. Use the same inventory bound as grouping and check actual destination paths. Show the actual resulting path. |
 | Grouping | Which intact observed branches to prefer | Keep automatic largest-fitting subtree by default. In advanced options, optionally set **Prefer grouping at depth**. A value is a preferred boundary, independent of outer depth and the existing byte threshold `--keep-whole`. |
 | Scan and archive fidelity | What was observed, excluded, read and sealed | Always visit all required entries or consume an independently proven complete index. Keep original components inside the archive. Never use either depth control as a scan cutoff. |
 

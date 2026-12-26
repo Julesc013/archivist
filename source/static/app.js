@@ -2498,10 +2498,11 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     const headerHelp = el('p', 'Applies to all TAR file groups in this plan. ZIP and 7z use their own headers. Directory metadata stays PAX. GNU and USTAR require ordinary files and store whole seconds. Use RESTORE.py to recover the full timestamps.', 'muted');
     const suggested = Number.isInteger(suggestion) && suggestion > 0;
     const group = field('Prefer grouping at depth', suggested ? suggestion : policyDefaults.group_depth || 0, 'number');
-    group.input.min = '0'; group.input.max = '524288'; group.input.step = '1';
+    const depthLimit = S.status.max_folder_depth;
+    group.input.min = '0'; group.input.max = String(depthLimit); group.input.step = '1';
     const depth = field('Outer directory depth', policyDefaults.outer_depth, 'number'), whole = field('Keep whole subtree below · GB', policyDefaults.keep_whole / 1e9, 'number'), merge = field('Merge small packages below · GB', policyDefaults.merge_below / 1e9, 'number', 'Zero uses the flexible minimum. To combine 10 GB groups, choose a value above 10. This can join separate folders.');
     const fraction = field('Automatic text share · %', policyDefaults.text_fraction * 100, 'number'), textMin = field('Automatic text minimum · GB', policyDefaults.text_minimum / 1e9, 'number');
-    depth.input.min = '0'; depth.input.max = '32'; depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
+    depth.input.min = '0'; depth.input.max = String(depthLimit); depth.input.step = '1'; fraction.input.min = '0'; fraction.input.max = '100';
     const automatic = () => [min, target, max].some(item => !String(item.input.value).trim());
     const priorSlack = held && held.plan.policy.target_slack;
     const slack = field('Flexibility · %', !held && automatic() ? S.status.default_flexibility : held && priorSlack !== undefined ? priorSlack : '', 'number');
@@ -2511,10 +2512,10 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         return keepPrior && Number(slack.input.value) === priorSlack ? held.plan.policy.minimum_slack || 0 : Number(slack.input.value);
     }
     const mix = checkbox('Cache the file mix for repeat forecasts', true);
-    const match = checkbox('Match outer folders to grouping depth (up to 32)', suggested);
+    const match = checkbox('Match outer folders to grouping depth', suggested);
     function matchDepth() {
         depth.input.disabled = match.input.checked;
-        if (match.input.checked) depth.input.value = String(Math.min(32, Number(group.input.value)));
+        if (match.input.checked) depth.input.value = group.input.value;
     }
     match.input.addEventListener('change', matchDepth); matchDepth();
     const groupBox = depthSlider(group, 'Grouping depth slider', 'Automatic grouping', matchDepth);
@@ -2576,8 +2577,8 @@ function planControls(suggestion = null, held = null, inMemory = false) {
     advanced.append(heuristic, mix.label, el('small', 'Off saves space. Forecasts can rebuild type totals from the saved names without opening source files.', 'muted'));
     function read() {
         const policy = selectedPolicy();
-        if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > 524288) throw new Error('Grouping depth must be a whole number from 0 to 524288.');
-        if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > 32) throw new Error('Outer directory depth must be a whole number from 0 to 32.');
+        if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > depthLimit) throw new Error('Grouping depth must be a whole number from 0 to ' + depthLimit + '.');
+        if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > depthLimit) throw new Error('Outer directory depth must be a whole number from 0 to ' + depthLimit + '.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
         if (policy.minimum > policy.target || policy.minimum > policy.maximum || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
         return {label: label.input.value, policy};

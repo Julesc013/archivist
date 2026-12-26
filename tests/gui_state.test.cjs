@@ -125,7 +125,7 @@ function harness(options = {}) {
     });
     for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
     api = vm.runInContext('({request, view, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
-    api.S.status = { workspace: '/workspace', compression_profiles: profiles, operational_settings: workspaceSettings() };
+    api.S.status = { workspace: '/workspace', compression_profiles: profiles, max_folder_depth: 524288, operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
 }
@@ -138,7 +138,7 @@ const readArgs = url => JSON.parse(new URL(url, 'http://localhost').searchParams
 const readAction = url => new URL(url, 'http://localhost').searchParams.get('action');
 function baseRead(url) {
     const action = readAction(url);
-    if (action === 'status') return { workspace: '/workspace', version: 'test', compression_profiles: profiles, operational_settings: workspaceSettings() };
+    if (action === 'status') return { workspace: '/workspace', version: 'test', compression_profiles: profiles, max_folder_depth: 524288, operational_settings: workspaceSettings() };
     if (action === 'packages') return { plan, packages: [fullPackage], total: 1 };
     return [];
 }
@@ -1088,8 +1088,25 @@ async function check(name, fn) {
         flexibility.value='0'; flexibility.listeners.input[0]();
         assert(body.textContent.includes('5 GB of data') && body.textContent.includes('50 GB'));
     });
+    await check('Matching the outer layout uses the service depth range without truncating deep folders', async () => {
+        const h = harness();
+        h.api.S.status.max_folder_depth = 100001;
+        h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: {eligible_bytes: 100} }];
+        h.api.S.scan = 'scan-one'; h.respond(baseRead); h.api.newPlan();
+        const depth = input(h, 'Outer directory depth'), group = input(h, 'Prefer grouping at depth');
+        assert.equal(depth.max, '100001'); assert.equal(group.max, depth.max);
+        const label = descendants(h.node('dialog-body'), 'LABEL').find(row => row.textContent.includes('Match outer folders to grouping depth'));
+        const match = descendants(label, 'INPUT')[0];
+        match.checked = true; match.listeners.change[0]();
+        group.value = '300'; group.listeners.input[0]();
+        assert.equal(depth.value, '300');
+        assert.equal(depth.disabled, true);
+        await submit(h);
+        const review = h.requests.find(r => readAction(r.url) === 'preflight_plan');
+        assert.equal(readArgs(review.url).policy.outer_depth, 300);
+    });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
-        for (const [name,value] of [['Flexibility · %','101'],['Flexibility · %','2.5'],['Outer directory depth','33'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {
+        for (const [name,value] of [['Flexibility · %','101'],['Flexibility · %','2.5'],['Outer directory depth','524289'],['Outer directory depth','-1'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {
             const h=harness(); h.api.S.scans=[{id:'scan-one',state:'COMPLETE',label:'Source',root:'/source',counts:{eligible_bytes:1}}]; h.api.S.scan='scan-one'; h.api.newPlan(); input(h,name).value=value; await submit(h);
             assert(h.node('dialog-error').textContent); assert.equal(posted(h,'plan').length,0);
         }

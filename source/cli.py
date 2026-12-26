@@ -107,7 +107,9 @@ def plan_options(s):
         help="Header format of TAR file payloads (default pax). GNU and USTAR store seconds, with nanoseconds in the recovery manifest. Directory metadata stays PAX.",
     )
     s.add_argument(
-        "--outer-depth", type=int, help="Folder levels outside packages (0–32, default 4)"
+        "--outer-depth",
+        type=int,
+        help="Original folder levels outside packages (0 = flat, default 4). Actual paths must fit the medium.",
     )
     s.add_argument(
         "--group-depth",

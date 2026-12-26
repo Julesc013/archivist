@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+import sys
 
 from approval_helpers import approved_call, reviewed_restore
 from test_core import Fixture
@@ -55,14 +57,60 @@ class GroupingTests(Fixture):
             self.assertEqual((destination / namespace / path).read_bytes(), path.encode())
         self.assertTrue((destination / namespace / "A/empty").is_dir())
 
+    def test_deep_outer_layout_survives_build_copy_and_source_free_restore(self):
+        anchor = "/".join(["d"] * 40)
+        member = anchor + "/x"
+        self.file(member, b"deep archive")
+        plan = self.plan(group_depth=40, outer_depth=40)
+        page = self.app.call("packages", {"plan_id": plan["id"], "kind": "data"})
+        namespace = page["sources"][0]["namespace"]
+        pid = page["packages"][0]["id"]
+        self.assertEqual(page["layout"][pid], f"packages/{namespace}/{anchor}/{pid}")
+        stage = Path(self.build(plan)["path"])
+        medium = approved_call(
+            self.app, "destination", {"path": str(self.base / "disk"), "label": "second"}
+        )
+        replica = approved_call(self.app, "copy", dict(bundle=str(stage), destination=medium["id"]))
+        self.assertEqual(replica["state"], "COPY_READBACK")
+        self.assertTrue((Path(replica["path"]) / page["layout"][pid] / "receipt.json").is_file())
+        stage.rename(self.base / "away")
+        self.source.rename(self.base / "disconnected")
+        self.workspace.rename(self.base / "absent")
+        output = self.base / "restored"
+        kit = Path(replica["path"])
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(kit / "RESTORE.py"),
+                "--scratch",
+                str(self.standalone_scratch()),
+                "--yes",
+                str(kit),
+                "--to",
+                str(output),
+            ],
+            capture_output=True,
+            timeout=90,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"RESTORED_VERIFIED", result.stdout)
+        self.assertEqual((output / namespace / member).read_bytes(), b"deep archive")
+
     def test_limits_and_automatic_identity(self):
         self.assertNotIn("group_depth", planning.Policy(group_depth=0).record())
         self.assertEqual(
             planning.Policy(group_depth=65536).validate().record()["group_depth"], 65536
         )
+        limit = self.app.call("status")["max_folder_depth"]
+        self.assertEqual(limit, planning.MAX_GROUP_DEPTH)
+        self.assertEqual(planning.Policy(outer_depth=limit).validate().outer_depth, limit)
         for bad in (True, -1, planning.MAX_GROUP_DEPTH + 1, 1.1, None):
             with self.subTest(value=bad), self.assertRaises(Problem):
                 planning.Policy(group_depth=bad).validate()
+            with self.subTest(outer_depth=bad), self.assertRaises(Problem):
+                planning.Policy(outer_depth=bad).validate()
         args = cli.parser().parse_args(["plan", "s", "--group-depth", "16", "--outer-depth", "0"])
         self.assertEqual((args.group_depth, args.outer_depth), (16, 0))
 
