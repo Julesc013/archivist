@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Reader handoff and offline index cost](3.0-alpha-recovery-handoff.md)
+  records the ordinary restore regression and correction, deep Unicode
+  paths, a full control volume, constrained processes and desktop edits.
+
 - [Offline recovery and planner boundaries](3.0-alpha-offline-catalogues.md)
   covers 2,946 packages, detached filename and digest searches, sparse
   sizing, a mixed million-file save and a simulated change of media.

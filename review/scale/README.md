@@ -210,8 +210,10 @@ TMPDIR="$scratch" python3 -B review/scale/offline_catalogue.py 2650
 The driver takes the source and original workspace offline, adopts the whole
 set in a new workspace, then detaches the archive. It compares the last
 indexed receipt to the sealed reference. Check `above_previous_limit` before
-claiming the larger boundary. Byte totals sum encoded package records and
-exclude SQLite page overhead. The process peak covers the whole exercise.
+claiming the larger boundary. This compares the canonical package records
+with the former 64 MiB limit. Measure stored UTF-8 values separately from
+the table pages that contain them. The process peak covers the whole exercise.
+See [the before and after results](../../docs/validation/3.0-alpha-recovery-handoff.md).
 
 ## Measure build checkpoints and a small staging volume
 

@@ -6,6 +6,11 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Verified recovery handoff and index storage](docs/validation/3.0-alpha-recovery-handoff.md)
+  records a failed ordinary restore and its repair. Deep shared names
+  reduced allocation across three measured cache tables. Repeat with
+  unrelated short names and native filesystems before generalising.
+
 - [Offline catalogue measurements](docs/validation/3.0-alpha-offline-catalogues.md)
   cover detached name and digest lookup, optional index cost, sparse
   planning and independent recovery. A fresh review checks the collection
