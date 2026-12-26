@@ -314,6 +314,52 @@ class HttpTests(Fixture):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(raw)["workspace"], str(self.app.workspace))
 
+    def run_task(self, action, args):
+        code, raw, _ = self.request("/api/task", dict(action=action, args=args))
+        self.assertEqual(code, 202, raw)
+        task = json.loads(raw)["task_id"]
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            code, raw, _ = self.request("/api/task/" + task)
+            self.assertEqual(code, 200, raw)
+            row = json.loads(raw)
+            if row["state"] not in ("QUEUED", "RUNNING"):
+                return row
+            time.sleep(0.02)
+        self.fail(f"{action} did not finish")
+
+    def test_discard_from_an_earlier_tab_cannot_lose_a_later_measurement(self):
+        self.file("group/episode.txt", b"review" * 2048)
+        saved = self.base / "previous.ap2"
+        args = dict(
+            root=str(self.source), retain=True, output=str(saved), policy=dict(codec="gzip")
+        )
+        opened = self.run_task("export", approved_arguments(self.app, "export", args))
+        self.assertEqual(opened["state"], "COMPLETE", opened)
+        initial = opened["result"]
+        original = hash_file(saved)
+
+        sample = dict(plan_id=initial["plan_ref"], package_id="P000001", planned=True)
+        measured = self.run_task("sample", approved_arguments(self.app, "sample", sample))
+        self.assertEqual(measured["state"], "COMPLETE", measured)
+        current = measured["result"]
+        self.assertEqual(current["plan_ref"], initial["plan_ref"])
+        self.assertNotEqual(current["project"], initial["project"])
+        stale = self.run_task("ram_discard", dict(project=initial["project"]))
+        self.assertEqual(stale["state"], "FAILED", stale)
+        self.assertEqual(stale["error"]["code"], "RAM_STALE")
+        code, raw, _ = self.request("/api/read", dict(action="ram_current", args={}))
+        self.assertEqual(code, 200, raw)
+        retained = json.loads(raw)
+        self.assertEqual(retained["project"], current["project"])
+        self.assertEqual(retained["checkpoint"]["samples"], 1)
+        self.assertFalse(retained["saved"])
+        closed = self.run_task("ram_discard", dict(project=current["project"]))
+        self.assertEqual(closed["state"], "COMPLETE", closed)
+        self.assertTrue(closed["result"]["discarded"])
+        self.assertEqual(self.app.trials.status(), {"state": "empty"})
+        self.assertEqual(hash_file(saved), original)
+
     def test_desktop_status_and_quit_follow_the_current_ram_proposal(self):
         def status():
             code, raw, _ = self.request("/api/tasks", headers={"X-AP20-Desktop": "1"})
@@ -400,19 +446,7 @@ class HttpTests(Fixture):
         self.file("A/x.txt", b"bytes")
         args = {"root": str(self.source), "backend": "filesystem"}
         review = self.app.call("preflight_scan", args)
-        status, raw, _ = self.request(
-            "/api/task",
-            {"action": "scan", "args": {**args, "approval": review["approval"]}},
-        )
-        self.assertEqual(status, 202)
-        task = json.loads(raw)["task_id"]
-        end = time.time() + 10
-        while time.time() < end:
-            _, raw, _ = self.request("/api/task/" + task)
-            record = json.loads(raw)
-            if record["state"] not in ("QUEUED", "RUNNING"):
-                break
-            time.sleep(0.02)
+        record = self.run_task("scan", {**args, "approval": review["approval"]})
         self.assertEqual(record["state"], "COMPLETE", record)
         sid = record["result"]["snapshot_id"]
         self.assertEqual(

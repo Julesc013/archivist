@@ -527,6 +527,21 @@ function saveTrial(result) {
     setDialogOperation('export', args);
 }
 
+function refreshTrialClose(status) {
+    const closing = activeFormContext && activeFormContext.ramClose;
+    if (!closing || submitBusy) return;
+    const waiting = status.state === 'busy' || status.state === 'unavailable';
+    if (!waiting && (status.project !== closing.project || status.state !== closing.state)) {
+        dialog('RAM project changed', el('p', status.state === 'empty'
+            ? 'The project is already closed.'
+            : 'Open the current RAM project to review its latest changes before closing it.'));
+        $('dialog-cancel').focus();
+        return;
+    }
+    $('dialog-submit').disabled = waiting;
+    $('dialog-status').textContent = waiting ? 'Waiting for the current RAM project status.' : '';
+}
+
 function discardTrial(result, reviewPath = '') {
     const args = {project: result.project};
     const saved = result.saved;
@@ -536,12 +551,13 @@ function discardTrial(result, reviewPath = '') {
         (copied ? 'The new workspace keeps this scan and its plans.' : saved ? 'Your saved copy stays on disk.' : 'Unsaved changes will be lost. Earlier saves and job records remain.') +
         (reviewPath ? ' Then review opening ' + reviewPath + '.' : '')),
         reviewPath ? 'Close project and review' : saved ? 'Close project' : 'Discard project', () => work('ram_discard', args, () => {
-            if (dialogVersion !== page) return;
+            if (activeFormContext !== page) return;
             closeDialog(); notice(copied ? 'Workspace copy kept. RAM project closed.' : saved ? 'RAM project closed. Your saved copy stays on disk.' : 'RAM project discarded.');
             if (reviewPath) return reviewWorkspace(reviewPath);
             if (S.view === 'sources') $('new-scan').focus(); else $('main').focus();
         }));
-    const page = dialogVersion;
+    const page = activeFormContext;
+    page.ramClose = { project: result.project, state: saved ? 'saved' : 'unsaved' };
     $('dialog-cancel').focus();
     setDialogOperation('ram_discard', args);
 }

@@ -659,6 +659,7 @@ function restoreForm(saved) {
     dialogReturnFocus = saved.returnFocus;
     $('dialog-content').scrollTop = saved.scroll;
     if (saved.focus && $('dialog').contains(saved.focus)) saved.focus.focus(); else focusDialog();
+    refreshTrialClose(ramStatus);
 }
 function releaseDraft(key) {
     const entry = suspendedDrafts.get(key);
@@ -757,7 +758,7 @@ function taskInputsChanged() {
 $('dialog-body').addEventListener('input', taskInputsChanged);
 $('dialog-body').addEventListener('change', taskInputsChanged);
 $('dialog-form').addEventListener('submit', async (e) => {
-    e.preventDefault(); if (!onSubmit || submitBusy) return;
+    e.preventDefault(); if (!onSubmit || submitBusy || $('dialog-submit').disabled) return;
     const handler = onSubmit, version = dialogVersion; submitBusy = true; $('dialog-submit').disabled = true;
     try { await handler(); }
     catch (error) { if (dialogOpen() && version === dialogVersion) {
@@ -2370,6 +2371,7 @@ function ramPlanGuidance() {
 function renderRam(status) {
     const changed = ramStatus.project !== status.project || ramStatus.state !== status.state;
     ramStatus = status;
+    refreshTrialClose(status);
     if (temporaryPlan(S.plan) && !pendingSubmissions && status.state !== 'busy' && status.state !== 'unavailable' && S.plan !== (status.plan_ref || 'ram:' + status.project)) {
         selectPlan(null);
         renderPlanSelector();
