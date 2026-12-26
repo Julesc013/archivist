@@ -1174,6 +1174,48 @@ async function check(name, fn) {
         state = 'COMPLETE'; await h.api.polling();
         assert(!h.node('jobs-list').textContent.includes('latest-active'), 'Completed off-page work returns to history');
     });
+    await check('Browsing a long queue refreshes just the visible IDs without retaining detailed jobs', async () => {
+        const h = harness(); h.api.S.view = 'jobs';
+        const record = (id, state = 'QUEUED') => ({ id, action: 'scan', state, progress: { phase: 'Scan', unit: 'items', done: 0, total: 1 } });
+        let finished = false;
+        const pages = [];
+        h.respond(url => {
+            if (url === '/api/tasks') return [record('current', 'RUNNING')];
+            assert.equal(readAction(url), 'jobs');
+            const args = readArgs(url);
+            if (!args.job_ids) return Array.from({ length: args.limit }, (_, i) => record('older-' + (args.offset + i)));
+            assert.equal(args.compact, true); pages.push(args.job_ids);
+            return args.job_ids.map(id => record(id, finished ? 'CANCELLED' : 'QUEUED'));
+        });
+        for (const offset of [100, 200, 300, 400]) {
+            await h.api.openJobs(offset); await h.api.polling();
+            assert.equal(h.api.S.tasks.length, 1);
+            assert.equal(h.node('jobs-list').children.length, 101);
+            assert.equal(pages.length, offset / 100);
+            assert.deepEqual(pages[pages.length - 1], Array.from({ length: 100 }, (_, i) => 'older-' + (offset + i)));
+        }
+        finished = true; await h.api.polling(); await h.api.polling();
+        assert.equal(pages.length, 5);
+        assert(h.node('jobs-list').textContent.includes('CANCELLED'));
+        assert(!h.node('jobs-list').textContent.includes('older-100'));
+        assert(!h.requests.some(r => r.url.startsWith('/api/task/')));
+    });
+    await check('Busy status defers missing waiters and reads only confirmed terminal evidence after refresh', async () => {
+        const h = harness(), resolved = [];
+        const progress = { phase: 'Scan', unit: 'items', done: 0, total: 1 };
+        let busy = true;
+        for (const id of ['a', 'b']) h.api.waitingTasks.set(id, { resolve: row => resolved.push(row.id), reject: assert.fail });
+        h.respond(url => {
+            if (url === '/api/tasks') return busy ? [{ id: 'a', action: 'scan', progress, state: 'COMPLETE', durable_status_stale: true }] : [];
+            if (readAction(url) === 'jobs') return readArgs(url).job_ids.map(id => ({ id, state: id === 'a' ? 'COMPLETE' : 'QUEUED', action: 'scan', progress }));
+            assert.equal(url, '/api/task/a'); return { id: 'a', state: 'COMPLETE', result: { ok: true } };
+        });
+        await h.api.polling(); assert.equal(h.requests.length, 1); assert.equal(h.api.waitingTasks.size, 2);
+        assert(h.node('connection-state').textContent.includes('stale'));
+        busy = false; await h.api.polling();
+        assert.deepEqual(resolved, ['a']); assert.equal(h.api.waitingTasks.size, 1);
+        assert.equal(h.api.S.active, 'b'); assert.equal(h.api.S.tasks.length, 0);
+    });
     await check('A focused job survives history replacement until focus leaves', async () => {
         const h = harness(); let id = 'old-job'; const record = () => ({ id, action: 'scan', state: 'COMPLETE', progress: { phase: 'Done', unit: 'items', done: 1, total: 1, elapsed_seconds: 1, idle_seconds: 0 } });
         h.respond(() => [record()]); await h.api.openJobs(0); const old = h.node('jobs-list').children[0], details = descendants(old, 'BUTTON')[0]; details.focus(); id = 'new-job'; await h.api.openJobs(0);

@@ -5385,16 +5385,35 @@ async function polling() {
         if (!Array.isArray(rows)) throw new Error('No job status received.');
         if (status.ram) renderRam(status.ram);
         else if (ramStatus.state === 'unavailable') renderRam({state: 'empty'});
-        const details = new Map(), tracked = new Set(waitingTasks.keys());
-        if (S.active) tracked.add(S.active);
-        // An active row on an older history page may stop and disappear from
-        // the compact active set. Observe its terminal state by durable ID.
-        if (S.view === 'jobs') for (const record of [...jobRows, ...S.tasks]) {
-            if (['RUNNING', 'QUEUED'].includes(record.state)) tracked.add(record.id);
+        const byId = new Map(rows.map(record => [record.id, record]));
+        let stale = rows.some(record => record.durable_status_stale);
+        const details = new Map(), tracked = new Set(stale ? [] : waitingTasks.keys());
+        if (!stale && S.active) tracked.add(S.active);
+        // Refresh only the page still on screen and any open evidence panel.
+        // Previously visited pages must not join the live window on each poll.
+        if (S.view === 'jobs' && !stale) {
+            if (selectedJob) tracked.add(selectedJob);
+            if (jobOffset) for (const record of jobRows) {
+                if (['RUNNING', 'QUEUED'].includes(record.state)) tracked.add(record.id);
+            }
         }
-        // A bounded history page is not an active-job membership list. Resolve
-        // tracked durable IDs directly, without replaying their submission.
-        await Promise.all(Array.from(tracked).filter(id => !rows.some(row => row.id === id)).map(async id => {
+        const missing = Array.from(tracked).filter(id => !byId.has(id));
+        // A summary carries no arguments or result. Read one page at a time
+        // so a long queue cannot fill all of the service's read slots.
+        const singleDetail = missing.length === 1 && (waitingTasks.has(missing[0]) || S.active === missing[0]);
+        if (!singleDetail) {
+            for (let start = 0; start < missing.length; start += PAGE_SIZE) {
+                const ids = missing.slice(start, start + PAGE_SIZE);
+                const matches = await read('jobs', { job_ids: ids, compact: true, impatient: true });
+                if (!current()) return;
+                if (!Array.isArray(matches) || matches.some(row => !row || !ids.includes(row.id))) throw new Error('The service did not return matching job summaries.');
+                for (const record of matches) byId.set(record.id, record);
+            }
+        }
+        // Only an explicit lookup can settle a missing waiter. Never replay
+        // a submission because a page or the busy service omitted its ID.
+        for (const id of missing) {
+            if (byId.has(id) || (id !== S.active && !waitingTasks.has(id))) continue;
             let record;
             try { record = await request('/api/task/' + encodeURIComponent(id)); }
             catch (error) {
@@ -5403,30 +5422,29 @@ async function polling() {
                 const waiter = waitingTasks.get(id);
                 if (waiter) { waitingTasks.delete(id); waiter.reject(new Error('The service could not find durable job ' + id + '. Review the workspace and operation evidence before retrying. No operation was resubmitted.')); }
                 if (S.active === id) S.active = null;
-                return;
+                continue;
             }
             if (!current()) return;
             if (!record || record.id !== id) throw new Error('The service could not confirm tracked job ' + id + '. Existing work remains pending.');
-            details.set(id, record); rows.push(record);
-        }));
+            if (record.durable_status_stale) stale = true;
+            details.set(id, record); byId.set(id, record);
+        }
         if (!current()) return;
         S.tasks = rows;
-        const stale = rows.some(record => record.durable_status_stale);
         if (S.view === 'jobs') {
-            updateJobDetail(rows.find(row => row.id === selectedJob));
-            // The service appends off-page active jobs after the first history
-            // page; tracked details can also be appended. Never count these
-            // additions as extra history rows or fabricate a page from cache.
+            updateJobDetail(byId.get(selectedJob));
             if (jobOffset === 0 && !stale) jobRows = rows.slice(0, PAGE_SIZE);
-            else jobRows = jobRows.map(record => rows.find(current => current.id === record.id) || record);
+            else jobRows = jobRows.map(record => byId.get(record.id) || record);
             renderJobs();
         }
         if (stale) setService('stale', 'Service running · records stale', 'The worker can report progress, but some job records could not be refreshed.');
         else setService('running', 'Service running');
-        const active = rows.find(t => t.state === 'RUNNING') || rows.find(t => t.state === 'QUEUED');
+        const observed = Array.from(byId.values());
+        const active = observed.find(t => t.state === 'RUNNING') || observed.find(t => t.state === 'QUEUED');
         renderProgress(active || rows[0] || null);
+        if (stale) return;
         for (const [id, waiter] of waitingTasks) {
-            const task = rows.find(t => t.id === id);
+            const task = byId.get(id);
             if (!task) continue;
             if (!['COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'WAITING', 'INTERRUPTED'].includes(task.state)) continue;
             const detail = details.get(id) || await request('/api/task/' + encodeURIComponent(id));
