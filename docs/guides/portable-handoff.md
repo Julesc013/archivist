@@ -12,8 +12,11 @@ In Sources, scan each mounted source and enable recorded file SHA-256 when
 practical; this reads the complete files. Accept only reviewed exclusions.
 In Plan, choose observations, grouping and encoding. Save the revision.
 
-- **Export plan review** is a bounded report, useful for a human but not a
-  complete portable plan.
+- **Export plan review** shows one page with directory dependencies from
+  the selected sources. If those IDs exceed the available memory allowance,
+  the report counts the omitted packages and withholds recovery commands.
+  Review fewer sources or retry with more memory. Use a complete portable
+  plan to transfer the decisions.
 - **Export complete portable plan** includes all membership and source evidence
   and a selected build closure, without file payloads or permissions.
 - **Operation details → Save execution file** freezes one complete local

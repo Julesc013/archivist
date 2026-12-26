@@ -5,10 +5,11 @@ from __future__ import annotations
 from html import escape
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-from . import analytics, capacity, planning, recovery, recovery_commands
+from . import analytics, capacity, planning, recovery, recovery_commands, resources
 from .progress import Progress
 from .store import Store
 from .util import (
@@ -28,6 +29,38 @@ from .util import (
 def _commands(bundle, packages, *, complete, index=None):
     root = str(Path(bundle).absolute()) if bundle else "ARCHIVE_SET"
     return recovery_commands.commands(index, root=root, packages=packages, complete=complete)
+
+
+def _page_selection(store, plan_id, packages, progress):
+    """Charge extra directory IDs only for the sources shown on this page."""
+    visible = {row["id"] for row in packages}
+    sources = {row["snapshot_id"] for row in packages}
+    selected = list(visible)
+    remaining = resources.window().cache
+    omitted = 0
+    if sources:
+        for ident, source in store.db.execute(
+            "SELECT id,snapshot_id FROM packages WHERE plan_id=? AND kind='directories' ORDER BY id",
+            (plan_id,),
+        ):
+            progress.check()
+            if source not in sources or ident in visible:
+                continue
+            # Allow space for the retained string and its copies in the
+            # selection and both serialized command arrays.
+            remaining -= sys.getsizeof(ident) + 3 * len(canonical(ident)) + 2 * len(b'"--package",')
+            if remaining < 0:
+                omitted += 1
+            else:
+                selected.append(ident)
+    selected.sort()
+    return {
+        "packages": selected,
+        "packages_omitted": omitted,
+        "complete": not omitted,
+        "includes_metadata_dependencies": not omitted,
+        "scope": "Packages on this review page plus their directory metadata; other plan pages are excluded",
+    }
 
 
 def plan_review(
@@ -131,18 +164,7 @@ def plan_review(
             "metadata_dependencies_complete": allocation["metadata_dependencies_complete"],
             "basis": allocation["basis"],
         }
-    # Directory-only package IDs are queryable even on a page with payloads;
-    # bound their export and suppress commands when closure cannot be shown.
-    metadata = store.rows(
-        "SELECT id,snapshot_id FROM packages WHERE plan_id=? AND kind='directories' ORDER BY id LIMIT 1001",
-        (plan_id,),
-    )
-    metadata_complete = len(metadata) <= 1000
-    visible = {package["id"] for package in packages}
-    source_ids = {package["snapshot_id"] for package in packages}
-    required = {row["id"] for row in metadata[:1000] if row["snapshot_id"] in source_ids}
-    selected = sorted(visible | required)
-    selection_complete = metadata_complete and len(selected) <= 1000
+    selection = _page_selection(store, plan_id, packages, p)
     from . import staging_space
 
     controls = staging_space.Controls(
@@ -181,14 +203,9 @@ def plan_review(
         "sources_omitted": source_count - len(sources),
         "media": placements,
         "allocation": allocation_summary,
-        "page_selection": {
-            "packages": selected[:1000],
-            "complete": selection_complete,
-            "includes_metadata_dependencies": selection_complete,
-            "scope": "Packages on this review page plus their directory metadata; other plan pages are excluded",
-        },
+        "page_selection": selection,
         "recovery_commands": _commands(
-            bundle, selected[:1000], complete=selection_complete, index=index
+            bundle, selection["packages"], complete=selection["complete"], index=index
         ),
         "estimation": {
             key: estimates[key]
@@ -259,6 +276,13 @@ def render_html(report: dict[str, Any]) -> str:
         + "</tr>"
         for medium in report["media"]
     ]
+    omitted = report["page_selection"].get("packages_omitted", 0)
+    notice = (
+        f"<p>This review omitted {escape(str(omitted))} directory packages to fit available memory. "
+        "Review a smaller selection or retry when more memory is available.</p>"
+        if omitted
+        else ""
+    )
     commands = escape(json.dumps(report["recovery_commands"], ensure_ascii=False, indent=2))
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -291,7 +315,9 @@ def render_html(report: dict[str, Any]) -> str:
         + '</tbody></table></div><h2>Media selections</h2><div class="scroll"><table><thead><tr><th>Medium</th>'
         "<th>Kind</th><th>Used bytes</th><th>Usable bytes</th><th>Protocol bytes</th><th>Packages</th><th>Shown selection</th><th>Omitted</th></tr></thead><tbody>"
         + "".join(media_rows)
-        + "</tbody></table></div><h2>Recovery command arguments</h2><pre>"
+        + "</tbody></table></div><h2>Recovery command arguments</h2>"
+        + notice
+        + "<pre>"
         + commands
         + "</pre><p>"
         + escape(report["estimation"]["uncertainty"])

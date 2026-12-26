@@ -11,7 +11,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call
-from archivist import analytics, capacity, catalogue, parity, planning, recovery, review
+from archivist import analytics, capacity, catalogue, parity, planning, recovery, resources, review
 from archivist.jobs import Journal
 from archivist.progress import Progress
 from archivist.store import Store
@@ -495,6 +495,49 @@ class ReviewAndSearchTests(Fixture):
         self.assertEqual(caught.exception.code, "REVIEW_PUBLICATION")
         self.assertEqual(output.read_bytes(), b"competing file")
         self.assertTrue(Path(caught.exception.detail["partial"]).is_file())
+
+    def test_review_charges_only_metadata_for_the_visible_sources(self):
+        self.file("Project/data", b"x")
+        first = self.scan()["snapshot_id"]
+        plan = self.plan(first)
+        other = self.scan()["snapshot_id"]
+        with Store(self.workspace) as store:
+            seed = store.one(
+                "SELECT * FROM packages WHERE plan_id=? AND kind='directories'", (plan["id"],)
+            )
+            store.db.executemany(
+                "INSERT INTO packages ("
+                + ",".join(seed)
+                + ") VALUES ("
+                + ",".join(":" + key for key in seed)
+                + ")",
+                (
+                    dict(seed, snapshot_id=other, logical_id=f"other-{i}", id=f"P{i:06d}")
+                    for i in range(100, 1101)
+                ),
+            )
+            local = review.plan_review(store, plan["id"], limit=2)
+            self.assertTrue(local["page_selection"]["complete"])
+            self.assertEqual(
+                set(local["page_selection"]["packages"]), {p["id"] for p in local["packages"]}
+            )
+            store.db.execute(
+                "UPDATE packages SET snapshot_id=? WHERE snapshot_id=?", (first, other)
+            )
+            with mock.patch.object(resources, "window", return_value=resources.Window(64_000_000)):
+                full = review.plan_review(store, plan["id"], limit=2)
+            selection = full["page_selection"]
+            self.assertTrue(selection["complete"])
+            self.assertEqual(len(selection["packages"]), 1003)
+            self.assertEqual(full["recovery_commands"]["verify_argv"].count("--package"), 1003)
+            with mock.patch.object(resources, "window", return_value=resources.Window(0)):
+                constrained = review.plan_review(store, plan["id"], limit=2)
+            selection = constrained["page_selection"]
+            self.assertFalse(selection["complete"])
+            self.assertEqual(selection["packages_omitted"], 1001)
+            self.assertIn("omitted 1001 directory packages", review.render_html(constrained))
+            self.assertNotIn("restore_argv", constrained["recovery_commands"])
+            store.db.rollback()
 
     def test_review_is_bounded_and_contains_explicit_current_review_limits(self):
         for index in range(4):
