@@ -148,6 +148,43 @@ def automatic_read():
     return 1 << (available.bit_length() - 1)
 
 
+def _partial_windows(store, package, maximum, progress, *, linked):
+    """Cost a partial trial before materialising its selected observations."""
+    room = _trial_room()
+    fixed = _trial_bytes(0, 0)
+    prefix = composition.SAMPLE_PREFIX
+    per_file = _trial_bytes(prefix, 1) - fixed
+    slots = max(1, min(maximum // prefix, (room - fixed) // per_file))
+    require(room >= _trial_bytes(1, 1), "SAMPLE_LIMIT", "Insufficient memory for one trial file")
+    basis, chosen = composition.select_files(
+        store, package["plan_id"], package["id"], maximum, slots, progress, linked=linked
+    )
+    require(chosen, "EMPTY_SAMPLE", "No nonempty files in this package")
+    namespace = store.one(
+        "SELECT namespace FROM plan_sources WHERE plan_id=? AND snapshot_id=?",
+        (package["plan_id"], package["snapshot_id"]),
+    )["namespace"]
+    count = sum(map(len, chosen.values()))
+    names = (len(namespace.encode()) + 1) * count
+    for group in chosen.values():
+        for node in group:
+            if progress:
+                progress.check()
+            names += len(store.path(node).encode())
+    available = (room - _trial_bytes(0, count, names)) // _TRIAL_COPIES
+    require(
+        available >= count,
+        "SAMPLE_LIMIT",
+        "The selected names and file headers exceed available memory. Review a smaller read.",
+    )
+    # Stabilise the approval under small fluctuations in observed headroom.
+    if available < maximum:
+        maximum = max(count, 1 << (available.bit_length() - 1))
+    windows = composition.sample_windows(store, basis, chosen, maximum, progress)
+    amount = sum(n for _, regions in windows for _, n in regions)
+    return basis, windows, _trial_bytes(amount, len(windows), names)
+
+
 def _whole_windows(store, package, maximum, progress, *, optional=False):
     """Decide full coverage from catalogue data before opening any source file."""
     files, length = package["file_count"], package["logical_bytes"]
@@ -283,16 +320,9 @@ def _inputs(
     if complete:
         basis, windows, required = complete
     else:
-        basis, windows = composition.selection(
-            store,
-            plan_id,
-            package_id,
-            max_bytes,
-            progress,
-            linked=selected[0] in composition.LINKED,
+        basis, windows, required = _partial_windows(
+            store, package, max_bytes, progress, linked=selected[0] in composition.LINKED
         )
-        amount = sum(n for _, regions in windows for _, n in regions)
-        required = _trial_bytes(amount, len(windows))
     require(windows, "EMPTY_SAMPLE", "No nonempty files in this package")
     return (
         package,
@@ -999,7 +1029,11 @@ def _sample(store, plan_id, package_id, progress, inputs, claim, working):
                             {
                                 "path": relative,
                                 "extension_class": node["class"],
-                                **inspect_prefix(bytes(view[start : start + min(4096, length)])),
+                                **inspect_prefix(
+                                    bytes(
+                                        view[start : start + min(composition.SAMPLE_PREFIX, length)]
+                                    )
+                                ),
                             }
                         )
                 if not whole:
@@ -1111,7 +1145,7 @@ def _sample(store, plan_id, package_id, progress, inputs, claim, working):
             if frame is not None and complete
             else "Partial sample. Compressed TAR trials use observed portions of every file in archive order. Unread bytes are estimated at the measured rate. Other methods use type and size bands. Unread content and framing can differ."
             if any(r.get("projection_method") == "sampled_tar" for r in results)
-            else "Up to 48 files with disjoint windows. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A repeated pattern or similar compressed halves can suggest shared data. Framing can vary. Unread data may differ. No settings or reservations changed."
+            else "Selected files use disjoint windows within the reviewed read and memory budgets. Projections weight each type and size band by its full byte count. ZIP and 7z restart per sampled file. A repeated pattern or similar compressed halves can suggest shared data. Framing can vary. Unread data may differ. No settings or reservations changed."
         ),
         "memory_peak_measured": False,
     }

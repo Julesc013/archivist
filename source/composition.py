@@ -12,7 +12,7 @@ from .compat import sql_bytes
 from .inventory import classify
 from .util import canonical, now, require
 
-MAX_FILES = 48
+SAMPLE_PREFIX = 4096
 TABLES = frozenset("csv tsv json jsonl xml sql log".split())
 ARCHIVES = frozenset("zip 7z rar gz bz2 xz zst lz4 docx xlsx pptx".split())
 
@@ -131,7 +131,7 @@ def stored_layout(store, package, namespace, codec, progress):
     }
 
 
-def population(store, plan_id, package_id, progress=None, *, select=False):
+def population(store, plan_id, package_id, progress=None, *, slots=0):
     groups = {}
     candidates = {}
     with membership.composition(store, plan_id, package_id) as rows:
@@ -139,7 +139,7 @@ def population(store, plan_id, package_id, progress=None, *, select=False):
             if progress and index % 1024 == 0:
                 progress.check()
             key = include(groups, size, category, extension, name)
-            if not select or not size:
+            if not slots or not size:
                 continue
             # Uniform bottom-k per band. Do not depend on query order, random()
             # or the host's hash seed. Only materialise chosen node records later.
@@ -147,13 +147,13 @@ def population(store, plan_id, package_id, progress=None, *, select=False):
                 hashlib.blake2b(node.to_bytes(8, "big"), digest_size=8).digest(), "big"
             )
             uniform, largest = candidates.setdefault(key, ([], []))
-            _retain(uniform, (-priority, node, size))
-            _retain(largest, (size, node))
+            _retain(uniform, (-priority, node, size), slots)
+            _retain(largest, (size, node), slots)
     return describe(groups), candidates
 
 
-def _retain(heap, item):
-    if len(heap) < MAX_FILES:
+def _retain(heap, item, slots):
+    if len(heap) < slots:
         heapq.heappush(heap, item)
     elif item > heap[0]:
         heapq.heapreplace(heap, item)
@@ -344,7 +344,7 @@ def same_population(sampled, basis):
 def record_sample(group, files, width):
     """Limit framed trials to a short run of small, same-sized records."""
     return (
-        4 <= files <= MAX_FILES
+        4 <= files
         and files < group["files"]
         and 4096 < width <= 24576
         and width * group["files"] == group["bytes"]
@@ -352,13 +352,13 @@ def record_sample(group, files, width):
     )
 
 
-def selection(store, plan_id, package_id, maximum, progress=None, *, linked=False):
+def select_files(store, plan_id, package_id, maximum, slots, progress, *, linked):
     """Cover each nonempty band, then favour bands holding more of the data."""
-    basis, candidates = population(store, plan_id, package_id, progress, select=True)
+    basis, candidates = population(store, plan_id, package_id, progress, slots=slots)
     weights = {k: v["bytes"] for k, v in basis["groups"].items() if v["bytes"]}
     if not weights:
-        return basis, []
-    slots = min(MAX_FILES, max(len(weights), maximum // 4096))
+        return basis, {}
+    slots = max(len(weights), slots)
     if linked and len(weights) == 1:
         # In a single uniform population, prefer whole records to splicing
         # unrelated edges together. Never sacrifice coverage of another band.
@@ -369,21 +369,27 @@ def selection(store, plan_id, package_id, maximum, progress=None, *, linked=Fals
         if not stream_coverage(maximum, group["bytes"]) and record_sample(group, count, width):
             slots = count
     counts = _shares(weights, {k: len(candidates[k][0]) for k in weights}, slots)
-    chosen = _choose(basis["groups"], candidates, counts)
+    return basis, _choose(basis["groups"], candidates, counts)
+
+
+def sample_windows(store, basis, chosen, maximum, progress):
+    """Share the byte budget among selected files after accounting for their names."""
     weights = {k: basis["groups"][k]["bytes"] for k in chosen}
     budgets = _shares(
         weights,
         {k: sum(files.values()) for k, files in chosen.items()},
         maximum,
-        min(4096, maximum // (2 * len(weights))),
+        min(SAMPLE_PREFIX, maximum // (2 * len(weights))),
     )
     windows = []
     for key, files in chosen.items():
         for node, count in _shares(files, files, budgets[key]).items():
             if count:
+                if progress:
+                    progress.check()
                 row = store.one("SELECT * FROM observed_nodes WHERE id=?", (node,))
                 windows.append((dict(row, band=key), _regions(files[node], count)))
-    return basis, windows
+    return windows
 
 
 LINKED = frozenset(("xz", "zstd", "gzip", "bzip2"))

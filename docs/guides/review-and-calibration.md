@@ -267,8 +267,14 @@ Historical ranges describe past builds. They are not prediction intervals.
    Check the file count, byte count and methods. Omit `--review-only` and
    approve to run. This step is optional. The first scan never samples content
    automatically. No trial archive is written to the original disk.
-3. Up to 48 nonempty files cover five extension families and three size
-   bands split at 64 KiB and 1 MiB. Within a band, large contributors
+3. Partial reads cover five extension families and three size bands split
+   at 64 KiB and 1 MiB. Selection starts with one file per nonempty band.
+   The read allowance provides one candidate per 4 KiB, subject to available
+   memory for those prefixes and headers. Uniform records can use fewer
+   candidates to read whole records. The service checks selected path lengths
+   and divides the remaining allowance among the chosen files. Lower the
+   byte allowance to reduce the number of opens on a slow disk. Check the
+   exact count in the preview. Within a band, large contributors
    can appear separately as **(largest)**. With only one sample slot, a
    file holding a majority of the band's bytes takes priority. The estimator
    weighs each measured ratio by the full bytes in its group. Trials use

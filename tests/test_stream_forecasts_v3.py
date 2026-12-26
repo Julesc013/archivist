@@ -193,14 +193,13 @@ class WholeTrials(Fixture):
         request = dict(plan_id=plan["id"], package_id="P000001", planned=True, max_bytes=8192)
         reviewed = self.app.call("preflight_sample", request)
         self.assertEqual(reviewed["files"], 2)
-        apply, select = sampling.apply, sampling.composition.selection
+        apply, select = sampling.apply, sampling.composition.sample_windows
 
         def changed(*args, **kwargs):
-            basis, windows = select(*args, **kwargs)
-            return basis, list(reversed(windows))
+            return list(reversed(select(*args, **kwargs)))
 
         def after_review(*args, **kwargs):
-            with mock.patch.object(sampling.composition, "selection", changed):
+            with mock.patch.object(sampling.composition, "sample_windows", changed):
                 return apply(*args, **kwargs)
 
         with mock.patch.object(sampling, "apply", after_review), mock.patch.object(
@@ -385,7 +384,7 @@ class WholeTrials(Fixture):
                 self.assertEqual(before["whole"], whole)
                 self.assertEqual(before["experiments"], [{"codec": "gzip", "level": 7}])
                 self.assertLessEqual(before["read_bytes"], budget)
-                self.assertLessEqual(before["files"], 64 if whole else 48)
+                self.assertLessEqual(before["files"], 64 if whole else max(1, budget // 4096))
                 with mock.patch.object(
                     sampling, "regular_source", wraps=sampling.regular_source
                 ) as opened:
@@ -440,7 +439,7 @@ class WholeTrials(Fixture):
         ):
             partial = self.app.call("preflight_sample", auto)
             self.assertFalse(partial["whole"])
-            self.assertLessEqual(partial["files"], 48)
+            self.assertEqual(partial["files"], 1)
             self.assert_problem("SAMPLE_WHOLE", "preflight_sample", request)
             with mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
                 self.assert_problem("APPROVAL", "sample", dict(auto, approval=before["approval"]))
@@ -483,7 +482,7 @@ class WholeTrials(Fixture):
         ):
             fallback = self.app.call("preflight_sample", args)
             self.assertFalse(fallback["whole"])
-            self.assertLessEqual(fallback["files"], 48)
+            self.assertEqual(fallback["files"], 1)
             self.assert_problem(
                 "SAMPLE_WHOLE", "preflight_sample", dict(args, planned=False, whole=True)
             )
@@ -550,11 +549,37 @@ class WholeTrials(Fixture):
         self.source.rename(self.base / "detached")
         self.assertEqual(estimate()["sample_id"], full["id"])
 
+    def test_partial_selection_grows_past_48_files_and_shrinks_under_memory_pressure(self):
+        for i in range(128):
+            self.file(f"{i:03}.txt", bytes([i]) * 16384)
+        plan = self.plan(codec="zip-deflate")
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True, max_bytes=80 * 4096)
+        normal = self.app.call("preflight_sample", args)
+        self.assertFalse(normal["whole"])
+        self.assertEqual((normal["files"], normal["read_bytes"]), (80, args["max_bytes"]))
+        room = sampling._trial_bytes(12 * 4096, 12, 12 * 100)
+        with mock.patch.object(sampling, "_trial_room", return_value=room):
+            reduced = self.app.call("preflight_sample", args)
+            self.assertEqual(reduced["files"], 12)
+            self.assertLessEqual(reduced["estimated_working_bytes"], room)
+            self.assertLess(reduced["read_bytes"], normal["read_bytes"])
+            self.assertEqual(reduced, self.app.call("preflight_sample", args))
+            with mock.patch.object(sampling, "regular_source", side_effect=AssertionError):
+                self.assert_problem("APPROVAL", "sample", dict(args, approval=normal["approval"]))
+            result = self.app.call("sample", dict(args, approval=reduced["approval"]))
+            self.assertEqual(result["sample_bytes"], reduced["read_bytes"])
+            self.assertEqual(result["sampled_files"], reduced["files"])
+        with mock.patch.object(sampling, "_trial_room", return_value=1), mock.patch.object(
+            sampling, "regular_source", side_effect=AssertionError
+        ):
+            self.assert_problem("SAMPLE_LIMIT", "preflight_sample", args)
+        self.assertEqual(normal, self.app.call("preflight_sample", args))
+
     def test_high_byte_coverage_does_not_substitute_for_an_unsampled_member(self):
         for i in range(49):
-            self.file(f"{i}.txt", b"z" * 8192)
+            self.file(f"{i}.txt", b"z" * 4096)
         plan = self.plan(codec="gzip")
-        args = dict(plan_id=plan["id"], package_id="P000001", planned=True, max_bytes=48 * 8192)
+        args = dict(plan_id=plan["id"], package_id="P000001", planned=True, max_bytes=48 * 4096)
         trial = approved_call(self.app, "sample", args)
         self.assertEqual(trial["sampled_files"], 48)
         self.assertGreater(trial["sample_bytes"] / trial["logical_bytes"], 0.97)

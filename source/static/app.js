@@ -3187,7 +3187,7 @@ $('sample-codec').onclick = safe(async () => {
         const strategy = mode.input.value === 'planned' ? 'Automatic' : mode.input.value === 'whole' ? 'Whole package' : 'Common settings';
         setText(summary, 'Measurement options · ' + strategy + (limit.input.value ? ' · up to ' + limit.input.value + ' MiB' : ' · Read size from available memory') + (compare.input.checked ? ' · Extra setting' : ''));
         if (mode.input.value === 'planned') {
-            setText(help, 'Test the planned setting once. Measure the whole package when the read allowance and available memory cover the data, headers and names. Otherwise sample up to 48 files by type and size. Review the proposed read before starting.');
+            setText(help, 'Test the planned setting once. Measure the whole package when the read allowance and available memory cover the data, headers and names. Otherwise sample by type and size within both budgets. Review the proposed read before starting.');
             return;
         }
         if (mode.input.value !== 'whole') {

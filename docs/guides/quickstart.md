@@ -541,7 +541,7 @@ planned byte count and methods. Running without `--review-only` requires
 approval and access to the original. Skip sampling to avoid that read.
 
 When the whole group fits the [measurement limits](review-and-calibration.md#measure-the-planned-setting-on-a-whole-package), the planned setting and common comparisons test it in full.
-For partial samples the service selects up to 48 files across extension families and size bands.
+Partial samples cover extension families and size bands within the reviewed read and memory budgets.
 It reads disjoint windows once and reuses the bytes for each encoder. ZIP
 compression restarts per file. Short, fully sampled files can also be tested
 with their actual PAX headers. Every trial is decoded and compared.

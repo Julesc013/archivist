@@ -935,7 +935,7 @@ def parser(*, jobs_only=False):
         "--planned",
         action="store_true",
         default=argparse.SUPPRESS,
-        help="Default. Test the planned setting and any requested trial. Measure the whole package when it fits, otherwise sample up to 48 files.",
+        help="Default. Test the planned setting and any requested trial. Measure the whole package when it fits, otherwise sample within the read and memory budgets.",
     )
     modes.add_argument(
         "--whole",

@@ -122,10 +122,10 @@ class Distribution(unittest.TestCase):
         uniform, largest = [], []
         for node, size in enumerate(sizes):
             composition.include(groups, size, "unknown", None, "object")
-            composition._retain(uniform, (node, node, size))
-            composition._retain(largest, (size, node))
-        self.assertEqual(len(uniform), composition.MAX_FILES)
-        self.assertEqual(len(largest), composition.MAX_FILES)
+            composition._retain(uniform, (node, node, size), 48)
+            composition._retain(largest, (size, node), 48)
+        self.assertEqual(len(uniform), 48)
+        self.assertEqual(len(largest), 48)
         candidates = {key: (uniform, largest)}
         original = composition.describe(groups)
         single = composition._choose(dict(groups), candidates, {key: 1})
@@ -257,7 +257,7 @@ class SampleMix(Fixture):
         a = self.app.call("preflight_sample", args)
         self.assertEqual(a, self.app.call("preflight_sample", args))
         self.assertEqual(a["read_bytes"], 65536)
-        self.assertLessEqual(a["files"], 48)
+        self.assertLessEqual(a["files"], 65536 // 4096)
         result = approved_call(self.app, "sample", args)
         self.assertEqual(result["population"], a["population"])
         self.assertEqual(result["sample_bytes"], a["read_bytes"])
