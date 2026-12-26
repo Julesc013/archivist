@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_core import Fixture, ROOT
-from approval_helpers import external_change, reviewed_app
+from approval_helpers import approved_call, external_change, reviewed_app
 from archivist import archive_catalogues, catalogue_format, catalogue_members, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -163,9 +163,103 @@ class ArchiveCatalogueTests(Fixture):
                 self.assertEqual(error.exception.code, "CATALOGUE_NAMES_UNAVAILABLE")
         with Store(app.workspace) as store:
             self.assertEqual(
-                store.db.execute("SELECT count(*) FROM archive_member_names").fetchone()[0], 0
+                store.db.execute("SELECT count(*) FROM archive_member_parts").fetchone()[0], 0
             )
             self.assertIsNone(store.db.execute("PRAGMA foreign_key_check").fetchone())
+
+    def test_piece_boundaries_and_shared_branches_preserve_binary_name_order(self):
+        root, _, app = self.external_set()
+        key = app.call("catalogue_adopt", {"bundle": str(root), "index_members": False})[
+            "catalogue_id"
+        ]
+        with Store(app.workspace) as store:
+            db = store.db
+            writer = catalogue_members.begin(db, key)
+            unit = "Λ" * writer.width
+            names = sorted(
+                {
+                    piece + ending
+                    for piece in ("A", unit, unit * 2, "a", "📂" * writer.width)
+                    for ending in ("", "!", "%_", "/", "/c", "é", "😎")
+                }
+                | {unit[:-1], unit[:-1] + "!", unit + "\ufffd", unit * 4 + "/tail"}
+            )
+            for index in reversed(range(len(names))):
+                writer.add(db, names[index], index, index, 0, None)
+            count = db.execute(
+                "SELECT count(*) FROM archive_member_parts WHERE child IS NOT NULL"
+            ).fetchone()[0]
+            prefixes = {
+                name[:n] for name in names for n in range(writer.width, len(name) + 1, writer.width)
+            }
+            self.assertEqual(count, len(prefixes))
+            for prefix in (
+                "",
+                unit[:-1],
+                unit,
+                unit + "/",
+                unit * 2,
+                unit + "%",
+                unit + "!",
+                "📂",
+                "X",
+            ):
+                after = ""
+                found = []
+                while True:
+                    rows, after, _ = catalogue_members.page(
+                        store, key, prefix, after, 2, {}, Progress()
+                    )
+                    found.extend((i, row["name"]) for i, row in rows)
+                    if not after:
+                        break
+                    self.assertEqual(after, found[-1][1])
+                self.assertEqual(
+                    found, [(i, n) for i, n in enumerate(names) if n.startswith(prefix)]
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                writer.add(db, unit, 0, 1, 0, None)
+            db.execute("UPDATE archive_member_parts SET child=parent WHERE child IS NOT NULL")
+            with self.assertRaises(Problem) as rejected:
+                catalogue_members.page(store, key, unit, "", 1, {}, Progress())
+            self.assertEqual(rejected.exception.code, "CATALOGUE_REFRESH_REQUIRED")
+
+    def test_revision_two_names_remain_searchable_until_explicit_reverification(self):
+        root, _, app = self.external_set()
+        key = app.call("catalogue_adopt", {"bundle": str(root), "index_members": False})[
+            "catalogue_id"
+        ]
+        with Store(app.workspace) as store:
+            db = store.db
+            db.execute("""CREATE TABLE archive_member_indexes (
+                id INTEGER PRIMARY KEY,catalogue_id TEXT UNIQUE,revision INTEGER,first_position INTEGER DEFAULT 0,
+                FOREIGN KEY(catalogue_id, first_position) REFERENCES archive_catalogue_packages(catalogue_id, position) ON DELETE CASCADE)""")
+            db.execute("""CREATE TABLE archive_member_names (
+                index_id INTEGER REFERENCES archive_member_indexes(id) ON DELETE CASCADE,
+                name TEXT,position INTEGER,size INTEGER,mtime_ns INTEGER,sha256 BLOB,
+                PRIMARY KEY(index_id,name)) WITHOUT ROWID""")
+            db.execute("INSERT INTO archive_member_indexes VALUES(1,?,2,0)", (key,))
+            db.execute("INSERT INTO archive_member_names VALUES(1,'old/name',0,0,0,NULL)")
+            store.commit()
+        args = {"catalogue_id": key}
+        old = app.call("catalogue_members", args)
+        self.assertEqual([r["name"] for r in old["rows"]], ["old/name"])
+        app.call("catalogue_adopt", {"bundle": str(root), **args})
+        root.rename(self.base / "offline-set")
+        current = app.call("catalogue_members", args)
+        self.assertTrue(any(r["name"].endswith("folder/file") for r in current["rows"]))
+        with Store(app.workspace) as store:
+            self.assertEqual(
+                store.db.execute("SELECT count(*) FROM archive_member_names").fetchone()[0], 0
+            )
+            self.assertEqual(catalogue_members.lookup(store, key)["revision"], 3)
+        saved = self.base / "saved.ap2"
+        reopened = self.base / "other-workspace"
+        approved_call(app, "export", {"output": str(saved)})
+        approved_call(app, "import", {"input": str(saved), "output": str(reopened)})
+        self.assertEqual(
+            reviewed_app(reopened).call("catalogue_members", args)["rows"], current["rows"]
+        )
 
     def test_offline_package_text_round_trips_unicode_and_escaped_surrogates(self):
         record = {"path": "é/東京/📂/" * 20 + "\udcff", "quoted": "\\n"}
@@ -314,7 +408,7 @@ class ArchiveCatalogueTests(Fixture):
         header["packages"] = original["rows"]
         del header["package_count"]
         with sqlite3.connect(app.workspace / "workspace.sqlite") as db:
-            db.execute("DROP TABLE archive_member_names")
+            db.execute("DROP TABLE archive_member_parts")
             db.execute("DROP TABLE archive_member_indexes")
             db.execute("DROP TABLE archive_catalogue_packages")
             db.execute("UPDATE archive_catalogues SET detail=?", (json.dumps(header),))

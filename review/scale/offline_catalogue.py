@@ -12,7 +12,7 @@ from approval_helpers import reviewed_app
 from test_core import Fixture
 from archivist import __commit__, archive_catalogues, recovery
 from archivist.store import Store
-from archivist.util import hash_file
+from archivist.util import hash_file, canonical
 from build_publication import body
 
 
@@ -55,13 +55,22 @@ def exercise(case, count):
             "SELECT sum(length(CAST(record AS BLOB))) FROM archive_catalogue_packages WHERE catalogue_id=?",
             (key,),
         ).fetchone()[0]
+        canonical_bytes = sum(
+            len(canonical(json.loads(raw)))
+            for (raw,) in store.db.execute(
+                "SELECT record FROM archive_catalogue_packages WHERE catalogue_id=?", (key,)
+            )
+        )
         sizes = dict(
             store.db.execute(
                 "SELECT name, SUM(pgsize) FROM dbstat WHERE name IN "
-                "('archive_catalogue_packages','archive_member_indexes','archive_member_names') GROUP BY name"
+                "('archive_catalogue_packages','archive_member_indexes','archive_member_names','archive_member_parts') GROUP BY name"
             )
         )
-        assert sizes["archive_member_names"] > 0 and result["indexed_members"] >= count
+        assert (
+            sizes.get("archive_member_parts", sizes.get("archive_member_names", 0)) > 0
+            and result["indexed_members"] >= count
+        )
         header = archive_catalogues.get(store, key)["detail"]
         assert header["package_count"] == rows and "packages" not in header
     with recovery.scratch_scope(fresh.workspace):
@@ -111,7 +120,8 @@ def exercise(case, count):
         offline_prefix_seconds=prefix_seconds,
         packages=rows,
         package_record_bytes=total,
-        above_previous_limit=total > 64 * 1024**2,
+        canonical_package_bytes=canonical_bytes,
+        above_previous_limit=canonical_bytes > 64 * 1024**2,
         seconds=elapsed,
         offline_tail_seconds=lookup,
         peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
