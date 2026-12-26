@@ -14,12 +14,13 @@ import tempfile
 import time
 from pathlib import Path
 
+# ruff: noqa: E402
 sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
 from approval_helpers import approved_call, reviewed_app
 from archivist.application import Application
 from archivist.progress import Progress
 
-from archivist import __commit__, __version__, application
+from archivist import __commit__, __version__, application, planning
 from scripts.benchmark_v2 import filesystem_facts
 
 if not __debug__:
@@ -128,9 +129,13 @@ with tempfile.TemporaryDirectory(
                     (16, 10, 125, 0),
                 ]
             )
+            # The explicit 10 GB minimum is a boundary control. Also measure
+            # the actual product defaults against the very same detached scan.
+            profiles.append((0, None, None, None))
             for depth, slack, hard, merge in profiles:
-                policy = rule(depth, slack, hard)
-                if args.merge:
+                automatic = hard is None
+                policy = {} if automatic else rule(depth, slack, hard)
+                if args.merge and not automatic:
                     policy["merge_below"] = merge * GB
                 s = time.monotonic()
                 made = approved_call(
@@ -162,11 +167,17 @@ with tempfile.TemporaryDirectory(
                     sum(p["file_count"] for p in packages) == 100000
                     and sum(p["logical_bytes"] for p in packages) == logical
                 )
-                assert all(p["estimated_bytes"] <= min(100 + slack, hard) * GB for p in packages)
+                effective = planning.Policy(**made["policy"]).validate()
+                if not automatic:
+                    assert effective.preferred_limit() == min(100 + slack, hard) * GB
+                assert all(p["estimated_bytes"] <= effective.preferred_limit() for p in packages)
                 lengths = [p["logical_bytes"] for p in packages]
                 rows.append(
                     dict(
                         **({"merge_gb": merge} if args.merge else {}),
+                        automatic=automatic,
+                        target_bytes=effective.target,
+                        merge_below_bytes=effective.merge_threshold(),
                         depth=depth or "auto",
                         slack=slack,
                         hard_gb=hard,
