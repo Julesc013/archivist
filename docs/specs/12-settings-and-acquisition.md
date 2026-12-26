@@ -76,13 +76,13 @@ recorded equal/different SHA-256 values are distinct from untested contents.
 Equal size/mtime alone MUST NOT be reported as content identity. A path absent
 from an observation is not proof that it is absent from the current source.
 
-The comparator streams two indexed directory walks in path-component order,
-retaining the requested change page (maximum 1,000 rows) and directory cursors
-instead of constructing two complete path maps. It is cancellable, has an
-explicit 1,024-level ancestry limit, and rejects incomplete/unreachable trees.
-Every page examines the complete recorded pair to report accurate totals;
-pagination is bounded output, not a constant-time operation. The GUI queues this
-metadata work with progress and offers only same-source baseline choices.
+The comparator merges children in binary name order and visits each directory
+before the next sibling. It retains up to 1,000 requested changes, the active
+ancestry and at most two child cursors. It resumes each parent by the last
+directory name. Depth follows the inventory's relative UTF-8 byte boundary.
+The walk checks cancellation and rejects malformed paths or unreachable rows.
+Every page examines both complete observations to compute totals. The GUI
+shows progress and offers only same-source baseline choices.
 
 ## Interface contract
 

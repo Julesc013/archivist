@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack, closing
+
 from .recovery import sha_text
+from .traversal import MAX_PATH_BYTES
 from .util import require
 
 FIELDS = (
@@ -18,15 +21,9 @@ FIELDS = (
     "sha256",
     "inferred",
 )
-MAX_DEPTH = 1024
 
 
-def _walk(store, snapshot_id, progress):
-    """Yield component-ordered records using indexed child cursors, not a full path map.
-
-    The existing unique (snapshot_id,parent,name) index provides child ordering.
-    Python retains one cursor/name per directory depth and one yielded row.
-    """
+def _root(store, snapshot_id):
     root = store.one(
         "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent IS NULL", (snapshot_id,)
     )
@@ -36,50 +33,83 @@ def _walk(store, snapshot_id, progress):
         "Observation does not have a directory root",
         snapshot_id=snapshot_id,
     )
-    names, cursors, ancestors = [], [], set()
+    return root
 
-    def enter(row):
-        require(
-            row["id"] not in ancestors and len(cursors) < MAX_DEPTH,
-            "SCAN_DIFF_DEPTH",
-            "Observation ancestry is cyclic or exceeds the 1024-level comparison limit",
-        )
-        ancestors.add(row["id"])
-        cursor = store.db.execute(
-            "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent=? ORDER BY name COLLATE BINARY",
-            (snapshot_id, row["id"]),
-        )
-        cursors.append((row["id"], cursor))
 
-    try:
-        yield (), root
-        enter(root)
-        while cursors:
-            progress.check()
-            ident, cursor = cursors[-1]
-            value = cursor.fetchone()
-            if value is None:
-                cursor.close()
-                cursors.pop()
-                ancestors.remove(ident)
-                if names:
-                    names.pop()
-                continue
-            row = dict(value)
-            require(
-                row["name"] and "/" not in row["name"] and row["name"] not in (".", ".."),
-                "SCAN_DIFF_TREE",
-                "Observation contains an invalid child name",
-            )
-            names.append(row["name"])
-            yield tuple(names), row
-            if row["kind"] == "directory":
-                enter(row)
+def _children(db, handles, snapshot, parent, resume):
+    if parent is None:
+        return iter(())
+    sql = "SELECT * FROM observed_nodes WHERE snapshot_id=? AND parent=?"
+    params = [snapshot, parent]
+    if resume is not None:
+        sql += " AND name > ? COLLATE BINARY"
+        params.append(resume)
+    return handles.enter_context(closing(db.execute(sql + " ORDER BY name COLLATE BINARY", params)))
+
+
+def _siblings(left, right):
+    old, new = next(left, None), next(right, None)
+    while old is not None or new is not None:
+        if new is None or old is not None and old["name"] < new["name"]:
+            yield old, None
+            old = next(left, None)
+        elif old is None or new["name"] < old["name"]:
+            yield None, new
+            new = next(right, None)
+        else:
+            yield old, new
+            old, new = next(left, None), next(right, None)
+
+
+def _directory_id(row):
+    return row["id"] if row is not None and row["kind"] == "directory" else None
+
+
+def _walk(store, before, after, progress):
+    """Merge siblings in component order. The yielded path is borrowed until next().
+
+    Keep just two open child cursors. On ascent seek past the completed
+    directory using node_name(parent,name). A node has one parent, so a
+    cycle cannot be reachable from a root. compare() checks coverage.
+    """
+    old, new = _root(store, before), _root(store, after)
+    path = []
+    yield path, old, new
+    parents = [(old["id"], new["id"], 0)]
+    resume = None
+    while parents:
+        progress.check()
+        first, second, prefix_bytes = parents[-1]
+        with ExitStack() as handles:
+            left = _children(store.db, handles, before, first, resume)
+            right = _children(store.db, handles, after, second, resume)
+            for old, new in _siblings(left, right):
+                progress.check()
+                name = (old if old is not None else new)["name"]
+                require(
+                    isinstance(name, str)
+                    and name not in ("", ".", "..")
+                    and not any(c in name for c in ("/", "\\", "\0")),
+                    "SCAN_DIFF_TREE",
+                    "Observation contains an invalid child name",
+                )
+                length = prefix_bytes + len(name.encode("utf-8"))
+                require(
+                    length <= MAX_PATH_BYTES,
+                    "SCAN_DIFF_TREE",
+                    "Observation path exceeds the inventory byte limit",
+                )
+                path.append(name)
+                yield path, old, new
+                a, b = _directory_id(old), _directory_id(new)
+                if a is not None or b is not None:
+                    parents.append((a, b, length + 1))
+                    resume = None
+                    break
+                path.pop()
             else:
-                names.pop()
-    finally:
-        for _, cursor in cursors:
-            cursor.close()
+                parents.pop()
+                resume = path.pop() if path else None
 
 
 def _content(before, after):
@@ -133,36 +163,24 @@ def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=
         "contents_not_compared": 0,
     }
     rows, changed_total, consumed = [], 0, 0
-    left_stream = _walk(store, target_snapshot_id, progress)
-    right_stream = _walk(store, snapshot_id, progress)
-    try:
-        left, right = next(left_stream, None), next(right_stream, None)
-        while left is not None or right is not None:
-            progress.check()
-            if right is None or left is not None and left[0] < right[0]:
-                path, old = left
-                new = None
+    with closing(_walk(store, target_snapshot_id, snapshot_id, progress)) as pairs:
+        for path, old, new in pairs:
+            if new is None:
                 change = "removed"
                 fields = []
                 evidence = "path_absent_from_later_observation"
-                left = next(left_stream, None)
                 consumed += 1
-            elif left is None or right[0] < left[0]:
-                path, new = right
-                old = None
+            elif old is None:
                 change = "added"
                 fields = []
                 evidence = "path_absent_from_earlier_observation"
-                right = next(right_stream, None)
                 consumed += 1
             else:
-                path, old, new = left[0], left[1], right[1]
                 fields = [field for field in FIELDS if old[field] != new[field]]
                 change = "changed" if fields else "unchanged_metadata"
                 evidence = _content(old, new)
                 if evidence in counts:
                     counts[evidence] += 1
-                left, right = next(left_stream, None), next(right_stream, None)
                 consumed += 2
             counts[change] += 1
             if change != "unchanged_metadata":
@@ -179,7 +197,7 @@ def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=
                     )
                 changed_total += 1
             if consumed % 128 < 2:
-                progress.update(consumed, "/".join(path))
+                progress.update(consumed, path[-1] if path else "")
         require(
             consumed == expected,
             "SCAN_DIFF_TREE",
@@ -188,9 +206,6 @@ def compare(store, snapshot_id, target_snapshot_id, progress, limit=100, offset=
             visited=consumed,
         )
         progress.update(consumed)
-    finally:
-        left_stream.close()
-        right_stream.close()
     return {
         "format": "ArchivistObservationDiff/1",
         "source_id": after["source_id"],

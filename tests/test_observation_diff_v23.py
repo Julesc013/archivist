@@ -131,12 +131,69 @@ class ObservationDiffTests(Fixture):
         self.assertEqual(self.app.call("scans"), observations)
         self.assertEqual(self.app.call("plans")[0]["fingerprint"], plan["fingerprint"])
 
-    def test_directory_depth_limit_is_explicit_and_does_not_modify_evidence(self):
+    def test_deep_merge_resumes_each_sibling_and_preserves_binary_order(self):
+        # Build stored observations directly so the host path API isn't the limit.
+        self.file("z")
+        before = self.scan()
+        after = self.scan(source_id=before["source_id"])
+        depth = 2049
+        with Store(self.workspace) as store:
+            for scan, size in ((before, 1), (after, 2)):
+                key, parent = store.db.execute(
+                    "SELECT snapshot_key,id FROM nodes WHERE parent IS NULL AND snapshot_key="
+                    "(SELECT id FROM observation_keys WHERE snapshot_id=?)",
+                    (scan["snapshot_id"],),
+                ).fetchone()
+                for level in range(depth):
+                    parent = store.db.execute(
+                        "INSERT INTO nodes(snapshot_key,parent,name,kind,eligible) VALUES(?,?,'a','directory',1)",
+                        (key, parent),
+                    ).lastrowid
+                    if level in (0, depth - 1):
+                        store.db.execute(
+                            "INSERT INTO nodes(snapshot_key,parent,name,kind,eligible,size) VALUES(?,?,'é','file',1,?)",
+                            (key, parent, size),
+                        )
+                store.db.execute(
+                    "UPDATE nodes SET size=? WHERE snapshot_key=? AND name='z'", (size, key)
+                )
+            store.commit()
+        result = self.compare(before, after)
+        changed = [row["path"] for row in result["rows"] if row["path"]]
+        self.assertEqual(changed, ["a/" * depth + "é", "a/é", "z"])
+        self.assertEqual(result["counts"]["recorded_size_differs"], 3)
+        self.assertEqual(self.compare(after, after)["total"], 0)
+
+    def test_unreachable_cycle_refuses_even_when_page_is_full(self):
         self.file("A/B/file")
+        before = self.scan()
+        self.file("added")
+        after = self.scan(source_id=before["source_id"])
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "UPDATE nodes SET parent=id WHERE name='B' AND snapshot_key="
+                "(SELECT id FROM observation_keys WHERE snapshot_id=?)",
+                (after["snapshot_id"],),
+            )
+            store.commit()
+        self.assert_problem(
+            "SCAN_DIFF_TREE",
+            "scan_diff",
+            {
+                "target_snapshot_id": before["snapshot_id"],
+                "snapshot_id": after["snapshot_id"],
+                "limit": 1,
+            },
+        )
+
+    def test_relative_byte_boundary_includes_separator_and_unicode(self):
+        self.file("A/B/é")
         scan = self.scan()
-        with mock.patch.object(observation_diff, "MAX_DEPTH", 2):
+        with mock.patch.object(observation_diff, "MAX_PATH_BYTES", 6):
+            self.assertEqual(self.compare(scan, scan)["total"], 0)
+        with mock.patch.object(observation_diff, "MAX_PATH_BYTES", 5):
             self.assert_problem(
-                "SCAN_DIFF_DEPTH",
+                "SCAN_DIFF_TREE",
                 "scan_diff",
                 {"snapshot_id": scan["snapshot_id"], "target_snapshot_id": scan["snapshot_id"]},
             )
