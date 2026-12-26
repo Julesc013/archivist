@@ -118,6 +118,11 @@ The receipt requires the actual transition on each host. Headless shell
 checks without full Chromium cannot supply it. Human screen-reader and
 physical touch observations remain separate.
 
+The [Linux field check](../../../review/field/README.md#current-software-qualification)
+keeps the sparse terabyte observation independent of the wide timestamp
+cases. A manual merge, missing observations, uncaught overflow or
+incomplete disconnected restore invalidates the release receipt.
+
 ## Qualification matrix
 
 Use [the acquisition protocol](../../../review/acquisition-study/README.md) and [workshop fixtures](../../../review/workshop/README.md). Maintain a stable input manifest and independently generated truth list. Report host OS, driver and version, volume role and filesystem, storage type, controller, runtime and build, provider state, file and directory counts, name lengths, sparse versus allocated bytes, interruptions and exclusions. Record wall time, time to first progress, last source read and handle release, physical bytes where observable, process high-water memory, allocated database, WAL, journal, temp and export sizes, restarts, slowest query, UI stalls and recovery results. Preserve raw runs. Never substitute apparent TB divided by metadata time for throughput.

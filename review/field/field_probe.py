@@ -26,14 +26,27 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from approval_helpers import approved_call, reviewed_app  # noqa: E402
 from archivist import inventory, recovery  # noqa: E402
+from archivist.operations import approval_action  # noqa: E402
+
+EVENTS = []
 
 
 def report(event, **fields):
-    print(json.dumps(dict(event=event, **fields), sort_keys=True), flush=True)
+    EVENTS.append(dict(event=event, **fields))
+    print(json.dumps(EVENTS[-1], sort_keys=True), flush=True)
+
+
+def fixture_call(app, action, args):
+    """The historical reader predates reviewed scan, EFU and plan operations."""
+    if approval_action(action):
+        return approved_call(app, action, args)
+    return app.call(action, args)
 
 
 def scan(app, directory):
-    return app.call("scan", {"root": str(directory), "backend": "filesystem", "hash_files": False})
+    return fixture_call(
+        app, "scan", {"root": str(directory), "backend": "filesystem", "hash_files": False}
+    )
 
 
 def check_metadata(field, value):
@@ -71,7 +84,7 @@ def check_metadata(field, value):
                     "Filename,Size,Date Modified,Attributes\nD:\\x,1,%d,32\n" % value,
                     encoding="utf-8",
                 )
-                result = approved_call(
+                result = fixture_call(
                     app, "import_efu", {"input": str(export), "root": "D:\\", "label": "demo"}
                 )
             elif field.startswith("st_"):
@@ -124,7 +137,7 @@ def fixture(base):
                 f.truncate(size)
     app = reviewed_app(base / "work")
     result = scan(app, directory)
-    plan = approved_call(
+    plan = fixture_call(
         app,
         "plan",
         {
@@ -241,7 +254,10 @@ def main():
     parser.add_argument(
         "--sparse", action="store_true", help="Include one sparse 1 TB metadata control on Linux"
     )
+    parser.add_argument("--evidence", type=Path, help="Require and save all current field cases")
     args = parser.parse_args()
+    if args.evidence and not (args.transfer and args.sparse and approval_action("scan")):
+        parser.error("Current evidence requires reviewed scans, --sparse and --transfer")
     if not sys.platform.startswith("linux") or sys.flags.optimize:
         parser.error("Use Linux with ordinary Python assertions enabled")
     report(
@@ -267,7 +283,7 @@ def main():
         app, plan = fixture(base)
         rows = packages(app, plan)
         if [r["status"] for r in rows] == ["SMALL", "READY", "SMALL", "READY", "METADATA"]:
-            plan = approved_call(
+            plan = fixture_call(
                 app, "revise", {"plan_id": plan["id"], "merge": [rows[i]["id"] for i in (3, 0, 2)]}
             )
             report("manual_merge")
@@ -278,6 +294,21 @@ def main():
             ) != [(0, 0), (73, 342700000), (299, 136620088)]:
                 raise RuntimeError("Inspect unexpected grouping before transfer")
             transfer(base, app, plan)
+    if args.evidence:
+        from archivist import __commit__, __version__
+        from scripts.field_evidence import check_field
+
+        receipt = dict(
+            source_commit=__commit__,
+            product_version=__version__,
+            source_dirty=bool(subprocess.check_output(["git", "status", "--porcelain", "-uno"])),
+            events=EVENTS,
+        )
+        check_field(receipt, __commit__)
+        args.evidence.parent.mkdir(parents=True, exist_ok=True)
+        with args.evidence.open("x", encoding="utf-8") as stream:
+            json.dump(receipt, stream, indent=2)
+            stream.write("\n")
 
 
 if __name__ == "__main__":

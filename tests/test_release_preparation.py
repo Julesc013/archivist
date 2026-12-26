@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import build_tutorial, portable_desktop, prepare_ltfs_fixture, prepare_release
+from scripts.field_evidence import CASES, check_field
 from test_patch_release_support import write_adversarial_evidence, write_cross_host_evidence
 from test_tutorial_builder import (
     synthetic_operation_details,
@@ -49,6 +50,45 @@ def synthetic_installation(**changes):
         "standalone_restore": synthetic_recovery(),
         **changes,
     }
+
+
+def synthetic_field(commit):
+    events = [dict(event="runtime", source=commit, system="Linux-test", python="3.12", sqlite="3")]
+    events.extend(
+        dict(
+            event="scan",
+            field=field,
+            value=value,
+            observed=observed,
+            errors=errors,
+            issues=issues,
+            state="REVIEW" if issues else "COMPLETE",
+        )
+        for field, value, observed, errors, issues in CASES
+    )
+    events.append(
+        dict(
+            event="plan",
+            exact_once=True,
+            packages=[
+                ["A", "", "READY", 73, 342700000, 342897664],
+                ["B", "", "READY", 299, 136620088, 137469952],
+                ["C", "", "METADATA", 0, 0, 20480],
+            ],
+        )
+    )
+    events.append(
+        dict(
+            event="transfer",
+            build="COMPLETE",
+            readback="COPY_READBACK",
+            verify="CONTENTS_VERIFIED",
+            matched_files=372,
+            matched_subdirectories=3,
+            logical=479320088,
+        )
+    )
+    return dict(source_dirty=False, events=events)
 
 
 def synthetic_desktop(system, commit):
@@ -849,6 +889,7 @@ class ReleasePreparationTests(unittest.TestCase):
                     "filesystems": cells,
                 },
             )
+        write("extension-scaling/field.json", synthetic_field(commit))
         write(
             "extension-scaling/scaling.json",
             {
@@ -2037,6 +2078,29 @@ History.
                     )
             self.assertFalse((root / "out").exists())
 
+    def test_field_evidence_requires_every_boundary_and_a_verified_disconnected_restore(self):
+        commit = "a" * 40
+        valid = synthetic_field(commit)
+        check_field(valid, commit)
+        for index, change in (
+            (0, {"source": "b" * 40}),
+            (1, {"observed": 1}),
+            (2, {"errors": 0}),
+            (2, {"errors": True}),
+            (3, {"event": "overflow"}),
+            (-2, {"event": "manual_merge"}),
+            (-2, {"exact_once": False}),
+            (-2, {"packages": []}),
+            (-1, {"matched_files": 371}),
+            (-1, {"verify": "NOT_VERIFIED"}),
+        ):
+            altered = copy.deepcopy(valid)
+            altered["events"][index].update(change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "field"):
+                check_field(altered, commit)
+        with self.assertRaisesRegex(ValueError, "field"):
+            check_field({**valid, "events": valid["events"][:-1]}, commit)
+
     def test_duplicate_json_fields_are_not_silently_overridden(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "report.json"
@@ -2063,6 +2127,7 @@ History.
                     "filesystems",
                     "additional-filesystems",
                     "scaling",
+                    "field",
                     "scan-topology",
                     "adversarial",
                     "cross-host",

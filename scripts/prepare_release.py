@@ -26,6 +26,7 @@ from scripts.patch_release_support import (
     cross_host_evidence,
     recovery_order_evidence,
 )
+from scripts.field_evidence import check_field
 from scripts.release_channel import release_channel
 from scripts.release_support import (
     native_zoom_evidence,
@@ -1465,6 +1466,15 @@ def extension_evidence(inputs, commit):
         **additional_filesystem_evidence(read(additional[0]), commit),
         "evidence": additional[0].relative_to(inputs).as_posix(),
         "sha256": sha256(additional[0]),
+    }
+    field = inputs / "extension-scaling" / "field.json"
+    field_row = read(field)
+    provenance(field_row, commit, "Field reproduction")
+    check_field(field_row, commit)
+    result["field"] = {
+        "state": "PASS",
+        "evidence": field.relative_to(inputs).as_posix(),
+        "sha256": sha256(field),
     }
     topology = list((inputs / "extension-scaling").rglob("scan-topology.json"))
     require(len(topology) == 1, "Expected exactly one filesystem scan-topology report")
