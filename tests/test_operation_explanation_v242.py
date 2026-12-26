@@ -529,10 +529,10 @@ class PassiveExplanationTests(Fixture):
             marker.assert_not_called()
             native.assert_not_called()
             self.app.call("staging_pool_save", arguments)
-        marker.assert_called_once()
-        staging_calls = [call for call in native.call_args_list if call[0][1] == "staging"]
-        self.assertEqual(len(staging_calls), 1)
-        self.assertEqual(staging_calls[0][0][0], self.base / "disk" / "Archivist-staging")
+        # The save checks each member during selection and again before commit.
+        self.assertEqual([call[0][1] for call in marker.call_args_list], [destination] * 2)
+        inspected = [call[0][0] for call in native.call_args_list if call[0][1] == "staging"]
+        self.assertEqual(inspected, [self.base / "disk" / "Archivist-staging"] * 2)
         self.assertTrue(
             {
                 "control_read",
