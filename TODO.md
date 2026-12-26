@@ -6,6 +6,14 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Whole-package trials](docs/validation/3.0-alpha-trials-and-controls.md)
+  matched their builds for 1,800 long names and four 64 MiB workloads.
+  A one-byte competing reservation reproduced a test failure. The test
+  now exercises both sides of that boundary.
+- [Jobs](docs/guides/durable-jobs.md) checks the displayed attempt before
+  applying delayed controls. The durable queue can outgrow the status window.
+  The desktop refreshes visible IDs in batches and releases older pages.
+
 - [Verified recovery handoff and index storage](docs/validation/3.0-alpha-recovery-handoff.md)
   records a failed ordinary restore and its repair. Deep shared names
   reduced allocation across three measured cache tables. Repeat with
@@ -90,7 +98,8 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 [Development run 281](https://github.com/Julesc013/archivist/actions/runs/51899973640)
 passed all 42 required jobs on `32c249d`. Publication and download checks
 were skipped on dev. [Run 282](https://github.com/Julesc013/archivist/actions/runs/51906461020)
-covers `3ad3ece`, before the mid-approval media correction.
+passed all 42 required jobs on `3ad3ece` after retrying a macOS producer
+that had no assigned runner. Both runs predate later recovery changes.
 For the candidate, record the [software gates](docs/plans/3.0/Delivery.md#decision-gates)
 against the exact revision, including skips and the same-run release receipt.
 

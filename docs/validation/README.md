@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Whole-package trials and queued work](3.0-alpha-trials-and-controls.md)
+  compares automatic measurements with built archives and records the
+  export test failure, reproduction and correction.
+
 - [Reader handoff and offline index cost](3.0-alpha-recovery-handoff.md)
   records the ordinary restore regression and correction, deep Unicode
   paths, a full control volume, constrained processes and desktop edits.
