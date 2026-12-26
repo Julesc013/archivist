@@ -390,7 +390,15 @@ def _expected(indexes, identity, requested):
 
 
 def _inspect(
-    bundles, output, session, packages, permissions, discard_xattrs, progress, native_metadata=None
+    bundles,
+    output,
+    session,
+    packages,
+    permissions,
+    discard_xattrs,
+    progress,
+    native_metadata=None,
+    member_paths=None,
 ):
     require(
         isinstance(bundles, (list, tuple)),
@@ -420,6 +428,8 @@ def _inspect(
             intent.get("native_metadata", "native") if native_metadata is None else native_metadata
         )
         packages = intent["requested"] if packages is None else packages
+        if member_paths is None:
+            member_paths = intent.get("member_paths")
     permissions = False if permissions is None else permissions
     discard_xattrs = False if discard_xattrs is None else discard_xattrs
     native_metadata = "native" if native_metadata is None else native_metadata
@@ -527,8 +537,10 @@ def _inspect(
         selected = set(rows)
     rows = {ident: row for ident, row in rows.items() if ident in selected}
     require(rows, "COLLECTION_EMPTY", "No selected package manifests are available")
+    selection = recovery.MemberSelection(member_paths) if member_paths is not None else None
     intent = {
         "collection": identity,
+        **({"member_paths": selection.paths} if selection else {}),
         "output": str(output),
         "output_parent_identity": root_identity(output.parent),
         "requested": sorted(packages) if packages else None,
@@ -554,6 +566,7 @@ def _inspect(
                 discard_xattrs,
                 progress,
                 native_metadata=native_metadata,
+                member_paths=member_paths,
             )
     if marker:
         require(
@@ -610,6 +623,7 @@ def _inspect(
     )
     return {
         "intent": intent,
+        "selection": selection,
         "session": session,
         "marker": marker,
         "output": output,
@@ -645,7 +659,11 @@ def _paths(state, progress):
                 for row in state["rows"].values():
                     progress.check()
                     recovery.prepare_manifest_paths(
-                        row["receipt"], row["manifest"], db, progress.recovery_callback()
+                        row["receipt"],
+                        row["manifest"],
+                        db,
+                        progress.recovery_callback(),
+                        selection=state["selection"],
                     )
                     for member in recovery.manifest_rows(row["manifest"]):
                         progress.check()
@@ -654,6 +672,8 @@ def _paths(state, progress):
                             "COLLECTION_NAMESPACE",
                             "Member escapes its recorded source namespace",
                         )
+                        if state["selection"] and not state["selection"].includes(member):
+                            continue
                         if row["receipt"].get("preservation") == recovery.XATTR_PROFILE:
                             db.execute(
                                 "INSERT INTO attrs VALUES(?,?)",
@@ -675,6 +695,8 @@ def _paths(state, progress):
                                     for item in recovery.native_export_objects(member)
                                 ],
                             )
+                if state["selection"] and not state["missing_count"]:
+                    state["selection"].require_matches()
                 db.commit()
             state["destination_names"] = recovery.check_destination_paths(
                 db,
@@ -777,6 +799,8 @@ def _capacity_review(state, paths, progress):
             cache_bytes += recovery.allocated_bytes(row["receipt"]["manifest_bytes"], block_size)
         for member in recovery.manifest_rows(row["manifest"]):
             progress.check()
+            if state["selection"] and not state["selection"].includes(member):
+                continue
             target = data.joinpath(*recovery.parts(member["name"]))
             native = review.observe(member)
             native_verified = False
@@ -920,6 +944,7 @@ def preflight(
     *,
     session=None,
     packages=None,
+    member_paths=None,
     permissions=None,
     discard_xattrs=None,
     native_metadata=None,
@@ -935,6 +960,7 @@ def preflight(
         discard_xattrs,
         progress,
         native_metadata=native_metadata,
+        member_paths=member_paths,
     )
     with _paths(state, progress) as db:
         largest = db.execute(
@@ -1006,6 +1032,7 @@ def preflight(
         "payload_verified": False,
         "storage_inspection": state["storage"],
         "scope": "Whole selected packages and their declared directory metadata dependencies",
+        **(state["selection"].evidence() if state["selection"] else {}),
     }
 
 
@@ -1145,12 +1172,22 @@ def _access_private_tree(data, paths, permissions, progress):
 
 
 def _verify_members(
-    row, data, progress, missing_ok=False, *, native_metadata="native", work=None, paths=None
+    row,
+    data,
+    progress,
+    missing_ok=False,
+    *,
+    native_metadata="native",
+    work=None,
+    paths=None,
+    selection=None,
 ):
     progress.phase("Read back restored package", row["receipt"]["logical_bytes"], "bytes")
     missing = False
     for member in recovery.manifest_rows(row["manifest"]):
         progress.check()
+        if selection and not selection.includes(member):
+            continue
         target = data.joinpath(*recovery.parts(member["name"]))
         if not target.exists():
             if missing_ok:
@@ -1347,6 +1384,7 @@ def restore(
     *,
     session=None,
     packages=None,
+    member_paths=None,
     permissions=None,
     discard_xattrs=None,
     native_metadata=None,
@@ -1359,6 +1397,7 @@ def restore(
         "output": output,
         "session": session,
         "packages": packages,
+        "member_paths": member_paths,
         "permissions": permissions,
         "discard_xattrs": discard_xattrs,
         "native_metadata": native_metadata,
@@ -1433,6 +1472,7 @@ def restore(
                 native_metadata=state["native_metadata"],
                 work=no_links(session / "work"),
                 paths=paths,
+                selection=state["selection"],
             )
             if existing_verified and row["state"] == "RESTORED":
                 result = {"package_id": ident, "state": "RESTORED_BYTES_VERIFIED", "reused": True}
@@ -1450,6 +1490,7 @@ def restore(
                     native_metadata=state["native_metadata"],
                     _transactional_work=no_links(session / "work"),
                     _defer_directory_xattrs=True,
+                    _selection=state["selection"],
                 )
                 _verify_members(
                     row,
@@ -1458,6 +1499,7 @@ def restore(
                     native_metadata=state["native_metadata"],
                     work=no_links(session / "work"),
                     paths=paths,
+                    selection=state["selection"],
                 )
                 result["state"] = "RESTORED_BYTES_VERIFIED"
             else:
@@ -1485,6 +1527,7 @@ def restore(
             db.commit()
             return {
                 "state": "WAITING_MEDIA",
+                **(state["selection"].evidence() if state["selection"] else {}),
                 "retained_partials": capacity["retained_partials"],
                 "execution_state": "WAITING",
                 "session": str(session),
@@ -1554,5 +1597,6 @@ def restore(
             "scope": "COMPLETE_PLAN"
             if state["intent"]["requested"] is None
             else "SELECTED_PACKAGES",
+            **(state["selection"].evidence() if state["selection"] else {}),
             "source_dependency": "Cached checked manifests and restored bytes; no source filesystem or original workspace required",
         }

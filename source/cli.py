@@ -778,6 +778,12 @@ def parser(*, jobs_only=False):
     s.add_argument("bundle")
     s.add_argument("--output", required=True)
     s.add_argument("--package", dest="packages", action="append")
+    s.add_argument(
+        "--member",
+        dest="member_paths",
+        action="append",
+        help="Exact archive path or subtree including namespace. Repeat for more paths.",
+    )
     s.add_argument("--permissions", action="store_true")
     s.add_argument(
         "--discard-xattrs",
@@ -794,6 +800,12 @@ def parser(*, jobs_only=False):
     s.add_argument("--output")
     s.add_argument("--session", help="Continue this owned restore session")
     s.add_argument("--package", dest="packages", action="append")
+    s.add_argument(
+        "--member",
+        dest="member_paths",
+        action="append",
+        help="Exact archive path or subtree including namespace. Repeat for more paths.",
+    )
     s.add_argument("--permissions", action="store_true", default=None)
     s.add_argument("--discard-xattrs", action="store_true", default=None)
     s.add_argument("--native-metadata", choices=recovery.NATIVE_POLICIES, default=None)

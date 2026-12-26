@@ -223,6 +223,55 @@ class CollectionRestoreTests(Fixture):
         result = app.call("collection_restore", {**args, "approval": review["approval"]}, progress)
         return result, review
 
+    def member_name(self, number):
+        root = self.sets[number]
+        index = json.loads((root / "ARCHIVE.json").read_bytes())
+        for ref in index["packages"]:
+            receipt = json.loads((root / ref["receipt"]).read_bytes())
+            for row in recovery.manifest_rows(root / receipt["manifest"]):
+                if row["kind"] == "file":
+                    return row["name"]
+        self.fail("Fixture has no file")
+
+    def test_member_selection_survives_media_change_and_cannot_widen(self):
+        self.prepare_sets()
+        first, second = self.member_name(0), self.member_name(1)
+        waiting, review = self.run_restore([self.sets[0]], member_paths=[second])
+        self.assertEqual(waiting["state"], "WAITING_MEDIA")
+        self.assertEqual(review["logical_bytes_available"], 0)
+        self.assertEqual(waiting["member_paths"], [second])
+        self.assertFalse((Path(waiting["session"]) / "data" / first).exists())
+        self.assertFalse(self.output.exists())
+        self.sets[0].rename(self.base / "offline")
+        self.assert_problem(
+            "RESTORE_SESSION_IDENTITY",
+            "preflight_collection_restore",
+            {
+                "session": waiting["session"],
+                "bundles": [str(self.sets[1])],
+                "member_paths": [first, second],
+            },
+        )
+        result, final = self.run_restore([self.sets[1]], waiting["session"])
+        self.assertEqual(final["logical_bytes_available"], len(b"source two"))
+        self.assertEqual(result["scope"], "PARTIAL_PLAN")
+        self.assertEqual(result["member_paths"], [second])
+        self.assertFalse((self.output / first).exists())
+        self.assertEqual((self.output / second).read_bytes(), b"source two")
+
+    def test_absent_request_fails_before_publication_when_last_set_arrives(self):
+        self.prepare_sets()
+        requested = self.member_name(0)
+        waiting, _ = self.run_restore(
+            [self.sets[0]], member_paths=[requested, requested + ".other"]
+        )
+        with self.assertRaisesRegex((Problem, recovery.RecoveryError), "absent"):
+            self.run_restore([self.sets[1]], waiting["session"])
+        self.assertFalse(self.output.exists())
+        self.assertEqual(
+            (Path(waiting["session"]) / "data" / requested).read_bytes(), b"source one"
+        )
+
     def test_two_disks_two_archive_sets_restore_without_source_or_old_workspace(self):
         self.prepare_sets()
         self.source.rename(self.base / "offline-source")

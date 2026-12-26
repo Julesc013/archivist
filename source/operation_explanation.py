@@ -17,6 +17,7 @@ import shlex
 import sys
 
 from . import __version__, forecast, native_command_recipes, operations, settings
+from . import recovery
 from .planning import MAX_GROUP_DEPTH
 from .util import Problem, canonical, require
 
@@ -209,14 +210,14 @@ _arguments(
 _arguments("replica_detached", "replica_id", "replica_id")
 _arguments(
     "restore",
-    "bundle output packages permissions discard_xattrs native_metadata",
+    "bundle output packages member_paths permissions discard_xattrs native_metadata",
     "bundle output",
     permissions=False,
     discard_xattrs=False,
 )
 _arguments(
     "collection_restore",
-    "bundles output session packages permissions discard_xattrs native_metadata",
+    "bundles output session packages member_paths permissions discard_xattrs native_metadata",
     "bundles",
 )
 _arguments(
@@ -882,7 +883,7 @@ INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision keep_steps minimum_copies drive_generation queue_bytes ram_budget conversion_scratch".split()
 )
 LIST_FIELDS = frozenset(
-    "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members keys sources roots protected_sources".split()
+    "packages package_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members member_paths keys sources roots protected_sources".split()
 )
 OBJECT_FIELDS = frozenset(
     "policy criteria selection manifest changes compression trial codec_changes move split lock arguments draft intent bindings".split()
@@ -1005,6 +1006,12 @@ def _typed_arguments(action, arguments):
             )
         elif key == "from_archive" and isinstance(value, list):
             valid = bool(value) and all(isinstance(item, str) and item.strip() for item in value)
+        elif key == "member_paths":
+            try:
+                recovery.MemberSelection(value)
+            except recovery.RecoveryError as error:
+                raise Problem("ARGUMENTS", str(error), argument=key) from error
+            valid = True
         elif key in LIST_FIELDS:
             valid = isinstance(value, list)
         elif key in OBJECT_FIELDS:
@@ -1653,6 +1660,15 @@ def _selection(action, arguments, draft):
         }
     if draft:
         return {"kind": "UNRESOLVED_DRAFT", "complete_input": False, "live_verified": False}
+    if arguments.get("member_paths") is not None:
+        names = recovery.MemberSelection(arguments["member_paths"]).paths
+        return {
+            "kind": "MEMBER_PATHS",
+            "count": len(names),
+            "digest": hashlib.sha256(canonical([arguments.get("packages"), names])).hexdigest(),
+            "complete_input": arguments.get("packages") != [],
+            "live_verified": False,
+        }
     if "packages" in arguments and arguments["packages"] is not None:
         packages = arguments["packages"]
         if not packages:

@@ -1612,6 +1612,7 @@ class Application:
                 a.get("packages"),
                 a.get("permissions", False),
                 a.get("discard_xattrs", False),
+                member_paths=a.get("member_paths"),
                 native_metadata=a.get("native_metadata", "native"),
                 progress=p,
             )
@@ -1632,7 +1633,10 @@ class Application:
                 native_metadata=a.get("native_metadata", "native"),
                 _output_parent_identity=review["output_parent_identity"],
                 _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
-                write_approval=recovery.write_review(a["bundle"], a["output"])["approval"],
+                member_paths=a.get("member_paths"),
+                write_approval=recovery.write_review(
+                    a["bundle"], a["output"], member_paths=a.get("member_paths")
+                )["approval"],
             )
             if result.get("storage_check"):
                 p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
@@ -1747,6 +1751,7 @@ class Application:
         permissions=False,
         discard_xattrs=False,
         *,
+        member_paths=None,
         native_metadata="native",
         progress=None,
     ):
@@ -1758,6 +1763,7 @@ class Application:
             "Restore permission and metadata-loss choices must be booleans",
         )
         callback = artifacts.recovery_progress(progress)
+        selection = recovery.MemberSelection(member_paths) if member_paths is not None else None
         root, index, refs = recovery.inspect(bundle, packages, callback)
         if index.get("preservation") == "posix-user-xattrs-v1" and not discard_xattrs:
             require(
@@ -1801,7 +1807,7 @@ class Application:
             paths.execute("PRAGMA cache_size=-4096")
             allocation = recovery.RestoreAllocation(output, native_metadata)
             profiles, total, members = recovery.prepare_paths(
-                root, refs, paths, callback, allocation=allocation
+                root, refs, paths, callback, allocation=allocation, selection=selection
             )
             native_requirements, budget = recovery.restore_budget(paths, allocation, callback)
             destination_names = recovery.check_destination_paths(
@@ -1851,6 +1857,7 @@ class Application:
             "destination_names": destination_names,
             "preservation": index.get("preservation", "logical-files-v1"),
             **recovery.selection_evidence(index, refs),
+            **(selection.evidence() if selection else {}),
         }
         progress.check()
         value["approval"] = digest(value)
