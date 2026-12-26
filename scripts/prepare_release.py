@@ -434,9 +434,19 @@ def portable_desktop_evidence(row, system, commit):
         "Incomplete or mismatched portable desktop launch evidence",
     )
     installer_evidence(row.get("installer_lifecycle"))
+    keyboard = row.get("keyboard_tabs")
+    require(
+        isinstance(keyboard, dict)
+        and all(
+            type(keyboard.get(name)) is int and keyboard[name] > 0
+            for name in ("review", "approve", "scan", "cancel")
+        ),
+        "Incomplete portable desktop keyboard evidence",
+    )
     display = row.get("display")
     require(
         isinstance(display, dict)
+        and display.get("root_px") == 32
         and display.get("locale") == "de-DE"
         and display.get("ratio") == 2
         and type(display.get("touch")) is int

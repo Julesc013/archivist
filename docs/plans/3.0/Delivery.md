@@ -83,8 +83,10 @@ the program directory. Record the local ZIP digest, displayed source and
 version. Require a pending workspace, explicit approval, touch navigation,
 focus return, a named scan review in the accessibility tree, cancellation
 without a submitted job and clean shutdown. Use a German browser locale,
-320 CSS pixels and emulated 2× density. Compare the launch receipt with the
-build receipt again during release preparation.
+320 CSS pixels, emulated 2× density and a 32 px default font. Follow
+the real tab order through workspace review and approval, scan review and
+cancellation. Check visible focus and record the steps on each host.
+Compare the launch receipt with the build receipt during release preparation.
 On both Linux portable formats and the Windows and macOS ZIP, install
 and validate the sealed kit. Use a separate same-version installation
 with a different stylesheet as the prior control. Force exit 71 after

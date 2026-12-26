@@ -90,6 +90,25 @@ def qualified_zip(directory):
     return archive
 
 
+def tab_to(page, target):
+    """Follow the actual tab order, including disclosures and the native picker."""
+    steps = 0
+    deadline = time.monotonic() + 15
+    while not target.evaluate("node => node === document.activeElement"):
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Tab did not reach {target}")
+        page.keyboard.press("Tab")
+        steps += 1
+    page.wait_for_function("""() => {
+        const e = document.activeElement, r = e.getBoundingClientRect();
+        const style = getComputedStyle(e);
+        return e !== document.body && r.left >= -1 && r.right <= innerWidth + 1 &&
+            r.bottom > 0 && r.top < innerHeight && parseFloat(style.outlineWidth) > 0;
+    }""")
+    assert steps > 0, "Expected a separate keyboard decision"
+    return steps
+
+
 def check(browser, distribution=None):
     from playwright.sync_api import expect
 
@@ -116,19 +135,27 @@ def check(browser, distribution=None):
         )
         page.set_default_timeout(15000)
         page.on("pageerror", lambda error: errors.append(str(error)))
+        # A larger browser default exercises text reflow independently of pixel density.
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Page.setFontSizes", {"fontSizes": {"standard": 32, "fixed": 26}})
         with launch(root, work) as (url, workspace, launcher):
             page.goto(url)
             expect(page.locator("#workspace-onboarding")).to_be_visible()
             expect(page.locator("#workspace-approval-path")).to_have_value(str(workspace))
-            page.locator("#workspace-approval-review").tap()
+            expect(page.locator("#workspace-approval-path")).to_be_focused()
+            keyboard = {"review": tab_to(page, page.locator("#workspace-approval-review"))}
+            page.keyboard.press("Enter")
             approve = page.locator("#workspace-approval-accept")
             expect(approve).to_be_enabled()
             assert not workspace.exists()
-            approve.tap()
+            expect(page.locator("#workspace-approval-state")).to_be_focused()
+            keyboard["approve"] = tab_to(page, approve)
+            page.keyboard.press("Enter")
             version = page.locator("#app-version")
             expect(version).to_have_text(__version__)
             expect(version).to_have_attribute("title", __commit__)
             menu = page.get_by_role("button", name="Open navigation")
+            expect(page.locator("#new-scan")).to_be_focused()
             menu.tap()
             expect(page.locator('#workflow [data-view="sources"]')).to_be_focused()
             page.keyboard.press("Escape")
@@ -138,7 +165,8 @@ def check(browser, distribution=None):
             scan.tap()
             field = page.get_by_role("textbox", name="Source directory", exact=True)
             field.fill(str(source))
-            page.locator("#dialog-submit").tap()
+            keyboard["scan"] = tab_to(page, page.locator("#dialog-submit"))
+            page.keyboard.press("Enter")
             expect(page.locator("#dialog-title")).to_have_text("Review scan")
             expect(page.locator("#dialog-body")).to_contain_text(str(source))
             cancel = page.get_by_role("button", name="Cancel", exact=True)
@@ -147,13 +175,16 @@ def check(browser, distribution=None):
             assert "Review scan" in accessible and 'button "Cancel"' in accessible
             display = page.evaluate("""() => ({
                 locale: navigator.language, touch: navigator.maxTouchPoints,
-                ratio: devicePixelRatio, width: innerWidth, scroll: document.documentElement.scrollWidth
+                ratio: devicePixelRatio, width: innerWidth, scroll: document.documentElement.scrollWidth,
+                root_px: parseFloat(getComputedStyle(document.documentElement).fontSize)
             })""")
             assert (
                 display["touch"] > 0 and display["ratio"] == 2 and display["locale"] == "de-DE"
             ), display
             assert display["width"] == 320 and display["scroll"] <= 321, display
-            cancel.tap()
+            assert display["root_px"] == 32, display
+            keyboard["cancel"] = tab_to(page, cancel)
+            page.keyboard.press("Enter")
             expect(page.locator("#dialog")).to_be_hidden()
             expect(scan).to_be_focused()
             page.locator("#file-menu summary").tap()
@@ -176,6 +207,7 @@ def check(browser, distribution=None):
             source_commit=__commit__,
             display=display,
             pending_until_approval=True,
+            keyboard_tabs=keyboard,
             focus_returned=True,
             accessible_review=True,
             cancelled_without_scan=True,
