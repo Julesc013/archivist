@@ -1,0 +1,230 @@
+{
+  "date_aedt": "2026-12-26",
+  "scope": "Model observations and in-memory policy validation in fresh processes on one busy Linux host. Only disjoint comparisons timed. No device, topology discovery or physical transfer.",
+  "before": {
+    "commit": "101f7e57c1cd68ed056a6e25e23c1ddadc3dc33b",
+    "tree": "34880a59a55ad3c92e12c6f29ecf60585840ce66"
+  },
+  "driver_and_indexed": {
+    "commit": "6acc945f650c93158e8272b38bf90ae719962fcd",
+    "tree": "dec96c2662ca6e7ccca51cc3620038241e6de0eb"
+  },
+  "runs": [
+    {
+      "commit": "101f7e57c1cd68ed056a6e25e23c1ddadc3dc33b",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "native_devices": false,
+      "runs": [
+        {
+          "sources": 1,
+          "targets": 1,
+          "policy_bytes": 301,
+          "disjoint_seconds": 0.001242,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 64,
+          "targets": 64,
+          "policy_bytes": 10408,
+          "disjoint_seconds": 0.023877,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 640,
+          "targets": 640,
+          "policy_bytes": 105304,
+          "disjoint_seconds": 2.988762,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 2048,
+          "targets": 2048,
+          "policy_bytes": 341816,
+          "disjoint_seconds": 26.087604,
+          "final_conflict_refused": true
+        }
+      ]
+    },
+    {
+      "commit": "6acc945f650c93158e8272b38bf90ae719962fcd",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "native_devices": false,
+      "runs": [
+        {
+          "sources": 1,
+          "targets": 1,
+          "policy_bytes": 301,
+          "disjoint_seconds": 0.019239,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 64,
+          "targets": 64,
+          "policy_bytes": 10408,
+          "disjoint_seconds": 0.002436,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 640,
+          "targets": 640,
+          "policy_bytes": 105304,
+          "disjoint_seconds": 0.05819,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 2048,
+          "targets": 2048,
+          "policy_bytes": 341816,
+          "disjoint_seconds": 0.121317,
+          "final_conflict_refused": true
+        }
+      ]
+    },
+    {
+      "commit": "6acc945f650c93158e8272b38bf90ae719962fcd",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "native_devices": false,
+      "runs": [
+        {
+          "sources": 1,
+          "targets": 1,
+          "policy_bytes": 301,
+          "disjoint_seconds": 0.0013,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 64,
+          "targets": 64,
+          "policy_bytes": 10408,
+          "disjoint_seconds": 0.000883,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 640,
+          "targets": 640,
+          "policy_bytes": 105304,
+          "disjoint_seconds": 0.039102,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 2048,
+          "targets": 2048,
+          "policy_bytes": 341816,
+          "disjoint_seconds": 0.107374,
+          "final_conflict_refused": true
+        }
+      ]
+    },
+    {
+      "commit": "101f7e57c1cd68ed056a6e25e23c1ddadc3dc33b",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "native_devices": false,
+      "runs": [
+        {
+          "sources": 1,
+          "targets": 1,
+          "policy_bytes": 301,
+          "disjoint_seconds": 0.018838,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 64,
+          "targets": 64,
+          "policy_bytes": 10408,
+          "disjoint_seconds": 0.004632,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 640,
+          "targets": 640,
+          "policy_bytes": 105304,
+          "disjoint_seconds": 2.269482,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 2048,
+          "targets": 2048,
+          "policy_bytes": 341816,
+          "disjoint_seconds": 19.084036,
+          "final_conflict_refused": true
+        }
+      ]
+    },
+    {
+      "commit": "101f7e57c1cd68ed056a6e25e23c1ddadc3dc33b",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "native_devices": false,
+      "runs": [
+        {
+          "sources": 1,
+          "targets": 1,
+          "policy_bytes": 301,
+          "disjoint_seconds": 0.001285,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 64,
+          "targets": 64,
+          "policy_bytes": 10408,
+          "disjoint_seconds": 0.003252,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 640,
+          "targets": 640,
+          "policy_bytes": 105304,
+          "disjoint_seconds": 1.93143,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 2048,
+          "targets": 2048,
+          "policy_bytes": 341816,
+          "disjoint_seconds": 22.174219,
+          "final_conflict_refused": true
+        }
+      ]
+    },
+    {
+      "commit": "6acc945f650c93158e8272b38bf90ae719962fcd",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16",
+      "native_devices": false,
+      "runs": [
+        {
+          "sources": 1,
+          "targets": 1,
+          "policy_bytes": 301,
+          "disjoint_seconds": 0.001125,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 64,
+          "targets": 64,
+          "policy_bytes": 10408,
+          "disjoint_seconds": 0.000871,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 640,
+          "targets": 640,
+          "policy_bytes": 105304,
+          "disjoint_seconds": 0.032302,
+          "final_conflict_refused": true
+        },
+        {
+          "sources": 2048,
+          "targets": 2048,
+          "policy_bytes": 341816,
+          "disjoint_seconds": 0.072023,
+          "final_conflict_refused": true
+        }
+      ]
+    }
+  ]
+}

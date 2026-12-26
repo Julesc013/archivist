@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Protected sources](3.0-alpha-protected-sources.md) compares
+  2,048 modelled sources with 2,048 targets and checks a final backing conflict.
+
 - [Recovery after uninstall](3.0-alpha-installed-recovery.md) verifies
   one member and the full tree after removing the writer, source and workspace.
 

@@ -6,6 +6,9 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Protected sources](docs/validation/3.0-alpha-protected-sources.md) compares
+  2,048 modelled sources with 2,048 targets and checks a final backing conflict.
+
 - [Recovery after uninstall](docs/validation/3.0-alpha-installed-recovery.md) verifies
   one member and the full tree after removing the writer, source and workspace.
 
