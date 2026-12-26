@@ -977,19 +977,45 @@ def history(store, batch_id, limit=100, offset=0):
     )
     prefix = "batchstep-" + batch_id[6:] + "-"
     bounds = (prefix, prefix + "~")
-    rows = store.rows(
-        "SELECT * FROM operations WHERE id>=? AND id<? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
-        (*bounds, limit, offset),
-    )
-    for row in rows:
-        for key in ("arguments", "result", "error"):
-            row[key] = json.loads(row[key]) if row[key] is not None else None
+    # Sort only identifiers and byte counts. A previous attempt can contain
+    # a larger result than the current batch, even after successful recovery.
+    with _read_snapshot(store):
+        rows = store.rows(
+            "SELECT id,kind,state,created,updated,"
+            f"{sql_bytes('arguments')} AS arg_bytes,"
+            f"COALESCE({sql_bytes('result')},0)+COALESCE({sql_bytes('error')},0) AS data_bytes "
+            "FROM operations WHERE id>=? AND id<? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+            (*bounds, limit, offset),
+        )
+        total = store.db.execute(
+            "SELECT COUNT(*) FROM operations WHERE id>=? AND id<?", bounds
+        ).fetchone()[0]
+        remaining = resources.window(fresh=True).queue
+        for row in rows:
+            size = row.pop("arg_bytes")
+            row["arguments"] = row["result"] = row["error"] = None
+            if size > remaining:
+                row["details_omitted"] = True
+            else:
+                remaining -= size
+        for row in rows:
+            size = row.pop("data_bytes")
+            if row.get("details_omitted"):
+                continue
+            columns = "arguments"
+            if size <= remaining:
+                remaining -= size
+                columns += ",result,error"
+            else:
+                row["details_omitted"] = True
+            values = store.one(f"SELECT {columns} FROM operations WHERE id=?", (row["id"],))
+            for key, value in values.items():
+                if value is not None:
+                    row[key] = json.loads(value)
     return {
         "batch_id": batch_id,
         "rows": rows,
-        "total": store.db.execute(
-            "SELECT COUNT(*) FROM operations WHERE id>=? AND id<?", bounds
-        ).fetchone()[0],
+        "total": total,
         "limit": limit,
         "offset": offset,
     }

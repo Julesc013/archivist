@@ -4329,8 +4329,9 @@ async function batchHistory(id, offset = 0) {
     if (!currentRead('batch-history', ticket) || selectedBatch !== id) return;
     const rows = result.rows || [];
     clear($('batch-history')).append(reportTable(['Target', 'Attempt', 'State', 'Recorded', 'Result or failure'], rows.map(row => [
-        Number((row.arguments || {}).ordinal) + 1, (row.arguments || {}).attempt, row.state, row.updated || row.created,
-        row.error ? row.error.code + ': ' + row.error.message : row.result && row.result.path || 'Retained operation evidence'
+        row.arguments ? Number(row.arguments.ordinal) + 1 : row.id, row.arguments ? row.arguments.attempt : 'Unavailable', row.state, row.updated || row.created,
+        row.details_omitted ? 'Details retained. Free memory and refresh this batch.' :
+            row.error ? row.error.code + ': ' + row.error.message : row.result && row.result.path || 'Retained operation evidence'
     ])));
     pager($('batch-history-pages'), result.total || 0, offset, PAGE_SIZE, value => batchHistory(id, value));
 }

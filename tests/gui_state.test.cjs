@@ -3412,6 +3412,19 @@ async function check(name, fn) {
         assert(panels.textContent.includes('copy-200'));
         assert.equal(posted(h, 'batch_copy').length, 1);
     });
+    await check('A memory-limited batch history preserves the attempt and explains omitted detail', async () => {
+        const h = harness();
+        const rows = [{id:'step-one', arguments:{ordinal:8, attempt:2}, state:'FAILED', details_omitted:true},
+            {id:'step-two', arguments:null, state:'WAITING', details_omitted:true}];
+        h.respond(url => readAction(url) === 'batch' ? {id:'summary', state:'PARTIAL', details_omitted:true, next_action:'Free memory.'}
+            : readAction(url) === 'batch_history' ? {rows, total:2} : baseRead(url));
+        await h.api.showBatch('summary');
+        const history = h.node('batch-history').textContent;
+        assert(history.includes('FAILED') && history.includes('step-two') && history.includes('WAITING'));
+        assert(history.includes('Free memory') && !history.includes('NaN'));
+        assert(!h.node('batch-facts').textContent.includes('0 of 0'));
+        assert(!h.node('batch-facts').textContent.includes('Exact batch'));
+    });
     await check('Partial batch evidence retains successful target and presents reconciliation independently', async () => {
         const h = harness(), record = { id: 'partial', label: 'Partially copied', state: 'PARTIAL', local_authority: 1, needs_reconciliation: true, manifest: { items: [{ source: { bundle: '/source' } }, { source: { bundle: '/other' } }] }, items: [{ ordinal: 0, destination_id: 'one', state: 'COMPLETE', result: { path: '/one/replica', replica_id: 'replica-one', verification: { state: 'CONTENTS_VERIFIED' } } }, { ordinal: 1, destination_id: 'two', state: 'FAILED', error: { code: 'COPY_HASH', message: '<changed contents>' } }] };
         h.respond(url => readAction(url) === 'batch' ? record : readAction(url) === 'batch_history' ? { rows: [], total: 0 } : baseRead(url));

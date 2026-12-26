@@ -62,6 +62,51 @@ class BatchTests(Fixture):
             timeout=45,
         )
 
+    def test_history_retains_attempts_and_reopens_oversized_details_without_skipping_rows(self):
+        _, _, plan = self.fixture_plan()
+        ident, manifest = plan["batch_id"], plan["manifest"]
+        failure = {"code": "IO", "message": "失敗" * 700}
+        result = {"path": "restored", "replica_id": "copy"}
+        with Store(self.workspace) as store:
+            batches._ensure(store, manifest)
+            for ordinal in (0, 1):
+                operation = batches._start_item(store, ident, ordinal)
+                batches._item_state(
+                    store,
+                    ident,
+                    ordinal,
+                    "FAILED" if ordinal else "COMPLETE",
+                    result=None if ordinal else result,
+                    error=failure if ordinal else None,
+                    operation_id=operation,
+                )
+            full = batches.history(store, ident)
+            self.assertEqual(full["rows"][0]["error"], failure)
+            needed = sum(
+                len(canonical(row[key]))
+                for row in full["rows"]
+                for key in ("arguments", "result", "error")
+                if row[key] is not None
+            )
+            with mock.patch.object(resources, "window", return_value=resources.Window(1024 * 16)):
+                reduced = batches.history(store, ident)
+                self.assertEqual(reduced["total"], 2)
+                large, small = reduced["rows"]
+                self.assertEqual(large["arguments"]["ordinal"], 1)
+                self.assertEqual(large["state"], "FAILED")
+                self.assertTrue(large["details_omitted"])
+                self.assertIsNone(large["error"])
+                self.assertEqual(small, full["rows"][1])
+                self.assertEqual(batches.history(store, ident, 1, 1)["rows"], [small])
+            with mock.patch.object(
+                resources, "window", return_value=resources.Window(16 * (needed - 1))
+            ):
+                capped = batches.history(store, ident)
+                self.assertTrue(any(row.get("details_omitted") for row in capped["rows"]))
+            with mock.patch.object(resources, "window", return_value=resources.Window(16 * needed)):
+                self.assertEqual(batches.history(store, ident), full)
+            self.assertFalse(store.db.in_transaction)
+
     def test_reopening_and_retry_budget_the_saved_results_separately_from_errors(self):
         _, _, plan = self.fixture_plan()
         manifest = plan["manifest"]

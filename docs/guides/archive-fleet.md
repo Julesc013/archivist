@@ -68,12 +68,18 @@ failure domains.
    and whether work needs reconciliation. You can cancel pending items,
    then free memory and reopen the batch. Completed replicas and saved
    reports remain available.
-6. Select **Plan and review batch**. Review the exact sources, package counts,
-   additional bytes and each target's `READY`, `WAITING` or `FAILED` condition.
+6. Select **Plan and review batch**. Large reviews show separate pages for
+   copy targets and write permissions. Confirmation covers **all pages**.
+   Review the exact sources, package counts, additional bytes and each target's `READY`, `WAITING` or `FAILED` condition.
    The current review also explains whether a previous target will be reread.
 7. Select **Confirm replication batch** only when the displayed scope is the
    intended work. The application persists the immutable batch and target
    intents before payload I/O.
+
+In batch history, an attempt can show its state while omitting a large
+report. The CLI marks that row with `details_omitted`. A smaller history page
+can make room for the report. If the single report is too large, free memory
+and refresh. The original evidence stays in the workspace.
 
 A saved CLI batch plan can enter the same workflow through **Review saved
 manifest…**. Paste the manifest or the complete `batch plan` result. Imported
