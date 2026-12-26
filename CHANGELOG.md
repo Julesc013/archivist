@@ -10,6 +10,14 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- Estimate default workspace startup space from the current SQLite schema
+  and filesystem. Reopening avoids a second schema probe.
+- Check source and snapshot identity before recording a completed filesystem
+  scan. Compare deep observations with two child cursors and identify
+  incomplete coverage even on an empty page.
+- Read generated ZIP64 and non-solid 7z packages without retaining a Python
+  object for every entry. The packaged reader still checks each file.
+
 - Report a missing optional decoder with the affected package ID during
   restore review. Keep unchecked copies out of readback totals and
   staging retirement.

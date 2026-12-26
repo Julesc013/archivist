@@ -5,6 +5,20 @@ sizing. Run `python archivist.py --json doctor` to see this process's current
 estimates under `resources`. An allowance is permission to grow on demand.
 It does not reserve memory or guarantee that a job will finish.
 
+## Opening the default workspace
+
+On a supported private local path, the desktop estimates what it needs to
+create the control workspace. It measures the empty SQLite schema in memory,
+closes it, rounds up to the volume allocation unit and includes missing
+directories, locks, the ownership record and journal headroom. Reopening
+an existing validated workspace needs only the headroom estimate. A large
+existing database does not need room for a second copy to open.
+
+If the estimate exceeds available space, startup reports both numbers and
+offers workspace review. Other processes can still consume the remaining
+space. Each later operation checks its own requirements. Windows continues
+to require explicit review of the control path.
+
 ## What to choose
 
 | Work | Default behaviour | When to override |

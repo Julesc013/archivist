@@ -373,6 +373,54 @@ class DesktopStartupTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT state FROM snapshots").fetchone()[0], "COMPLETE")
 
+    def test_default_startup_uses_schema_and_storage_geometry_then_only_reopen_cost(self):
+        from archivist import desktop, workspace_access
+        from archivist.util import Problem
+
+        review = workspace_access.review
+        root = self.expected
+        storage = review(root)["storage_inspection"]
+        needed = desktop._startup_bytes(root, storage, fresh=True)
+        self.assertGreater(needed, 0)
+        self.assertLess(needed, 64 * 1024**2)
+        free = needed - 1
+
+        def constrained(path, **kwargs):
+            result = review(path, **kwargs)
+            result["storage_inspection"]["free_bytes"] = free
+            return result
+
+        with mock.patch.object(desktop, "platform_workspace", return_value=root), mock.patch.object(
+            workspace_access, "review", side_effect=constrained
+        ):
+            with self.assertRaises(Problem) as caught:
+                desktop.open_default_tasks(root)
+            self.assertEqual(caught.exception.code, "DESKTOP_SPACE")
+            self.assertEqual(caught.exception.detail["estimated_bytes"], needed)
+            self.assertFalse(root.exists())
+
+            free = needed
+            tasks = desktop.open_default_tasks(root)
+            tasks.close()
+            self.addCleanup(workspace_access.revoke, root)
+            self.assertLessEqual((root / "workspace.sqlite").stat().st_size, free)
+            storage = review(root)["storage_inspection"]
+            free = desktop._startup_bytes(root, storage, fresh=False)
+            self.assertLess(free, needed)
+            with mock.patch.object(
+                desktop.Store, "in_memory", side_effect=AssertionError("fresh probe")
+            ):
+                desktop.open_default_tasks(root).close()
+
+    def test_default_space_estimate_includes_large_volume_allocation_units(self):
+        from archivist import desktop
+
+        with mock.patch.object(desktop.recovery, "allocation_unit", return_value=(1024**2, "test")):
+            storage = {"existing_ancestor": str(self.base)}
+            needed = desktop._startup_bytes(self.base / "a" / "b", storage, fresh=True)
+            self.assertEqual(needed % (1024**2), 0)
+            self.assertGreaterEqual(needed, 7 * 1024**2)
+
     def test_queued_work_is_not_adopted_by_automatic_startup(self):
         session, finish = self.launch()
         self.assertTrue(session["workspace_approved"], session)

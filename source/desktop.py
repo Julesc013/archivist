@@ -9,10 +9,10 @@ from pathlib import Path
 import sqlite3
 import stat
 
-from . import source_media, workspace_access, write_access
+from . import recovery, resources, source_media, workspace_access, workspace_budget, write_access
 from .application import Application
-from .schema import SCHEMA_VERSION
-from .store import config_directory, platform_workspace
+from .schema import SCHEMA_VERSION, database_bytes
+from .store import Store, config_directory, platform_workspace
 from .util import (
     APP_ID,
     Problem,
@@ -164,6 +164,31 @@ def _identity(root, collection):
     return {"format": FORMAT, "root": root_identity(root), "collection": collection}
 
 
+def _startup_bytes(root, storage, *, fresh):
+    """Estimate new allocation only. Reopening never duplicates the catalogue."""
+    ancestor = Path(storage["existing_ancestor"])
+    unit, _ = recovery.allocation_unit(ancestor)
+    schema = entries = 0
+    if fresh:
+        # Use the same schema and SQLite build, including automatically created
+        # indexes. Close this empty probe before opening the on-disk store.
+        try:
+            allowance = min(resources.ADDRESSABLE, resources.window(fresh=True).database)
+            with Store.in_memory(allowance) as probe:
+                schema = database_bytes(probe.db)
+        except MemoryError as exc:
+            raise Problem(
+                "DESKTOP_SPACE", "Cannot measure the initial workspace in memory"
+            ) from exc
+        # New parent directories, two locks and the ownership record.
+        entries = len(root.relative_to(ancestor).parts) + 3
+    return (
+        recovery.allocated_bytes(schema, unit)
+        + recovery.allocated_bytes(workspace_budget.bookkeeping(schema), unit)
+        + entries * unit
+    )
+
+
 def open_default_tasks(path):
     """Return one coordinator only after strict, local, version-specific checks.
 
@@ -190,12 +215,16 @@ def open_default_tasks(path):
         "DESKTOP_STORAGE",
         "Default storage is not a verified local random-access filesystem",
     )
-    require(
-        storage["free_bytes"] >= 64 * 1024 * 1024,
-        "DESKTOP_SPACE",
-        "Default control storage has less than 64 MiB free; choose another location",
-    )
     fresh = not root.exists()
+    needed = _startup_bytes(root, storage, fresh=fresh)
+    require(
+        storage["free_bytes"] >= needed,
+        "DESKTOP_SPACE",
+        f"Starting the default workspace needs about {needed:,} bytes. "
+        f"Only {storage['free_bytes']:,} bytes are available.",
+        estimated_bytes=needed,
+        free_bytes=storage["free_bytes"],
+    )
     if not fresh:
         marker = root / MARKER
         _regular(marker)
