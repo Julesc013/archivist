@@ -38,7 +38,7 @@ import time
 import unicodedata
 import uuid
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -2741,10 +2741,22 @@ class PackagePages(Sequence):
         self.path = path
         self.pages = []
         self.ends = []
+        self.last_ids = []
 
-    def append_page(self, offset, data, count):
+    def append_page(self, offset, data, count, last_id):
         self.pages.append((offset, len(data), hashlib.sha256(data).digest()))
         self.ends.append(count)
+        self.last_ids.append(last_id)
+
+    def find(self, ident):
+        """Use only after catalogue_references has verified strict ID order."""
+        page = bisect.bisect_left(self.last_ids, ident)
+        if page < len(self.pages):
+            with no_links(self.path).open("rb") as stream:
+                for ref in self._page(stream, page):
+                    if ref["package_id"] == ident:
+                        return ref
+        return None
 
     def __len__(self):
         return self.ends[-1] if self.ends else 0
@@ -2821,14 +2833,14 @@ def read_catalogue(path, progress=None):
         page = bytearray()
         while True:
             line = stream.readline(MAX_JSON + 1)
-            _catalogue_row(line)
+            ref = _catalogue_row(line)
             count += 1
             page.extend(line)
             more = line.endswith(b",\n")
             if len(page) >= MAX_LINE or not more:
                 check(stream.tell() <= size, "Catalogue grew during validation")
                 digest.update(page)
-                refs.append_page(offset, page, count)
+                refs.append_page(offset, page, count, ref.get("package_id"))
                 offset += len(page)
                 page.clear()
                 pulse(progress, "Check catalogue pages", offset, size, str(path))
@@ -2904,6 +2916,119 @@ def catalogue_references(index):
     return refs
 
 
+class _PagedSeals(Mapping):
+    """Receipt hashes already checked against SHA256SUMS remain in the catalogue."""
+
+    def __init__(self, controls, refs):
+        self.controls = controls
+        self.refs = refs
+
+    def __len__(self):
+        return len(self.controls) + len(self.refs)
+
+    def __getitem__(self, name):
+        if name in self.controls:
+            return self.controls[name]
+        parts = name.rsplit("/", 2)
+        if len(parts) == 3:
+            ref = self.refs.find(parts[1])
+            if ref is not None and ref["receipt"] == name:
+                return ref["receipt_sha256"]
+        raise KeyError(name)
+
+    def __iter__(self):
+        yield from self.controls
+        for ref in self.refs:
+            yield ref["receipt"]
+
+    def items(self):
+        yield from self.controls.items()
+        for ref in self.refs:
+            yield ref["receipt"], ref["receipt_sha256"]
+
+
+def _check_seals(controls, index, refs, progress):
+    expected = {"ARCHIVE.json", "README.txt", "RESTORE.py"}
+    ordered = iter(refs) if isinstance(refs, PackagePages) else None
+    if ordered is None:
+        expected.update(ref["receipt"] for ref in refs)
+    check(
+        index.get("human_manifest") in (None, "ARCHIVE.html"),
+        "Unsupported human-readable catalogue path",
+    )
+    if index.get("human_manifest") == "ARCHIVE.html":
+        expected.add("ARCHIVE.html")
+    max_entries = len(refs) + 4
+    seal_path = located(controls, "SHA256SUMS")
+    size = seal_path.stat().st_size
+    limit = max_entries * MAX_LINE if ordered is not None else 4 * MAX_JSON
+    check(size <= limit, "Oversized recovery-kit seal list")
+    seals = {}
+    seal_hash = hashlib.sha256()
+    consumed = reported = entries = 0
+    with seal_path.open("rb") as stream:
+        while True:
+            raw = stream.readline(MAX_LINE + 1)
+            if not raw:
+                break
+            consumed += len(raw)
+            check(consumed <= size, "Recovery-kit seal list changed during validation")
+            if consumed == size or consumed - reported >= CHUNK:
+                pulse(progress, "Check recovery checksums", consumed, size, str(seal_path))
+                reported = consumed
+            seal_hash.update(raw)
+            check(
+                len(raw) <= MAX_LINE and entries < max_entries,
+                "Recovery-kit seal list exceeds its expected entries",
+            )
+            try:
+                line = raw.decode("utf-8").rstrip("\r\n")
+            except UnicodeDecodeError as exc:
+                raise RecoveryError("Recovery-kit seal list is not UTF-8") from exc
+            match = re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", line)
+            check(match is not None, "Malformed recovery-kit checksum entry")
+            sha, name = match.groups()
+            parts(name)
+            entries += 1
+            if ordered is not None and name not in ROOT_CONTROL_FILES:
+                ref = next(ordered, None)
+                check(
+                    ref is not None and ref["receipt"] == name and ref["receipt_sha256"] == sha,
+                    "Unexpected, unordered or mismatched paged receipt checksum",
+                )
+                continue
+            check(
+                (name in expected or name == "ARCHIVE.html") and name not in seals,
+                "Unexpected or duplicate recovery-kit checksum entry: " + name,
+            )
+            seals[name] = sha
+    check(consumed == size, "Recovery-kit seal list changed during validation")
+    check(expected <= seals.keys(), "Recovery-kit checksums are missing required files")
+    if ordered is not None:
+        check(next(ordered, None) is None, "Recovery-kit checksums are missing required files")
+        return _PagedSeals(seals, refs), seal_hash.hexdigest()
+    for ref in refs:
+        check(
+            seals[ref["receipt"]] == ref["receipt_sha256"],
+            "Catalogue and recovery-kit receipt checksums differ",
+        )
+    return seals, seal_hash.hexdigest()
+
+
+def _same_catalogue(left, right):
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    a, b = dict(left), dict(right)
+    before, after = a.pop("packages", None), b.pop("packages", None)
+    return (
+        isinstance(before, (list, PackagePages))
+        and isinstance(after, (list, PackagePages))
+        and len(before) == len(after)
+        and canonical(a) == canonical(b)
+        and all(canonical(x) == canonical(y) for x, y in zip(before, after))
+    )
+
+
 def validate_kit(root, index=None, progress=None, *, control_root=None, _pending_copy=None):
     """Verify the complete recovery kit without executing any supplied code.
 
@@ -2921,62 +3046,12 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
     stored_index, catalogue_sha = read_catalogue(index_path, progress)
     if index is not None:
         check(
-            index == stored_index
-            if isinstance(stored_index, dict) and "catalogue_layout" in stored_index
-            else canonical(index) == canonical(stored_index),
+            _same_catalogue(index, stored_index),
             "Supplied catalogue differs from its sealed file",
         )
     index = stored_index
     refs = catalogue_references(index)
-    expected = {"ARCHIVE.json", "README.txt", "RESTORE.py"} | {r["receipt"] for r in refs}
-    check(
-        index.get("human_manifest") in (None, "ARCHIVE.html"),
-        "Unsupported human-readable catalogue path",
-    )
-    if index.get("human_manifest") == "ARCHIVE.html":
-        expected.add("ARCHIVE.html")
-    max_entries = len(expected) + int("ARCHIVE.html" not in expected)
-    seal_path = located(controls, "SHA256SUMS")
-    size = seal_path.stat().st_size
-    check(size <= 4 * MAX_JSON, "Oversized recovery-kit seal list")
-    seals = {}
-    seal_hash = hashlib.sha256()
-    consumed = reported = 0
-    with seal_path.open("rb") as stream:
-        while True:
-            raw = stream.readline(MAX_LINE + 1)
-            if not raw:
-                break
-            consumed += len(raw)
-            check(consumed <= size, "Recovery-kit seal list changed during validation")
-            if consumed == size or consumed - reported >= CHUNK:
-                pulse(progress, "Check recovery checksums", consumed, size, str(seal_path))
-                reported = consumed
-            seal_hash.update(raw)
-            check(
-                len(raw) <= MAX_LINE and len(seals) < max_entries,
-                "Recovery-kit seal list exceeds its expected entries",
-            )
-            try:
-                line = raw.decode("utf-8").rstrip("\r\n")
-            except UnicodeDecodeError as exc:
-                raise RecoveryError("Recovery-kit seal list is not UTF-8") from exc
-            match = re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", line)
-            check(match is not None, "Malformed recovery-kit checksum entry")
-            sha, name = match.groups()
-            parts(name)
-            check(
-                (name in expected or name == "ARCHIVE.html") and name not in seals,
-                "Unexpected or duplicate recovery-kit checksum entry: " + name,
-            )
-            seals[name] = sha
-    check(consumed == size, "Recovery-kit seal list changed during validation")
-    check(expected <= seals.keys(), "Recovery-kit checksums are missing required files")
-    for ref in refs:
-        check(
-            seals[ref["receipt"]] == ref["receipt_sha256"],
-            "Catalogue and recovery-kit receipt checksums differ",
-        )
+    seals, seal_digest = _check_seals(controls, index, refs, progress)
     check(catalogue_sha == seals["ARCHIVE.json"], "Recovery-kit checksum mismatch: ARCHIVE.json")
     for name in ("ARCHIVE.html", "README.txt", "RESTORE.py"):
         if name not in seals:
@@ -2991,13 +3066,17 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         name = ref["receipt"]
         receipt = _receipt_json(
             located(root, name),
-            seals[name],
+            ref["receipt_sha256"],
             "Recovery-kit checksum mismatch: " + name,
             progress,
             "Check recovery kit",
         )
         check(isinstance(receipt, dict), "Invalid package receipt")
         format_features(receipt, "Package")
+        check(
+            receipt.get("package_id") == ref["package_id"],
+            "Receipt and catalogue package IDs differ",
+        )
         if "tar_format" in receipt:
             check(
                 receipt["tar_format"] == index.get("tar_format"),
@@ -3021,14 +3100,14 @@ def validate_kit(root, index=None, progress=None, *, control_root=None, _pending
         root,
         index,
         seals["ARCHIVE.json"],
-        seal_hash.hexdigest(),
+        seal_digest,
         progress,
         _pending_copy=_pending_copy,
     )
     return {
         "state": "KIT_VERIFIED",
         "catalogue_sha256": seals["ARCHIVE.json"],
-        "seal_sha256": seal_hash.hexdigest(),
+        "seal_sha256": seal_digest,
         "files": seals,
         "index": index,
         "publication_state": publication_state,

@@ -132,3 +132,52 @@ class PagedReader(Fixture):
         with self.assertRaisesRegex(InterruptedError, "cancel"):
             recovery.validate_kit(self.root, progress=stop)
         self.path.rename(self.root / "moved")
+
+    def test_checksum_lookup_order_and_completeness(self):
+        seal = self.root / "SHA256SUMS"
+        original = seal.read_bytes().splitlines(keepends=True)
+        controls = [line for line in original if not line.endswith(b"/receipt.json\n")]
+        receipts = [line for line in original if line not in controls]
+        self.assertGreaterEqual(len(receipts), 2)
+        # A valid inline archive continues to accept arbitrary checksum order.
+        seal.write_bytes(b"".join(controls + receipts[::-1]))
+        recovery.validate_kit(self.root)
+        seal.write_bytes(b"".join(original))
+        self.replace_index(framed(self.index))
+        verified = recovery.validate_kit(self.root)["files"]
+        for ref in self.index["packages"]:
+            self.assertEqual(verified[ref["receipt"]], ref["receipt_sha256"])
+        self.assertEqual(dict(verified.items()), dict(verified))
+        self.assertNotIn("other/P000001/receipt.json", verified)
+        valid = seal.read_bytes()
+        for bad in (receipts[::-1], receipts[:-1], [receipts[0]] * len(receipts)):
+            with self.subTest(bad=bad), self.assertRaises(recovery.RecoveryError):
+                seal.write_bytes(valid.replace(b"".join(receipts), b"".join(bad)))
+                recovery.validate_kit(self.root)
+
+    def test_compare_preserves_json_types_and_checks_only_verified_pages(self):
+        self.index["packages"][0]["future"] = 1
+        self.replace_index(framed(self.index))
+        self.index["packages"][0]["future"] = True
+        with self.assertRaisesRegex(recovery.RecoveryError, "Supplied catalogue differs"):
+            recovery.validate_kit(self.root, self.index)
+
+    def test_independent_header_and_row_budgets(self):
+        value = dict(
+            self.index, packages=[dict(r, filler="z" * 2200) for r in self.index["packages"]]
+        )
+        data = framed(value)
+        self.path.write_bytes(data)
+        budget = max(len(line) for line in data.splitlines(keepends=True))
+        self.assertGreater(len(data), budget)
+        with patch.object(recovery, "MAX_JSON", budget):
+            self.assertEqual(recovery.read_catalogue(self.path)[0], value)
+        with patch.object(recovery, "MAX_JSON", budget - 1), self.assertRaisesRegex(
+            recovery.RecoveryError, "Oversized|Invalid paged catalogue header"
+        ):
+            recovery.read_catalogue(self.path)
+        self.path.write_bytes(framed(dict(self.index, filler="z" * budget)))
+        with patch.object(recovery, "MAX_JSON", budget), self.assertRaisesRegex(
+            recovery.RecoveryError, "Invalid paged catalogue header"
+        ):
+            recovery.read_catalogue(self.path)
