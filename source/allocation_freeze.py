@@ -7,7 +7,7 @@ Copy preflight still checks current source objects and destination identity.
 
 from __future__ import annotations
 
-from . import artifact_locations, planning, selections
+from . import artifact_locations, intent_files, planning, selections
 from .util import digest, now, require
 
 PREVIEW = 100
@@ -74,6 +74,7 @@ def run(
     bundle=None,
     preservation=None,
     packages=None,
+    expected_archive=None,
     progress,
 ):
     require(
@@ -86,12 +87,20 @@ def run(
         "ALLOCATION_SCOPE",
         "Collection allocation discovers its registered staged roots; do not also provide one bundle",
     )
+    require(
+        expected_archive is None or bundle is not None,
+        "ALLOCATION_SCOPE",
+        "A saved archive selection requires its explicit bundle path",
+    )
     plan = store.need("plans", plan_id)
     if collection:
         allocated = artifact_locations.allocate(
             store, plan_id, media, progress, preservation=preservation, package_ids=packages
         )
+        sources = allocated["source_selections"]
     else:
+        if expected_archive is not None:
+            intent_files.bind_archive(bundle, expected_archive)
         allocated = planning.allocate_plan(
             store,
             plan_id,
@@ -101,6 +110,14 @@ def run(
             progress=progress,
             package_ids=packages,
         )
+        measurement = allocated["measurement"]
+        selected = measurement.get("archive_selection")
+        require(
+            expected_archive is None or selected == expected_archive,
+            "ARCHIVE_SELECTION_CHANGED",
+            "The archive changed before allocation. Select the current medium again.",
+        )
+        sources = {measurement["bundle"]: selected} if selected is not None else {}
     result = _preview(allocated, ("unallocated", "unbuilt_or_unavailable", "package_footprints"))
     result.update(
         format="ArchivistFrozenAllocation/1",
@@ -120,7 +137,6 @@ def run(
                 for group in medium["copy_groups"]
             ]
         else:
-            measurement = allocated["measurement"]
             frozen = _group(
                 store,
                 plan,
@@ -131,6 +147,11 @@ def run(
                 progress,
             )
         result["media"].append(frozen)
+    # A later group may take long enough for the first medium to be swapped.
+    # Recheck once per measured source, including implicitly discovered roots.
+    for path, selected in sources.items():
+        progress.check()
+        intent_files.bind_archive(path, selected)
     # Application commits the group rows together with this operation receipt.
     # Cancellation or any later group failure rolls all new references back.
     progress.check()

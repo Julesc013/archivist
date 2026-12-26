@@ -92,19 +92,25 @@ class JobTests(Fixture):
 
     def test_unattended_archive_jobs_refuse_replacements_across_restart(self):
         self.file("document.txt", b"original")
-        root = Path(self.build()["path"])
+        plan = self.plan()
+        root = Path(self.build(plan)["path"])
         before = self.app.call("artifact_locations")
         journal = Journal(self.workspace)
         for action, part in (
             ("catalogue_adopt", None),
             ("register_artifacts", "ARCHIVE.json"),
             ("verify", "SHA256SUMS"),
+            ("freeze_allocation", "ARCHIVE.json"),
             ("calibrate", None),
         ):
             with self.subTest(action=action):
                 arguments = {"bundle": str(root)}
+                if action == "freeze_allocation":
+                    arguments.update(
+                        plan_id=plan["id"], media=[{"id": "copy", "capacity": 1 << 26}]
+                    )
                 job = journal.enqueue(self.app, action, arguments)
-                self.assertEqual(arguments, {"bundle": str(root)})
+                self.assertNotIn("expected_archive", arguments)
                 # Even a byte-identical copy is a different attachment.
                 if part is None:
                     removed = root.rename(self.base / ("disconnected-" + action))

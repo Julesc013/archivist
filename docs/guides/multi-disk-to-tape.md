@@ -258,6 +258,12 @@ remains read-only. It uses available recorded artifacts
 and their actual preservation profiles. The optional single-set directory and
 report preservation selector do not override those profiles.
 
+A queued allocation records the selected directory and control file identities
+when an explicit archive is attached. Automatic discovery measures the available
+sets at execution. Before saving the frozen selections, Archivist checks the
+measured sources again. A changed selection rolls back the new group references.
+Refresh the allocation after changing media. Copy still requires a fresh review.
+
 Each medium lists separate staged groups. **Copy this staged group…** carries
 that group's exact source directory, complete frozen selection (including
 required directory metadata) and expected plan into ordinary copy preflight.

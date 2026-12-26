@@ -1812,7 +1812,7 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     Missing build media is explicitly reported as estimates. A present but invalid
     build never silently falls back: integrity failures must remain visible.
     """
-    from . import recovery
+    from . import intent_files, recovery
     from .analytics import tar_estimate_bound
 
     progress = progress or Progress()
@@ -1845,7 +1845,8 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
     receipts = {}
     mismatched_profiles = []
     if bundle is not None and (explicit or (Path(bundle) / "ARCHIVE.json").is_file()):
-        root, kit, refs = recovery.inspect_kit(bundle, progress=progress.recovery_callback())
+        with intent_files.checked_archive(bundle, None) as selected_archive:
+            root, kit, refs = recovery.inspect_kit(bundle, progress=progress.recovery_callback())
         index = kit["index"]
         paged = index.get("catalogue_layout") == recovery.PAGED_CATALOGUE
         built_profile = index.get("preservation", recovery.BASE_PROFILE)
@@ -1913,6 +1914,7 @@ def allocation_packages(store, plan_id, bundle=None, progress=None, *, preservat
             if receipts
             else "estimated",
             "bundle": str(root),
+            "archive_selection": selected_archive,
             "measured_packages": len(receipts),
             "estimated_packages": len(packages) - len(receipts),
             "validation": "Sealed kit and recorded payload/sidecar lengths; payload and sidecar hashes are rechecked during copy",

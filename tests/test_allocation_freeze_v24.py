@@ -1,13 +1,14 @@
 """Exact allocation references remain bounded, atomic and review-dependent."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from unittest import mock
 
 from test_core import Fixture, ROOT
-from approval_helpers import approved_call
+from approval_helpers import approved_call, external_change
 import test_artifact_locations_v23 as locations_fixture
 from archivist import selections
 from archivist.progress import Progress
@@ -98,6 +99,43 @@ class FrozenAllocationTests(Fixture):
         self.assertEqual(
             refs, {g["selection"]["selection_digest"] for g in again["media"][0]["copy_groups"]}
         )
+
+    def test_replaced_archive_rolls_back_new_references_for_explicit_discovered_and_split_sets(
+        self,
+    ):
+        plan, _, roots = self.staged_pair()
+        original = selections.freeze_members
+        for case, values in (
+            ("explicit", {"bundle": str(roots[0])}),
+            ("discovered", {}),
+            ("collection", {"collection": True}),
+        ):
+            with self.subTest(case=case):
+                before = self.counts()
+                swapped = []
+
+                def swap():
+                    for root in roots:
+                        path = root / "SHA256SUMS"
+                        old = path.rename(self.base / (root.name + "-old-" + case))
+                        shutil.copy2(old, path)
+                        swapped.append(old)
+
+                def replace_after_freeze(*args, **kwargs):
+                    receipt = original(*args, **kwargs)
+                    if not swapped:
+                        external_change(swap)
+                    return receipt
+
+                with mock.patch.object(
+                    selections, "freeze_members", side_effect=replace_after_freeze
+                ):
+                    with self.assertRaises(Problem) as stale:
+                        self.frozen(plan, **values)
+                self.assertTrue(swapped)
+                self.assertEqual(stale.exception.code, "ARCHIVE_SELECTION_CHANGED")
+                self.assertEqual(self.counts(), before)
+        self.assertEqual(len(self.frozen(plan, collection=True)["media"][0]["copy_groups"]), 2)
 
     def synthetic_members(self, plan):
         with Store(self.workspace) as store:

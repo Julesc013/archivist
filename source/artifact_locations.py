@@ -303,6 +303,7 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
         "unbuilt_or_unavailable": sorted({p["id"] for p in all_packages} - chosen.keys()),
         "unavailable_roots": unavailable,
         "source_roots": [r["root"] for r in roots],
+        "source_selections": {r["root"]: r["measurement"]["archive_selection"] for r in roots},
         "basis": "Measured available sets; each source-set copy group includes its metadata closure, recovery kit, sidecars and publication allowance. Copy requires a fresh destination review.",
         "globally_optimal": False,
     }

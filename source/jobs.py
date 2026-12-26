@@ -912,6 +912,7 @@ class Journal:
         if action in (
             "catalogue_adopt",
             "register_artifacts",
+            "freeze_allocation",
             "verify",
             "calibrate",
         ) and frozen.get("bundle"):
