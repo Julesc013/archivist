@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 from test_core import Fixture, ROOT
-from approval_helpers import reviewed_restore, approved_call
+from approval_helpers import approved_arguments, reviewed_restore, approved_call
 from archivist import artifacts, recovery
 from archivist.application import Application
 from archivist.progress import Progress
@@ -117,6 +117,33 @@ class HttpTests(Fixture):
         status, raw, _ = self.request("/api/job-control", {"id": "missing", "action": "reconcile"})
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(raw)["error"]["code"], "JOB")
+
+    def test_http_controls_reject_a_stale_generation_on_both_routes(self):
+        args = approved_arguments(
+            self.app, "scan", {"root": str(self.source), "backend": "filesystem"}
+        )
+        job = self.app.call("job_submit", {"action": "scan", "arguments": args})
+        for route, extra in (
+            ("/api/cancel", {}),
+            *(
+                ("/api/job-control", {"action": name})
+                for name in ("pause", "cancel", "resume", "reconcile")
+            ),
+        ):
+            with self.subTest(route=route, extra=extra):
+                status, raw, _ = self.request(
+                    route,
+                    {
+                        "id": job["id"],
+                        "expected_generation": str(2**53 + 1),
+                        **extra,
+                    },
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(raw)["error"]["code"], "JOB_CHANGED")
+        row = self.app.call("job", {"job_id": job["id"]})
+        self.assertFalse(row["cancel_requested"] or row["pause_requested"])
+        self.assertEqual(row["control_generation"], 1)
 
     def test_missing_workspace_binding_refuses_reads_and_writes(self):
         for path, body in (

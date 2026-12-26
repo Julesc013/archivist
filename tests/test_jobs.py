@@ -427,10 +427,45 @@ finally:
             *([action, "id"] for action in ("show", "follow", "cancel", "pause", "resume")),
             ["retry", "id"],
             ["reconcile", "id"],
+            *(
+                [action, "id", "--expected-generation", "2", "--expected-state", "PAUSED"]
+                for action in ("pause", "cancel", "retry", "resume", "reconcile")
+            ),
         ):
             with self.subTest(args=args):
                 argv = ["jobs", *args]
                 self.assertEqual(complete.parse_args(argv), jobs.parse_args(argv))
+
+    def test_cli_generation_matches_the_service_and_stop_only_route(self):
+        ident = self.enqueue_scan()["id"]
+
+        def control(action, generation, state):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                execute(
+                    [
+                        "--yes",
+                        "--workspace",
+                        str(self.workspace),
+                        "--json",
+                        "jobs",
+                        action,
+                        ident,
+                        "--expected-generation",
+                        str(generation),
+                        "--expected-state",
+                        state,
+                    ]
+                )
+            return json.loads(output.getvalue())
+
+        self.assertTrue(control("pause", 1, "QUEUED")["pause_requested"])
+        self.assertEqual(control("reconcile", 1, "PAUSED")["control_generation"], 1)
+        self.assertEqual(control("retry", 1, "PAUSED")["control_generation"], 2)
+        for action in ("cancel", "pause", "retry", "reconcile"):
+            with self.subTest(action=action), self.assertRaises(Problem) as raised:
+                control(action, 1, "QUEUED")
+            self.assertEqual(raised.exception.code, "JOB_CHANGED")
+        self.assertTrue(control("cancel", 2, "QUEUED")["cancel_requested"])
 
     def test_cli_control_interrupts_exclusive_sql_without_waiting_for_its_transaction(self):
         script = """

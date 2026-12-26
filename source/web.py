@@ -14,7 +14,7 @@ from pathlib import Path
 from .application import Application, READ_ACTIONS
 from . import forecast
 from .folder_picker import choose_archive, choose_folder
-from .jobs import Coordinator
+from .jobs import Coordinator, control_options
 from .store import default_workspace
 from .util import Problem, aggregate_bytes, bytes_value, canonical, require
 
@@ -103,6 +103,18 @@ def _desktop_medium(row):
             values[field] = reserve
         else:
             values[field] = _desktop_amount(amount)
+    return values
+
+
+def _job_expectations(body):
+    values = control_options(body)
+    number = values.get("expected_generation")
+    if isinstance(number, str) and number.isascii() and number.isdecimal() and len(number) <= 19:
+        values["expected_generation"] = int(number)
+    elif type(number) is int:
+        require(
+            number <= MAX_BROWSER_INTEGER, "JOB_CONTROL", "Send large generations as decimal text"
+        )
     return values
 
 
@@ -511,9 +523,17 @@ def make_server(
                         202,
                     )
                 if self.path == "/api/cancel":
-                    return self.reply(tasks.cancel(body["id"], workspace_generation=generation))
+                    return self.reply(
+                        tasks.cancel(
+                            body["id"], workspace_generation=generation, **_job_expectations(body)
+                        )
+                    )
                 if self.path == "/api/job-control":
-                    return self.reply(tasks.control(body["id"], body["action"], generation))
+                    return self.reply(
+                        tasks.control(
+                            body["id"], body["action"], generation, **_job_expectations(body)
+                        )
+                    )
                 if self.path == "/api/preferences":
                     return self.reply(tasks.bound_app(generation).call("set_preferences", body))
                 if self.path == "/api/workspace":

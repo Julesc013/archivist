@@ -1722,17 +1722,17 @@ class Coordinator:
                 rows[index] = row if details else journal.compact(row)
             return rows
 
-    def cancel(self, ident, workspace_generation=None):
-        return self.control(ident, "cancel", workspace_generation)
+    def cancel(self, ident, workspace_generation=None, **expected):
+        return self.control(ident, "cancel", workspace_generation, **expected)
 
-    def control(self, ident, action, workspace_generation=None):
+    def control(self, ident, action, workspace_generation=None, **expected):
         with self._binding(workspace_generation, mutation=True) as (app, journal):
             require(
                 action in ("cancel", "pause", "resume", "reconcile"),
                 "JOB_CONTROL",
                 "Unknown job control",
             )
-            result = dispatch(app, "job_" + action, {"job_id": ident})
+            result = dispatch(app, "job_" + action, {"job_id": ident, **control_options(expected)})
             with self.lock:
                 record = self.items.get(ident)
             if record and action in ("cancel", "pause"):
@@ -1889,7 +1889,7 @@ class JobObserver:
             }
 
 
-def request_job_control(workspace, job_id, action, *, workspace_approval=None):
+def request_job_control(workspace, job_id, action, *, workspace_approval=None, **expected):
     """Stop-only entry that works even while a payload holds SQLite EXCLUSIVE."""
     from .compat import require_runtime
 
@@ -1899,4 +1899,6 @@ def request_job_control(workspace, job_id, action, *, workspace_approval=None):
     require((root / "workspace.sqlite").is_file(), "WORKSPACE_MISSING", "Workspace not found")
     workspace_access.approve(root, workspace_approval)
     with workspace_access.scope(root):
-        return Journal(root).control(job_id, "PAUSE" if action == "pause" else "CANCEL")
+        return Journal(root).control(
+            job_id, "PAUSE" if action == "pause" else "CANCEL", **control_options(expected)
+        )

@@ -153,6 +153,18 @@ def _job_commands(sub):
     for name in ("show", "follow", "cancel", "pause", "resume", "retry", "reconcile"):
         command = job_commands.add_parser(name)
         command.add_argument("job_id")
+        if name not in ("show", "follow"):
+            command.add_argument(
+                "--expected-generation",
+                type=int,
+                default=argparse.SUPPRESS,
+                help="Require the control_generation shown for this job",
+            )
+            command.add_argument(
+                "--expected-state",
+                default=argparse.SUPPRESS,
+                help="Require the observed state. QUEUED may already have started.",
+            )
     command = job_commands.add_parser("events", help="Read a bounded lifecycle event page")
     command.add_argument("job_id")
     command.add_argument("--after", type=int, default=0)
@@ -2049,10 +2061,14 @@ def execute(argv, *, session_app=None):
             global_args.protected_sources,
             machine=global_args.json,
         )
-        from .jobs import request_job_control
+        from .jobs import control_options, request_job_control
 
         result = request_job_control(
-            global_args.workspace, args["job_id"], args["job_command"], workspace_approval=approval
+            global_args.workspace,
+            args["job_id"],
+            args["job_command"],
+            workspace_approval=approval,
+            **control_options(args),
         )
         print_result(result, global_args.json)
         return result
