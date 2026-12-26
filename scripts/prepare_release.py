@@ -1729,7 +1729,11 @@ def prepare(inputs, output, commit, run_url):
         fallback=True,
     )
     usability_hosts = []
-    for host, system in (("windows-2022", "Windows"), ("macos-15-intel", "Darwin")):
+    for host, system in (
+        ("ubuntu-22.04", "Linux"),
+        ("windows-2022", "Windows"),
+        ("macos-15-intel", "Darwin"),
+    ):
         path = inputs / ("browser-usability-" + host) / "usability.json"
         row = read(path)
         provenance(row, commit, "First-use browser host")

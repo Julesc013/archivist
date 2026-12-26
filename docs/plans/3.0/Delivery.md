@@ -77,7 +77,7 @@ The [CLI inventory](commands.psv) assigns 102 verbs to Beta 1, 15 to capability 
 
 ### Portable desktop evidence
 
-On each Windows and macOS first-use host, download the qualified ZIP from
+On each Linux, Windows and macOS first-use host, download the qualified ZIP from
 the same workflow run. Check its source, size, digest and extracted seal. Run the native launcher from outside
 the program directory. Record the local ZIP digest, displayed source and
 version. Require a pending workspace, explicit approval, touch navigation,

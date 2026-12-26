@@ -54,7 +54,7 @@ def synthetic_installation(**changes):
 def synthetic_desktop(system, commit):
     return dict(
         status="PASS",
-        launcher="GUI.cmd" if system == "Windows" else "GUI.command",
+        launcher={"Windows": "GUI.cmd", "Darwin": "GUI.command", "Linux": "GUI.sh"}[system],
         sha256="3" * 64,
         sealed_files=450,
         version=FIXTURE_VERSION,
@@ -967,7 +967,11 @@ class ReleasePreparationTests(unittest.TestCase):
         (root / "CHANGELOG.md").write_text("## [" + FIXTURE_VERSION + "]\nFixture release.\n")
         write_adversarial_evidence(inputs, commit, FIXTURE_VERSION)
         write_cross_host_evidence(inputs, commit, FIXTURE_VERSION)
-        for host, system in (("windows-2022", "Windows"), ("macos-15-intel", "Darwin")):
+        for host, system in (
+            ("ubuntu-22.04", "Linux"),
+            ("windows-2022", "Windows"),
+            ("macos-15-intel", "Darwin"),
+        ):
             write(
                 "browser-usability-" + host + "/usability.json",
                 {
@@ -1016,6 +1020,7 @@ class ReleasePreparationTests(unittest.TestCase):
 
     def test_first_use_must_launch_the_qualified_zip_on_each_host(self):
         for host, change in (
+            ("ubuntu-22.04", {"sha256": "b" * 64}),
             ("windows-2022", {"sha256": "d" * 64}),
             ("macos-15-intel", {"sealed_files": 449}),
             ("windows-2022", {"installer_lifecycle": synthetic_installation(active="b" * 64)}),
@@ -1257,12 +1262,12 @@ History.
 
     def test_native_portable_launcher_evidence_binds_source_and_observed_controls(self):
         check = prepare_release.portable_desktop_evidence
-        for system in ("Windows", "Darwin"):
+        for system in ("Windows", "Darwin", "Linux"):
             valid = synthetic_desktop(system, "a" * 40)
             self.assertIs(check(valid, system, "a" * 40), valid)
             for invalid in (
                 None,
-                {**valid, "launcher": "GUI.sh"},
+                {**valid, "launcher": "GUI.cmd" if system == "Linux" else "GUI.sh"},
                 {**valid, "version": "unexpected"},
                 {**valid, "source_commit": "b" * 40},
                 {**valid, "sha256": ""},
