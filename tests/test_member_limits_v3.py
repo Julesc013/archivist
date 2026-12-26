@@ -1,13 +1,15 @@
 """Scale the independent reader ceiling down without changing archive byte ceilings."""
 
+import gzip
+import json
 from pathlib import Path
 from unittest import mock
 from approval_helpers import reviewed_restore
 
-from archivist import handoff, recovery
+from archivist import handoff, preservation, recovery
 from archivist.progress import Progress
 from archivist.store import Store
-from archivist.util import Problem
+from archivist.util import Problem, canonical
 from test_core import Fixture
 
 
@@ -97,6 +99,40 @@ class ReaderLimitTests(Fixture):
             with mock.patch.object(handoff, "MAX_RECORDS", 4), self.assertRaises(Problem) as caught:
                 handoff.review_export(store, plan["id"], Progress())
             self.assertEqual(caught.exception.code, "HANDOFF_FORMAT")
+
+    def test_long_utf8_manifest_preserves_both_names_and_exact_line_limit(self):
+        path = "/".join(["é" * 100] * 150 + ["δ.txt"])
+        node = dict(kind="file", size=10, mtime_ns=7)
+        record = preservation.member_record("set/" + path, path, node, 0o755, 7)
+        record["sha256"] = "1" * 64
+        self.assertGreater(len(canonical(record)), recovery.MAX_LINE)
+        line = preservation.member_line(record)
+        self.assertEqual(json.loads(line), record)
+        self.assertLess(len(line), recovery.MAX_LINE)
+        pending = self.base / "test.jsonl.gz"
+        with gzip.open(pending, "wb") as out:
+            out.write(line)
+        with mock.patch.object(recovery, "MAX_LINE", len(line)):
+            self.assertEqual(preservation.member_line(record), line)
+            self.assertEqual(list(recovery.manifest_rows(pending)), [record])
+        with mock.patch.object(recovery, "MAX_LINE", len(line) - 1):
+            with self.assertRaises(Problem) as too_long:
+                preservation.member_line(record)
+            self.assertEqual(too_long.exception.code, "MANIFEST_LIMIT")
+            with self.assertRaises(recovery.RecoveryError):
+                list(recovery.manifest_rows(pending))
+
+    def test_plan_prices_both_path_fields_before_a_disconnected_build(self):
+        self.file("界" * 45 + ".txt")
+        snapshot = self.scan()["snapshot_id"]
+        self.source.rename(self.base / "disconnected")
+        with mock.patch.object(recovery, "MAX_LINE", 600):
+            self.assertTrue(self.plan(snapshot)["counts"]["exact_once"])
+        with mock.patch.object(recovery, "MAX_LINE", 300):
+            with self.assertRaises(Problem) as too_large:
+                self.plan(snapshot)
+            self.assertEqual(too_large.exception.code, "MANIFEST_LIMIT")
+            self.assertGreater(too_large.exception.detail["encoded_bytes"], 300)
 
     def test_namespaced_length_uses_utf8_bytes_and_the_reader_boundary(self):
         name = "資料.txt"

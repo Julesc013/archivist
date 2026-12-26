@@ -27,6 +27,57 @@ NATIVE = recovery.NATIVE_PROFILES
 PROFILES = (BASE, XATTRS) + NATIVE
 
 
+def member_mode(node):
+    if node["mode"] is not None:
+        return node["mode"]
+    return 0o755 if node["kind"] == "directory" else 0o644
+
+
+def member_record(name, relative, node, mode, mtime):
+    return {
+        "name": name,
+        "kind": node["kind"],
+        "size": node["size"] if node["kind"] == "file" else 0,
+        "mtime_ns": mtime,
+        "mode": mode & 0o777,
+        "mtime_basis": "build-observed" if node["mtime_ns"] is None else "inventory",
+        "source_relative_path": relative,
+    }
+
+
+def member_line(record):
+    """Keep existing manifest bytes when possible. JSONL also permits direct UTF-8."""
+    line = canonical(record) + b"\n"
+    if len(line) > recovery.MAX_LINE:
+        # A path appears twice. ASCII escapes can triple the encoded size of
+        # each spelling. Keep JSON controls escaped and retain both fields.
+        text = json.dumps(
+            record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        line = text.encode("utf-8", "backslashreplace") + b"\n"
+    require(
+        len(line) <= recovery.MAX_LINE,
+        "MANIFEST_LIMIT",
+        "Member metadata exceeds the independent reader's record limit",
+        path=record["source_relative_path"],
+        encoded_bytes=len(line),
+        maximum=recovery.MAX_LINE,
+    )
+    return line
+
+
+def check_member_line(namespace, relative, node):
+    """Check the ordinary fields without opening any source payload."""
+    name = namespace + ("/" + relative if relative else "")
+    # Inferred directories have no recorded time. Reserve the longest
+    # representable build observation. Optional attributes are checked at capture.
+    mtime = node["mtime_ns"] if node["mtime_ns"] is not None else -(2**63) + 1
+    record = member_record(name, relative, node, member_mode(node), mtime)
+    if node["kind"] == "file":
+        record["sha256"] = "0" * 64
+    member_line(record)
+
+
 def known_profile(profile):
     require(profile in PROFILES, "PRESERVATION_PROFILE", "Unsupported preservation profile")
 

@@ -8,7 +8,7 @@ import re
 import tarfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from . import composition, compression, group_edits, membership
+from . import composition, compression, group_edits, membership, preservation
 from . import capacity, packing, quantities, recovery, replica_kit
 from .progress import Progress
 from .traversal import MAX_PATH_BYTES
@@ -782,6 +782,10 @@ def _measure_group(
     )
     require(source is not None, "MEMBERSHIP", "Package source is not part of this plan")
     prefix_size = len(source["namespace"].encode("utf-8"))
+    # JSON control escapes need at most six bytes per character. Both
+    # spellings are stored. Ordinary fields and framing fit in 512 bytes.
+    # This is a fast path only. Longer names get an actual encoding check.
+    short_name = ((recovery.MAX_LINE - 512) // 6 - len(source["namespace"]) - 1) // 2
     ph = hashlib.sha256(package["snapshot_id"].encode())
     budget = PACKAGE_OVERHEAD
     codec = package["codec"]
@@ -841,6 +845,11 @@ def _measure_group(
                     encoded_bytes=total,
                     maximum=recovery.MAX_MEMBER_PATH_BYTES,
                 )
+            if len(path) > short_name:
+                node = (
+                    store.one("SELECT * FROM observed_nodes WHERE id=?", (node_id,)) if warm else r
+                )
+                preservation.check_member_line(source["namespace"], path, node)
             if tar_format != "pax":
                 check_legacy_header(tar_format, source["namespace"] + "/" + path, length, mtime)
             ph.update(frame)

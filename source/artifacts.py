@@ -932,11 +932,7 @@ def build_package(
                         progress.check()
                         relative = store.observed_path(node)
                         name = namespace + ("/" + relative if relative else "")
-                        mode = (
-                            node["mode"]
-                            if node["mode"] is not None
-                            else (0o755 if node["kind"] == "directory" else 0o644)
-                        )
+                        mode = preservation_profiles.member_mode(node)
                         mtime = node["mtime_ns"]
                         if parent_rows is not None:
                             prior, payload = conversion.take(parent_rows)
@@ -960,17 +956,9 @@ def build_package(
                             "A file modification time is required",
                         )
                         t = tar_info(name, mode, mtime, tar_format)
-                        record = {
-                            "name": name,
-                            "kind": node["kind"],
-                            "size": node["size"] if node["kind"] == "file" else 0,
-                            "mtime_ns": mtime,
-                            "mode": mode & 0o777,
-                            "mtime_basis": "build-observed"
-                            if node["mtime_ns"] is None
-                            else "inventory",
-                            "source_relative_path": relative,
-                        }
+                        record = preservation_profiles.member_record(
+                            name, relative, node, mode, mtime
+                        )
                         if parent_rows is not None:
                             require(
                                 all(prior.get(k) == value for k, value in record.items())
@@ -1104,14 +1092,7 @@ def build_package(
                                     )
                                 record["sha256"] = sha
                                 logical_bytes += reader.done
-                        encoded_record = canonical(record) + b"\n"
-                        require(
-                            len(encoded_record) <= recovery.MAX_LINE,
-                            "MANIFEST_LIMIT",
-                            "Member metadata exceeds the independent reader's record limit",
-                            path=relative,
-                        )
-                        rows.write(encoded_record)
+                        rows.write(preservation_profiles.member_line(record))
                         member_count += 1
                         # tarfile's writer also retains TarInfo entries unless cleared.
                         if encoded is not None:

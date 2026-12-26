@@ -96,7 +96,11 @@ the configured byte maximum. Very large groups can split on count alone.
 If planning reports `MEMBER_PATH_LIMIT`, the recorded source name plus
 its archive namespace exceeds 32,768 UTF-8 bytes. The scan remains in your
 workspace. Review the problem entry and select a narrower root when possible.
-Do not treat a retained observation as a recoverable archive.
+If `MANIFEST_LIMIT` appears, the encoded member record exceeded 128 KiB.
+The record includes both path spellings, the ordinary metadata and any
+attributes selected for preservation. A shorter source root can help.
+Attributes known only when building are checked at capture. Do not treat
+a retained observation as a recoverable archive.
 
 The folder picker uses the local desktop where the service runs. It needs Tk and an accessible display. Type or paste a path if the picker is unavailable. To create a new output, pick an existing parent and check or edit the proposed child name. Opening a picker never approves a write.
 

@@ -69,7 +69,12 @@ contradicting those counts MUST fail.
 Its receipt records encoded/manifest/decoded lengths, hashes, logical byte and
 member counts, codec and identities. The member manifest is gzip JSONL, with
 bounded line/member sizes and explicit kind, path, length, mtime, mode and file
-hash. Unsupported codecs/types are rejected, not guessed.
+hash. Count the terminating newline in the record limit. A writer can
+use direct UTF-8 for a JSON string whose ASCII escapes exceed this limit.
+Keep control characters escaped and preserve the exact archive name and
+source-relative path. Neither spelling may be shortened. Check the ordinary
+fields in planning and recheck with any captured metadata before writing
+the manifest. Unsupported codecs and object types are rejected.
 
 **Development extension · ZIP payloads.** A plan using ZIP requires
 `AP20Archive/2`, `zip_payloads: true` and `zip-payload-v1` in both
