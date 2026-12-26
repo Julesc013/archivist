@@ -41,8 +41,19 @@ manifests or reading payloads. It continues to check space at member boundaries.
 Other processes can still consume space during an operation; refusal retains the
 owned partial session and never publishes incomplete output.
 
-A repeated `--package PACKAGE_ID` selection restores whole selected packages and
-their declared directory metadata dependencies. It is not a filename filter.
+Use `--package PACKAGE_ID` to choose packages and their declared directory
+metadata dependencies. Repeat `--member 'namespace/path'` to write just those
+files or directory trees and their parents from that selection. Copy names
+from the catalogue, preserving case and spaces. A directory can span packages.
+Leave package IDs blank to include every part of the tree in the plan.
+The desktop accepts one path per line. Use the shell for names with line breaks.
+
+The reader checks all the bytes in each chosen package. A missing volume keeps
+the session waiting even when some requested files are present. Once all
+selected manifests are available, any unmatched path blocks publication.
+Resume without specifying paths to reuse the recorded selection. A different
+selection requires a new session. A partial restore cannot establish that a
+complete backup is recoverable.
 Duplicate matching replicas do not duplicate logical members. Different plans,
 conflicting package identities, colliding paths and changed existing files refuse.
 

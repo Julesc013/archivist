@@ -194,6 +194,29 @@ All three use the copied helper with site imports disabled,
 a 64,000,000-byte child address-space limit and Linux process high-water
 measurements. Fixture preparation is outside that limit.
 
+## Measure build checkpoints and a small staging volume
+
+Run on Linux from a clean checkout. Use a disposable local filesystem
+for the generated packages. The second exercise also needs bubblewrap
+with unprivileged user namespaces and an isolated tmpfs.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests"
+for files in 64 128 256 1024
+do
+    python3 -B review/scale/build_publication.py "$files"
+done
+python3 -B review/scale/staging_allocation.py
+```
+
+The first counts publications, submitted references and receipt reads during
+build, then takes the sources and project offline. Independent child readers
+restore one package and the complete set under a 64,000,000-byte address-space
+limit. Compare counts before wall times, which depend on storage and competing
+work. The second exercises refusal on a nearly full 8 MiB volume, retries
+with space available and restores the result. Its allocation samples are taken
+at publication boundaries. Transient peaks between samples may be higher.
+
 ## Check many receipts and restore to a small volume
 
 Use a trusted Linux checkout with its matching test helpers. From the

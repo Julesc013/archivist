@@ -10,6 +10,16 @@ Archivist 3.0 is in alpha. The next release target is Beta 1. Use disposable dat
 
 ### 3.0 development
 
+- [Restore individual files and subtrees](docs/guides/quickstart.md) from a
+  single set or across media. Repeat `--member` or add paths from search.
+  Approve the exact selection, retain it on resume and check complete packages.
+- Size staging control files from the plan and medium. Checkpoint the recovery
+  catalogue at increasing package counts, revalidate unsealed packages on
+  resume and check the catalogue after the last progress notification.
+- Share repeated directory dependencies by source in large
+  [recovery catalogues](docs/specs/03-bundle-format.md#directory-metadata-for-large-plans).
+  Keep missing package ranges compact when media are offline.
+
 - Page [large recovery catalogues](docs/guides/resources.md#large-recovery-catalogues)
   automatically. Check every receipt and recheck the bytes of each page on
   reuse. Allocate paged controls per selected destination. Keep the earlier

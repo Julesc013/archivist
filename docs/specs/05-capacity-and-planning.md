@@ -37,10 +37,16 @@ No predicted compression or additional hardware-compression credit authorizes
 copy. File lengths do not predict physical allocation on every filesystem;
 reserve remains an operator/media input.
 
-**CAP-05.** Staging retains completed packages. Budget the estimated remaining
-selected payloads, manifests, receipts and 32 MiB set allowance, accounting for
-already committed packages. No rolling eviction or largest-package-only budget
-is implemented. Estimated fit does not replace actual output limits or failures.
+**CAP-05.** Staging retains completed packages. Budget pending payloads,
+manifests and receipts separately from [generation controls](../../source/staging_space.py).
+For each medium estimate the reader, escaped paths, source declarations, directory
+dependencies, lineage and local reference rows. Allow four control copies at peak
+(public, rollback, staged and replacement), accounting for retained bytes once.
+The structural allowances are 16 KiB for framing, 1 KiB per reference before
+path charges and 64 KiB for the transaction. These are estimates. Recheck
+storage during work and report allocation, flush and publication failures.
+An interrupted build may reuse only packages checked against the original plan
+and bytes. It never evicts sealed packages automatically.
 
 **PACK-01.** Directory-first grouping and first-fit decreasing media placement
 are deterministic under identical ordered inputs. Minimum/target are soft goals;

@@ -13,7 +13,7 @@ It does not reserve memory or guarantee that a job will finish.
 | Plan a small backup | A saved scan can spill its directory queue to approved scratch. A private plan keeps the observation in memory. | Use `--ram-budget` for a private database and `--queue-bytes` for paths. Changing the storage lifetime requires a choice. |
 | Edit while the originals are offline | Reuse the immutable observation. Revisions can share unchanged membership. | A checked AP2 save creates a new recovery base. Save after substantial edits to shorten future replay. |
 | Build a large collection | Resolve grouping from recorded cost and file count. Allocate against actual media capacities, reserves, occupied bytes and file limits. | Set a smaller maximum for independent recovery or to accommodate a particular target. An individual oversized file needs a compatible destination. |
-| Restore a few packages | Review selected entries, required directory metadata, paths and space. | Select by package or source. A catalogued whole package may still have to be read for verification. |
+| Restore a few packages | Review selected entries, required directory metadata, paths and space. | Use package IDs to limit decoding, then exact paths to limit output. Every selected package is verified in full. |
 | Restore across many sets | Count logical and native output separately. The collection review accounts for verified existing output, allocation units and session data. | Keep the recovery session to resume interrupted work. Check the actual space and capabilities of each attached destination. |
 
 ## What changes while Archivist runs
@@ -87,6 +87,23 @@ without usable shared memory or the optional Python interface falls back to
 process-local accounting. Counts from other users, isolated containers,
 unrelated software and unobserved writes may still compete for space.
 Keep the last good save until readback succeeds.
+
+### Staging and interruption
+
+The estimate includes the installed reader, escaped file names, source descriptions,
+directory relationships, plan history and the packages assigned to this location.
+Publication may temporarily keep four sets of control files for replacement and
+rollback. [The staging calculation](../specs/05-capacity-and-planning.md) charges
+for these separately from payloads and manifests. Allocated space can exceed a
+byte estimate on a filesystem with large blocks, delayed writes or quotas.
+
+Archivist saves each completed package. To avoid rewriting the entire catalogue
+after every package, a new set publishes at 1, 2, 4, 8 and successive doublings,
+and again at the end if needed. After an abrupt stop at seven packages,
+the standalone reader can use the four in the last published catalogue.
+Review and resume the same build to check and include the remaining receipts.
+Keep the staging directory intact. A package directory alone is insufficient
+evidence of a recoverable backup.
 
 ### Restore space
 
@@ -163,6 +180,12 @@ the encoded catalogue or its HTML companion would exceed 16 MiB. The reader
 checks every receipt, then uses a small table of file offsets and checksums
 to revisit the pages it needs. This saves memory. Initial validation time
 still grows with the number of packages, including for a one-package restore.
+
+A plan with many directory packages can repeat the same long dependency list
+for every data package. A new kit can instead describe the directory packages
+once per source alongside ranges of data package numbers. An older reader
+that lacks this capability cannot extend or interpret such a kit. Keep the
+matching reader with every copy. The shared header must still fit in 16 MiB.
 
 For paged kits, allocation and copy preflight count the controls the selected
 packages need on each destination. A disk with a small maximum file size

@@ -134,8 +134,23 @@ python3 archivist.py --workspace ./demo/control restore ./demo/staging/archive-s
 ```
 
 The example search assumes a `notes.txt` file; use your actual demo filename.
-Search reports whole-package recovery scope, not a guarantee of individual-file
-extraction. Open `demo/plan-review.html` for the offline plan report and
+Search shows the packages containing each match. Use **Add to restore** for a
+specific file or directory. In the shell copy the exact path including the
+source namespace from a search result. For example, if the search returns
+`photos/2024/notes.txt`, try the following command with a fresh destination.
+
+```sh
+python3 archivist.py --workspace ./demo/control restore ./demo/staging/archive-set --output ./demo/one-file --member 'photos/2024/notes.txt'
+```
+
+Repeat `--member` to include more files or trees. The copied `RESTORE.py`
+in newly built sets accepts the same option with `--to`. Every selected
+package must still decode and verify. Limiting output saves destination space
+but may require reading the entire set. For a known subset, use `--package`
+to choose the packages to read. Include every package that holds part of the
+tree. An older kit may only support whole packages. Keep its reader intact.
+
+Open `demo/plan-review.html` for the offline plan report and
 `demo/staging/archive-set/ARCHIVE.html` for the sealed catalogue.
 
 `--quiet --json` produces machine-readable results; handled errors use stderr

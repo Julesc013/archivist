@@ -250,6 +250,29 @@ for initial validation of the kit and every receipt. The independent
 [framing tests](../../tests/test_catalogue_pages.py) include a byte change
 after indexing, reordered checksums and duplicates across pages.
 
+### Directory metadata for large plans
+
+When explicit dependencies would exceed the 16 MiB header budget, the writer
+uses `AP20Archive/2` and requires `directory-groups-v1` in the helper and the
+catalogue. Each entry of `directory_metadata_groups` binds a unique declared
+`namespace` to its explicit `directories` package IDs and sorted inclusive
+`payloads` ranges of positive numeric package ordinals. Every payload in a
+group depends on every directory package in that group. Disjoint ranges permit
+interleaving. The declarations cover the planned count, even on partial media.
+Readers check identity, count, disjointness, roles and namespaces. Reject
+mixed representations, unsupported required features, duplicate ownership
+and malformed ranges. Report missing spans without enumerating absent objects.
+The grouped header still needs to fit, including all source declarations.
+
+### Interrupted builds
+
+Each package has its own committed receipt. A new build seals its first package,
+then doubles the count between checkpoints and seals the final selection.
+An independent reader can use only the published generation. More verified
+packages may exist beside it. Resume through a fresh build review so the writer
+checks the existing generation, receipts and payloads before extending the set.
+Keep the most recent usable generation during publication and rollback.
+
 ## Verification and recovery selection
 
 **REC-01.** `archive_set_scope` describes the stored set. The distinct
@@ -268,6 +291,14 @@ packages, identical order and matching counts before summarising. Complete
 coverage of a partial set still leaves the plan partial. Existing recorded
 receipts remain immutable. Paged offline adoption uses the same summary and
 stores the header separately from its checked package and object records.
+
+**REC-01b.** An optional nonempty `member_paths` list narrows output within
+the package selection. Match exact case-sensitive archive paths or descendants
+at a slash boundary. Include explicit parent directories and their metadata.
+Duplicate requests never duplicate output. Verify complete package streams
+and receipt counts, including skipped members. Charge selected output and
+report `PARTIAL_PLAN` with the requested names. Require a match for every
+request before publishing. Preserve the selection across media turns.
 
 **REC-02.** RESTORE.py is copied from the authoritative recovery module, imports
 no application modules, opens no application database and needs only Python's
