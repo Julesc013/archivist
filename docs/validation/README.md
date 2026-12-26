@@ -7,6 +7,8 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Long-name folder replay](3.0-alpha-long-folder-replay.md) checks 131,072
+  exceptions across 64 edits and a separate pressure run.
 - [Mount and desktop checks](3.0-alpha-mounts-and-first-use.md) separate Linux
   software results from missing full-browser zoom evidence.
 - [Offline placement](3.0-alpha-offline-placement.md) compares one and 256 sets
