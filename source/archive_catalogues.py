@@ -156,25 +156,29 @@ def adopt(store, bundle, progress, label=""):
         "Catalogue label is too long",
     )
     opened = _open(store, bundle, progress)
-    root, index, _, checksum = opened
-    identity = root_identity(root)
     try:
-        result = recovery.run(root, progress=progress.recovery_callback(), _summary=True)
-        require(
-            result["state"] == "CONTENTS_VERIFIED" and result["parity_state"] != "DEGRADED",
-            "CATALOGUE_INCOMPLETE",
-            "Archive adoption requires complete package and declared object verification",
-        )
+        return _adopt_verified(store, opened, progress, label)
     except BaseException as exc:
         try:
             store.db.execute(
                 "UPDATE archive_catalogues SET state='HISTORICAL' WHERE catalogue_sha256=?",
-                (checksum,),
+                (opened[3],),
             )
             store.commit()
         except Exception as secondary:
             exc.catalogue_journal_error = str(secondary)
         raise
+
+
+def _adopt_verified(store, opened, progress, label):
+    root, index, _, checksum = opened
+    identity = root_identity(root)
+    result = recovery.run(root, progress=progress.recovery_callback(), _summary=True)
+    require(
+        result["state"] == "CONTENTS_VERIFIED" and result["parity_state"] != "DEGRADED",
+        "CATALOGUE_INCOMPLETE",
+        "Archive adoption requires complete package and declared object verification",
+    )
     require(
         root_identity(root) == identity and result["catalogue_sha256"] == checksum,
         "CATALOGUE_CHANGED",

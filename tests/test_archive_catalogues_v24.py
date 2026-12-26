@@ -133,8 +133,8 @@ class ArchiveCatalogueTests(Fixture):
             Problem
         ):
             app.call("catalogue_adopt", {"bundle": str(root), "label": "replacement"})
-        self.assertEqual(app.call("catalogue", args), header)
-        self.assertEqual(app.call("catalogue_packages", args), rows)
+        self.assertEqual(app.call("catalogue", args), dict(header, state="HISTORICAL"))
+        self.assertEqual(app.call("catalogue_packages", args), dict(rows, state="HISTORICAL"))
 
     def test_schema_eleven_catalogue_pages_remain_available_until_refresh(self):
         root, _, app = self.external_set()
