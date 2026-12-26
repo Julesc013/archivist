@@ -1,7 +1,7 @@
 """Re-submit a completed job with a large synthetic receipt in fresh Linux processes.
 
-Run with the checkout and tests on PYTHONPATH. Only the acknowledgement is
-subject to the extra address-space allowance. No device or payload is used.
+Run with the checkout and tests on PYTHONPATH. Only the repeated request or
+result lookup is subject to the extra address-space allowance. No device or payload is used.
 """
 
 import json
@@ -32,7 +32,7 @@ def memory():
     return observed
 
 
-def acknowledge(path, ident, extra):
+def measure(path, ident, extra, operation):
     app = reviewed_app(path)
     coordinator = Coordinator(app)
     try:
@@ -41,9 +41,19 @@ def acknowledge(path, ident, extra):
         if extra:
             resource.setrlimit(resource.RLIMIT_AS, (before["VmSize"] + extra, previous[1]))
         try:
-            accepted = coordinator.submit("verify", ARGUMENTS, idempotency_key=KEY)
-            assert accepted == ident
-            state = "same_job"
+            if operation == "acknowledge":
+                accepted = coordinator.submit("verify", ARGUMENTS, idempotency_key=KEY)
+                assert accepted == ident
+                state = "same_job"
+            else:
+                record = coordinator.journal.show(ident)
+                assert record["state"] == "COMPLETE" and record["attempt_count"] == 1
+                if record.get("result_omitted"):
+                    assert "result" not in record and record["result_bytes"] > RECEIPT
+                    state = "deferred"
+                else:
+                    assert len(record["result"]["data"]) == RECEIPT
+                    state = "loaded"
         except MemoryError:
             state = "memory_error"
         finally:
@@ -54,7 +64,7 @@ def acknowledge(path, ident, extra):
     print(json.dumps(dict(extra=extra, before=before, after=after, state=state)))
 
 
-def exercise():
+def exercise(operation):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp).resolve() / "control"
         app = reviewed_app(path)
@@ -67,7 +77,7 @@ def exercise():
         runs = []
         for extra in (0, 8 * 1024**2):
             raw = subprocess.check_output(
-                [sys.executable, "-B", __file__, str(path), ident, str(extra)]
+                [sys.executable, "-B", __file__, str(path), ident, str(extra), operation]
             )
             runs.append(json.loads(raw))
             result = journal.show(ident)
@@ -82,6 +92,7 @@ def exercise():
                 python=platform.python_version(),
                 platform=platform.platform(),
                 receipt_data_bytes=RECEIPT,
+                operation=operation,
                 runs=runs,
                 cleanup=True,
             )
@@ -90,7 +101,11 @@ def exercise():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 1:
-        exercise()
+    if not __debug__:
+        raise SystemExit("Qualification requires assertions")
+    if len(sys.argv) == 5:
+        measure(Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4])
+    elif sys.argv[1:] in ([], ["--details"]):
+        exercise("details" if sys.argv[1:] else "acknowledge")
     else:
-        acknowledge(Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]))
+        raise SystemExit("Optional argument --details measures explicit result lookup")
