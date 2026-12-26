@@ -6,7 +6,8 @@ import shutil
 
 from approval_helpers import approved_call
 from test_core import Fixture
-from archivist import recovery, staging_space
+from archivist import artifacts, recovery, staging_space
+from archivist.progress import Progress
 from archivist.store import Store
 
 
@@ -62,6 +63,32 @@ class StagingSpaceTests(Fixture):
             b = staging_space.Controls(store, wide["id"])
         self.assertGreater(b.reserve(1), a.reserve(1))
 
+    def test_partial_review_keeps_only_requested_payloads_and_owner_directories(self):
+        for label in ("one", "two", "three"):
+            self.file(f"{label}/data", b"d" * 30000)
+        plan = self.plan(target=40000, maximum=100000, merge_below=1)
+        with Store(self.workspace) as store:
+            groups = artifacts._build_packages(store, plan["id"], set(), Progress())
+        data = [p["id"] for p in groups if p["kind"] == "data"]
+        dirs = [p["id"] for p in groups if p["kind"] == "directories"]
+        self.assertGreater(len(data), 1)
+        request = dict(
+            plan_id=plan["id"],
+            output=str(self.base / "stage"),
+            packages=[dirs[0], data[-1], data[-1]],
+        )
+        query = Store.rows
+
+        def bounded(store, sql, args=()):
+            if sql.startswith("SELECT * FROM packages WHERE plan_id=? ORDER BY"):
+                self.fail("Partial review loaded every full package row")
+            return query(store, sql, args)
+
+        with patch.object(Store, "rows", bounded):
+            result = self.app.call("preflight_build", request)
+        self.assertEqual(result["packages"], [data[-1]] + dirs)
+        self.assert_problem("PACKAGE", "preflight_build", dict(request, packages=["missing"]))
+
     def test_repeated_directory_edges_do_not_reserve_their_expanded_cross_product(self):
         self.file("hello")
         plan = self.plan()
@@ -88,6 +115,10 @@ class StagingSpaceTests(Fixture):
                 + ")",
                 additions(),
             )
+            requested = {f"P{i:06d}" for i in range(3, 1004)}
+            chosen = artifacts._build_packages(store, plan["id"], requested, Progress())
+            self.assertEqual([p["id"] for p in chosen if p["kind"] == "data"], sorted(requested))
+            self.assertEqual(sum(p["kind"] == "directories" for p in chosen), 1025)
             controls = staging_space.Controls(store, plan["id"])
             self.assertTrue(controls.needs_groups)
             self.assertLess(controls.frame, recovery.MAX_JSON)

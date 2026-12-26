@@ -367,6 +367,31 @@ def _staged_paths(output, packages, namespaces, depth, preservation, progress):
         yield partial_sibling(temporary / "receipt.json", preview=True)
 
 
+def _build_packages(store, plan_id, requested, progress):
+    """Read full rows for the request and its source directory evidence."""
+    if not requested:
+        return store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY kind,id", (plan_id,))
+
+    selected, owners, unknown = [], set(), []
+    for ident in requested:
+        progress.check()
+        package = store.one("SELECT * FROM packages WHERE plan_id=? AND id=?", (plan_id, ident))
+        if package is None:
+            unknown.append(ident)
+        else:
+            selected.append(package)
+            owners.add(package["snapshot_id"])
+    require(not unknown, "PACKAGE", "Unknown selected package", unknown=sorted(unknown))
+    for directory in store.db.execute(
+        "SELECT * FROM packages WHERE plan_id=? AND kind='directories'", (plan_id,)
+    ):
+        progress.check()
+        if directory["id"] not in requested and directory["snapshot_id"] in owners:
+            selected.append(dict(directory))
+    selected.sort(key=lambda package: (package["kind"], package["id"]))
+    return selected
+
+
 def preflight_build(
     store,
     plan_id,
@@ -387,16 +412,18 @@ def preflight_build(
     output_location = staging_location(output.parent)
     staging_rebind_id = None
     requested = set(packages or [])
-    all_packages = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY kind,id", (plan_id,))
+    # The retained reader must support future groups too. Its requirements
+    # depend only on the distinct formats and the verified package count.
+    formats = store.rows("SELECT DISTINCT kind,codec FROM packages WHERE plan_id=?", (plan_id,))
     require(
         preservation == preservation_profiles.BASE
-        or not any(p["codec"] in recovery.ZIP_METHODS for p in all_packages),
+        or not any(p["codec"] in recovery.ZIP_METHODS for p in formats),
         "ZIP_PROFILE",
         "ZIP packages require ordinary files and paths. Choose PAX for extended or native metadata.",
     )
     require(
         preservation == preservation_profiles.BASE
-        or not any(p["codec"] in recovery.SEVEN_METHODS for p in all_packages),
+        or not any(p["codec"] in recovery.SEVEN_METHODS for p in formats),
         "SEVEN_PROFILE",
         "7z requires ordinary files. Choose PAX for extended or native metadata.",
     )
@@ -407,28 +434,16 @@ def preflight_build(
     )
     # Reject a format mismatch consistently, even on a host without xattr capture.
     preservation_profiles.check_profile(preservation, require_capture=False)
-    known = {p["id"] for p in all_packages}
-    require(
-        not requested - known,
-        "PACKAGE",
-        "Unknown selected package",
-        unknown=sorted(requested - known),
-    )
-    selected = [p for p in all_packages if not requested or p["id"] in requested]
-    selected_ids = {p["id"] for p in selected}
-    # Include directory metadata for the selected source(s); partial coverage stays labelled.
+    selected = _build_packages(store, plan_id, requested, progress)
     owners = {p["snapshot_id"] for p in selected}
-    selected = [
-        p
-        for p in all_packages
-        if p["id"] in selected_ids or (p["kind"] == "directories" and p["snapshot_id"] in owners)
-    ]
     require(selected, "NO_PACKAGES", "No packages selected")
     # A partial operation depends on its selected observations, not every source
     # that happens to be present in the larger saved plan.
-    selected_counts = [json.loads(store.need("snapshots", sid)["counts"]) for sid in owners]
-    source_errors = sum(item.get("errors", 0) for item in selected_counts)
-    exclusions = sum(item.get("excluded", 0) for item in selected_counts)
+    source_errors = exclusions = 0
+    for sid in owners:
+        source_counts = json.loads(store.need("snapshots", sid)["counts"])
+        source_errors += source_counts.get("errors", 0)
+        exclusions += source_counts.get("excluded", 0)
     require(
         not source_errors,
         "SOURCE_ERRORS",
@@ -446,10 +461,6 @@ def preflight_build(
         "PACKAGE_LIMIT",
         "Selected package exceeds the configured maximum; revise the plan",
     )
-    sources = store.rows(
-        "SELECT s.*,ps.snapshot_id,ps.namespace FROM plan_sources ps JOIN snapshots sn ON sn.id=ps.snapshot_id JOIN sources s ON s.id=sn.source_id WHERE ps.plan_id=?",
-        (plan_id,),
-    )
     # Every known source constrains output placement, even when another source
     # is intentionally offline for a partial build. Missing roots need no I/O.
     for recorded in store.source_roots(distinct=True):
@@ -462,7 +473,16 @@ def preflight_build(
             root=recorded,
             output=str(output),
         )
-    sources = [source for source in sources if source["snapshot_id"] in owners]
+    sources = [
+        dict(source)
+        for source in store.db.execute(
+            "SELECT s.*,ps.snapshot_id,ps.namespace FROM plan_sources ps "
+            "JOIN snapshots sn ON sn.id=ps.snapshot_id JOIN sources s ON s.id=sn.source_id "
+            "WHERE ps.plan_id=?",
+            (plan_id,),
+        )
+        if source["snapshot_id"] in owners
+    ]
     require(
         type(conversion_scratch) is int
         and 0 <= conversion_scratch <= 2**63 - 1
@@ -566,8 +586,8 @@ def preflight_build(
         existing = {r["package_id"] for r in old.get("packages", [])}
         remaining = [package for package in selected if package["id"] not in existing]
         if remaining:
-            features, _ = _archive_features(all_packages, policy, preservation, parity_percent)
-            _require_reader(old, len(all_packages), features)
+            features, _ = _archive_features(formats, policy, preservation, parity_percent)
+            _require_reader(old, counts["packages"], features)
     namespaces = {src["snapshot_id"]: src["namespace"] for src in sources}
     storage_capabilities.check_archive_paths(
         storage,
