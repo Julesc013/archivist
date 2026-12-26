@@ -1,0 +1,372 @@
+{
+  "application": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+  "tree": "c58a3bd3bfad266b0e1fe1e038158af272e3d443",
+  "baseline": "c14d90d3e335ebe3cd1d6e3c2b8a6aa447886b82",
+  "date": "2026-12-26 AEDT",
+  "baseline_build": [
+    {
+      "commit": "c14d90d3e335ebe3cd1d6e3c2b8a6aa447886b82",
+      "python": "3.12.16",
+      "files": 64,
+      "packages": 65,
+      "input_bytes": 1153024,
+      "catalogue_bytes": 21746,
+      "build_seconds": 16.182,
+      "process_peak_kib": 39772,
+      "publications": 65,
+      "references_submitted": 2145,
+      "receipt_reads": 10920,
+      "selected": {
+        "packages": 1,
+        "seconds": 0.254,
+        "peak_kib": {
+          "VmPeak": 45652,
+          "VmHWM": 28056
+        }
+      },
+      "full": {
+        "packages": 65,
+        "seconds": 0.574,
+        "peak_kib": {
+          "VmPeak": 45652,
+          "VmHWM": 28072
+        }
+      }
+    },
+    {
+      "commit": "c14d90d3e335ebe3cd1d6e3c2b8a6aa447886b82",
+      "python": "3.12.16",
+      "files": 128,
+      "packages": 129,
+      "input_bytes": 2306048,
+      "catalogue_bytes": 42035,
+      "build_seconds": 37.738,
+      "process_peak_kib": 39700,
+      "publications": 129,
+      "references_submitted": 8385,
+      "receipt_reads": 42312,
+      "selected": {
+        "packages": 1,
+        "seconds": 0.405,
+        "peak_kib": {
+          "VmPeak": 45652,
+          "VmHWM": 28048
+        }
+      },
+      "full": {
+        "packages": 129,
+        "seconds": 1.148,
+        "peak_kib": {
+          "VmPeak": 45652,
+          "VmHWM": 28084
+        }
+      }
+    },
+    {
+      "commit": "c14d90d3e335ebe3cd1d6e3c2b8a6aa447886b82",
+      "python": "3.12.16",
+      "files": 256,
+      "packages": 257,
+      "input_bytes": 4612096,
+      "catalogue_bytes": 82611,
+      "build_seconds": 94.02,
+      "process_peak_kib": 39700,
+      "publications": 257,
+      "references_submitted": 33153,
+      "receipt_reads": 166536,
+      "selected": {
+        "packages": 1,
+        "seconds": 0.186,
+        "peak_kib": {
+          "VmPeak": 45652,
+          "VmHWM": 28052
+        }
+      },
+      "full": {
+        "packages": 257,
+        "seconds": 2.022,
+        "peak_kib": {
+          "VmPeak": 45652,
+          "VmHWM": 28084
+        }
+      }
+    }
+  ],
+  "checkpoint_build": [
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "python": "3.12.16",
+      "files": 64,
+      "packages": 65,
+      "input_bytes": 1153024,
+      "catalogue_bytes": 21768,
+      "build_seconds": 28.446,
+      "process_peak_kib": 39936,
+      "publications": 8,
+      "references_submitted": 192,
+      "receipt_reads": 1155,
+      "selected": {
+        "packages": 1,
+        "seconds": 0.661,
+        "peak_kib": {
+          "VmPeak": 47108,
+          "VmHWM": 28416
+        }
+      },
+      "full": {
+        "packages": 65,
+        "seconds": 2.979,
+        "peak_kib": {
+          "VmPeak": 47104,
+          "VmHWM": 28420
+        }
+      }
+    },
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "python": "3.12.16",
+      "files": 128,
+      "packages": 129,
+      "input_bytes": 2306048,
+      "catalogue_bytes": 42057,
+      "build_seconds": 26.659,
+      "process_peak_kib": 39800,
+      "publications": 9,
+      "references_submitted": 384,
+      "receipt_reads": 2307,
+      "selected": {
+        "packages": 1,
+        "seconds": 1.521,
+        "peak_kib": {
+          "VmPeak": 46084,
+          "VmHWM": 28400
+        }
+      },
+      "full": {
+        "packages": 129,
+        "seconds": 5.376,
+        "peak_kib": {
+          "VmPeak": 46080,
+          "VmHWM": 28424
+        }
+      }
+    },
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "python": "3.12.16",
+      "files": 256,
+      "packages": 257,
+      "input_bytes": 4612096,
+      "catalogue_bytes": 82633,
+      "build_seconds": 38.111,
+      "process_peak_kib": 40248,
+      "publications": 10,
+      "references_submitted": 768,
+      "receipt_reads": 4611,
+      "selected": {
+        "packages": 1,
+        "seconds": 0.445,
+        "peak_kib": {
+          "VmPeak": 46084,
+          "VmHWM": 28404
+        }
+      },
+      "full": {
+        "packages": 257,
+        "seconds": 3.376,
+        "peak_kib": {
+          "VmPeak": 47104,
+          "VmHWM": 28424
+        }
+      }
+    },
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "python": "3.12.16",
+      "files": 1024,
+      "packages": 1025,
+      "input_bytes": 18448384,
+      "catalogue_bytes": 326090,
+      "build_seconds": 123.905,
+      "process_peak_kib": 43680,
+      "publications": 12,
+      "references_submitted": 3072,
+      "receipt_reads": 18435,
+      "selected": {
+        "packages": 1,
+        "seconds": 0.941,
+        "peak_kib": {
+          "VmPeak": 47108,
+          "VmHWM": 28400
+        }
+      },
+      "full": {
+        "packages": 1025,
+        "seconds": 9.255,
+        "peak_kib": {
+          "VmPeak": 48128,
+          "VmHWM": 30056
+        }
+      }
+    }
+  ],
+  "staging": [
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "python": "3.8.20",
+      "limit": 8388608,
+      "estimated": 2304324,
+      "controls": 1136964,
+      "largest_observed_at_publication": 2088960,
+      "retained": 1585152,
+      "refused": "STAGING_SPACE",
+      "restored": {
+        "packages": 33,
+        "seconds": 0.783,
+        "peak_kib": {
+          "VmPeak": 44036,
+          "VmHWM": 27212
+        }
+      }
+    },
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "python": "3.12.16",
+      "limit": 8388608,
+      "estimated": 2304324,
+      "controls": 1136964,
+      "largest_observed_at_publication": 2088960,
+      "retained": 1585152,
+      "refused": "STAGING_SPACE",
+      "restored": {
+        "packages": 33,
+        "seconds": 0.423,
+        "peak_kib": {
+          "VmPeak": 45952,
+          "VmHWM": 28420
+        }
+      }
+    }
+  ],
+  "restore": [
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "entries": 653,
+      "limit": 8388608,
+      "results": [
+        {
+          "action": "restore",
+          "free_before": 8388608,
+          "charged": 2629632,
+          "estimated": 2695168,
+          "logical": 4737,
+          "unit": 4096,
+          "state": "RESTORED_VERIFIED"
+        },
+        {
+          "action": "collection_restore",
+          "free_before": 5758976,
+          "charged": 2740224,
+          "estimated": 2957312,
+          "logical": 4737,
+          "unit": 4096,
+          "state": "RESTORED_VERIFIED"
+        }
+      ]
+    },
+    {
+      "commit": "32c249d8b5a3f26ae8aa07f3c3dda02447ddc812",
+      "entries": 653,
+      "limit": 8388608,
+      "results": [
+        {
+          "action": "restore",
+          "free_before": 8388608,
+          "charged": 2629632,
+          "estimated": 2695168,
+          "logical": 4737,
+          "unit": 4096,
+          "state": "RESTORED_VERIFIED"
+        },
+        {
+          "action": "collection_restore",
+          "free_before": 5758976,
+          "charged": 2740224,
+          "estimated": 2957312,
+          "logical": 4737,
+          "unit": 4096,
+          "state": "RESTORED_VERIFIED"
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "product_version": "3.0.0-alpha.g32c249d8b5a3",
+      "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+      "sqlite": "3.46.0",
+      "run": 1951,
+      "passed": 1918,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 33,
+      "workers": 4,
+      "seconds": 414.4818128500001,
+      "skip_reasons": {
+        "SQLite RAM reader required": 2,
+        "SQLite RAM reader": 1,
+        "Optional Python build dependencies unavailable": 1,
+        "Optional actual Chromium check": 2,
+        "RAM restore unavailable": 1,
+        "Requires actual macOS resource-fork APIs": 1,
+        "Requires actual Windows ADS APIs": 1,
+        "Requires a native macOS mounted volume": 1,
+        "Directory data streams require Windows": 1,
+        "Native streams require their host OS": 1,
+        "Native PowerShell qualification runs on Windows": 2,
+        "needs SQLite deserialize": 3,
+        "Needs SQLite serialize": 1,
+        "needs SQLite serialize": 1,
+        "SQLite image support": 2,
+        "Native Windows launcher execution requires Windows": 1,
+        "The owned fixture filesystem is case-sensitive": 6,
+        "Required native backing is unavailable: Cannot establish native source-media separation": 1,
+        "Darwin header ABI oracle requires macOS": 2,
+        "Darwin volume capabilities require macOS": 1,
+        "Requires actual Windows junction/reparse semantics": 1
+      }
+    },
+    {
+      "product_version": "3.0.0-alpha.g32c249d8b5a3",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "sqlite": "3.55.0",
+      "run": 1951,
+      "passed": 1932,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 19,
+      "workers": 4,
+      "seconds": 358.06049932200017,
+      "skip_reasons": {
+        "Requires actual macOS resource-fork APIs": 1,
+        "Requires actual Windows ADS APIs": 1,
+        "Requires a native macOS mounted volume": 1,
+        "Directory data streams require Windows": 1,
+        "Native streams require their host OS": 1,
+        "Native PowerShell qualification runs on Windows": 2,
+        "Native Windows launcher execution requires Windows": 1,
+        "The owned fixture filesystem is case-sensitive": 6,
+        "Required native backing is unavailable: Cannot establish native source-media separation": 1,
+        "Darwin header ABI oracle requires macOS": 2,
+        "Darwin volume capabilities require macOS": 1,
+        "Requires actual Windows junction/reparse semantics": 1
+      }
+    }
+  ],
+  "portable_sha256": {
+    "SHA256SUMS": "d8ddc2370903b6c9226483a96c87fc38363e94e28e883144607bbcf5fbfad811",
+    "archivist-3.0.0-alpha.g32c249d8b5a3.tar.gz": "a411bb469d195bc173746f03517dd759cab9eb510ebea43ea76ffa2affb142cd",
+    "archivist-3.0.0-alpha.g32c249d8b5a3.zip": "845dd8451827f31faca53442891ba583d2380fc3c61110cbddea068784726b59",
+    "build-receipt.json": "7a83d1af9e4610df800c41ca4970e79e02c7de300f01286f3bcc65401eb09774"
+  }
+}

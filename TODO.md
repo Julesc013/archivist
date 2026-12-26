@@ -6,6 +6,15 @@ Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 imm
 
 ## What works on dev
 
+- [Checkpoints and staging space](docs/validation/3.0-alpha-build-checkpoints.md)
+  cover package reuse after a hard stop, measured control allocation, compact
+  directory dependencies and complete independent reads. Recheck native flush
+  and media failure boundaries on the candidate.
+- [Selected restore](docs/guides/collection-recovery.md) accepts exact paths
+  and subtrees. The copied reader verifies complete package contents while
+  writing only selected entries and parents. An existing session retains its
+  selection. Require the extended native handoff matrix on the release source.
+
 - [AP2/11](docs/plans/3.0/AP2.md) is the current editable project. The
   [Linux checks](docs/validation/3.0-alpha-ap2-11.md) cover a schema 10
   handoff, exact counts above 8 EiB, offline plan changes and recovery.

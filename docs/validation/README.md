@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Build checkpoints and small staging volumes](3.0-alpha-build-checkpoints.md)
+  compares the previous writer with 65 to 1,025 real packages, two Python
+  runtimes and an independently restored 8 MiB staging trial.
+
 - [Paged recovery catalogues](3.0-alpha-catalogue-pages.md) covers isolated
   restores, selected copy sizes, receipt scaling and failed rename cleanup.
 
