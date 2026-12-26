@@ -501,6 +501,49 @@ class JobTests(Fixture):
                 self.assertEqual(row["arguments"], expected)
                 self.assertEqual(args, original)
 
+    def test_queued_pool_save_cannot_follow_a_new_attachment_of_the_same_volume(self):
+        bay = self.base / "bay"
+
+        def register(media_id):
+            return approved_call(
+                self.app, "destination", dict(path=str(bay), label=media_id, media_id=media_id)
+            )
+
+        first = register("A")
+        args = dict(label="Stage", members=[dict(destination_id=first["id"])])
+        journal = Journal(self.workspace)
+        job = journal.enqueue(self.app, "staging_pool_save", args)
+        self.assertNotIn("expected_attachments", args)
+        bay.rename(self.base / "disk-a")
+        register("B")
+        bay.rename(self.base / "disk-b")
+        (self.base / "disk-a").rename(bay)
+        self.assertEqual(register("A")["id"], first["id"])
+        reopened = reviewed_app(self.workspace)
+        with self.assertRaises(Problem) as stale:
+            journal.enqueue(reopened, "staging_pool_save", job["arguments"])
+        self.assertEqual(stale.exception.code, "STAGING_CHANGED")
+        coordinator = Coordinator(reopened)
+        try:
+            stopped = self.wait(reopened, job["id"], states=("FAILED", "COMPLETE"))
+            self.assertEqual(stopped["state"], "FAILED")
+            self.assertEqual(stopped["error"]["code"], "STAGING_CHANGED")
+        finally:
+            coordinator.close()
+        with Store(self.workspace) as store:
+            self.assertIsNone(store.one("SELECT id FROM staging_pools"))
+        fresh = journal.enqueue(reopened, "staging_pool_save", args)
+        self.assertNotEqual(
+            fresh["arguments"]["expected_attachments"], job["arguments"]["expected_attachments"]
+        )
+        coordinator = Coordinator(reopened)
+        try:
+            saved = self.wait(reopened, fresh["id"], states=("FAILED", "COMPLETE"))
+            self.assertEqual(saved["state"], "COMPLETE")
+            self.assertEqual(saved["result"]["members"][0]["volume_id"], first["id"])
+        finally:
+            coordinator.close()
+
     def test_foreign_efu_root_and_configuration_names_are_not_host_paths(self):
         journal = Journal(self.workspace)
         root = r"E:\\Offline Archive"
@@ -514,11 +557,16 @@ class JobTests(Fixture):
             os.chdir(previous)
         self.assertEqual(imported["arguments"]["root"], root)
         self.assertEqual(imported["arguments"]["input"], str(listing))
+        disk = approved_call(
+            self.app, "destination", dict(path=str(self.base / "disk"), label="Registered")
+        )
         pool = {
             "label": "relative/label",
-            "members": [{"destination_id": "dest-001", "subdir": "relative/staging"}],
+            "members": [{"destination_id": disk["id"], "subdir": "relative/staging"}],
         }
-        self.assertEqual(journal.enqueue(self.app, "staging_pool_save", pool)["arguments"], pool)
+        queued = journal.enqueue(self.app, "staging_pool_save", pool)["arguments"]
+        self.assertRegex(queued.pop("expected_attachments"), r"^[0-9a-f]{64}$")
+        self.assertEqual(queued, pool)
         settings = {
             "changes": {"tools.everything.executable": "tools/es.exe"},
             "expected_revision": 0,

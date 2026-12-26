@@ -925,6 +925,13 @@ class Journal:
             from .legacy_input import select
 
             frozen["expected_legacy"], _, _ = select(frozen["input"], frozen.get("expected_legacy"))
+        if action == "staging_pool_save":
+            from .staging import bind_attachments
+
+            with self.connection() as store:
+                frozen["expected_attachments"] = bind_attachments(
+                    store, frozen.get("members"), frozen.get("expected_attachments")
+                )
         if action == "replica_detached":
             from .ltfs_lifecycle import bind_finalization
 

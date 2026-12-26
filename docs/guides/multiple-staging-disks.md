@@ -31,6 +31,12 @@ operations. `--packages P000001 P000003` restricts work explicitly and includes
 the corresponding directory metadata. Preservation and parity use the shared
 workspace defaults unless explicitly overridden.
 
+A queued pool edit records the current registration of each selected disk
+without reading the disks. If a disk is detached or registered again before
+the edit runs, even across a restart, the job stops with `STAGING_CHANGED`.
+Review the current disks and submit a fresh edit. Saving also checks the
+actual disks again before recording the pool.
+
 The result lists independently recoverable sets on each disk. It also records
 reservations so an interruption cannot silently move an unfinished package to a
 different disk. Re-run a fresh review to continue. Completed sets are read back

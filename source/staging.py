@@ -103,26 +103,16 @@ def _attached_member(store, member):
     return dest, root, report
 
 
-def save_pool(store, label, members, pool_id=None, expected_revision=None, *, progress=None):
-    """Leave the change pending for the application's operation receipt."""
-    progress = progress or Progress()
-    require(isinstance(label, str) and 0 < len(label) <= 256, "STAGING_POOL", "Supply a pool label")
+def _selected_members(members, progress=None):
     require(
         isinstance(members, list) and len(members) > 0,
         "STAGING_MEMBERS",
         "Choose at least one staging member",
     )
-    existing = store.one("SELECT * FROM staging_pools WHERE id=?", (pool_id,)) if pool_id else None
-    if pool_id:
-        require(existing is not None, "STAGING_POOL", "Unknown staging pool")
-        require(
-            type(expected_revision) is int and existing["revision"] == expected_revision,
-            "STAGING_STALE",
-            "Staging pool changed; reload before editing",
-        )
-    checked, seen = [], set()
+    seen = set()
     for member in members:
-        progress.check()
+        if progress:
+            progress.check()
         require(
             isinstance(member, dict) and set(member) <= {"destination_id", "subdir", "reserve"},
             "STAGING_MEMBER",
@@ -134,6 +124,53 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None, *, pr
             "STAGING_MEMBER",
             "Select distinct registered disks",
         )
+        seen.add(ident)
+        yield member, ident
+
+
+def bind_attachments(store, members, expected=None, progress=None):
+    """Freeze registered attachments for queued pool edits without probing any disk."""
+    selected = {}
+    for _, ident in _selected_members(members, progress):
+        row = store.one(
+            "SELECT id FROM volume_attachments WHERE volume_id=? AND detached IS NULL", (ident,)
+        )
+        require(row is not None, "STAGING_CHANGED", "Register each selected staging disk again")
+        selected[ident] = row["id"]
+    binding = digest(selected)
+    require(
+        expected is None or binding == expected,
+        "STAGING_CHANGED",
+        "A selected disk was reattached. Review the current pool before submitting a new edit.",
+    )
+    return binding
+
+
+def save_pool(
+    store,
+    label,
+    members,
+    pool_id=None,
+    expected_revision=None,
+    *,
+    progress=None,
+    expected_attachments=None,
+):
+    """Leave the change pending for the application's operation receipt."""
+    progress = progress or Progress()
+    require(isinstance(label, str) and 0 < len(label) <= 256, "STAGING_POOL", "Supply a pool label")
+    if expected_attachments is not None:
+        bind_attachments(store, members, expected_attachments, progress)
+    existing = store.one("SELECT * FROM staging_pools WHERE id=?", (pool_id,)) if pool_id else None
+    if pool_id:
+        require(existing is not None, "STAGING_POOL", "Unknown staging pool")
+        require(
+            type(expected_revision) is int and existing["revision"] == expected_revision,
+            "STAGING_STALE",
+            "Staging pool changed; reload before editing",
+        )
+    checked = []
+    for member, ident in _selected_members(members, progress):
         dest, root = destinations.check_destination(store, ident)
         subdir = member.get("subdir", "Archivist-staging")
         require(isinstance(subdir, str), "STAGING_PATH", "Staging subdirectory must be relative")
@@ -159,7 +196,6 @@ def save_pool(store, label, members, pool_id=None, expected_revision=None, *, pr
                 "reserve": reserve,
             }
         )
-        seen.add(ident)
     _check_roots(checked)
     if existing:
         current = {m["volume_id"]: m for m in checked}
