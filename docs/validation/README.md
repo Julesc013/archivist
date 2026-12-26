@@ -7,6 +7,11 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Delayed requests and reporting](3.0-alpha-queues-and-reports.md) covers
+  changed registrations, the real million-file test, live job descriptions
+  and the Intel macOS interruption failure.
+- [Forecast coverage](../../review/scale/forecast-complete.md) separates
+  measured complete comparisons from the remaining partial errors.
 - [Reattaching disks](3.0-alpha-reattachment.md) covers changed copy and
   staging reviews, bounded intermediate storage, one-bay recovery, the
   sparse size sweep and a large catalogue split.
