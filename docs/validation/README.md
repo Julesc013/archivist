@@ -7,6 +7,9 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Offline projects](3.0-alpha-offline-projects.md) checks the multi-source
+  AP2 round trip, replay under a lower address limit and two-tab discard.
+
 - [Workspace review and restart](3.0-alpha-workspace-review.md) checks
   all 640 protections, the exported operation and keyboard use in the portable ZIP.
 
