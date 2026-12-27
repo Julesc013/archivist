@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import os
 import shutil
 import sys
 import time
@@ -15,6 +16,34 @@ from archivist.util import canonical
 
 
 class CodecPipes(TestCase):
+    @mock.patch("threading.Thread.start", side_effect=RuntimeError("can't start new thread"))
+    def test_no_worker_stack_available_during_measurement(self, _start):
+        child = (
+            "import shutil,sys; sys.stderr.buffer.write(b'x'*131072); "
+            "shutil.copyfileobj(sys.stdin.buffer,sys.stdout.buffer)"
+        )
+        data = bytes(range(256)) * 8192
+        command = [sys.executable, "-I", "-c", child]
+        with sampling.execution_evidence.scope(None, "sample") as trace:
+            if os.name == "posix":
+                self.assertEqual(sampling.run_codec(command, data, mock.Mock()), data)
+            with mock.patch.object(sampling.codec_pipes, "POLLABLE", False), self.assertRaises(
+                sampling.Problem
+            ) as error:
+                sampling.run_codec(command, data, mock.Mock())
+            self.assertEqual(error.exception.code, "SAMPLE_LIMIT")
+            for _, proc in trace.children:
+                self.assertIsNotNone(proc.poll())
+                self.assertTrue(all(p.closed for p in (proc.stdin, proc.stdout, proc.stderr)))
+
+    def test_deadline_includes_child_exit_after_output_eof(self):
+        child = "import os,time; os.close(1); os.close(2); time.sleep(30)"
+        with mock.patch.object(sampling, "CODEC_TIMEOUT", 0.5), self.assertRaises(
+            sampling.Problem
+        ) as caught:
+            sampling.run_codec([sys.executable, "-I", "-c", child], b"", mock.Mock())
+        self.assertEqual(caught.exception.code, "SAMPLE_TIMEOUT")
+
     def test_compare_native_stream_through_eof(self):
         original = bytes(range(256)) * 9000
         echo = [

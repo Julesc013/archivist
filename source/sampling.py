@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from . import compression, composition, membership, recovery, resources, seven
-from . import execution_evidence
+from . import codec_pipes, execution_evidence
+from contextlib import closing
 import errno
 import gzip
 import io
@@ -37,20 +38,32 @@ from .util import (
 CODEC_TIMEOUT = 180
 
 
+class _Comparison:
+    """Compare incrementally and still drain a mismatched stream through EOF."""
+
+    def __init__(self, data):
+        self.view = memoryview(data)
+        self.offset = 0
+        self.equal = True
+
+    def write(self, chunk):
+        end = self.offset + len(chunk)
+        self.equal = self.equal and chunk == self.view[self.offset : end]
+        self.offset = end
+
+    def matches(self):
+        return self.equal and self.offset == len(self.view)
+
+
 def _matches(stream, data, progress=None):
-    """Compare through EOF without retaining a second decoded sample."""
-    view = memoryview(data)
-    offset = 0
-    equal = True
+    compared = _Comparison(data)
     while True:
         if progress is not None:
             progress.check()
         chunk = stream.read(recovery.CHUNK)
         if not chunk:
-            return equal and offset == len(view)
-        # Keep draining on mismatch. A pipe writer still needs to reach EOF.
-        equal = equal and chunk == view[offset : offset + len(chunk)]
-        offset += len(chunk)
+            return compared.matches()
+        compared.write(chunk)
 
 
 def _feed(stream, payload):
@@ -65,55 +78,85 @@ def _feed(stream, payload):
     return True
 
 
-def _collect(stream, limit=None):
-    sink = io.BytesIO()
+def _drain(stream, consume):
     while chunk := stream.read(recovery.CHUNK):
-        sink.write(chunk if limit is None else chunk[: max(0, limit - sink.tell())])
-    return sink.getvalue()
+        consume(chunk)
+
+
+def _threaded_exchange(proc, payload, check, readers):
+    # Windows pipe handles cannot be polled by a socket selector. Keep the
+    # calling thread available for cancellation while the child is stalled.
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="sample") as worker:
+        try:
+            try:
+                sent = worker.submit(_feed, proc.stdin, payload)
+                pending = {sent}
+                for stream, consume in readers:
+                    pending.add(worker.submit(_drain, stream, consume))
+            except RuntimeError as exc:
+                raise Problem(
+                    "SAMPLE_LIMIT", "Cannot start codec workers. Free resources and retry."
+                ) from exc
+            while pending:
+                check()
+                done, pending = wait(pending, timeout=0.1, return_when=FIRST_EXCEPTION)
+                for task in done:
+                    task.result()
+            return sent.result()
+        except BaseException:
+            # Release blocked workers before the executor joins them.
+            if proc.poll() is None:
+                proc.kill()
+            raise
+
+
+def _exchange(proc, payload, check, readers):
+    if not codec_pipes.POLLABLE:
+        return _threaded_exchange(proc, payload, check, readers)
+    with closing(codec_pipes.PipeWriter(proc.stdin, check, readers)) as writer:
+        sent = True
+        try:
+            writer.write(payload)
+        except BrokenPipeError:
+            sent = False
+        writer.finish()
+        return sent
 
 
 def run_codec(arguments, payload, progress, *, expected=None):
-    # One owner per pipe for the entire operation. Keep the job thread free
-    # to cancel even when the compressor blocks on input or output.
+    deadline = time.monotonic() + CODEC_TIMEOUT
+    errors = bytearray()
+    output = io.BytesIO() if expected is None else _Comparison(expected)
+
+    def check():
+        progress.check()
+        require(
+            time.monotonic() < deadline,
+            "SAMPLE_TIMEOUT",
+            "Codec experiment exceeded its time limit",
+        )
+
+    def diagnostic(chunk):
+        errors.extend(chunk[: 4096 - len(errors)])
+
     with execution_evidence.start(
         arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    ) as proc, ThreadPoolExecutor(max_workers=3, thread_name_prefix="sample") as worker:
+    ) as proc:
         try:
-            deadline = time.monotonic() + CODEC_TIMEOUT
-            sent = worker.submit(_feed, proc.stdin, payload)
-            error = worker.submit(_collect, proc.stderr, 4096)
-            output = (
-                worker.submit(_collect, proc.stdout)
-                if expected is None
-                else worker.submit(_matches, proc.stdout, expected)
+            sent = _exchange(
+                proc, payload, check, ((proc.stderr, diagnostic), (proc.stdout, output.write))
             )
-            pending = {sent, error, output}
-            while True:
-                progress.check()
-                remaining = deadline - time.monotonic()
-                require(remaining > 0, "SAMPLE_TIMEOUT", "Codec experiment exceeded its time limit")
-                if pending:
-                    done, pending = wait(
-                        pending, timeout=min(remaining, 0.25), return_when=FIRST_EXCEPTION
-                    )
-                    for task in done:
-                        task.result()
-                else:
-                    try:
-                        proc.wait(timeout=min(remaining, 0.25))
-                        break
-                    except subprocess.TimeoutExpired:
-                        continue
+            code = codec_pipes.wait_for_exit(proc, check)
             require(
-                proc.returncode == 0 and sent.result(),
+                code == 0 and sent,
                 "SAMPLE_CODEC",
                 "Codec experiment failed",
-                error=error.result().decode(errors="replace"),
+                error=errors.decode(errors="replace"),
             )
             if expected is None:
-                return output.result()
+                return output.getvalue()
             require(
-                output.result(),
+                output.matches(),
                 "SAMPLE_ROUNDTRIP",
                 "Compression sample round trip differs",
                 codec="zstd",
