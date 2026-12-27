@@ -2203,6 +2203,26 @@ async function check(name, fn) {
             assert.deepEqual(descendants(row, 'BUTTON').map(item => item.textContent), ['History', 'Recover']);
         }
     });
+    await check('Opening Copy never scrolls or takes focus back after a delayed refresh', async () => {
+        for (const [button, title] of [['stage-copy', 'stage-title'], ['guide-check-copies', 'stored-copies-title']]) {
+            const h = harness(), replica = {id:'existing', path:'/disk/set', state:'COMPLETE'};
+            h.api.S.replicas = [replica]; h.api.view('archive'); h.api.renderReplicas();
+            let release, scrolls = 0;
+            h.node(title).scrollIntoView = () => { scrolls++; };
+            h.respond(url => readAction(url) === 'replicas' ? new Promise(resolve => { release = resolve; }) : baseRead(url));
+            const opening = h.node(button).onclick();
+            await Promise.resolve();
+            const next = h.node('copy-connected');
+            const initial = h.document.activeElement;
+            next.focus();
+            const before = scrolls;
+            release([replica]); await opening;
+            assert.equal(h.document.activeElement === next, true);
+            assert.equal(initial === h.node(title), true);
+            assert.equal(before, 1);
+            assert.equal(scrolls, before);
+        }
+    });
     await check('Archive refresh preserves an unchanged replica control through a pending click', async () => {
         const h = harness(), replica = { id: 'disk-copy', readback_recorded: true, destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' }; let release;
         h.api.S.destinations = [{ id: 'disk', kind: 'disk' }]; h.api.S.replicas = [replica]; h.api.renderReplicas();

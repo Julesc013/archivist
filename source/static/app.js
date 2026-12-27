@@ -517,12 +517,16 @@ function archiveGuide() {
         setRecoverySource(item.path);
     });
 }
-async function openCopies(showStored = false) {
-    await navigateView('copy');
-    if (!copyView || S.view !== 'archive' || dialogOpen()) return;
-    const title = $(showStored && !$('stored-copies').hidden ? 'stored-copies-title' : 'stage-title');
-    title.focus();
-    title.scrollIntoView({block:'start'});
+function openCopies(showStored = false) {
+    // The view changes synchronously. Waiting for its data before scrolling
+    // can move a control between the user's pointer press and release.
+    const refresh = navigateView('copy');
+    if (copyView && S.view === 'archive' && !dialogOpen()) {
+        const title = $(showStored && !$('stored-copies').hidden ? 'stored-copies-title' : 'stage-title');
+        title.focus();
+        title.scrollIntoView({block:'start'});
+    }
+    return refresh;
 }
 $('stage-copy').onclick = $('guide-copy').onclick = safe(() => openCopies());
 $('guide-check-copies').onclick = safe(() => openCopies(true));
