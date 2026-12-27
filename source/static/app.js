@@ -2132,7 +2132,7 @@ function reviewSpaces(action, review) {
         panels.append(batchReviewReport(review));
     } else if (action === 'copy') {
         const source = review.source_replica;
-        panels.append(spaceReview(source ? 'Source copy · ' + source.media_id : 'Staging · existing source artifacts', review.archive_set, null, null,
+        panels.append(spaceReview(source ? 'Source copy · ' + operationVisible(source.media_id || source.destination_id) : 'Staging · existing source artifacts', review.archive_set, null, null,
             source ? 'Reading stored copy ' + source.replica_id + '. Keep it until you have checked the new copy independently.' : 'Verified artifacts are read from this archive set. They remain available for additional replicas.'));
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
         if (capacity.checked_prefix_bytes > 0) panels.append(el('p', size(capacity.checked_prefix_bytes) + ' of the interrupted copy matched staging. Only the remaining bytes and required overhead count towards additional space. Retry verifies the finished copy.', 'review-note'));
@@ -2205,6 +2205,18 @@ function reviewSpaces(action, review) {
     }
     if (action === 'restore' || action === 'collection_restore') { const native = nativeMetadataReview(review); if (native) panels.append(native); }
     return panels;
+}
+function copySummary(review) {
+    const source = review.source_replica, count = Array.isArray(review.packages) ? review.packages.length : null;
+    const panel = el('section', undefined, 'space-review copy-summary');
+    panel.append(el('h3', count === null ? 'Copy and check' : 'Copy and check ' + count.toLocaleString() + (count === 1 ? ' package' : ' packages')));
+    const route = el('dl', undefined, 'review-facts');
+    const medium = source && source.media_id !== source.destination_id && source.media_id;
+    route.append(el('dt', source ? (medium ? 'Source copy · ' + operationVisible(medium) : 'Source copy') : 'From'),
+        el('dd', operationVisible(review.archive_set), 'path'), el('dt', 'To'), el('dd', operationVisible(review.target), 'path'));
+    if (byteAmount(review.estimated_additional_bytes)) route.append(el('dt', 'Space needed'), el('dd', size(review.estimated_additional_bytes)));
+    panel.append(route, el('p', 'Archivist will read the destination back. Keep the source until you have checked the new copy independently.', 'muted'));
+    return panel;
 }
 function writeTargetsReview(review, workspace = false) {
     const panel = el('section', undefined, 'space-review');
@@ -2457,7 +2469,15 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         const decision = action === 'revert' ? 'Reuse the decisions from ' + args.target_plan_id : revisionDecision(args, r);
         clear(target).append(el('h3', r.temporary_plan ? 'Apply revision in memory' : 'Save a new revision'), el('p', decision), el('p', 'Parent ' + args.plan_id, 'path'), el('p', r.temporary_plan ? 'Job history · ' + r.workspace : r.workspace, 'path'), el('p', r.effect, 'muted'));
     }
-    taskPage(`Review ${label}`, [target, commandDisclosure(explanationPanel), currentEvidence], `Confirm ${label}`, async () => {
+    // Retire only the failed review just replaced. An unrelated job may have
+    // posted its own warning while this task was waiting for the disk.
+    if (saved && saved.error && $('notice').className === 'error' && $('notice').textContent === saved.error) {
+        $('notice-dismiss').onclick();
+        saved.error = '';
+    }
+    const body = [target, commandDisclosure(explanationPanel), currentEvidence];
+    if (action === 'copy' && r.archive_set && r.target) body.unshift(copySummary(r));
+    taskPage(`Review ${label}`, body, `Confirm ${label}`, async () => {
         if (catalogueReview && (!current() || !operationDetailsCurrent())) throw new Error('This review expired. Reopen the editor.');
         if (workspace !== workspaceVersion || saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs or workspace changed; return to edit and review again.');
         closeDialog();

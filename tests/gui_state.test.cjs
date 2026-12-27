@@ -2237,8 +2237,18 @@ async function check(name, fn) {
         assert.equal(h.requests.length, 0);
         input(h, 'Archive-set directory').value = '/remounted/first';
         h.respond(baseRead);
-        h.respondWork((action, args) => ({ ...args, source_replica: { replica_id: source.id, media_id: 'A' }, archive_set: args.bundle, approval: 'second-copy' }));
+        let first = true;
+        h.respondWork((action, args) => {
+            if (first) { first = false; throw new Error('Shelf offline'); }
+            return { ...args, operation: 'copy', source_replica: { replica_id: source.id, media_id: 'A' },
+                archive_set: args.bundle, target: '/disk-B/second', approval: 'second-copy', packages: ['P000001'], estimated_additional_bytes: 900 };
+        });
         await submit(h);
+        assert(h.node('notice').textContent.includes('Shelf offline') && !h.node('notice-bar').hidden);
+        await submit(h);
+        assert(h.node('notice-bar').hidden);
+        const summary = h.node('dialog-body').children[0].textContent;
+        for (const value of ['Source copy · A', '/remounted/first', '/disk-B/second', '1 package', '900 B']) assert(summary.includes(value), value);
         assert.deepEqual(posted(h, 'preflight_copy')[0].args, { bundle: '/remounted/first', destination: 'B', source_replica_id: 'first' });
         assert.equal(posted(h, 'copy').length, 0);
         assert(h.node('dialog-body').textContent.includes('Source copy · A'));

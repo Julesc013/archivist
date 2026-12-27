@@ -1015,6 +1015,8 @@ body.modal-open { overflow:hidden; }
 .space-review { border:1px solid #d3d9e0; border:1px solid var(--rule); padding:12px; margin:10px 0; }
 .space-review h3 { font-size:14px; margin:0 0 8px; }
 .space-review p + p { margin-top:8px; }
+.copy-summary { overflow-wrap:break-word; overflow-wrap:anywhere; }
+.copy-summary .review-facts { margin:0 0 8px; }
 .medium-packages { max-height:100px; overflow:auto; }
 @media(max-width:860px) { .compatibility { margin:12px; padding:16px; } }
 /* Flexbox gap arrived later than the baseline engines. Child margins work in both. */
