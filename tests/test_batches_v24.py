@@ -567,6 +567,11 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
             sidecar.write_bytes(b"X" * len(before))
         else:
             sidecar.unlink()
+        # A direct retry (also the path after publication but before the batch
+        # journal commit) must enforce the same contract as a recorded retry.
+        with self.assertRaises(Problem) as direct:
+            approved_call(self.app, "copy", {"bundle": built["path"], "destination": target["id"]})
+        self.assertEqual(direct.exception.code, "COPY_REPLICA_DEGRADED")
         Path(built["path"]).rename(self.base / "source-offline")
         self.assertEqual(recovery.run(copied)["parity_state"], "DEGRADED")
         with self.assertRaises(Problem) as error:

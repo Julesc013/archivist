@@ -765,6 +765,22 @@ def copy_file(source, target, expected, progress, *, stream=None, state=None):
     stream.transfer(source, target, expected, progress, state)
 
 
+def require_intact_protection(report, code="COPY_REPLICA_DEGRADED"):
+    """Recovery may salvage intact contents. A copy owes every declared sidecar."""
+    require(
+        report.get("parity_state") in ("VERIFIED", "NOT_PRESENT"),
+        code,
+        "Copy protection is incomplete. Keep staging and review the declared recovery files.",
+        parity_state=report.get("parity_state"),
+    )
+
+
+def _readback(path, progress, **options):
+    report = recovery.run(path, progress=recovery_progress(progress), **options)
+    require_intact_protection(report)
+    return report
+
+
 def reconcile_replica(store, receipt, final, build_id, destination, approval):
     """Adopt a verified committed receipt after a publication/catalogue gap.
 
@@ -912,7 +928,7 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
                 "REPLICA_CONFLICT",
                 "Existing replica has a different identity",
             )
-            result = recovery.run(final, progress=recovery_progress(progress))
+            result = _readback(final, progress)
             check_destination(store, destination)
             reconciled = reconcile_replica(
                 store, receipt, final, index["build_id"], destination, selection
@@ -1006,7 +1022,7 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
         check_copy_metadata(partial, dest, review)
         progress.event("INFO", "READBACK_BEGIN", destination=destination)
         progress.set_overall(0, None, "verified packages")
-        result = recovery.run(partial, progress=recovery_progress(progress))
+        result = _readback(partial, progress)
         progress.set_overall(len(refs), len(refs), "verified packages")
         check_destination(store, destination)
         receipt = {
@@ -1067,7 +1083,7 @@ def copy_exclusive(store, root, index, refs, files, kit, dest, final, review, pr
         except (ValueError, UnicodeError):
             committed = False  # An owned truncated prefix is checked on resume.
         if committed:
-            result = recovery.run(final, progress=recovery_progress(progress))
+            result = _readback(final, progress)
             receipt = json_read(no_links(final / "REPLICA.json"))
             check_destination(store, dest["id"])
             reconciled = reconcile_replica(
@@ -1119,7 +1135,7 @@ def copy_exclusive(store, root, index, refs, files, kit, dest, final, review, pr
     check_copy_metadata(final, dest, review, context=context)
     progress.event("INFO", "READBACK_BEGIN", destination=dest["id"])
     progress.set_overall(0, None, "verified packages")
-    result = recovery.run(final, progress=recovery_progress(progress), _pending_copy=pending)
+    result = _readback(final, progress, _pending_copy=pending)
     progress.set_overall(len(refs), len(refs), "verified packages")
     check_destination(store, dest["id"])
     receipt = exclusive_replica(new_index, context, dest["id"])
