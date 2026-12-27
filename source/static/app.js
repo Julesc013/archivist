@@ -545,6 +545,63 @@ async function loadList(kind, append = false) {
 }
 function field(title, value = '', type = 'text', hint = '') { const label = el('label', title); const input = el('input'); input.type = type; input.setAttribute('aria-label', title); if (type === 'number') input.step = 'any'; input.value = value; if (hint)
     input.title = hint; label.append(input); if (hint) label.append(el('span', hint, 'field-help')); return { label, input }; }
+function useDirectory(input, path, child) {
+    const separator = path.startsWith('/') ? '/' : '\\';
+    input.value = child ? path + (path.endsWith(separator) ? '' : separator) + child : path;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus();
+}
+function drivePicker(group, input, child) {
+    const panel = el('div', undefined, 'drive-picker');
+    panel.hidden = true;
+    function close() {
+        panel.hidden = true; clear(panel);
+        open.setAttribute('aria-expanded', 'false');
+    }
+    const open = button('Drives…', async () => {
+        if (!panel.hidden) { close(); return; }
+        if (input.disabled || open.disabled) return;
+        const workspace = workspaceVersion, opened = dialogVersion, value = input.value;
+        const current = () => workspace === workspaceVersion && opened === dialogVersion &&
+            !input.disabled && input.value === value && document.documentElement.contains(input);
+        open.disabled = true;
+        try {
+            const result = await request('/api/drives', {}, { passive: true });
+            if (!current()) return;
+            const other = el('details'), list = el('div', undefined, 'drive-list');
+            other.append(el('summary', 'System paths and devices without a direct mount'));
+            let count = 0, hidden = 0;
+            for (const row of result.locations) {
+                const option = row.path ? button(row.path, () => {
+                    close();
+                    if (current()) useDirectory(input, row.path, child);
+                }, 'drive-path') : el('div', row.label, 'drive-path');
+                option.append(el('small', row.path ? row.label + (row.readonly ? ' · Read only' : '') : 'No direct mount path'));
+                if (row.other || !row.path) { other.append(option); hidden++; }
+                else { list.append(option); count++; }
+            }
+            clear(panel).append(el('p', child ? 'Choose a parent drive. You can edit the proposed folder.' : 'Choose a path or browse to a folder. Availability is checked during review.', 'muted'));
+            if (count) panel.append(list);
+            else panel.append(el('p', 'No separate mounted drives listed. Enter a path or use the folder chooser.'));
+            if (hidden) panel.append(other);
+            panel.append(button('Refresh drives', () => { close(); open.click(); }));
+            panel.hidden = false;
+            open.setAttribute('aria-expanded', 'true');
+        } catch (error) {
+            if (current()) {
+                clear(panel).append(el('p', error.message + ' Enter a path or use the folder chooser.', 'review-note'));
+                panel.hidden = false;
+                open.setAttribute('aria-expanded', 'true');
+            }
+        } finally { open.disabled = false; }
+    }, 'choose-folder');
+    open.setAttribute('aria-expanded', 'false');
+    open.setAttribute('aria-label', 'Drives for ' + input.getAttribute('aria-label'));
+    group.addEventListener('input', close);
+    group.append(open, panel);
+    return open;
+}
 function folderButton(input, child = '', archive = false) {
     const label = archive ? 'Choose file…' : child ? 'Choose parent…' : 'Choose folder…';
     const choose = button(label, async () => {
@@ -555,11 +612,7 @@ function folderButton(input, child = '', archive = false) {
             const result = await request(archive ? '/api/choose-archive' : '/api/choose-folder', {}, { passive: true, timeout: 125000 });
             if (!result.path || workspace !== workspaceVersion || opened !== dialogVersion ||
                 input.disabled || input.value !== original || !document.documentElement.contains(input)) return;
-            const path = result.path;
-            input.value = child ? path + (/[\\/]$/.test(path) ? '' : path.includes('\\') ? '\\' : '/') + child : path;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            input.focus();
+            useDirectory(input, result.path, child);
         } catch (error) {
             if (workspace === workspaceVersion && opened === dialogVersion) {
                 const message = error.message + ' You can enter the path directly.';
@@ -578,7 +631,7 @@ function directoryField(title, value = '', type = 'text', hint = '', child = '')
     const group = el('div', undefined, 'directory-field');
     const choose = folderButton(control.input, child);
     group.append(control.label, choose);
-    return { label: group, input: control.input, choose };
+    return { label: group, input: control.input, choose, drives: drivePicker(group, control.input, child) };
 }
 function select(title, options, value) { const label = el('label', title), input = el('select'); input.setAttribute('aria-label', title); for (const [key, name] of options) {
     const o = el('option', name);

@@ -1716,3 +1716,12 @@ body { font-variant-numeric:tabular-nums; }
 .exception-list > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 3px; }
 .exception-list .check { flex: 1 1 14rem; min-width: 0; }
 .exception-list button { max-width: 100%; white-space: normal; text-align: left; }
+
+/* Suggestions belong to the edited path. Keep the OS chooser and text field available. */
+.directory-field { flex-wrap:wrap; }
+.drive-picker { flex:1 0 100%; min-width:0; background:var(--bg); padding:12px; border-radius:var(--radius); }
+.drive-list { display:flex; gap:8px; flex-wrap:wrap; }
+.drive-picker .drive-path { flex:1 1 190px; min-width:0; max-width:100%; display:block; margin:3px 0; padding:10px; text-align:left; font-weight:600; white-space:normal; overflow-wrap:anywhere; }
+.drive-picker .drive-path small { display:block; font-weight:400; margin-top:4px; }
+.drive-picker details { margin:8px 0; }
+.drive-picker p { margin:0 0 9px; }

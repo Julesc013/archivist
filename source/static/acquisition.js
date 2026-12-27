@@ -195,7 +195,7 @@ function newScan(snapshot = null, source = null) {
     function capabilities() {
         const owned = !!frozen.input.value.trim();
         if (owned) backend.input.value = 'filesystem';
-        backend.input.disabled = owned; root.choose.hidden = root.input.disabled = owned || !!source;
+        backend.input.disabled = owned; root.drives.hidden = root.choose.hidden = root.input.disabled = owned || !!source;
         const indexed = backend.input.value !== 'filesystem';
         const traversing = !indexed || policy.input.value === 'reconcile';
         hash.input.disabled = mounts.input.disabled = !traversing;

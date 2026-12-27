@@ -13,7 +13,7 @@ from socketserver import TCPServer
 from pathlib import Path
 from .application import Application, READ_ACTIONS
 from . import forecast, settings, resources
-from .folder_picker import choose_archive, choose_folder
+from .folder_picker import choose_archive, choose_folder, storage_locations
 from .jobs import Coordinator, control_options
 from .store import default_workspace
 from .util import Problem, aggregate_bytes, bytes_value, canonical, require
@@ -564,6 +564,14 @@ def make_server(
                     return self.reply(self.workspace_review(generation, body))
                 if self.path == "/api/read":
                     return self.reply(self.read_action(generation, body))
+                if self.path == "/api/drives":
+                    require(not body, "ARGUMENTS", "Drive suggestions take no arguments")
+                    with lifecycle_lock, tasks.lock:
+                        tasks.require_workspace(generation)
+                    paths = storage_locations()
+                    with lifecycle_lock, tasks.lock:
+                        tasks.require_workspace(generation)
+                        return self.reply({"locations": paths})
                 if self.path in ("/api/choose-folder", "/api/choose-archive"):
                     require(not body, "ARGUMENTS", "The desktop chooser takes no arguments")
                     with lifecycle_lock, tasks.lock:
