@@ -141,6 +141,44 @@ class ResourceWindow(unittest.TestCase):
             files["/sys/fs/cgroup/group/memory.high"] = "8000"
             self.assertEqual(resources.headroom(), 0)
 
+    def test_legacy_controller_mounts_can_limit_a_modern_host(self):
+        from archivist import recovery
+
+        files = {
+            "/proc/meminfo": "MemAvailable: 67108864 kB",
+            "/proc/self/cgroup": "3:cpu,cpuacct:/team/a\n5:memory:/team/a:1\n0::/",
+            "/limits/memory/memory.limit_in_bytes": str(512 << 20),
+            "/limits/memory/memory.usage_in_bytes": str(448 << 20),
+            "/limits/memory/a:1/memory.limit_in_bytes": str(256 << 20),
+            "/limits/memory/a:1/memory.usage_in_bytes": str(16 << 20),
+            "/limits/cpu/team/cpu.cfs_quota_us": "250000",
+            "/limits/cpu/team/cpu.cfs_period_us": "100000",
+            "/limits/cpu/team/a/cpu.cfs_quota_us": "-1",
+            "/limits/cpu/team/a/cpu.cfs_period_us": "100000",
+        }
+        mounts = [
+            ("/limits/cpu", ["", "", "", "/"], ["cgroup", "none", "rw,cpu,cpuacct"]),
+            ("/limits/memory", ["", "", "", "/team"], ["cgroup", "none", "rw,memory"]),
+        ]
+        with patch.object(resources.sys, "platform", "linux"), patch.object(
+            resources, "_read", lambda key: files.get(str(key).replace(chr(92), "/"), "")
+        ), patch.object(recovery, "linux_mount_rows", return_value=mounts), patch.object(
+            resources.os, "process_cpu_count", return_value=64, create=True
+        ), patch.object(resources.os, "sched_getaffinity", return_value=set(range(8)), create=True):
+            self.assertEqual(resources.headroom(), 64 << 20)
+            self.assertEqual(resources._cpu_count(), 2)
+            self.assertEqual(resources.zstd_threads(1 << 40, 3), 1)
+            files["/limits/memory/memory.usage_in_bytes"] = str(520 << 20)
+            self.assertEqual(resources.headroom(), 0)
+            files["/limits/memory/memory.limit_in_bytes"] = str((1 << 63) - 4096)
+            self.assertEqual(resources.headroom(), 240 << 20)
+            with patch.object(recovery, "linux_mount_rows", side_effect=PermissionError()):
+                self.assertEqual(resources.headroom(), 64 << 30)
+                self.assertEqual(resources._cpu_count(), 8)
+            files["/limits/memory/memory.limit_in_bytes"] = str(512 << 20)
+            files["/proc/self/cgroup"] = "5:memory:/team/../other"
+            self.assertEqual(resources.headroom(), 64 << 30)
+
 
 class AutomaticBudgets(Fixture):
     def setUp(self):

@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import PurePosixPath
 
 from . import claim_ledger
 
@@ -38,18 +38,63 @@ def _remaining(group):
                 yield max(0, int(value) - int(current))
 
 
-def _linux_groups():
-    root = Path("/sys/fs/cgroup")
-    # Check the namespace root as well as any more constrained descendants.
-    yield root
+def _ancestors(root, parts):
+    for part in parts:
+        root /= part
+        yield root
+
+
+def _legacy_groups(controller, member):
+    """Follow the actual v1 mount, including combined controllers and subtree mounts."""
+    from . import recovery
+
+    try:
+        for mounted, fields, tail in recovery.linux_mount_rows():
+            if tail[0] != "cgroup" or controller not in tail[2].split(","):
+                continue
+            subtree = PurePosixPath(recovery._mount_escape(fields[3]))
+            try:
+                relative = member.relative_to(subtree)
+            except ValueError:
+                continue
+            root = PurePosixPath(mounted)
+            yield root
+            yield from _ancestors(root, relative.parts)
+    except (OSError, ValueError):
+        # Unavailable mount information must not suppress other headroom probes.
+        return
+
+
+def _linux_groups(controller):
+    # Probe the unified namespace root even without readable membership data.
+    root = PurePosixPath("/sys/fs/cgroup")
+    yield root, False
     for row in _read("/proc/self/cgroup").splitlines():
-        if row.startswith("0::/"):
-            parts = Path(row[4:]).parts
-            if ".." not in parts and not Path(row[4:]).is_absolute():
-                for part in parts:
-                    root /= part
-                    yield root
-            break
+        parts = row.split(":", 2)
+        if len(parts) != 3:
+            continue
+        hierarchy, names, raw = parts
+        member = PurePosixPath(raw)
+        if not member.is_absolute() or ".." in member.parts:
+            continue
+        if hierarchy == "0" and not names:
+            for group in _ancestors(root, member.parts[1:]):
+                yield group, False
+        elif controller in names.split(","):
+            for group in _legacy_groups(controller, member):
+                yield group, True
+
+
+def _legacy_remaining(group):
+    import mmap
+
+    limit = _read(group / "memory.limit_in_bytes").strip()
+    used = _read(group / "memory.usage_in_bytes").strip()
+    if limit.isdecimal() and used.isdecimal():
+        # A page-rounded LONG_MAX is an unbounded controller, not observed RAM.
+        ceiling = int(limit)
+        if ceiling < ((1 << 63) - 1) // mmap.PAGESIZE * mmap.PAGESIZE:
+            yield max(0, ceiling - int(used))
 
 
 def _linux():
@@ -57,8 +102,8 @@ def _linux():
         if line.startswith("MemAvailable:"):
             yield int(line.split()[1]) * KIB
             break
-    for group in _linux_groups():
-        yield from _remaining(group)
+    for group, legacy in _linux_groups("memory"):
+        yield from (_legacy_remaining(group) if legacy else _remaining(group))
     import resource
 
     limit = resource.getrlimit(resource.RLIMIT_AS)[0]
@@ -310,10 +355,17 @@ def _cpu_count():
         if hasattr(os, "sched_getaffinity"):
             count = min(count, len(os.sched_getaffinity(0)))
         if sys.platform.startswith("linux"):
-            for group in _linux_groups():
-                quota = _read(group / "cpu.max").split()
-                if len(quota) == 2 and quota[0].isdecimal() and int(quota[1]) > 0:
-                    count = min(count, int(quota[0]) // int(quota[1]))
+            for group, legacy in _linux_groups("cpu"):
+                if legacy:
+                    quota = _read(group / "cpu.cfs_quota_us").strip()
+                    period = _read(group / "cpu.cfs_period_us").strip()
+                else:
+                    fields = _read(group / "cpu.max").split()
+                    if len(fields) != 2:
+                        continue
+                    quota, period = fields
+                if quota.isdecimal() and period.isdecimal() and int(period) > 0:
+                    count = min(count, int(quota) // int(period))
         return max(1, count)
     except (OSError, ValueError):
         return 1
