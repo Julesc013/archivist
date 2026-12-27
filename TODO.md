@@ -24,9 +24,10 @@ The active checks below still apply to a new candidate.
 [Run 290](https://github.com/Julesc013/archivist/actions/runs/51978001451)
 passed on `45756a323de09416fd92884e532e212a5374302f`. [Run 291 and the
 Linux copy rehearsal](docs/validation/3.0-beta.1-copy-retries.md) cover
-different revisions. The Intel Mac job exceeded the cancellation deadline
-and one Apple Silicon job had no runner. Repeat the cold command after
-the parser split with the same deadline. Neither run qualifies new source.
+different revisions. [Run 292 and the subsequent local checks](docs/validation/3.0-beta.1-rehearsal.md)
+include a reproducible desktop reservation race, the source folder fix
+and new two-copy recovery evidence. Run the complete workflow on the
+replacement revision. Keep the original cold cancellation deadline.
 
 1. Run the entire native workflow on the exact new commit. Account for
    every skipped test and unavailable runner. Preserve all nine ordinary

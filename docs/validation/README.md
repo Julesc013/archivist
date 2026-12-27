@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Repeatable recovery and four million-file trees](3.0-beta.1-rehearsal.md)
+  covers the desktop reservation race, colliding scan names, disk changes,
+  measured workspace cost and the installed recovery check.
+
 - [Copy retries and changes of medium](3.0-beta.1-copy-retries.md) records
   the Linux one-bay rehearsal, resource measurements and the checks to
   repeat after a failed readback.
