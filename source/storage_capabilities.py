@@ -17,13 +17,13 @@ ROLES = READ_ROLES | frozenset(
 NETWORK_DRIVERS = frozenset(("nfs", "nfs4", "cifs", "smbfs", "smb3", "fuse.sshfs"))
 
 
-def require_role(path, role, *, ltfs=False):
+def require_role(path, role, *, ltfs=False, inspect_pool=False):
     """Reject known incompatible roles before creating locks, databases or markers.
 
     Unknown native facts remain unknown. This does not replace write probes,
     ownership/identity checks or the mounted-LTFS publication protocol.
     """
-    report = inspect_path(path, role, inspect_pool=False)
+    report = inspect_path(path, role, inspect_pool=inspect_pool)
     if role in READ_ROLES:
         return report
     prefix = "DEST" if role in ("destination", "replica") else role.upper()

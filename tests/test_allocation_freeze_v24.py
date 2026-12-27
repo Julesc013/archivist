@@ -81,6 +81,49 @@ class FrozenAllocationTests(Fixture):
         self.assertEqual(result["selection"], group["selection"])
         self.assertEqual(set(review["packages"]), set(group["packages"]))
 
+    def test_registered_fit_checks_shared_space_reserve_and_attachment_before_copy(self):
+        self.file("sample", b"data")
+        plan = self.plan()
+        self.build(plan)
+        disks = [
+            approved_call(
+                self.app,
+                "destination",
+                dict(
+                    path=str(self.base / label),
+                    label=label,
+                    capacity=32 * 1024**2,
+                    reserve=1024,
+                    max_file=10 * 1024**2,
+                ),
+            )
+            for label in ["left", "right"]
+        ]
+        media = [dict(destination_id=d["id"]) for d in disks]
+        args = dict(plan_id=plan["id"], media=media, collection=True)
+        self.assert_problem("SHARED_CAPACITY", "freeze_allocation", args)
+        self.assert_problem(
+            "MEDIA", "freeze_allocation", dict(args, media=[dict(media[0], capacity=1)])
+        )
+        args["media"] = media[:1]
+        self.assert_problem("MEDIA", "freeze_allocation", dict(args, collection=False))
+        self.assert_problem("MEDIA", "freeze_allocation", dict(args, media=media[:1] * 2))
+        report = self.app.call("freeze_allocation", args)
+        result = report["media"][0]
+        self.assertEqual(result["destination_id"], disks[0]["id"])
+        self.assertEqual(result["usable"], 32 * 1024**2 - 1024)
+        self.assertEqual(result["max_file"], 10 * 1024**2)
+        group = result["copy_groups"][0]
+        self.assertTrue(group["copy_ready"])
+        self.assertFalse(group["allocation_binding"]["execution_approved"])
+        self.assertEqual(self.app.call("replicas"), [])
+        # A changed marker invalidates the next fit. It never authorizes the first write.
+        from archivist.destinations import MARKER
+
+        (self.base / "left" / MARKER).write_bytes(b"replacement")
+        self.assert_problem("DEST_CHANGED", "freeze_allocation", args)
+        self.assertEqual(self.app.call("replicas"), [])
+
     def test_collection_references_bind_each_complete_source_group_and_deduplicate(self):
         plan, packages, roots = self.staged_pair()
         report = self.frozen(plan, collection=True)

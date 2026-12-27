@@ -7,7 +7,7 @@ Copy preflight still checks current source objects and destination identity.
 
 from __future__ import annotations
 
-from . import artifact_locations, intent_files, planning, selections
+from . import artifact_locations, destinations, intent_files, planning, selections
 from .util import digest, now, require
 
 PREVIEW = 100
@@ -65,6 +65,61 @@ def _group(store, plan, group, medium, basis, source, progress):
     return result
 
 
+def _selected_media(store, media, progress):
+    """Resolve only explicitly selected bindings, without allocating or writing a target."""
+    from . import storage_capabilities, workspace_budget
+
+    resolved, domains, attachments = [], set(), {}
+    require(isinstance(media, list) and media, "MEDIA", "Choose at least one medium")
+    for item in media:
+        progress.check()
+        require(isinstance(item, dict), "MEDIA", "Expected a medium description")
+        if "destination_id" not in item:
+            require(isinstance(item.get("id"), str) and item["id"], "MEDIA", "Enter a medium label")
+            resolved.append(item)
+            continue
+        ident = item["destination_id"]
+        require(
+            len(item) == 1 and isinstance(ident, str) and ident and ident not in attachments,
+            "MEDIA",
+            "Choose each registered destination once, without manual capacity overrides",
+        )
+        disk, root = destinations.check_destination(store, ident)
+        report = storage_capabilities.require_role(
+            root, "destination", ltfs=disk["kind"] == "ltfs", inspect_pool=True
+        )
+        domain = storage_capabilities.capacity_domain(report)
+        require(
+            domain not in domains,
+            "SHARED_CAPACITY",
+            "These destinations share free space. Choose one per filesystem or pool, "
+            "or plan separate explicit byte budgets.",
+        )
+        domains.add(domain)
+        free = report["free_bytes"] - workspace_budget.disk_claims.pending(domain)
+        if disk["capacity"] is not None:
+            used = destinations.tree_size(root / destinations.DATA, progress=progress)
+            free = min(free, disk["capacity"] - used)
+        require(
+            free > disk["reserve"],
+            "DEST_SPACE",
+            "This destination has no usable space after its reserve",
+            destination=ident,
+        )
+        attachments[ident] = disk["attachment_id"]
+        resolved.append(
+            dict(
+                id=disk["label"] + " · " + ident,
+                destination_id=ident,
+                kind=disk["kind"],
+                capacity=free,
+                reserve=disk["reserve"],
+                max_file=storage_capabilities.effective_file_limit(disk["max_file"], report),
+            )
+        )
+    return resolved, attachments
+
+
 def run(
     store,
     plan_id,
@@ -93,12 +148,21 @@ def run(
         "A saved archive selection requires its explicit bundle path",
     )
     plan = store.need("plans", plan_id)
+    attachments = {}
     if collection:
+        media, attachments = _selected_media(store, media, progress)
         allocated = artifact_locations.allocate(
             store, plan_id, media, progress, preservation=preservation, package_ids=packages
         )
         sources = allocated["source_selections"]
     else:
+        require(
+            isinstance(media, list)
+            and media
+            and all(isinstance(item, dict) and "destination_id" not in item for item in media),
+            "MEDIA",
+            "Use collection allocation to resolve registered destinations",
+        )
         if expected_archive is not None:
             intent_files.bind_archive(bundle, expected_archive)
         allocated = planning.allocate_plan(
@@ -152,6 +216,14 @@ def run(
     for path, selected in sources.items():
         progress.check()
         intent_files.bind_archive(path, selected)
+    for ident, original in attachments.items():
+        progress.check()
+        current, _ = destinations.check_destination(store, ident)
+        require(
+            current["attachment_id"] == original,
+            "DEST_CHANGED",
+            "Reconnect the selected media and recalculate fit",
+        )
     # Application commits the group rows together with this operation receipt.
     # Cancellation or any later group failure rolls all new references back.
     progress.check()

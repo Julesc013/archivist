@@ -1437,6 +1437,15 @@ def _roles(action, arguments, workspace):
                     reference=destination["id"],
                     access="resolve-during-current-review",
                 )
+    if base == "freeze_allocation" and arguments.get("collection"):
+        for item in arguments.get("media", ()) or ():
+            require(isinstance(item, dict), "ARGUMENTS", "Each medium must be an object")
+            if item.get("destination_id"):
+                add(
+                    "destination",
+                    reference=item["destination_id"],
+                    access="resolve-during-current-review",
+                )
     if base == "staging_pool_save":
         for item in arguments.get("members", ()) or ():
             require(isinstance(item, dict), "ARGUMENTS", "Staging members must contain objects")

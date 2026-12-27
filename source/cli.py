@@ -716,7 +716,11 @@ def parser(*, jobs_only=False):
     )
     s.add_argument("plan_id")
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
-    s.add_argument("--media", required=True)
+    s.add_argument(
+        "--media",
+        required=True,
+        help="JSON array of byte budgets. With --freeze-selections, use destination_id alone in a row to measure a registered destination.",
+    )
     s.add_argument("--preservation", choices=preservation.PROFILES)
     s = sub.add_parser("diff", help="Compare immutable plan memberships and encoding")
     s.add_argument("plan_id")
