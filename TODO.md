@@ -21,6 +21,16 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+[Run 290](https://github.com/Julesc013/archivist/actions/runs/51978001451)
+completed successfully on `45756a323de09416fd92884e532e212a5374302f`.
+The new connected workflow needs a fresh run. In particular, repeat the
+PAR2 case through the Stage guide in all three browsers. The Linux run on
+`14f213f71f36b40400ed44ce5a2b8d80944dc4af` stopped before verifying a
+deliberately removed sidecar. The test searched Stage for an action that
+only Copy and Library expose. Check that the guide opens Copy and moves
+focus to Stored copies, and that both the completion and the replica
+history report degraded protection.
+
 Repeat the [guided workflow](docs/guides/multiple-staging-disks.md) on the
 current package. Include an offline plan change, a pinned archive, two
 registered staging roots, an aliased destination, changing available space,

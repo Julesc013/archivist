@@ -21,7 +21,12 @@ the originals and the independent reader from every archive set.
   commands and override the staging placement of individual archives.
 - Fit checked staged groups to selected destinations and review the complete
   allocation as a sequential batch. Keep individual group actions and
-  capacity-only planning for offline media.
+  capacity-only planning for offline media. Pass a saved connected fit to
+  `batch plan --copies` directly. Review the resulting manifest before copying.
+- Check the original registration when a queued fit starts and recheck the
+  selected archive and destination when turning the fit into a batch.
+  Deduct outstanding staging claims and concurrent workspace writes from
+  shared copy space. Follow the Stage guide to the stored copies in Copy.
 - Retune the open workspace cache at commit boundaries. Use signed 64-bit
   object lengths with current recovery kits. Preserve exact decimal input,
   existing reader limits and the separate foreign-archive expansion budget.
