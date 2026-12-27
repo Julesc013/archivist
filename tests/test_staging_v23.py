@@ -449,6 +449,10 @@ class StagingPoolTests(Fixture):
             self.assert_problem("STAGING_CAPACITY", "preflight_staging_build", forced)
             original = self.app.call("preflight_staging_build", args)
             pins = dict(args, assignments=[[first, b]])
+            explanation = self.app.describe_operation("staging_build", pins)
+            self.assertTrue(explanation["command"]["copyable"], explanation["blockers"])
+            intent = explanation["command"]["decoded_intent"]
+            self.assertEqual(intent["arguments"]["assignments"], pins["assignments"])
             review = self.app.call("preflight_staging_build", pins)
             placed = {row["volume_id"]: row["packages"] for row in review["placements"]}
             self.assertIn(first, placed[b])

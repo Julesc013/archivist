@@ -178,12 +178,12 @@ _arguments("staging_pool_save", "label members pool_id expected_revision", "labe
 _arguments("staging_release", "reservation_ids", "reservation_ids")
 _arguments(
     "staging_allocate",
-    "pool_id plan_id packages preservation parity_percent selection",
+    "pool_id plan_id packages preservation parity_percent selection assignments",
     "pool_id plan_id",
 )
 _arguments(
     "staging_build",
-    "pool_id plan_id packages accept_exclusions preservation parity_percent selection",
+    "pool_id plan_id packages accept_exclusions preservation parity_percent selection assignments",
     "pool_id plan_id",
     accept_exclusions=False,
 )
@@ -898,7 +898,7 @@ INT_FIELDS = frozenset(forecast.NUMBERS) | frozenset(
     "workspace_reserve limit offset after node_id timeout parity_percent max_bytes min_bytes member_limit reserve capacity max_file expected_revision expected_generation keep_steps minimum_copies drive_generation queue_bytes ram_budget conversion_scratch".split()
 )
 LIST_FIELDS = frozenset(
-    "packages package_ids catalogue_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members member_paths keys sources roots protected_sources".split()
+    "assignments packages package_ids catalogue_ids snapshot_ids snapshots reservation_ids replica_ids job_ids bundles copies media members member_paths keys sources roots protected_sources".split()
 )
 OBJECT_FIELDS = frozenset(
     "policy criteria selection manifest changes compression trial codec_changes move split lock arguments draft intent bindings".split()

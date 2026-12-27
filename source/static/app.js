@@ -4321,20 +4321,29 @@ async function loadStagingPools(offset = 0) {
     if (!rows.length) list.append(el('p', 'Register the staging disks under Destinations, then create a pool. Direct single-directory builds remain available above.', 'empty'));
     boundedPage($('staging-pool-pages'), offset, rows.length, loadStagingPools);
 }
-async function stagingPoolDialog(pool = null) {
+async function stagingPoolDialog(pool = null, guided = false, draft = null) {
     const workspace = workspaceVersion, opened = dialogVersion;
     const first = await destinationPage();
     if (workspace !== workspaceVersion || opened !== dialogVersion) return;
     const eligible = row => row.kind === 'disk' && row.enabled;
-    if (!first.more && !first.rows.some(eligible)) { destDialog(() => stagingPoolDialog(pool)); return; }
-    const label = field('Staging pool label', pool ? pool.label : 'Archive staging');
-    const body = el('div', undefined, 'pool-member-editor'), members = new Map();
+    function addDisk() {
+        capture();
+        const saved = {label:label.input.value, members};
+        return destDialog(result => {
+            if (workspace !== workspaceVersion) return;
+            if (result.kind === 'disk' && result.enabled && !members.has(result.id))
+                members.set(result.id, {subdir:'Archivist-staging', reserve:0});
+            return stagingPoolDialog(pool, guided, saved);
+        }, true);
+    }
+    const label = field('Staging pool label', draft ? draft.label : pool ? pool.label : 'Archive staging');
+    const body = el('div', undefined, 'pool-member-editor'), members = draft ? draft.members : new Map();
     const unavailable = [];
     for (const member of pool ? pool.members : []) {
         if (member.registered_disk === 0 || (!first.more && !first.rows.some(disk => disk.id === member.volume_id && eligible(disk)))) {
             unavailable.push(member.destination_label);
         }
-        members.set(member.volume_id, { subdir: member.subdir || '', reserve: member.reserve, needs_rebind: member.needs_rebind });
+        if (!draft) members.set(member.volume_id, { subdir: member.subdir || '', reserve: member.reserve, needs_rebind: member.needs_rebind });
     }
     let fields = [];
     function capture() {
@@ -4361,6 +4370,7 @@ async function stagingPoolDialog(pool = null) {
         if (!fields.length) body.append(el('p', 'No enabled staging disks on this page.', 'muted'));
         return fields.length ? fields[0].chosen.input : null;
     }
+    if (!first.more && !first.rows.some(eligible) && !pool && !draft) return addDisk();
     render(first);
     function poolArguments() {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen the staging pool.');
@@ -4376,9 +4386,16 @@ async function stagingPoolDialog(pool = null) {
         if (pool) Object.assign(args, { pool_id: pool.id, expected_revision: pool.revision });
         return args;
     }
-    taskPage(pool ? 'Edit staging pool' : 'Create staging pool', [label.label, el('p', 'Choose complete staging volumes and relative subdirectories. Two directories on one filesystem share its observed free-space budget.', 'muted'), body], 'Save pool', async () => {
+    taskPage(pool ? 'Edit staging pool' : guided ? 'Choose staging disks' : 'Create staging pool', [
+        label.label, el('p', 'Choose the disks to use. Folders on the same filesystem share one space budget. You can adjust placement before building.', 'muted'),
+        button('Add a staging disk…', addDisk), body], guided ? 'Save and plan placement' : 'Save pool', async () => {
         const args = poolArguments();
-        closeDialog(); await work('staging_pool_save', args, () => loadStagingPools(0));
+        const plan = S.plan;
+        closeDialog();
+        await work('staging_pool_save', args, async saved => {
+            await loadStagingPools(0);
+            if (guided && workspace === workspaceVersion && plan === S.plan && S.view === 'archive' && !copyView && !libraryView && !dialogOpen()) stagingBuildDialog(saved, true);
+        });
     });
     setDialogOperation('staging_pool_save', poolArguments);
 }
@@ -4400,13 +4417,56 @@ function stagingPlacementReport(report) {
     out.append(el('p', report.basis || 'Current identities and capacity are checked again at execution.', 'muted'));
     return out;
 }
-function stagingBuildDialog(pool) {
+// Keep only explicit exceptions. Pages are loaded from the saved plan, so a
+// disconnected source is never opened just to change its staging destination.
+function placementEditor(pool, plan, invalidate, current) {
+    const panel = el('details', undefined, 'group-placement'), body = el('div'), footer = el('div', undefined, 'pager');
+    const choices = new Map(), summary = el('summary'), reset = button('Use automatic placement for all', () => clearChoices(true));
+    let sequence = 0;
+    function update() {
+        summary.textContent = 'Choose disks for individual archives' + (choices.size ? ' · ' + choices.size + ' chosen' : '');
+        reset.hidden = !choices.size;
+    }
+    async function load(offset) {
+        const id = plan.value, ticket = ++sequence;
+        const result = await read('packages', {plan_id:id, kind:'data', limit:PAGE_SIZE, offset});
+        if (ticket !== sequence || id !== plan.value || !current()) return;
+        const sources = new Map((result.sources || []).map(s => [s.snapshot_id, s.label]));
+        clear(body);
+        const destinations = [['', 'Automatic']].concat((pool.members || []).map(m => [m.volume_id, m.destination_label + ' · ' + m.root]));
+        for (const row of result.packages) {
+            const title = [sources.get(row.snapshot_id), row.anchor || 'Grouped files', row.id, size(row.logical_bytes)].filter(Boolean).join(' · ');
+            const disk = select(title, destinations, choices.get(row.id) || '');
+            disk.input.dataset.archive = row.id;
+            disk.input.addEventListener('change', () => {
+                if (ticket !== sequence || !current()) return;
+                if (disk.input.value) choices.set(row.id, disk.input.value);
+                else choices.delete(row.id);
+                invalidate(); update();
+            });
+            body.append(disk.label);
+        }
+        boundedPage(footer, offset, result.packages.length, load);
+    }
+    function clearChoices(reload) {
+        sequence++; choices.clear(); clear(body); clear(footer); invalidate(); update();
+        if (reload && panel.open) return load(0);
+    }
+    panel.append(summary, el('p', 'Choose a disk only for archives you want to keep together. Their directory records travel with them. Other archives are placed automatically. Preview again after changing a disk.', 'muted'), body, footer, reset);
+    panel.addEventListener('toggle', safe(() => panel.open && !body.children.length ? load(0) : null));
+    plan.addEventListener('change', safe(() => clearChoices(true)));
+    update();
+    return {panel, values: () => choices.size ? {assignments: Array.from(choices)} : {}};
+}
+function stagingBuildDialog(pool, guided = false) {
     clear($('staging-result'));
     if (!S.plans.length) throw new Error('Create or load a saved plan before building into a pool.');
-    const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div'), sourcePanel = el('details'), sourceChoices = el('div', undefined, 'object-checks');
+    const workspace = workspaceVersion, plan = select('Plan for staging pool', S.plans.map(record => [record.id, planLabel(record)]), S.plan || S.plans[0].id), selected = field('Staging package IDs (optional)', !guided && S.selected.size ? Array.from(S.selected).join(', ') : ''), preservation = preservationChoice('Staging preservation profile', defaultOption('defaults.build.preservation')), parity = field('Staging PAR2 redundancy · percent', defaultOption('defaults.build.parity_percent'), 'number'), accept = checkbox('Accept the selected observations’ recorded exclusions'), report = el('div'), sourcePanel = el('details'), sourceChoices = el('div', undefined, 'object-checks');
     let sourceChecks = [], sourcePlan = null;
     parity.input.step = '1'; parity.input.min = '0'; parity.input.max = '100'; let requestVersion = 0, opened;
-    const choiceKey = () => JSON.stringify([plan.input.value, selected.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
+    function invalidate() { requestVersion++; clear(report); preview.disabled = false; }
+    const editor = placementEditor(pool, plan.input, invalidate, () => workspace === workspaceVersion && opened === activeFormContext);
+    const choiceKey = () => JSON.stringify([editor.values(), plan.input.value, selected.input.value, preservation.input.value, parity.input.value, accept.input.checked, sourceChecks.filter(item => item[1].input.checked).map(item => item[0])]);
     const load = button('Load plan sources', async () => {
         const id = plan.input.value, version = ++requestVersion; load.disabled = true;
         try {
@@ -4428,6 +4488,7 @@ function stagingBuildDialog(pool) {
         if (ids.length && snapshots.length) throw new Error('Choose package IDs or source observations, not both.');
         if (snapshots.length && sourcePlan !== plan.input.value) throw new Error('Reload source observations for the selected plan.');
         const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: amount, accept_exclusions: accept.input.checked };
+        Object.assign(value, editor.values());
         if (ids.length) value.packages = ids;
         else value.selection = await (snapshots.length ? sourcePackageSelection(value.plan_id, snapshots, () => workspace === workspaceVersion && opened === activeFormContext && chosenKey === choiceKey()) : frozenPackageSelection(value.plan_id, {}, () => workspace === workspaceVersion && opened === activeFormContext && chosenKey === choiceKey()));
         return value;
@@ -4437,15 +4498,21 @@ function stagingBuildDialog(pool) {
         try { const values = await args(); delete values.accept_exclusions; const result = await work('staging_allocate', values); if (version === requestVersion && workspace === workspaceVersion && opened === activeFormContext) { clear(report).append(stagingPlacementReport(result)); if (result.selection) report.append(selectionSummary(result.selection)); } }
         finally { if (version === requestVersion) preview.disabled = false; }
     });
-    for (const control of [plan, selected, preservation, parity, accept]) { const invalidate = () => { requestVersion++; clear(report); preview.disabled = false; }; control.input.addEventListener('input', invalidate); control.input.addEventListener('change', invalidate); }
+    for (const control of [plan, selected, preservation, parity, accept]) { control.input.addEventListener('input', invalidate); control.input.addEventListener('change', invalidate); }
     plan.input.addEventListener('change', () => { sourceChecks = []; sourcePlan = null; clear(sourceChoices); });
-    taskPage('Build into staging pool', [el('p', pool.label + ' · ' + pool.id + ' · revision ' + pool.revision, 'path'), plan.label, selected.label, sourcePanel, el('p', 'Empty package IDs and no checked source observations explicitly select the full plan. Whole-plan and source scopes are frozen by the backend, including required directory metadata; a large scope never requires copying every ID into this page.', 'muted'), preservation.label, parity.label, accept.label, preview, report], 'Review pool build', async () => reviewAndRun('staging_build', await args(), result => {
+    const scope = el('details');
+    scope.open = !guided || !!selected.input.value;
+    scope.append(el('summary', 'Build only part of the plan or change preservation'), selected.label, sourcePanel, preservation.label, parity.label);
+    taskPage('Build into staging pool', [el('p', pool.label + ' · revision ' + pool.revision, 'path'),
+        plan.label, el('p', 'All archives are included by default. Each disk gets the directory records and recovery tools it needs.', 'muted'),
+        scope, accept.label, editor.panel, preview, report], 'Review pool build', async () => reviewAndRun('staging_build', await args(), result => {
         view('archive'); const out = clear($('staging-result')); out.append(el('h3', 'Staging build: ' + result.state), el('p', (result.sets || []).length + ' archive sets retained. Create and verify separate destination copies next.'), exactRecord(result));
     })); opened = activeFormContext;
     setDialogOperation('staging_build', () => {
         const value = { pool_id: pool.id, plan_id: plan.input.value, preservation: preservation.input.value, parity_percent: Number(parity.input.value), accept_exclusions: accept.input.checked }, ids = packageIds(selected.input.value);
-        if (ids.length) value.packages = ids; return value;
+        if (ids.length) value.packages = ids; return Object.assign(value, editor.values());
     }, { draft: () => { const snapshots = sourceChecks.filter(item => item[1].input.checked).map(item => item[0]); return snapshots.length ? { selection_scope: 'sources', source_snapshot_ids: snapshots } : {}; } });
+    if (guided) preview.click();
 }
 async function stagingReservations(pool, offset = 0) {
     const ticket = beginRead('staging-reservations'), rows = await read('staging_reservations', { pool_id: pool.id, limit: PAGE_SIZE, offset });
@@ -4926,8 +4993,8 @@ function destinationRepairDialog(destination) {
     });
     setDialogOperation('destination_repair', () => ({ destination: destination.id, kind: 'ltfs', experimental: ack.input.checked }));
 }
-function destDialog(completed = null) {
-    const path = directoryField('Destination directory'), label = field('Label', 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', ''), reserve = field('Additional free-space reserve · GB', '0'), max = field('Maximum file size · GB (optional)', ''), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
+function destDialog(completed = null, staging = false) {
+    const path = directoryField(staging ? 'Staging disk directory' : 'Destination directory'), label = field('Label', staging ? 'Staging disk' : 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', ''), reserve = field('Additional free-space reserve · GB', '0'), max = field('Maximum file size · GB (optional)', ''), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
     function destinationArguments() {
         return {
             path: path.input.value, label: label.input.value,
@@ -4937,7 +5004,8 @@ function destDialog(completed = null) {
             reserve: mediaBytes(reserve.input.value.trim() || '0'), experimental: ack.input.checked
         };
     }
-    taskPage('Register destination', [path.label, inspectStorage(path.input, 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
+    kind.label.hidden = ack.label.hidden = staging;
+    taskPage(staging ? 'Add staging disk' : 'Register destination', [path.label, inspectStorage(path.input, staging ? 'staging' : 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
         if (!path.input.value.trim() || !label.input.value.trim()) throw new Error('Enter a destination directory and label.');
         await reviewAndRun('destination', destinationArguments(), typeof completed === 'function' ? completed : null);
     });
