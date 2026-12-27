@@ -1,5 +1,6 @@
-"""Replay retained RAM planning with real Chromium. Usage: python ram_desktop.py NEW_SCREENSHOT_DIRECTORY."""
+"""Replay retained RAM planning with real Chromium from a checkout or portable kit."""
 
+import argparse
 import gzip
 import json
 import os
@@ -10,14 +11,29 @@ import threading
 import tempfile
 
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from archivist.application import Application
-from archivist.web import make_server
 from playwright.sync_api import sync_playwright, expect
 
-work = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("screenshots", type=Path, help="New directory for screenshots")
+parser.add_argument("--kit", type=Path, default=Path(__file__).resolve().parents[2])
+args = parser.parse_args()
+kit = args.kit.resolve(strict=True)
+if not (kit / "archivist.py").is_file():
+    parser.error("Expected the extracted directory containing archivist.py")
+work = args.screenshots.resolve()
 work.mkdir()
+
+
+def open_service(ctrl):
+    # Import only after selecting the build under test.
+    sys.path.insert(0, str(kit))
+    from archivist import __commit__
+    from archivist.application import Application
+    from archivist.web import make_server
+
+    print("Kit", kit, __commit__)
+    instance = Application(ctrl, workspace_approval=Application.review_workspace(ctrl)["approval"])
+    return instance, make_server(instance, 0)
 
 
 def check_offline_editor(page):
@@ -70,8 +86,7 @@ with tempfile.TemporaryDirectory() as td:
         f.parent.mkdir(exist_ok=True, parents=True)
         f.write_bytes(b"x" * sz)
     ctrl = base / "control"
-    app = Application(ctrl, workspace_approval=Application.review_workspace(ctrl)["approval"])
-    server = make_server(app, 0)
+    app, server = open_service(ctrl)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
@@ -135,8 +150,10 @@ with tempfile.TemporaryDirectory() as td:
                 page.get_by_text("Archive settings", exact=True).click()
                 expect(page.get_by_label("After planning", exact=True)).to_have_value("keep")
                 expect(page.get_by_label("New project file", exact=True)).to_be_hidden()
+                page.get_by_text("Size limits and folder grouping", exact=True).click()
                 page.get_by_label("Prefer grouping at depth", exact=True).fill("16")
-                expect(page.get_by_label("Archive sizes", exact=True)).to_have_value("auto")
+                for label in ("Minimum goal · GB", "Target · GB", "Maximum · GB"):
+                    expect(page.get_by_label(label, exact=True)).to_have_value("")
                 page.get_by_label("Flexibility · %", exact=True).fill("15")
                 page.screenshot(path=work / "ram-controls.png")
                 page.locator("#dialog-submit").click()
@@ -175,15 +192,20 @@ with tempfile.TemporaryDirectory() as td:
                 expect(page.locator("#dialog-title")).to_have_text("RAM plan results")
                 page.locator("#appearance").click()
                 page.get_by_role("button", name="Edit on Plan", exact=True).click()
-                data = (
-                    page.locator("#package-rows tr").filter(has=page.locator("input:enabled")).first
-                )
-                data.press("Enter")
+                # Automatic sizing gives the video its own archive. Measure only
+                # the smaller members, independent of the package sort order.
+                data = page.locator("#package-rows tr").filter(has=page.locator("input:enabled"))
+                expect(data).to_have_count(2)
+                data.filter(has_not=page.get_by_text("E/show", exact=True)).press("Enter")
+                members = page.locator("#member-rows")
+                for name in ("index.csv", "b.jpg", "clip.txt"):
+                    expect(members).to_contain_text(name)
+                expect(members).not_to_contain_text("video.mkv")
                 page.locator("#sample-codec").click()
                 expect(page.locator("#sample-panel")).to_contain_text("No source read")
                 page.get_by_role("button", name="Review sample").click()
                 expect(page.locator("#dialog-body")).to_contain_text("temporary project")
-                expect(page.locator("#dialog-body")).to_contain_text("145,615 bytes")
+                expect(page.locator("#dialog-body")).to_contain_text("15,615 bytes")
                 page.locator("#dialog-submit").click()
                 expect(page.locator("#sample-results")).to_contain_text("Whole package")
                 expect(page.locator("#plan-select")).to_have_value(re.compile("^ram:"))
