@@ -462,6 +462,51 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
         with Store(self.workspace) as store:
             self.assertEqual(store.db.execute("SELECT COUNT(*) FROM replicas").fetchone()[0], 0)
 
+    def test_retry_never_counts_one_readback_for_two_targets(self):
+        built, targets, plan = self.fixture_plan()
+        done = self.run_batch(plan)
+        Path(built["path"]).rename(self.base / "source-offline")
+        Path(targets[1]["path"]).rename(self.base / "target-offline")
+        self.refuse_swapped_result(done)
+
+    def test_retry_binds_two_equal_size_selections_on_the_same_target(self):
+        self.file("first/data", b"alpha")
+        self.file("second/data", b"bravo")
+        built = self.build(self.plan(target=10_240, maximum=100_000))
+        root, _, refs = recovery.inspect(built["path"])
+        payload = []
+        for ref in refs:
+            _, _, manifest = recovery.validate_receipt(root, ref, hash_payload=False)
+            if any(row["kind"] == "file" for row in recovery.manifest_rows(manifest)):
+                payload.append(ref["package_id"])
+        self.assertEqual(len(payload), 2)
+        dest = self.targets(1)[0]["id"]
+        plan = self.ready([dict(bundle=str(root), destination=dest, packages=[p]) for p in payload])
+        done = self.run_batch(plan)
+        root.rename(self.base / "source-offline")
+        self.refuse_swapped_result(done)
+
+    def refuse_swapped_result(self, done):
+        self.assertEqual(done["state"], "COMPLETE")
+        first, second = [row["result"]["replica_id"] for row in done["items"]]
+        self.assertNotEqual(first, second)
+        ident = done["id"]
+        with Store(self.workspace) as store:
+            store.db.execute(
+                "UPDATE archive_batch_items SET result=(SELECT result FROM archive_batch_items "
+                "WHERE batch_id=? AND ordinal=0) WHERE batch_id=? AND ordinal=1",
+                (ident, ident),
+            )
+            store.commit()
+        review = self.app.call("preflight_batch_copy", {"batch_id": ident})
+        self.assertEqual([r["state"] for r in review["items"]], ["READY", "FAILED"])
+        self.assertEqual(review["items"][1]["error"]["code"], "BATCH_RESULT_CHANGED")
+        with self.assertRaises(Problem) as failure:
+            self.run_batch(batch_id=ident)
+        self.assertEqual(failure.exception.code, "BATCH_FAILED")
+        self.assertEqual(self.app.call("batch", {"batch_id": ident})["state"], "PARTIAL")
+        self.assertEqual({r["id"] for r in self.app.call("replicas")}, {first, second})
+
     def test_completed_target_corruption_is_not_replaced_on_retry(self):
         _, _, plan = self.fixture_plan(1)
         done = self.run_batch(plan)

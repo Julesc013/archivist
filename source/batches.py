@@ -458,14 +458,55 @@ def _manifest(store, manifest=None, batch_id=None):
     return manifest, header
 
 
-def _item_review(store, item, recorded, progress, claims):
+def _step_prefix(batch_id, ordinal):
+    return "batchstep-" + batch_id[6:] + "-%04d-" % ordinal
+
+
+def _accepted_result(store, batch_id, item, recorded):
+    """Match a retained readback to the successful attempt for this exact item."""
+    # Different subsets of the same source can go to the same disk. Checking
+    # just the build and destination would let them borrow each other's result.
+    prefix = _step_prefix(batch_id, recorded["ordinal"])
+    result = json.loads(recorded["result"])
+    source, destination = item["source"], item["destination"]["id"]
+    require(
+        isinstance(result, dict)
+        and result.get("state") == "COPY_READBACK"
+        and isinstance(result.get("replica_id"), str)
+        and store.one(
+            "SELECT 1 FROM archive_batch_items i JOIN replicas r "
+            "ON r.id=? AND r.destination_id=i.destination_id AND r.build_id=i.source_build_id "
+            "WHERE i.batch_id=? AND i.ordinal=? AND i.destination_id=? "
+            "AND i.source_build_id=? AND i.source_catalogue_sha256=? AND i.result=? "
+            "AND i.result=(SELECT result FROM operations WHERE id>=? AND id<? "
+            "AND kind='batch_item' AND state='COMPLETE' ORDER BY id DESC LIMIT 1)",
+            (
+                result["replica_id"],
+                batch_id,
+                recorded["ordinal"],
+                destination,
+                source["build_id"],
+                source["catalogue_sha256"],
+                recorded["result"],
+                prefix,
+                prefix + "~",
+            ),
+        ),
+        "BATCH_RESULT_CHANGED",
+        "The saved readback does not match this target's last successful attempt. "
+        "Keep the copies and inspect this batch's history before trying again.",
+    )
+    return result
+
+
+def _item_review(store, item, recorded, progress, claims, *, batch_id):
     require(
         _destination(store, item["destination"]["id"]) == item["destination"],
         "BATCH_DESTINATION_CHANGED",
         "Target marker, medium kind or identity differs from the immutable manifest",
     )
     if recorded and recorded.get("result"):
-        result = json.loads(recorded["result"])
+        result = _accepted_result(store, batch_id, item, recorded)
         review = replicas.preflight(store, result["replica_id"], progress=progress)
         return {"mode": "verify", "review": review, "required_bytes": 0, "result": result}
     source = _current_source(store, item["intent"], progress)
@@ -545,7 +586,9 @@ def _prepare(store, progress, manifest, header):
             "source_evidence": item["source"],
         }
         try:
-            ready = _item_review(store, item, recorded.pop(ordinal, None), progress, claims)
+            ready = _item_review(
+                store, item, recorded.pop(ordinal, None), progress, claims, batch_id=manifest["id"]
+            )
             requested = ready.pop("payload_packages", set())
             key = (item["source"]["catalogue_sha256"], item["destination"]["id"])
             previous = payloads.setdefault(key, set())
@@ -715,7 +758,7 @@ def _start_item(store, batch_id, ordinal):
     )
     require(row is not None, "BATCH_ITEM", "Recorded batch item is absent")
     attempt = row["attempts"] + 1
-    operation_id = "batchstep-" + batch_id[6:] + "-%04d-%012d" % (ordinal, attempt)
+    operation_id = _step_prefix(batch_id, ordinal) + "%012d" % attempt
     stamp = now()
     store.db.execute(
         "INSERT INTO operations VALUES (?,'batch_item','RUNNING',?,?,?,NULL,NULL)",
