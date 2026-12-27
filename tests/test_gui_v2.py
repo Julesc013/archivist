@@ -288,6 +288,45 @@ class GuiServiceContractTests(Fixture):
             self.assertEqual(self.request("/api/task", large)["task_id"], "accepted")
             self.assertEqual(submit.call_args[0][1], large["args"])
 
+    def test_follow_up_can_reuse_request_budget_before_first_handler_exits(self):
+        from archivist import resources
+
+        self.addCleanup(resources.window, fresh=True)
+        handler = self.server.RequestHandlerClass
+        send = handler.finish_reply
+        body = {"action": "verify", "args": {"paths": ["x" * 2500]}}
+        for rejected in (False, True):
+            with self.subTest(rejected=rejected):
+                sent, finish, done = threading.Event(), threading.Event(), threading.Event()
+
+                def slow_return(instance, raw):
+                    send(instance, raw)
+                    if not sent.is_set():
+                        sent.set()
+                        finish.wait(10)
+                        done.set()
+
+                first = Problem("BUSY", "Busy") if rejected else "first"
+                with mock.patch.object(
+                    resources, "headroom", return_value=65536
+                ), mock.patch.object(handler, "finish_reply", slow_return), mock.patch.object(
+                    self.server.tasks, "submit", side_effect=[first, "second"]
+                ):
+                    try:
+                        if rejected:
+                            with self.assertRaises(urllib.error.HTTPError) as caught:
+                                self.request("/api/task", body)
+                            with caught.exception as reply:
+                                self.assertEqual(json.load(reply)["error"]["code"], "BUSY")
+                        else:
+                            self.assertEqual(self.request("/api/task", body)["task_id"], "first")
+                        self.assertTrue(sent.wait(5))
+                        self.assertEqual(self.request("/api/task", body)["task_id"], "second")
+                        self.assertFalse(done.is_set())
+                    finally:
+                        finish.set()
+                        self.assertTrue(done.wait(5))
+
     def test_archive_open_agrees_across_http_application_and_copied_intent(self):
         import subprocess
         import zipfile

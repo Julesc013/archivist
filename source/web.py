@@ -504,8 +504,19 @@ def make_server(
                 self.error_response(exc)
 
         def do_POST(self):
-            with incoming.claim("requests") as request:
-                self._post(request)
+            try:
+                # The client can submit again as soon as it receives the reply.
+                # Drop the decoded request and its charge before writing any bytes.
+                with incoming.claim("requests") as request:
+                    value, status = self._post(request)
+                try:
+                    self.reply(value, status)
+                finally:
+                    if self.path == "/api/stop":
+                        # A disconnected client must not cancel an accepted stop.
+                        self.server.shutdown()
+            except Exception as exc:
+                self.error_response(exc)
 
         def read_body(self, request, n):
             require(n > 0, "REQUEST_SIZE", "Request body is empty")
@@ -547,193 +558,176 @@ def make_server(
 
         def _post(self, request):
             nonlocal tasks, preference_writes
-            try:
-                n = int(self.headers.get("Content-Length", "0"))
-                raw = self.read_body(request, n)
-                require(len(raw) == n, "REQUEST_SIZE", "Incomplete request body")
-                require(
-                    self.headers.get("Content-Type", "").split(";")[0] == "application/json",
-                    "CONTENT_TYPE",
-                    "JSON body required",
+            n = int(self.headers.get("Content-Length", "0"))
+            raw = self.read_body(request, n)
+            require(len(raw) == n, "REQUEST_SIZE", "Incomplete request body")
+            require(
+                self.headers.get("Content-Type", "").split(";")[0] == "application/json",
+                "CONTENT_TYPE",
+                "JSON body required",
+            )
+            body = json.loads(raw)
+            del raw
+            require(isinstance(body, dict), "BODY", "JSON object required")
+            generation = self.headers.get("X-AP20-Workspace", "")
+            if self.path == "/api/workspace-review":
+                return self.workspace_review(generation, body), 200
+            if self.path == "/api/read":
+                return self.read_action(generation, body), 200
+            if self.path == "/api/drives":
+                require(not body, "ARGUMENTS", "Drive suggestions take no arguments")
+                with lifecycle_lock, tasks.lock:
+                    tasks.require_workspace(generation)
+                paths = storage_locations()
+                with lifecycle_lock, tasks.lock:
+                    tasks.require_workspace(generation)
+                    return {"locations": paths}, 200
+            if self.path in ("/api/choose-folder", "/api/choose-archive"):
+                require(not body, "ARGUMENTS", "The desktop chooser takes no arguments")
+                with lifecycle_lock, tasks.lock:
+                    tasks.require_workspace(generation)
+                require(picker.acquire(False), "BUSY", "A folder chooser is already open")
+                try:
+                    path = (
+                        choose_archive() if self.path == "/api/choose-archive" else choose_folder()
+                    )
+                finally:
+                    picker.release()
+                # Never hold the workspace lock while waiting for a person.
+                with lifecycle_lock, tasks.lock:
+                    tasks.require_workspace(generation)
+                    return {"path": path}, 200
+            if self.path == "/api/describe":
+                # The pure path is available before workspace approval. It
+                # must never call Application.call, preflight or Tasks.submit.
+                with lifecycle_lock, tasks.lock:
+                    tasks.require_workspace(generation)
+                    require(
+                        set(body) <= {"action", "arguments", "previous_digest", "draft"},
+                        "ARGUMENTS",
+                        "Unknown operation description fields",
+                    )
+                    options = {
+                        "previous_digest": body.get("previous_digest"),
+                        "draft": body.get("draft"),
+                    }
+                    if tasks.app is None:
+                        result = Application.describe_unopened(
+                            body.get("action"),
+                            desktop_arguments(body.get("action"), body.get("arguments", {})),
+                            workspace=str(tasks.workspace),
+                            **options,
+                        )
+                    else:
+                        result = tasks.app.describe_operation(
+                            body.get("action"),
+                            desktop_arguments(body.get("action"), body.get("arguments", {})),
+                            **options,
+                        )
+                    return result, 200
+            if self.path == "/api/task":
+                extra = (
+                    {"idempotency_key": body["idempotency_key"]}
+                    if "idempotency_key" in body
+                    else {}
                 )
-                body = json.loads(raw)
-                del raw
-                require(isinstance(body, dict), "BODY", "JSON object required")
-                generation = self.headers.get("X-AP20-Workspace", "")
-                if self.path == "/api/workspace-review":
-                    return self.reply(self.workspace_review(generation, body))
-                if self.path == "/api/read":
-                    return self.reply(self.read_action(generation, body))
-                if self.path == "/api/drives":
-                    require(not body, "ARGUMENTS", "Drive suggestions take no arguments")
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
-                    paths = storage_locations()
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
-                        return self.reply({"locations": paths})
-                if self.path in ("/api/choose-folder", "/api/choose-archive"):
-                    require(not body, "ARGUMENTS", "The desktop chooser takes no arguments")
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
-                    require(picker.acquire(False), "BUSY", "A folder chooser is already open")
-                    try:
-                        path = (
-                            choose_archive()
-                            if self.path == "/api/choose-archive"
-                            else choose_folder()
+                return (
+                    {
+                        "task_id": tasks.submit(
+                            body["action"],
+                            desktop_arguments(body["action"], body.get("args", {})),
+                            generation,
+                            **extra,
                         )
-                    finally:
-                        picker.release()
-                    # Never hold the workspace lock while waiting for a person.
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
-                        return self.reply({"path": path})
-                if self.path == "/api/describe":
-                    # The pure path is available before workspace approval. It
-                    # must never call Application.call, preflight or Tasks.submit.
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
+                    },
+                    202,
+                )
+            if self.path == "/api/cancel":
+                return tasks.cancel(
+                    body["id"], workspace_generation=generation, **_job_expectations(body)
+                ), 200
+            if self.path == "/api/job-control":
+                return tasks.control(
+                    body["id"], body["action"], generation, **_job_expectations(body)
+                ), 200
+            if self.path == "/api/preferences":
+                # Switching may proceed once this request has captured
+                # its original workspace. Shutdown must leave it time to finish.
+                with lifecycle_lock, tasks.lock:
+                    owner = tasks.bound_app(generation)
+                    require(not tasks.closed, "CLOSED", "The local service is stopping")
+                    preference_writes += 1
+                try:
+                    result = owner.call("set_preferences", body)
+                finally:
+                    with lifecycle_lock:
+                        preference_writes -= 1
+                return result, 200
+            if self.path == "/api/workspace":
+                with lifecycle_lock, tasks.lock:
+                    tasks.require_workspace(generation)
+                    require(
+                        not tasks.busy(),
+                        "BUSY",
+                        "Finish or cancel current work before changing workspace",
+                    )
+                    candidate = Path(body["path"])
+                    pending = tasks.app is None
+                    if not pending:
                         require(
-                            set(body) <= {"action", "arguments", "previous_digest", "draft"},
-                            "ARGUMENTS",
-                            "Unknown operation description fields",
+                            tasks.app.trials.status()["state"] == "empty",
+                            "RAM_ACTIVE",
+                            "Close the RAM project before opening another workspace",
                         )
-                        options = {
-                            "previous_digest": body.get("previous_digest"),
-                            "draft": body.get("draft"),
-                        }
-                        if tasks.app is None:
-                            result = Application.describe_unopened(
-                                body.get("action"),
-                                desktop_arguments(body.get("action"), body.get("arguments", {})),
-                                workspace=str(tasks.workspace),
-                                **options,
-                            )
-                        else:
-                            result = tasks.app.describe_operation(
-                                body.get("action"),
-                                desktop_arguments(body.get("action"), body.get("arguments", {})),
-                                **options,
-                            )
-                        return self.reply(result)
-                if self.path == "/api/task":
-                    extra = (
-                        {"idempotency_key": body["idempotency_key"]}
-                        if "idempotency_key" in body
+                        require(
+                            (candidate / "workspace.sqlite").is_file(),
+                            "WORKSPACE",
+                            "Choose an existing supported workspace",
+                        )
+                    next_generation = secrets.token_urlsafe(24)
+                    protection = (
+                        {"protected_sources": body["protected_sources"]}
+                        if "protected_sources" in body
                         else {}
                     )
-                    return self.reply(
-                        {
-                            "task_id": tasks.submit(
-                                body["action"],
-                                desktop_arguments(body["action"], body.get("args", {})),
-                                generation,
-                                **extra,
-                            )
-                        },
-                        202,
+                    if pending:
+                        protection = tasks.checked_protection(protection.get("protected_sources"))
+                    replacement = Application(
+                        candidate, workspace_approval=body.get("approval"), **protection
                     )
-                if self.path == "/api/cancel":
-                    return self.reply(
-                        tasks.cancel(
-                            body["id"], workspace_generation=generation, **_job_expectations(body)
-                        )
+                    result = replacement.call("status")
+                    result["workspace_generation"] = next_generation
+                    # Preparing the next coordinator may fail. Keep the old
+                    # binding until all preparation has completed successfully.
+                    if pending:
+                        replacement_tasks = Tasks(replacement)
+                        replacement_tasks.workspace_generation = next_generation
+                        tasks.close()
+                        tasks = replacement_tasks
+                        self.server.tasks = tasks
+                    else:
+                        tasks.switch_app(replacement)
+                        tasks.workspace_generation = next_generation
+                return result, 200
+            if self.path == "/api/stop":
+                if tasks.app is not None:
+                    tasks.wait_for_receipts(generation)
+                with lifecycle_lock, tasks.lock:
+                    tasks.require_workspace(generation)
+                    require(
+                        not preference_writes and not tasks.busy(),
+                        "BUSY",
+                        "Finish or cancel active work before stopping the service",
                     )
-                if self.path == "/api/job-control":
-                    return self.reply(
-                        tasks.control(
-                            body["id"], body["action"], generation, **_job_expectations(body)
-                        )
-                    )
-                if self.path == "/api/preferences":
-                    # Switching may proceed once this request has captured
-                    # its original workspace. Shutdown must leave it time to finish.
-                    with lifecycle_lock, tasks.lock:
-                        owner = tasks.bound_app(generation)
-                        require(not tasks.closed, "CLOSED", "The local service is stopping")
-                        preference_writes += 1
-                    try:
-                        result = owner.call("set_preferences", body)
-                    finally:
-                        with lifecycle_lock:
-                            preference_writes -= 1
-                    return self.reply(result)
-                if self.path == "/api/workspace":
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
-                        require(
-                            not tasks.busy(),
-                            "BUSY",
-                            "Finish or cancel current work before changing workspace",
-                        )
-                        candidate = Path(body["path"])
-                        pending = tasks.app is None
-                        if not pending:
-                            require(
-                                tasks.app.trials.status()["state"] == "empty",
-                                "RAM_ACTIVE",
-                                "Close the RAM project before opening another workspace",
-                            )
-                            require(
-                                (candidate / "workspace.sqlite").is_file(),
-                                "WORKSPACE",
-                                "Choose an existing supported workspace",
-                            )
-                        next_generation = secrets.token_urlsafe(24)
-                        protection = (
-                            {"protected_sources": body["protected_sources"]}
-                            if "protected_sources" in body
-                            else {}
-                        )
-                        if pending:
-                            protection = tasks.checked_protection(
-                                protection.get("protected_sources")
-                            )
-                        replacement = Application(
-                            candidate, workspace_approval=body.get("approval"), **protection
-                        )
-                        result = replacement.call("status")
-                        result["workspace_generation"] = next_generation
-                        # Preparing the next coordinator may fail. Keep the old
-                        # binding until all preparation has completed successfully.
-                        if pending:
-                            replacement_tasks = Tasks(replacement)
-                            replacement_tasks.workspace_generation = next_generation
-                            tasks.close()
-                            tasks = replacement_tasks
-                            self.server.tasks = tasks
-                        else:
-                            tasks.switch_app(replacement)
-                            tasks.workspace_generation = next_generation
-                    return self.reply(result)
-                if self.path == "/api/stop":
                     if tasks.app is not None:
-                        tasks.wait_for_receipts(generation)
-                    with lifecycle_lock, tasks.lock:
-                        tasks.require_workspace(generation)
                         require(
-                            not preference_writes and not tasks.busy(),
-                            "BUSY",
-                            "Finish or cancel active work before stopping the service",
+                            tasks.app.trials.status()["state"] in ("empty", "saved"),
+                            "RAM_ACTIVE",
+                            "Open the RAM project and save or discard unsaved work before quitting",
                         )
-                        if tasks.app is not None:
-                            require(
-                                tasks.app.trials.status()["state"] in ("empty", "saved"),
-                                "RAM_ACTIVE",
-                                "Open the RAM project and save or discard unsaved work before quitting",
-                            )
-                        tasks.closed = True
-                    try:
-                        self.reply({"stopping": True})
-                    finally:
-                        # This ThreadingHTTPServer handler is not serve_forever's
-                        # thread. A disconnected client must not cancel shutdown.
-                        self.server.shutdown()
-                    return
-                self.reply({"error": {"code": "NOT_FOUND", "message": "Route not found"}}, 404)
-            except Exception as exc:
-                self.error_response(exc)
+                    tasks.closed = True
+                return {"stopping": True}, 200
+            return {"error": {"code": "NOT_FOUND", "message": "Route not found"}}, 404
 
         def error_response(self, exc):
             problem = (
