@@ -921,8 +921,13 @@ app=Application(Path(sys.argv[1]), workspace_approval=Application.review_workspa
 def payload(store, action, args, progress):
     store.db.execute('BEGIN EXCLUSIVE')
     print('EXCLUSIVE', flush=True)
-    store.db.execute('WITH RECURSIVE n(x) AS (SELECT 0 UNION ALL SELECT x+1 FROM n '
-                     'WHERE x<1000000000) SELECT sum(x) FROM n').fetchone()
+    try:
+        store.db.execute('WITH RECURSIVE n(x) AS (SELECT 0 UNION ALL SELECT x+1 FROM n '
+                         'WHERE x<1000000000) SELECT sum(x) FROM n').fetchone()
+    except sqlite3.OperationalError as exc:
+        if 'interrupt' in str(exc).lower():
+            print('QUERY_INTERRUPTED', flush=True)
+        raise
 app._write=payload
 coordinator=Coordinator(app)
 try:
@@ -959,7 +964,8 @@ loaded = time.monotonic()
 main()
 sent = time.monotonic()
 print(f"imports={loaded-start:.3f}s control={sent-loaded:.3f}s", file=sys.stderr)
-for module in ('_version', 'trial', 'inventory', 'planning'):
+for module in ('_version', 'trial', 'inventory', 'planning', 'compression',
+               'media_profiles', 'preservation', 'membership', 'cli_arguments'):
     if 'archivist.' + module in sys.modules:
         raise AssertionError('Unrelated startup work during cancellation: ' + module)
 """
@@ -987,8 +993,9 @@ for module in ('_version', 'trial', 'inventory', 'planning'):
             self.assertTrue(json.loads(control.stdout)["cancel_requested"])
             elapsed = time.monotonic() - started
             self.assertLess(elapsed, 3, f"CLI took {elapsed:.3f}s including {control.stderr}")
-            _, error = process.communicate(timeout=5)
+            remaining, error = process.communicate(timeout=5)
             self.assertEqual(process.returncode, 0, error)
+            self.assertIn("QUERY_INTERRUPTED", remaining)
             with mock.patch("archivist.compat.sqlite3.sqlite_version_info", (3, 40, 1)):
                 app = reviewed_app(workspace)
                 row = app.call("job", {"job_id": ident})

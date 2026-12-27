@@ -112,6 +112,7 @@ def _kit_files(root):
     required = {
         "source/__init__.py",
         "source/cli.py",
+        "source/cli_arguments.py",
         "source/desktop.py",
         "source/recovery.py",
         "source/static/app.js",

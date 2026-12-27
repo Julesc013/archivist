@@ -116,6 +116,7 @@ def wheel_inventory(path):
         expected = {
             "archivist/__init__.py",
             "archivist/cli.py",
+            "archivist/cli_arguments.py",
             "archivist/recovery.py",
             "archivist/foreign_archive.py",
             "archivist/kit_publication.py",

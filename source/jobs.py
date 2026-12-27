@@ -6,7 +6,6 @@ publication or verification. No restart automatically replays a started attempt.
 """
 
 from __future__ import annotations
-import concurrent.futures
 import contextlib
 import json
 import math
@@ -21,7 +20,6 @@ from .compat import sql_bytes
 from .progress import Progress
 from . import operations, workspace_access, execution_evidence, resources
 from .store import Store, default_workspace
-from .contracts import Page
 from .util import (
     Problem,
     atomic_json,
@@ -801,6 +799,8 @@ class Journal:
         impatient=False,
         job_ids=None,
     ):
+        from .contracts import Page
+
         Page(limit, offset)
         require(
             type(compact) is bool and type(include_active) is bool,
@@ -860,6 +860,8 @@ class Journal:
                 )
 
     def events(self, ident, after=0, limit=100, impatient=False):
+        from .contracts import Page
+
         Page(limit, after)
         with self.connection(impatient=impatient) as store:
             require(
@@ -1465,6 +1467,8 @@ class Coordinator:
     """Single local owner; durable queue remains usable without an open browser."""
 
     def __init__(self, app, *, ownership=None):
+        import concurrent.futures
+
         self.app = app
         self.lock = threading.RLock()
         self.owner = uid("coordinator")
@@ -1946,6 +1950,8 @@ class Coordinator:
         # Journal completion reacquires self.lock. Never wait under it.
         # A timeout grants nothing. The caller must still check busy().
         if finishing:
+            import concurrent.futures
+
             concurrent.futures.wait(finishing, timeout=2)
 
     def busy(self):
