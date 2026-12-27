@@ -174,6 +174,22 @@ def freeze_benchmark_identity(implementation, digests):
     }
 
 
+def million_case(layout):
+    """Separate source allocation, optional indexes and sparse address space."""
+    return {
+        "name": "filesystem-million-" + layout,
+        "mode": "filesystem",
+        "groups": 1000,
+        "members": 1000,
+        "file_bytes": {"empty": 0, "written": 1024, "mixed": 1048576, "sparse": 1048576}[layout],
+        "sparse": layout in ("mixed", "sparse"),
+        "mixed": layout == "mixed",
+        "hash_files": layout == "written",
+        "cache_extensions": layout in ("written", "mixed"),
+        "cache_fingerprints": layout in ("written", "mixed"),
+    }
+
+
 def fixture(spec, directory):
     """Create deterministic synthetic input outside the timed application phases."""
     started = time.perf_counter()
@@ -205,8 +221,15 @@ def fixture(spec, directory):
             finally:
                 if probe.exists():
                     probe.unlink()
-        content = b"" if sparse else (b"0123456789abcdef" * ((file_bytes + 15) // 16))[:file_bytes]
-        source_allocated = 0 if sparse else None
+        # Rotate whole subtrees. Only the last size in a sparse case is a hole.
+        sizes = (0, 256, 4096, file_bytes) if spec.get("mixed") else (file_bytes,)
+        content = {
+            size: (b"0123456789abcdef" * ((size + 15) // 16))[:size]
+            for size in sizes
+            if not (sparse and size == file_bytes)
+        }
+        sparse_files = 0
+        source_allocated = 0 if hasattr(os.stat_result, "st_blocks") else None
         groups, members, depth = (
             spec.get("groups", 2000),
             spec.get("members", 5),
@@ -214,6 +237,8 @@ def fixture(spec, directory):
         )
         files, directories = 0, 1
         for group in range(groups):
+            size = sizes[group % len(sizes)]
+            hole = sparse and size == file_bytes
             name = f"Directory-{group:05d}".ljust(spec.get("directory_name_bytes", 0), "x")
             folder = source / name
             folder.mkdir()
@@ -225,16 +250,18 @@ def fixture(spec, directory):
                     directories += 1
                 for member in range(members):
                     path = folder / f"file-{member}.bin"
-                    if sparse:
+                    if hole:
                         with path.open("xb") as stream:
-                            stream.truncate(file_bytes)
-                        blocks = getattr(path.stat(), "st_blocks", None)
-                        if blocks is None or blocks * 512 > 4096:
-                            raise RuntimeError("Sparse fixture unexpectedly allocated source data")
-                        source_allocated += blocks * 512
+                            stream.truncate(size)
+                        sparse_files += 1
                     else:
-                        path.write_bytes(content)
-                    expected_bytes += file_bytes
+                        path.write_bytes(content[size])
+                    if source_allocated is not None:
+                        allocated = path.stat().st_blocks * 512
+                        if hole and allocated > 4096:
+                            raise RuntimeError("Sparse fixture unexpectedly allocated source data")
+                        source_allocated += allocated
+                    expected_bytes += size
                     files += 1
         return {
             **spec,
@@ -242,7 +269,10 @@ def fixture(spec, directory):
             "expected_files": files,
             "expected_directories": directories,
             "expected_bytes": expected_bytes,
-            "expected_content_sha256": None if sparse else hashlib.sha256(content).hexdigest(),
+            "expected_content_sha256": None
+            if sparse
+            else hashlib.sha256(content[file_bytes]).hexdigest(),
+            "expected_sparse_files": sparse_files,
             "source_file_allocated_bytes": source_allocated,
             "source_create_seconds": time.perf_counter() - started,
             "filesystem": filesystem_facts(source),
@@ -250,7 +280,7 @@ def fixture(spec, directory):
                 "groups": groups,
                 "members_per_level": members,
                 "nested_levels": depth,
-                "file_bytes": file_bytes,
+                "file_bytes": sizes if spec.get("mixed") else file_bytes,
                 "sparse": sparse,
                 "cache": "recently-created; no cold-cache flush",
                 "hash_files": spec.get("hash_files", False),
@@ -402,6 +432,8 @@ def application_worker(spec):
                 # Pin the spill boundary under test independently of host RAM.
                 "queue_bytes": 1024 * 1024,
                 "hash_files": spec.get("hash_files", False),
+                "cache_extensions": spec.get("cache_extensions", False),
+                "cache_fingerprints": spec.get("cache_fingerprints", False),
             },
             progress,
         )
@@ -472,10 +504,12 @@ def application_worker(spec):
         state = store.one("SELECT state FROM snapshots WHERE id=?", (observation["snapshot_id"],))[
             "state"
         ]
-        hashed = store.db.execute(
-            "SELECT COUNT(*) FROM observed_nodes WHERE snapshot_id=? AND kind='file' AND sha256=?",
-            (observation["snapshot_id"], spec.get("expected_content_sha256", "")),
-        ).fetchone()[0]
+        hashed, matching, extensions, fingerprints = store.db.execute(
+            "SELECT COUNT(sha256), COUNT(CASE WHEN sha256=? THEN 1 END), "
+            "COUNT(NULLIF(extension,'')), COUNT(digest) "
+            "FROM observed_nodes WHERE snapshot_id=? AND kind='file'",
+            (spec.get("expected_content_sha256"), observation["snapshot_id"]),
+        ).fetchone()
         issues = store.rows(
             "SELECT severity,code,COUNT(*) AS count FROM issues WHERE snapshot_id=? GROUP BY severity,code ORDER BY severity,code",
             (observation["snapshot_id"],),
@@ -498,19 +532,32 @@ def application_worker(spec):
         "acquisition_state_matches_fixture": (
             state == "REVIEW"
             and issues
-            == [{"severity": "info", "code": "SPARSE_EXPANDED", "count": expected["files"]}]
+            == [
+                {
+                    "severity": "info",
+                    "code": "SPARSE_EXPANDED",
+                    "count": spec["expected_sparse_files"],
+                }
+            ]
             and observation["counts"]["errors"] == 0
             and observation["counts"]["excluded"] == 0
             if spec.get("sparse")
             else state == "COMPLETE" and not issues
         ),
         "plan_ready": plan["state"] == "READY",
-        "requested_hashes_match_independent_fixture": hashed == spec["expected_files"]
+        "requested_hashes_match_independent_fixture": hashed == matching == spec["expected_files"]
         if spec.get("hash_files")
         else hashed == 0,
     }
     if not spec.get("sparse"):
         invariants["acquisition_complete"] = state == "COMPLETE"
+    if spec["mode"] == "filesystem":
+        invariants["extension_cache_matches_request"] = extensions == (
+            expected["files"] if spec.get("cache_extensions") else 0
+        )
+        invariants["fingerprint_cache_matches_request"] = fingerprints == (
+            expected["files"] if spec.get("cache_fingerprints") else 0
+        )
     if spec.get("base_name") == WIDE["name"]:
         counts = observation["counts"]
         invariants["wide_frontier_spilled"] = (
@@ -529,6 +576,7 @@ def application_worker(spec):
         "acquisition_state": state,
         "acquisition_issues": issues,
         "counts": actual,
+        "indexed_files": {"sha256": hashed, "extension": extensions, "fingerprint": fingerprints},
         "counts_match_fixture": True,
         "invariants": invariants,
         "plan_state": plan["state"],
@@ -623,8 +671,10 @@ def main():
     )
     parser.add_argument(
         "--filesystem-million",
-        action="store_true",
-        help="Exactly one million actual empty files in 1,000 owned directories; metadata scaling, not payload throughput",
+        nargs="?",
+        const="empty",
+        choices=("empty", "written", "sparse", "mixed"),
+        help="Create one million files in 1,000 owned directories. The default uses empty files.",
     )
     parser.add_argument(
         "--sparse-sweep",
@@ -644,7 +694,12 @@ def main():
     if (
         not 1 <= args.repetitions <= 10
         or sum(
-            (args.filesystem_only, args.million_only, args.filesystem_million, args.sparse_sweep)
+            (
+                args.filesystem_only,
+                args.million_only,
+                bool(args.filesystem_million),
+                args.sparse_sweep,
+            )
         )
         > 1
     ):
@@ -686,15 +741,7 @@ def main():
             }
         ]
     if args.filesystem_million:
-        cases = [
-            {
-                "name": "filesystem-million-empty",
-                "mode": "filesystem",
-                "groups": 1000,
-                "members": 1000,
-                "file_bytes": 0,
-            }
-        ]
+        cases = [million_case(args.filesystem_million)]
     if args.sparse_sweep:
         cases = [
             {
@@ -753,7 +800,7 @@ def main():
         "max_seconds": args.max_seconds,
         "million_only": args.million_only,
         "filesystem_only": args.filesystem_only,
-        "filesystem_million": args.filesystem_million,
+        "filesystem_million": bool(args.filesystem_million),
         "sparse_sweep": args.sparse_sweep,
         "repetitions": args.repetitions,
         "source_commit": None,
@@ -767,10 +814,10 @@ def main():
         )
     if args.filesystem_million:
         report["scope"] = (
-            "One million actual empty regular files, recently-created metadata fixture. No content throughput, cold-cache or physical disk qualification."
+            f"One million actual files ({args.filesystem_million}). Recently created warm fixture. No physical disk qualification."
         )
         report["interpretation"] = (
-            "Acquisition and planning wall time and observed workspace bytes on the recorded host; empty files are not a representative multi-terabyte filesystem."
+            "Compare allocation and workspace separately. Only written hashes all files. Mixed enables both metadata caches and rotates directory sizes, including holes."
         )
     if args.sparse_sweep:
         report["scope"] = (
@@ -791,12 +838,18 @@ def main():
             if args.filesystem_million:
                 if available < 5 * 1024**3:
                     raise RuntimeError("Million-file fixture requires 5 GiB available")
+                allocation_unit = 4096
                 if hasattr(os, "statvfs"):
                     fs = os.statvfs(base)
+                    allocation_unit = max(allocation_unit, fs.f_frsize)
                     if fs.f_files and fs.f_favail < 1_020_000:
                         raise RuntimeError(
                             "Million-file fixture requires at least 1,020,000 free inodes"
                         )
+                if args.filesystem_million in ("written", "mixed") and available < (
+                    5 * 1024**3 + 1_000_000 * allocation_unit
+                ):
+                    raise RuntimeError("Insufficient scratch for data blocks plus fixture space")
             implementation = base / "implementation"
             checkout_digests = snapshot_implementation(implementation)
             report.update(freeze_benchmark_identity(implementation, checkout_digests))

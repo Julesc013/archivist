@@ -12,6 +12,40 @@ from scripts import benchmark_v2 as benchmark
 
 
 class BenchmarkScanTests(unittest.TestCase):
+    def test_million_layouts_use_real_writes_and_count_only_sparse_members(self):
+        with tempfile.TemporaryDirectory(prefix="archivist-layouts-") as temporary:
+            base = Path(temporary).resolve()
+            implementation = base / "implementation"
+            benchmark.snapshot_implementation(implementation)
+            holes = sys.platform.startswith("linux") and benchmark.filesystem_facts(base).get(
+                "filesystem_type"
+            ) in ("ext4", "xfs", "btrfs", "tmpfs")
+            layouts = {"empty": [0] * 4, "written": [1024] * 4}
+            if holes:
+                layouts.update(sparse=[1048576] * 4, mixed=[0, 256, 4096, 1048576])
+            for name, sizes in layouts.items():
+                with self.subTest(name=name):
+                    case = benchmark.million_case(name)
+                    self.assertEqual(case["groups"] * case["members"], 1000000)
+                    directory = base / name
+                    directory.mkdir()
+                    spec = benchmark.fixture(dict(case, groups=4, members=2), directory)
+                    files = sorted(Path(spec["input"]).glob("*/*.bin"))
+                    self.assertEqual([p.stat().st_size for p in files], sorted(sizes * 2))
+                    if name == "written":
+                        self.assertEqual(files[0].read_bytes(), b"0123456789abcdef" * 64)
+                    spec.update(
+                        workspace=str(directory / "workspace"),
+                        implementation_root=str(implementation),
+                    )
+                    descriptor = directory / "case.json"
+                    descriptor.write_text(json.dumps(spec))
+                    report = benchmark.execute_worker("application", descriptor, timeout=30)
+                    self.assertTrue(all(report["invariants"].values()))
+                    self.assertEqual(report["counts"]["logical_bytes"], 2 * sum(sizes))
+                    issues = report["acquisition_issues"]
+                    self.assertEqual(sum(i["count"] for i in issues), sizes.count(1048576) * 2)
+
     def test_the_wide_fixture_spills_with_only_relative_directory_bytes(self):
         from archivist.traversal import DirectoryFrontier
 

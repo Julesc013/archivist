@@ -267,6 +267,29 @@ A timeout, setup/cleanup failure, changed source snapshot or failed invariant
 produces a failed report and nonzero exit. Small fixtures, old-source reports
 and a PASS label without the required evidence cannot substitute for this gate.
 
+### One million filesystem entries
+
+Run each layout separately with the preceding command, replacing
+`--million-only` as shown below and choosing a new report path each time.
+Keep the original synthetic and empty-file controls. Check the counts of
+populated indexes in `indexed_files`, the acquisition issues, scratch
+cleanup, worker peak memory and logical and allocated bytes separately.
+
+| Option | File contents in each of 1,000 directories | Optional indexes |
+| --- | --- | --- |
+| `--filesystem-million` | 1,000 empty files | None |
+| `--filesystem-million written` | 1,000 written files of 1,024 bytes each | SHA-256, extensions and metadata fingerprints |
+| `--filesystem-million sparse` | 1,000 holes of 1 MiB each | None |
+| `--filesystem-million mixed` | Rotate directories with empty files, 256-byte files, 4,096-byte files and 1 MiB holes | Extensions and metadata fingerprints |
+
+Use disposable space with 1,020,000 free inodes where reported. Allow
+5 GiB plus a million allocation units for written or mixed layouts and
+more for unusual allocation policies. Sparse cases require the Linux
+hole probe. Expect exactly 1,000,000 sparse expansion notices for sparse
+and 250,000 for mixed, with no exclusions. These are scan and plan trials.
+The written run hashes one gigabyte of repeated data. It does not measure
+compression or sustained media throughput.
+
 ## Sealing a release
 
 `prepare_release.py` consumes same-run downloaded artifacts. It requires exact
