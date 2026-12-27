@@ -142,7 +142,7 @@ function harness(options = {}) {
         }
     });
     for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
-    api = vm.runInContext('({request, read, view, discardTrial, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, typesAndIssues, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, read, view, discardTrial, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, typesAndIssues, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, connectedCopies, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', compression_profiles: profiles, max_folder_depth: 524288, operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -2468,6 +2468,26 @@ async function check(name, fn) {
         assert(h.node('allocation-results').textContent.includes('Not built or unavailable now: P000003')); assert(h.node('allocation-results').textContent.includes('Historical offline measurements are not credited'));
         await copies[1].listeners.click[0](); assert(input(h, 'Archive-set directory').disabled); assert.equal(input(h, 'Archive-set directory').value, '/staging-two/set'); await submit(h);
         const args = posted(h, 'preflight_copy')[0].args; assert.equal(args.bundle, '/staging-two/set'); assert.deepEqual(args.selection, groups[1].selection); assert(!Object.hasOwn(args, 'packages')); assert.equal(args.expected_plan_id, plan.id); assert.equal(posted(h, 'copy').length, 0);
+    });
+    await check('One review uses every measured destination without broadening a subset or skipping missing media', async () => {
+        const h = harness();
+        const media = ['A', 'B'].map(id => {
+            const group = allocatedGroup({bundle: '/stage/' + id, packages:['P000001'], required_bytes:5134}, '/stage/' + id, id);
+            return {id, destination_id:'dest-' + id, copy_groups:[group]};
+        });
+        const result = {media, unallocated:[], unbuilt_or_unavailable:[]};
+        const draft = value => JSON.parse(JSON.stringify(h.api.connectedCopies(value, plan.id)));
+        assert.deepEqual(draft(result), media.map(m => ({
+            destination:m.destination_id, bundle:'/stage/' + m.id, selection:m.copy_groups[0].selection
+        })));
+        assert.deepEqual(draft({...result, unallocated_count:1}), []);
+        assert.deepEqual(draft({...result, unbuilt_or_unavailable:['P000003']}), []);
+        media[1].destination_id = '';
+        assert.deepEqual(draft(result), []);
+        media[1].destination_id = 'dest-B';
+        media[1].copy_groups[0].allocation_binding.source_bundle = '/wrong-source';
+        assert.deepEqual(draft(result), []);
+        assert.equal(posted(h, 'batch_copy').length, 0);
     });
     await check('Changing all-staged selection invalidates earlier per-group copy handoffs', async () => {
         const h = harness(); h.api.S.plan = plan.id; h.node('media-count').value = '1'; h.node('media-capacity').value = '100'; h.node('media-reserve').value = '0'; h.node('media-all-staged').checked = true;

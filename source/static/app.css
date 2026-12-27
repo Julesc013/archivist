@@ -734,8 +734,21 @@ pre {
 .fit {
   margin-top:12px
 }
+.copy-group {
+  margin:12px 0;
+  padding:12px;
+  border:1px solid var(--rule);
+  border-radius:8px;
+  background:var(--panel)
+}
+.copy-group h4 { margin:0 }
+.copy-group .path { margin:5px 0 10px }
+.copy-group details { margin-bottom:0 }
+#connected-results:not(:empty) { margin-block:16px }
 .fit-title {
   display:flex;
+  flex-wrap:wrap;
+  overflow-wrap:anywhere;
   justify-content:space-between;
   gap:12px;
   font-size:.875rem

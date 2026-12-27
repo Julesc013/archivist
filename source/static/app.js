@@ -3739,7 +3739,7 @@ function allocationHandoff(group, planId, medium) {
 }
 function mediaFitPanel(m) {
     const panel = el('div', undefined, 'fit'), title = el('div', undefined, 'fit-title');
-    title.append(el('strong', m.id), el('span', `${size(m.used)} used · ${allocationCount(m).toLocaleString()} packages`));
+    title.append(el('strong', m.id), el('span', `${size(m.used)} of ${size(m.usable === undefined ? m.capacity : m.usable)} available · ${allocationCount(m).toLocaleString()} packages`));
     const bar = el('div', undefined, 'fit-bar'), fill = el('span');
     fill.style.width = `${100 * m.used / m.capacity}%`;
     fill.title = allocationPreview(m);
@@ -3813,19 +3813,50 @@ async function planConnected(planId, chosen = new Map()) {
     setDialogOperation('freeze_allocation', args, {current});
 }
 $('copy-connected').onclick = safe(() => planConnected(S.plan));
+// Plan the entire measured allocation only if every group has an exact
+// selection and an explicitly chosen destination. Missing media keep the
+// per-group workflow available. Batch review checks all mounts and budgets.
+function connectedCopies(result, planId) {
+    if (allocationCount(result, 'unbuilt_or_unavailable') || allocationCount(result, 'unallocated')) return [];
+    const copies = [];
+    for (const medium of result.media) {
+        if (!medium.destination_id) return [];
+        for (const group of medium.copy_groups) {
+            const context = allocationHandoff(group, planId, medium.id);
+            if (!context) return [];
+            copies.push({destination:medium.destination_id, bundle:context.allocation_binding.source_bundle, selection:context.selection});
+        }
+    }
+    return copies;
+}
 function collectionFit(result, out, planId, ticket) {
-    out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately. Exact group membership is saved in the workspace.`, 'review-note'));
+    const copies = connectedCopies(result, planId);
+    const targets = new Set(copies.map(copy => copy.destination)).size;
+    const current = () => S.plan === planId && currentRead('allocation', ticket) && (!copies.length || copyView);
+    if (copies.length > 1) {
+        const review = button('Review all copies…', async () => {
+            if (!current()) throw new Error('Recalculate fit for the selected plan.');
+            await planAndReviewBatch({label:'Staged archives · ' + planId, purpose:'duplicate', copies}, current);
+        }, 'primary');
+        out.append(el('h3', 'Copy plan'), el('p', `${copies.length} groups on ${targets} ${targets === 1 ? 'destination' : 'destinations'}. Confirm once to copy and read back each group in order. Staging files stay in place.`), review);
+    } else {
+        out.append(el('p', `Measured from ${result.source_roots.length} staged sets. Review each group below before copying.`, 'muted'));
+    }
     mediaPanels(out, result.media, medium => {
         const panel = mediaFitPanel(medium);
-        for (const group of medium.copy_groups) {
+        for (const [index, group] of medium.copy_groups.entries()) {
             const item = el('section', undefined, 'copy-group'), context = allocationHandoff(group, planId, medium.id);
-            item.append(el('h3', 'Staged set'), el('p', group.bundle, 'path'), el('p', `${size(group.required_bytes)} including this group’s recovery metadata and publication allowance.`), el('p', `${allocationCount(group).toLocaleString()} packages · displayed IDs are a bounded preview.`, 'muted'), el('pre', allocationPreview(group), 'medium-packages'));
+            const details = el('details');
+            details.append(el('summary', 'Included packages and recovery details'), el('p', 'The size includes the recovery kit and space for publication. Package ID preview', 'muted'), el('pre', allocationPreview(group), 'medium-packages'));
+            item.append(el('h4', `Group ${index + 1} · ${allocationCount(group).toLocaleString()} packages · ${size(group.required_bytes)}`), el('p', group.bundle, 'path'));
             if (context) {
-                item.append(selectionSummary(context.selection), button('Copy this staged group…', () => {
-                    if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
+                details.append(selectionSummary(context.selection));
+                item.append(button('Copy this staged group…', () => {
+                    if (!current()) throw new Error('The allocation changed. Calculate fit again before copying.');
                     return copyDialog(context.allocation_binding.source_bundle, context, medium.destination_id);
                 }));
-            } else item.append(el('p', 'This group has no complete measured selection receipt. Reconnect the source set or complete its metadata, then calculate fit again.', 'review-note'));
+            } else item.append(el('p', 'Reconnect the staging disk or complete the missing metadata, then calculate fit again.', 'review-note'));
+            item.append(details);
             panel.append(item);
         }
         if (medium.copy_groups.length) panel.append(el('p', medium.destination_id ? 'Destination selected. Its identity and space will be checked again during review.' : 'Choose the currently mounted destination for every group. The medium number is a planning label; copy review checks the actual cartridge or disk identity.', 'muted'));
@@ -4693,9 +4724,19 @@ async function showBatch(id) {
 function batchWorkerActive() {
     return S.tasks.some(job => job.action === 'batch_copy' && ['QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'PAUSE_REQUESTED'].includes(job.state));
 }
+async function planAndReviewBatch(args, current = () => true) {
+    const workspace = workspaceVersion, opened = dialogVersion;
+    const result = await work('batch_plan', args);
+    if (workspace !== workspaceVersion || opened !== dialogVersion || !current()) {
+        notice('The batch plan completed. Reopen the operation before confirming it.');
+        return;
+    }
+    await reviewBatch({ manifest: result.manifest });
+}
 async function reviewBatch(args) {
     if (batchWorkerActive()) throw new Error('A replication batch is queued or running. Use Jobs to pause or cancel it and wait for the stopped state before reviewing another continuation.');
     await reviewAndRun('batch_copy', args, async result => {
+        mediaChanged();
         view('copy'); await loadBatches(batchOffset); await showBatch(result.id);
         notice('Replication batch: ' + result.state + (result.execution_state === 'WAITING' ? ' · inspect waiting targets before continuing.' : ''));
     });
@@ -4759,9 +4800,8 @@ async function batchDialog(seed = {}) {
         if (!draft.length) throw new Error('Add at least one copy target.');
         if (!label.input.value.trim()) throw new Error('Enter a batch label.');
         const args = { label: label.input.value.trim(), purpose: purpose.input.value, copies: JSON.parse(JSON.stringify(draft)) };
-        closeDialog(); const current = dialogVersion, result = await work('batch_plan', args);
-        if (workspace !== workspaceVersion || current !== dialogVersion) { notice('The batch plan completed. Reopen the operation before confirming it.'); return; }
-        await reviewBatch({ manifest: result.manifest });
+        closeDialog();
+        await planAndReviewBatch(args);
     });
     setDialogOperation('batch_plan', () => ({ label: label.input.value.trim(), purpose: purpose.input.value, copies: JSON.parse(JSON.stringify(draft)) }));
 }
@@ -5198,7 +5238,7 @@ function copyDialog(bundle, selection = null, target = null) {
         : !selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
     if (!target && !S.destinations.length) { destDialog(disk => copyDialog(bundle, selection, disk && disk.id)); return; }
     const count = selection ? receipt ? receipt.package_count : selection.packages.length : null;
-    const workspace = workspaceVersion, dest = target ? select('Destination', [[target, selection ? selection.medium : destinationName(target) + ' · ' + target]], target) : destinationPicker('Destination', visibleDestinations()),
+    const workspace = workspaceVersion, dest = target ? select('Destination', [[target, selection ? selection.medium : destinationName(target)]], target) : destinationPicker('Destination', visibleDestinations()),
         source = directoryField('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
     if (target) dest.input.disabled = true;
     if (selection) source.input.disabled = packages.input.disabled = true;
