@@ -91,6 +91,10 @@ copies and the offline catalogue.
 5. **Copy.** Choose **Next: copy archives**. For one complete set, select it and choose **Choose destination**. If needed register `demo/replica` as a disk destination. Registration and copy require separate approvals. Choose **Review copy**, then **Confirm copy**. Inspect the separate readback result. Keep the stage. For mounted LTFS or experimental sequential transport, use the [workshop guide](workshop-first-archive.md) before any physical rehearsal.
 6. **Recover.** Choose **Recover** on the stored copy. Verify its contents, choose separate scratch and enter a new restore path. Review and confirm the restore. Compare the files and empty directories against the originals and test the independent recovery kit.
 
+To move an existing checked copy between two disks that share one bay,
+use [two reviewed transfers through an intermediate disk](replicas-and-health.md#when-two-disks-share-one-drive-bay).
+You can leave the original sources and staging offline for both transfers.
+
 For removable sources, finish the scan and wait for the task to close before
 disconnecting. Use **Adjust plan** to try different grouping from exactly the
 original scans, even when the disks are offline. This creates an independent

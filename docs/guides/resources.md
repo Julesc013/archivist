@@ -50,8 +50,13 @@ precision. Workspace settings use whole bytes.
 ## What changes while Archivist runs
 
 The [resource policy](../../source/resources.py) samples available memory.
-On Linux it also checks readable cgroup v2 ancestors and remaining address
-space where available. Windows uses the available physical, commit and
+On Linux it checks readable cgroup v2 ancestors, mounted v1 controllers
+and remaining address space where available. A v1 mount can expose only a
+subtree. Archivist maps process membership to the visible mount and checks
+the limits from the mount root down to that group. The kernel's
+[v1 usage counter](https://docs.kernel.org/admin-guide/cgroup-v1/memory.html)
+is approximate. Missing mount or controller data leaves the other probes
+in effect. Windows uses the available physical, commit and
 virtual figures. macOS uses free and inactive pages. These are observations
 of changing conditions. Child processes, codecs, the browser, mapped files,
 other jobs and filesystem caches can consume memory separately.
@@ -68,7 +73,7 @@ have different meanings.
 | Cache estimate `C` | Smaller of `W / 16` and `sqrt(W × 16384)`, in whole bytes | A per-cache hint. Each automatic path cache also bounds entry count and checks pressure every 1,024 inserts. Container overhead is additional. |
 | Saved scan queue | `C` with a 1 KiB minimum, unless explicitly set | Spill only to the approved workspace. Pop truncates the spool. Closing traversal releases it. |
 | Sequential reads | Begin with at most 64 KiB. Grow after fast full blocks and shrink after slow ones. | Some paths use live memory hints. Standalone decoders retain their own request bounds. Device record sizes and format boundaries stay intact. |
-| Zstandard compression | Check visible CPUs, process affinity where available and readable Linux cgroup v2 CPU quotas. Choose workers for the incoming stream and available memory. | One choice per encoder invocation. Builds use the package estimate. Trials use actual input length. More workers require more buffers. |
+| Zstandard compression | Check visible CPUs, process affinity where available and readable Linux cgroup v1 and v2 CPU quotas. Choose workers for the incoming stream and available memory. | One choice per encoder invocation. Builds use the package estimate. Trials use actual input length. More workers require more buffers. |
 | Measurement | Round `C` down to a power of two, with a 1 KiB minimum, or enter an override | Review exact regions before reading. A changed selection requires new approval. Charge data, headers and names against live memory shared with AP2 image claims. [Review the working estimate](review-and-calibration.md#when-every-byte-already-fits). Codec-specific working memory remains additional. |
 | Save from RAM | Try serialization if supported and two copies fit `W` after outstanding AP2 claims | Use approved scratch if necessary. `--no-disk-scratch` forbids an uncompressed disk image. Output and history still use space. |
 | Reopen and replay | Check both digests, load a new private database and check history links in both directions | Allow two simultaneous images plus working memory. The replay index uses eight bytes per change plus array overhead. File facts are disposable. |
@@ -338,6 +343,13 @@ would exceed that estimate, `PAGE` reports `available_rows`. Request that
 many or fewer at the same offset. When changing page size, advance by
 the rows already returned. For live histories, use specific job IDs or
 the event cursor to avoid changes in ordering between reads.
+
+Operation, replica and batch histories share one byte allowance per
+requested page. The reader checks stored lengths inside one database
+snapshot and gives arguments priority. When a saved report is too large,
+its row keeps its identity and state with `details_omitted` set. A later
+small row can still fit. Reduce the page size or reopen the history
+with more memory. Reading a page never trims the saved records.
 
 The estimate includes room for temporary encoding. On Linux with Python
 3.12, a generated list of 1,000 terminal jobs peaked at about 4.6 MB of

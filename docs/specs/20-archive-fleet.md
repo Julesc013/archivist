@@ -152,6 +152,29 @@ satisfy a batch's complete object-closure promise. A missing or altered sidecar
 leaves the item failed and preserves its original replica identity and bytes,
 including when its original archive is offline.
 
+The direct copy path and both disk and LTFS reconciliation require the
+same protection. Hash the exact destination catalogue derived from the
+reviewed selection and publication protocol. Bind it to the current
+approval. A newly read catalogue and any existing readback receipt must
+match that digest before adoption. The on-media selection and partial
+directory keys stay unchanged across new approvals.
+
+Before reading a previously accepted batch target, match the result to
+its original source catalogue, build, destination, replica and last
+successful journal entry for this batch and ordinal. A later failed
+attempt retains the accepted result. Neither a matching payload size
+nor a sibling on the same registered destination can replace that entry.
+
+When `copy` includes `source_replica_id`, the recorded marker, observed
+root, original receipt and sealed catalogue of the input also participate
+in approval. A later unsuccessful check requires review and a new
+verification. The bound source and destination registrations must differ.
+The operation never updates the input registration on a read-only remount.
+Copy retries and batch item rechecks link to the checked replica before
+readback. `readback_recorded` describes the original receipt, while
+`last_check` reports the latest linked check. An interrupted or oversized
+report requires review. Mount, detach and index events are separate.
+
 Cooperative pause/cancel and unexpected interruption retain published copies and
 owned partials. A secondary ledger failure is attached to the original failure;
 it cannot replace the primary cause. The explicit `batch_cancel` action abandons

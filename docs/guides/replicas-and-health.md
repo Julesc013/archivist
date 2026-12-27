@@ -28,12 +28,40 @@ can reuse matching objects in a partial copy and recheck an existing
 replica at the same target. A changed marker or different contents still
 require investigation.
 
-For a manual transfer, use a separate disk with room for the entire
-selected set and its recovery kit. Confirm readback of that intermediate
-copy before changing disks. Use the checked intermediate set as the
-source of the next copy. Retain it until you have independently checked
-the final destination. This sequence requires two reviewed copies.
-An automatic migration using a smaller rolling buffer is future work.
+Use a separate, mounted disk with room for the selected set and its
+recovery kit. The two transfers have separate reviews and readbacks.
+
+1. Open **Copy → Stored copies**. Find the first disk's checked set and
+   choose **Copy from here…**. If the mount changed, browse to the current
+   directory containing `ARCHIVE.json`. Choose or register the intermediate
+   disk. Check **From**, **To** and the additional space in the review.
+2. Confirm the copy. Wait for successful readback and completion of the
+   operation. Safely eject the first disk using the host procedure. If
+   the target uses LTFS, follow its separate finalization procedure.
+3. Insert the new disk and register it, even if the path is the same.
+   On the **intermediate** row choose **Copy from here…** and choose the
+   new destination. Confirm the new review. Keep the intermediate copy
+   and the originals through independent verification and recovery.
+
+To use the same operation in a terminal, use the actual paths and IDs from
+`list replicas` and `list destinations`. Each input path belongs to the
+corresponding replica ID. Run the second command after changing media.
+
+```sh
+python3 archivist.py --workspace ./evidence copy FIRST_SET --source-replica FIRST_REPLICA_ID --destination INTERMEDIATE_DEST_ID
+python3 archivist.py --workspace ./evidence copy INTERMEDIATE_SET --source-replica INTERMEDIATE_REPLICA_ID --destination NEW_DEST_ID
+```
+
+The application checks the source marker, original receipt and sealed
+catalogue each time. If a recent check failed, open **History** and
+investigate before running **Verify copy…** again. A later success is
+a new event. The original receipt stays unchanged. Check the physical
+locations yourself. Distinct registrations can share a physical device.
+
+A copy of a subset still contains only that subset. This procedure does
+not automatically cycle smaller buffers or reclaim any storage. In a
+single multi-target batch each previously accepted target must be
+available for fresh readback on retry.
 
 ## Reverify after reconnecting
 
