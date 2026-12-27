@@ -535,6 +535,15 @@ class Store:
         )
         self.commit()
 
+    def record_replica_check(self, operation_id, replica_id):
+        # Persist the link before reading the target. A crash must not leave a
+        # previous success looking like the last attempted check.
+        self.db.execute(
+            "INSERT INTO replica_verification_events VALUES (?,?,?)",
+            (operation_id, replica_id, now()),
+        )
+        self.commit()
+
     def operation(self, kind, args):
         # Called only while holding the cross-process workspace writer lock.
         self.db.execute(
@@ -549,10 +558,8 @@ class Store:
             args.get("replica_id"), str
         ):
             if self.one("SELECT id FROM replicas WHERE id=?", (args["replica_id"],)):
-                self.db.execute(
-                    "INSERT INTO replica_verification_events VALUES (?,?,?)",
-                    (op, args["replica_id"], now()),
-                )
+                self.record_replica_check(op, args["replica_id"])
+                return op
         self.commit()
         return op
 

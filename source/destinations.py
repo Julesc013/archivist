@@ -961,6 +961,39 @@ def check_copy_metadata(partial, dest, review, replacements=None, context=None):
     )
 
 
+def _reuse(store, final, review, progress, operation_id):
+    """Read back an existing publication and connect failures to the original copy."""
+    destination = review["destination_id"]
+    # Look up the copy by the reviewed location, without trusting a possibly
+    # damaged receipt. A publication gap may not have a workspace row yet.
+    previous = store.one(
+        "SELECT id FROM replicas WHERE destination_id=? AND path=?",
+        (destination, str(final)),
+    )
+    if previous:
+        store.record_replica_check(operation_id, previous["id"])
+    receipt = json_read(no_links(final / "REPLICA.json"))
+    selection = review["selection_digest"]
+    require(
+        isinstance(receipt, dict) and receipt.get("approval") == selection,
+        "REPLICA_CONFLICT",
+        "Existing replica has a different identity",
+    )
+    result = _readback(final, progress, review, receipt=receipt)
+    check_destination(store, destination)
+    reconciled = reconcile_replica(
+        store, receipt, final, review["build_id"], destination, selection
+    )
+    return {
+        "state": "COPY_READBACK",
+        "path": str(final),
+        "replica_id": receipt["id"],
+        "reused": True,
+        "catalogue_reconciled": reconciled,
+        "verification": result,
+    }
+
+
 def copy(
     store,
     bundle,
@@ -971,6 +1004,7 @@ def copy(
     expected_plan_id=None,
     *,
     source_replica_id=None,
+    operation_id,
 ):
     review, root, index, refs, files, final, partial, kit, stream = copy_recipe(
         store,
@@ -994,28 +1028,21 @@ def copy(
         check_destination(store, destination)
         if dest["kind"] == "ltfs":
             return copy_exclusive(
-                store, root, index, refs, files, kit, dest, final, review, progress, selection
+                store,
+                root,
+                index,
+                refs,
+                files,
+                kit,
+                dest,
+                final,
+                review,
+                progress,
+                selection,
+                operation_id,
             )
         if final.exists():
-            receipt = json_read(no_links(final / "REPLICA.json"))
-            require(
-                receipt.get("approval") == selection,
-                "REPLICA_CONFLICT",
-                "Existing replica has a different identity",
-            )
-            result = _readback(final, progress, review, receipt=receipt)
-            check_destination(store, destination)
-            reconciled = reconcile_replica(
-                store, receipt, final, index["build_id"], destination, selection
-            )
-            return {
-                "state": "COPY_READBACK",
-                "path": str(final),
-                "replica_id": receipt["id"],
-                "reused": True,
-                "catalogue_reconciled": reconciled,
-                "verification": result,
-            }
+            return _reuse(store, final, review, progress, operation_id)
         storage_check = storage_probe.probe(path, "destination", progress)
         progress.event("INFO", "DESTINATION_CAPABILITIES_CHECKED", **storage_check)
         check_destination(store, destination)
@@ -1140,7 +1167,9 @@ def copy(
         }
 
 
-def copy_exclusive(store, root, index, refs, files, kit, dest, final, review, progress, approval):
+def copy_exclusive(
+    store, root, index, refs, files, kit, dest, final, review, progress, approval, operation_id
+):
     """Publish on LTFS without overwrite, hard links, or rename extensions.
 
     The directory and every object are exclusively reserved. A partial object
@@ -1158,19 +1187,8 @@ def copy_exclusive(store, root, index, refs, files, kit, dest, final, review, pr
         except (ValueError, UnicodeError):
             committed = False  # An owned truncated prefix is checked on resume.
         if committed:
-            receipt = json_read(no_links(final / "REPLICA.json"))
-            result = _readback(final, progress, review, receipt=receipt)
-            check_destination(store, dest["id"])
-            reconciled = reconcile_replica(
-                store, receipt, final, index["build_id"], dest["id"], approval
-            )
             return {
-                "state": "COPY_READBACK",
-                "path": str(final),
-                "replica_id": receipt["id"],
-                "reused": True,
-                "catalogue_reconciled": reconciled,
-                "verification": result,
+                **_reuse(store, final, review, progress, operation_id),
                 "publication": "exclusive-copy-v1",
             }
     new_index = selected_index(index, refs, kit, exclusive=True, approval=approval)

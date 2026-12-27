@@ -37,16 +37,26 @@ def describe(row):
     return dict(row, detail=receipt, readback_recorded=checked)
 
 
-def _check_outcome(copy, result):
+def _check_outcome(copy, kind, result):
     """A successful operation can still report lost protection or unrelated evidence."""
     if not copy["readback_recorded"] or not isinstance(result, dict):
         return "REVIEW"
     verified = result.get("verification")
+    if kind == "replica_verify":
+        matched = (
+            result.get("state") == "REPLICA_VERIFIED"
+            and result.get("destination_id") == copy["destination_id"]
+        )
+    else:
+        matched = (
+            result.get("state") == "COPY_READBACK"
+            and result.get("reused") is True
+            and result.get("path") == copy["path"]
+        )
     if (
         not isinstance(verified, dict)
-        or result.get("state") != "REPLICA_VERIFIED"
+        or not matched
         or result.get("replica_id") != copy["id"]
-        or result.get("destination_id") != copy["destination_id"]
         or verified.get("state") != "CONTENTS_VERIFIED"
         or verified.get("catalogue_sha256") != copy["detail"]["verification"]["catalogue_sha256"]
     ):
@@ -61,16 +71,16 @@ def _last_check(store, copy, allowance):
     # Fetch only one report at a time, after paging the replicas. Finalization
     # and detachment share this journal but say nothing about content integrity.
     check = store.one(
-        "SELECT id AS operation_id,state,updated,CASE WHEN state='COMPLETE' AND "
+        "SELECT id AS operation_id,kind,state,updated,CASE WHEN state='COMPLETE' AND "
         f"{sql_bytes('result')}<=? THEN result END AS report FROM operations WHERE id=("
         "SELECT e.operation_id FROM replica_verification_events e JOIN operations o "
-        "ON o.id=e.operation_id WHERE e.replica_id=? AND o.kind='replica_verify' "
+        "ON o.id=e.operation_id WHERE e.replica_id=? AND o.kind IN ('replica_verify','copy','batch_item') "
         "ORDER BY e.created DESC,e.rowid DESC LIMIT 1)",
         (allowance, copy["id"]),
     )
     if check:
         raw = check.pop("report")
-        check["outcome"] = _check_outcome(copy, json.loads(raw) if raw else None)
+        check["outcome"] = _check_outcome(copy, check.pop("kind"), json.loads(raw) if raw else None)
     return check
 
 

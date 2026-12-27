@@ -611,6 +611,10 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
         with self.assertRaises(Problem) as direct:
             approved_call(self.app, "copy", {"bundle": built["path"], "destination": target["id"]})
         self.assertEqual(direct.exception.code, "COPY_REPLICA_DEGRADED")
+        replica_id = item["result"]["replica_id"]
+        events = self.app.call("replica_history", {"replica_id": replica_id})
+        self.assertEqual([(e["kind"], e["state"]) for e in events["rows"]], [("copy", "FAILED")])
+        self.assertEqual(self.app.call("replicas")[0]["last_check"]["outcome"], "REVIEW")
         Path(built["path"]).rename(self.base / "source-offline")
         self.assertEqual(recovery.run(copied)["parity_state"], "DEGRADED")
         with self.assertRaises(Problem) as error:
@@ -619,11 +623,18 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
         failed = self.app.call("batch", {"batch_id": result["id"]})
         self.assertEqual(failed["items"][0]["state"], "FAILED")
         self.assertEqual(failed["items"][0]["error"]["code"], "BATCH_REPLICA_DEGRADED")
+        events = self.app.call("replica_history", {"replica_id": replica_id})
+        self.assertEqual(events["rows"][0]["kind"], "batch_item")
+        self.assertEqual(events["rows"][0]["state"], "FAILED")
         self.assertEqual(failed["items"][0]["result"]["replica_id"], item["result"]["replica_id"])
         self.assertEqual(
             sidecar.read_bytes() if sidecar.exists() else None,
             b"X" * len(before) if corrupt else None,
         )
+        sidecar.write_bytes(before)
+        retried = self.run_batch(batch_id=result["id"])
+        self.assertEqual(retried["state"], "COMPLETE")
+        self.assertEqual(self.app.call("replicas")[0]["last_check"]["outcome"], "VERIFIED")
 
     def test_completed_target_missing_parity_cannot_complete_batch_retry(self):
         self.degraded_parity_retry(False)

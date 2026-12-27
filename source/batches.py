@@ -827,6 +827,7 @@ def run(store, progress, approval, manifest=None, batch_id=None):
             try:
                 if viewed["mode"] == "verify":
                     result = dict(viewed["result"])
+                    store.record_replica_check(active_operation, result["replica_id"])
                     verified = replicas.verify(
                         store, result["replica_id"], progress, viewed["review"]["approval"]
                     )
@@ -843,6 +844,7 @@ def run(store, progress, approval, manifest=None, batch_id=None):
                         viewed["review"]["approval"],
                         packages=viewed["packages"],
                         expected_plan_id=item["source"]["plan_id"],
+                        operation_id=active_operation,
                     )
                 result["lineage_id"] = archive_catalogues.record_lineage(
                     store,

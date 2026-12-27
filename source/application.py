@@ -1557,7 +1557,7 @@ class Application:
         if action == "build":
             return build_service.build(s, progress=p, **a)
         if action == "copy":
-            return destinations.copy(s, progress=p, **a)
+            return destinations.copy(s, progress=p, operation_id=p.operation_id, **a)
         if action == "tape_write":
             return native_transport.call("write", s, p, **a)
         if action == "tape_capture":
