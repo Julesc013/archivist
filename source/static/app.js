@@ -517,7 +517,15 @@ function archiveGuide() {
         setRecoverySource(item.path);
     });
 }
-$('stage-copy').onclick = safe(() => navigateView('copy'));
+async function openCopies(showStored = false) {
+    await navigateView('copy');
+    if (!copyView || S.view !== 'archive' || dialogOpen()) return;
+    const title = $(showStored && !$('stored-copies').hidden ? 'stored-copies-title' : 'stage-title');
+    title.focus();
+    title.scrollIntoView({block:'start'});
+}
+$('stage-copy').onclick = $('guide-copy').onclick = safe(() => openCopies());
+$('guide-check-copies').onclick = safe(() => openCopies(true));
 $('stage-back').onclick = safe(() => navigateView('archive'));
 $('stage-multiple').onclick = safe(() => stagingPoolDialog(null, true));
 $('copy-plan').onclick = safe(() => {

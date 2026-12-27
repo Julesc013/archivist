@@ -2867,7 +2867,14 @@ def main():
                         )
                         (replicas[0] / sidecar).unlink()
                         gui_usability.navigate(page, "3 Stage")
-                        page.get_by_role("button", name="Verify copy…", exact=True).first.click()
+                        guide = page.locator("details.archive-guide")
+                        if not guide.evaluate("el => el.open"):
+                            guide.locator("summary").click()
+                        guide.get_by_role("button", name="Check stored copies", exact=True).click()
+                        expect(page.locator("#stored-copies-title")).to_be_focused()
+                        page.locator("#stored-copies").get_by_role(
+                            "button", name="Verify copy…", exact=True
+                        ).first.click()
                         page.get_by_role("button", name="Review verification", exact=True).click()
                         open_review_evidence()
                         page.get_by_role(
