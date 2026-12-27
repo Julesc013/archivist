@@ -103,6 +103,7 @@ with tempfile.TemporaryDirectory() as td:
             tab.get_by_text("Archive settings", exact=True).click()
             tab.get_by_text("Memory and save options", exact=True).click()
             put("Plan name", "Saved session")
+            tab.get_by_text("Size limits and folder grouping", exact=True).click()
             put("Prefer grouping at depth", 1)
             tab.get_by_label("After planning", exact=True).select_option("checkpoint")
             put("New project file", saved)
