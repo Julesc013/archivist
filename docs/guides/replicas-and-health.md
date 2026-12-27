@@ -65,6 +65,12 @@ available for fresh readback on retry.
 
 ## Reverify after reconnecting
 
+An earlier receipt may report readable contents with degraded PAR2 protection
+or omit the protection result. Keep staging. **Verify copy** can establish a
+new result without rewriting that receipt. Explicit **Recover** stays available
+for salvage. New exclusive LTFS copies also keep the initial check in History
+since their immutable pre-commit receipt omits this result.
+
 ```sh
 python3 archivist.py --workspace ./evidence verify-replica REPLICA_ID --kind after_remount --note "Operator unmounted, disconnected and reconnected this disk"
 python3 archivist.py --workspace ./evidence replica-history REPLICA_ID

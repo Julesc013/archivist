@@ -2248,7 +2248,10 @@ async function check(name, fn) {
     await check('A second copy carries the checked source through review and never defaults to itself', async () => {
         const h = harness(), source = { id: 'first', destination_id: 'A', readback_recorded: true, path: '/slot/first', state: 'COPY_READBACK' };
         h.api.S.destinations = ['A', 'B'].map(id => ({ id, label: id, path: '/disk-' + id, kind: 'disk', enabled: true }));
-        h.api.S.replicas = [source, { ...source, id: 'suspect', last_check: { outcome: 'DEGRADED' } }];
+        h.api.S.replicas = [
+            source, { ...source, id: 'suspect', last_check: { outcome: 'DEGRADED' } },
+            { ...source, id: 'older', last_check: null, check_outcome: 'DEGRADED' }
+        ];
         h.api.renderReplicas();
         const copies = descendants(h.node('replica-rows'), 'BUTTON').filter(item => item.textContent === 'Copy from here…');
         assert.equal(copies.length, 1);

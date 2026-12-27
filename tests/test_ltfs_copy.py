@@ -103,6 +103,10 @@ class LTFSServiceTests(Fixture):
         first = self.copy()
         self.assertEqual(first["state"], "COPY_READBACK")
         self.assertEqual(first["verification"]["publication_state"], "COMMITTED")
+        current = self.app.call("replicas")[0]
+        self.assertEqual(current["check_outcome"], "VERIFIED")
+        self.assertEqual(current["last_check"]["outcome"], "VERIFIED")
+        self.assertNotIn("parity_state", current["detail"]["verification"])
         immutable = {
             name: (target / name).read_bytes()
             for name in ("COPY.json", "REPLICA.json", "COMMIT.json")

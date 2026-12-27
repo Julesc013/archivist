@@ -437,8 +437,10 @@ function eligibleScans() {
 }
 function copyWarning(row) {
     const check = row.last_check;
-    if (!check || check.outcome === 'VERIFIED') return '';
-    return check.outcome === 'DEGRADED'
+    const outcome = row.check_outcome || (check && check.outcome);
+    if (!outcome || outcome === 'VERIFIED') return '';
+    if (!check && outcome === 'REVIEW') return 'Verify this copy to check its recovery files. Keep staging.';
+    return outcome === 'DEGRADED'
         ? 'PAR2 protection is degraded. Keep staging and check the missing or damaged recovery files.'
         : 'Latest check needs review (' + check.state + '). Keep staging and inspect History.';
 }
@@ -4241,7 +4243,7 @@ function renderReplicas() {
             const row = el('tr'), state = el('td'), actions = el('td');
             if (r.readback_recorded === true) {
                 const warning = copyWarning(r);
-                if (warning) state.append(badge(r.last_check.outcome), el('p', warning, 'review-note'));
+                if (warning) state.append(badge(r.check_outcome || r.last_check.outcome), el('p', warning, 'review-note'));
                 else state.append(badge(r.state));
                 if (ltfs) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
                 actions.append(button('Verify copy…', () => replicaVerifyDialog(r)));

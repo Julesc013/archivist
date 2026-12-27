@@ -48,9 +48,12 @@ def _check_outcome(copy, kind, result):
             and result.get("destination_id") == copy["destination_id"]
         )
     else:
+        published = (
+            result.get("reused") is False and result.get("publication") == "exclusive-copy-v1"
+        )
         matched = (
             result.get("state") == "COPY_READBACK"
-            and result.get("reused") is True
+            and (result.get("reused") is True or published)
             and result.get("path") == copy["path"]
         )
     if (
@@ -61,6 +64,10 @@ def _check_outcome(copy, kind, result):
         or verified.get("catalogue_sha256") != copy["detail"]["verification"]["catalogue_sha256"]
     ):
         return "REVIEW"
+    return _protection_outcome(verified)
+
+
+def _protection_outcome(verified):
     parity = verified.get("parity_state")
     if parity == "DEGRADED":
         return "DEGRADED"
@@ -84,6 +91,21 @@ def _last_check(store, copy, allowance):
     return check
 
 
+def _assess(store, copy, allowance):
+    """Apply new evidence first, keeping the original receipt independently readable."""
+    check = _last_check(store, copy, allowance)
+    copy["last_check"] = check
+    if check:
+        copy["check_outcome"] = check["outcome"]
+    elif not copy["readback_recorded"]:
+        copy["check_outcome"] = "REVIEW"
+    else:
+        # Older publications could succeed despite missing recovery files.
+        # A receipt without a protection result needs a fresh check too.
+        copy["check_outcome"] = _protection_outcome(copy["detail"]["verification"])
+    return copy
+
+
 def listing(store, filters, limit, offset):
     """Read historical checks alongside original receipts without opening media."""
     keys = [key for key in ("build_id", "destination_id") if filters.get(key)]
@@ -96,12 +118,7 @@ def listing(store, filters, limit, offset):
         (*(filters[k] for k in keys), limit, offset),
     )
     allowance = resources.window().queue
-    output = []
-    for row in rows:
-        copy = describe(row)
-        copy["last_check"] = _last_check(store, copy, allowance)
-        output.append(copy)
-    return output
+    return [_assess(store, describe(row), allowance) for row in rows]
 
 
 def _record(store, replica_id):
@@ -121,9 +138,9 @@ def inspect_source(store, replica_id, path, progress, *, packages=None, copying=
         replica_id=replica_id,
     )
     if copying:
-        latest = _last_check(store, row, resources.window().queue)
+        _assess(store, row, resources.window().queue)
         require(
-            latest is None or latest["outcome"] == "VERIFIED",
+            row["check_outcome"] == "VERIFIED",
             "REPLICA_CHECK_REQUIRED",
             "Review the last check and verify this copy again before using it as a source",
             replica_id=replica_id,

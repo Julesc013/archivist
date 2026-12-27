@@ -172,8 +172,11 @@ verification. The bound source and destination registrations must differ.
 The operation never updates the input registration on a read-only remount.
 Copy retries and batch item rechecks link to the checked replica before
 readback. `readback_recorded` describes the original receipt, while
-`last_check` reports the latest linked check. An interrupted or oversized
-report requires review. Mount, detach and index events are separate.
+`last_check` reports the latest linked check. `check_outcome` applies the
+latest check, falling back to the original readback only if there is no
+later check. A missing protection result, interrupted or oversized report
+requires review. An original degraded result still permits explicit
+recovery and a fresh check. Mount, detach and index events are separate.
 
 Cooperative pause/cancel and unexpected interruption retain published copies and
 owned partials. A secondary ledger failure is attached to the original failure;

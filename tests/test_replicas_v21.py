@@ -111,6 +111,32 @@ class ReplicaLifecycleTests(Fixture):
             self.app.call("preflight_copy", {**args, "destination": slot["id"]})
         self.assertEqual(error.exception.code, "COPY_SAME_MEDIUM")
 
+    def test_earlier_degraded_receipt_needs_a_new_check_before_copying(self):
+        _, _, copied = self.copied()
+        rid = copied["replica_id"]
+        path = Path(copied["path"]) / "REPLICA.json"
+        receipt = json.loads(path.read_bytes())
+        receipt["verification"]["parity_state"] = "DEGRADED"
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+        with Store(self.workspace) as store:
+            store.db.execute("UPDATE replicas SET detail=? WHERE id=?", (json.dumps(receipt), rid))
+            store.db.commit()
+        other = approved_call(
+            self.app, "destination", {"path": str(self.base / "second"), "label": "B"}
+        )
+        args = dict(bundle=copied["path"], source_replica_id=rid, destination=other["id"])
+        with self.assertRaises(Problem) as error:
+            self.app.call("preflight_copy", args)
+        self.assertEqual(error.exception.code, "REPLICA_CHECK_REQUIRED")
+        before = self.app.call("replicas", {})[0]
+        self.assertIsNone(before["last_check"])
+        self.assertEqual(before["check_outcome"], "DEGRADED")
+        approved_call(self.app, "replica_verify", {"replica_id": rid})
+        after = self.app.call("replicas", {})[0]
+        self.assertEqual(after["check_outcome"], "VERIFIED")
+        self.assertEqual(after["detail"], receipt)
+        self.app.call("preflight_copy", args)
+
     def test_only_bound_readback_evidence_can_mark_a_copy_as_checked(self):
         _, _, result = self.copied()
         with Store(self.workspace) as store:

@@ -1247,6 +1247,9 @@ def copy_exclusive(
     recovery.validate_kit(final, new_index, progress=recovery_progress(progress))
     check_destination(store, dest["id"])
     reconcile_replica(store, receipt, final, index["build_id"], dest["id"], approval)
+    # Exclusive media carry deterministic pre-commit receipt bytes. Link
+    # the full readback without rewriting the sealed receipt or COMMIT.
+    store.record_replica_check(operation_id, receipt["id"])
     return {
         "state": "COPY_READBACK",
         "path": str(final),
