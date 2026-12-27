@@ -622,6 +622,7 @@ def copy_recipe(
 
     storage_capabilities.check_archive_paths(storage, work, write_paths())
     expected_index = selected_index(index, refs, kit, exclusive=exclusive, approval=key)
+    expected_catalogue = catalogue_format.checksum(expected_index)
     if paged:
         frame = replica_kit.frame(root, expected_index, kit)
         kit_footprint = rows.footprint(frame)
@@ -711,10 +712,12 @@ def copy_recipe(
         # Partial and finished copies keep the original selection digest on
         # media. A fresh attachment needs new consent to use those same bytes.
         "selection_digest": key,
+        "expected_catalogue_sha256": expected_catalogue,
         "attachment_id": dest["attachment_id"],
         "approval": digest(
             {
                 "selection": key,
+                "catalogue_sha256": expected_catalogue,
                 "attachment": dest["attachment_id"],
                 "source": str(root),
                 "source_identity": root_identity(root),
@@ -775,8 +778,24 @@ def require_intact_protection(report, code="COPY_REPLICA_DEGRADED"):
     )
 
 
-def _readback(path, progress, **options):
+def _readback(path, progress, review, *, receipt=None, **options):
+    """Bind fresh evidence to the reviewed output, including after a journal gap."""
     report = recovery.run(path, progress=recovery_progress(progress), **options)
+    expected = review["expected_catalogue_sha256"]
+    require(
+        report.get("catalogue_sha256") == expected,
+        "COPY_CATALOGUE_CHANGED",
+        "Readable archive differs from the approved catalogue. Keep both copies for review.",
+    )
+    if receipt is not None:
+        recorded = receipt.get("verification")
+        require(
+            isinstance(recorded, dict)
+            and recorded.get("state") == "CONTENTS_VERIFIED"
+            and recorded.get("catalogue_sha256") == expected,
+            "REPLICA_RECEIPT",
+            "Stored readback receipt does not identify the approved catalogue",
+        )
     require_intact_protection(report)
     return report
 
@@ -928,7 +947,7 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
                 "REPLICA_CONFLICT",
                 "Existing replica has a different identity",
             )
-            result = _readback(final, progress)
+            result = _readback(final, progress, review, receipt=receipt)
             check_destination(store, destination)
             reconciled = reconcile_replica(
                 store, receipt, final, index["build_id"], destination, selection
@@ -1022,7 +1041,7 @@ def copy(store, bundle, destination, progress, approval, packages=None, expected
         check_copy_metadata(partial, dest, review)
         progress.event("INFO", "READBACK_BEGIN", destination=destination)
         progress.set_overall(0, None, "verified packages")
-        result = _readback(partial, progress)
+        result = _readback(partial, progress, review)
         progress.set_overall(len(refs), len(refs), "verified packages")
         check_destination(store, destination)
         receipt = {
@@ -1083,8 +1102,8 @@ def copy_exclusive(store, root, index, refs, files, kit, dest, final, review, pr
         except (ValueError, UnicodeError):
             committed = False  # An owned truncated prefix is checked on resume.
         if committed:
-            result = _readback(final, progress)
             receipt = json_read(no_links(final / "REPLICA.json"))
+            result = _readback(final, progress, review, receipt=receipt)
             check_destination(store, dest["id"])
             reconciled = reconcile_replica(
                 store, receipt, final, index["build_id"], dest["id"], approval
@@ -1135,7 +1154,7 @@ def copy_exclusive(store, root, index, refs, files, kit, dest, final, review, pr
     check_copy_metadata(final, dest, review, context=context)
     progress.event("INFO", "READBACK_BEGIN", destination=dest["id"])
     progress.set_overall(0, None, "verified packages")
-    result = _readback(final, progress, _pending_copy=pending)
+    result = _readback(final, progress, review, _pending_copy=pending)
     progress.set_overall(len(refs), len(refs), "verified packages")
     check_destination(store, dest["id"])
     receipt = exclusive_replica(new_index, context, dest["id"])

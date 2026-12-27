@@ -2,6 +2,7 @@
 
 import copy
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -469,7 +470,7 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
         Path(targets[1]["path"]).rename(self.base / "target-offline")
         self.refuse_swapped_result(done)
 
-    def test_retry_binds_two_equal_size_selections_on_the_same_target(self):
+    def equal_size_selections(self):
         self.file("first/data", b"alpha")
         self.file("second/data", b"bravo")
         built = self.build(self.plan(target=10_240, maximum=100_000))
@@ -481,10 +482,48 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
                 payload.append(ref["package_id"])
         self.assertEqual(len(payload), 2)
         dest = self.targets(1)[0]["id"]
-        plan = self.ready([dict(bundle=str(root), destination=dest, packages=[p]) for p in payload])
-        done = self.run_batch(plan)
-        root.rename(self.base / "source-offline")
+        return [dict(bundle=str(root), destination=dest, packages=[p]) for p in payload]
+
+    def test_retry_binds_two_equal_size_selections_on_the_same_target(self):
+        copies = self.equal_size_selections()
+        done = self.run_batch(self.ready(copies))
+        Path(copies[0]["bundle"]).rename(self.base / "source-offline")
         self.refuse_swapped_result(done)
+
+    def test_readable_sibling_kit_does_not_satisfy_the_reviewed_copy(self):
+        first, second = self.equal_size_selections()
+        left = Path(approved_call(self.app, "copy", first)["path"])
+        right = Path(approved_call(self.app, "copy", second)["path"])
+        saved = right.rename(self.base / "saved")
+        shutil.copytree(left, right)
+        for name in ("REPLICA.json", "COPY.json"):
+            shutil.copyfile(saved / name, right / name)
+        # The archive is internally consistent but contains the wrong package.
+        self.assertEqual(recovery.run(right)["selected_package_ids"], first["packages"])
+        with self.assertRaises(Problem) as error:
+            approved_call(self.app, "copy", second)
+        self.assertEqual(error.exception.code, "COPY_CATALOGUE_CHANGED")
+        self.assertEqual(recovery.run(right)["selected_package_ids"], first["packages"])
+
+    def test_reconciliation_requires_the_original_receipt_to_match_fresh_readback(self):
+        built, targets, _ = self.fixture_plan(count=1)
+        args = {"bundle": built["path"], "destination": targets[0]["id"]}
+        review = self.app.call("preflight_copy", args)
+        with mock.patch.object(batches.destinations, "reconcile_replica", return_value=False):
+            approved_call(self.app, "copy", args)
+        receipt_path = Path(review["target"]) / "REPLICA.json"
+        original = receipt_path.read_bytes()
+        receipt = json.loads(original)
+        receipt["verification"]["catalogue_sha256"] = "0" * 64
+        receipt_path.write_bytes(canonical(receipt))
+        with self.assertRaises(Problem) as error:
+            approved_call(self.app, "copy", args)
+        self.assertEqual(error.exception.code, "REPLICA_RECEIPT")
+        self.assertEqual(self.app.call("replicas"), [])
+        receipt_path.write_bytes(original)
+        reused = approved_call(self.app, "copy", args)
+        self.assertTrue(reused["catalogue_reconciled"])
+        self.assertEqual(reused["replica_id"], receipt["id"])
 
     def refuse_swapped_result(self, done):
         self.assertEqual(done["state"], "COMPLETE")
