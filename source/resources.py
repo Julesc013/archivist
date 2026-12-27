@@ -280,10 +280,14 @@ def window(*, fresh=False):
     return _last
 
 
-def configure_cache(db):
-    """Request a SQLite cache in KiB. This hint allocates no pages on its own."""
+def configure_cache(db, previous=None):
+    """Size an on-demand SQLite page cache. Never reserve the allowance."""
     kib = max(1, min((1 << 31) - 1, window().cache // KIB))
+    # Avoid repeated page eviction as free memory jitters around a boundary.
+    if previous is not None and previous < 2 * kib and kib < 2 * previous:
+        return previous
     db.execute("PRAGMA cache_size=-" + str(kib))
+    return kib
 
 
 def observed_window():

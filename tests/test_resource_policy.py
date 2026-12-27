@@ -167,6 +167,29 @@ class AutomaticBudgets(Fixture):
             self.assertEqual(store.db.execute("PRAGMA cache_size").fetchone()[0], first)
         self.assertFalse(list(self.workspace.glob("cache-price-*")))
 
+    def test_open_workspace_reprices_at_commit_and_drops_idle_pages_under_pressure(self):
+        with patch.object(
+            resources, "window", return_value=resources.Window(16 * 10**9)
+        ) as live, Store(self.workspace) as store:
+            statements = []
+            store.db.set_trace_callback(statements.append)
+            for available in (15 * 10**9, 64 * 10**6, 0, 4 * 10**9):
+                statements.clear()
+                live.return_value = resources.Window(available)
+                store.commit()
+                hint = -store.db.execute("PRAGMA cache_size").fetchone()[0]
+                if available == 15 * 10**9:
+                    self.assertFalse(any("cache_size=" in s for s in statements))
+                else:
+                    self.assertEqual(hint, max(1, live.return_value.cache // 1024))
+                self.assertEqual("PRAGMA shrink_memory" in statements, available in (64 * 10**6, 0))
+            with patch.object(resources, "configure_cache", side_effect=sqlite3.OperationalError):
+                store.db.execute("CREATE TEMP TABLE witness(value INTEGER)")
+                store.db.execute("INSERT INTO witness VALUES (1)")
+                store.commit()
+                self.assertFalse(store.db.in_transaction)
+                self.assertEqual(store.db.execute("SELECT value FROM witness").fetchone()[0], 1)
+
     def test_scan_and_export_reprice_without_approval_drift(self):
         self.file("doc/sample")
         args = dict(root=str(self.source), output=str(self.base / "save.ap2"))

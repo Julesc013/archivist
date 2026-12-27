@@ -237,7 +237,7 @@ class Store:
             self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
             self.db.execute("PRAGMA temp_store=MEMORY")
             # SQLite takes a KiB hint per connection and grows on demand.
-            resources.configure_cache(self.db)
+            self._cache_kib = resources.configure_cache(self.db)
             if new:
                 # Publish schema, version and identity in one durable transaction.
                 # executescript without BEGIN commits each DDL statement separately.
@@ -326,6 +326,14 @@ class Store:
 
     def commit(self):
         self.db.commit()
+        # A scan can run for hours on one connection. Only adjust at idle
+        # boundaries, outside SQLite callbacks. A cache hint must never turn a
+        # successful commit into a reported failure.
+        with suppress(sqlite3.Error, MemoryError, OSError, OverflowError):
+            before = self._cache_kib
+            self._cache_kib = resources.configure_cache(self.db, before)
+            if self._cache_kib < before:
+                self.release_caches()
 
     def issue(self, snapshot, path, code, detail="", severity="warning", node_id=None):
         issue_schema.append(self.db, snapshot, node_id, path, severity, code, str(detail))
