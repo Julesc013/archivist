@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Copy retries and changes of medium](3.0-beta.1-copy-retries.md) records
+  the Linux one-bay rehearsal, resource measurements and the checks to
+  repeat after a failed readback.
+
 - [Memory after closing a project](3.0-beta.1-memory.md) compares live,
   peak and released memory after offline saves on Linux.
 

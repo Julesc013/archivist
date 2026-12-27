@@ -1,6 +1,6 @@
 # Archivist development queue
 
-**3.0 Beta 1 · 27 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
+**3.0 Beta 1 · 28 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
 Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. The [numbered candidate](docs/plans/3.0/Beta1.md) is unpublished. Match [source and package digests](docs/guides/installation.md#identify-a-development-build) for every result.
 
@@ -22,23 +22,29 @@ The active checks below still apply to a new candidate.
 ## Qualification status
 
 [Run 290](https://github.com/Julesc013/archivist/actions/runs/51978001451)
-completed successfully on `45756a323de09416fd92884e532e212a5374302f`.
-The new connected workflow needs a fresh run. In particular, repeat the
-PAR2 case through the Stage guide in all three browsers. The Linux run on
-`14f213f71f36b40400ed44ce5a2b8d80944dc4af` stopped before verifying a
-deliberately removed sidecar. The test searched Stage for an action that
-only Copy and Library expose. Check that the guide opens Copy and moves
-focus to Stored copies, and that both the completion and the replica
-history report degraded protection.
+passed on `45756a323de09416fd92884e532e212a5374302f`. [Run 291 and the
+Linux copy rehearsal](docs/validation/3.0-beta.1-copy-retries.md) cover
+different revisions. Neither qualifies the current source.
 
-Repeat the [guided workflow](docs/guides/multiple-staging-disks.md) on the
-current package. Include an offline plan change, a pinned archive, two
-registered staging roots, an aliased destination, changing available space,
-a batch interruption, and independent recovery of every group. Check the
-full-set shortcut with a subset, then with two complete replicas. Verify
-with a retired reader at the old length boundary and with a current reader
-above it. Metadata trials do not establish sustained large-object I/O.
+1. Run the entire native workflow on the exact new commit. Account for
+   every skipped test and unavailable runner. Preserve all nine ordinary
+   handoffs, mixed recovery cases and project replays. Check the extracted
+   ZIP, TAR.GZ, wheel and source distribution through installation,
+   interruption, update, rollback and independent recovery.
+2. Repeat the [guided workflow](docs/guides/multiple-staging-disks.md).
+   Use an offline edit, pinned archive, two staging roots, shared space,
+   interruption after publication and independent recovery of every group.
+   Change a marker at the same path. Check one subset, two complete copies
+   and an older page. Verify that a degraded check is visible after restart.
+   Include the [one-bay route](docs/guides/replicas-and-health.md).
+3. Repeat the [four million-file layouts](docs/guides/qualification.md#one-million-filesystem-entries)
+   on hosts with suitable space. Record the indexes retained and scratch
+   cleanup. Keep the reader length probes separate from sustained I/O.
+4. Collect [operator evidence](docs/plans/3.0/Beta1.md) on the actual ZIP.
+   Resolve the remaining work below. Publish only after software acceptance,
+   then check the downloads. Keep physical qualification before RC 1.
 
+### Earlier runs
 
 [Run 289](https://github.com/Julesc013/archivist/actions/runs/51969533186)
 on `10b7165` passed 39 jobs, including both previously failing Intel Mac
