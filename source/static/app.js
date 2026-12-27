@@ -2010,7 +2010,18 @@ async function runWork(action, args, completed) {
         if ($('notice').className !== 'error') $('notice-bar').hidden = true;
         const finished = new Promise((resolve, reject) => waitingTasks.set(response.task_id, { resolve, reject, absent: 0 }));
         schedulePolling(0);
-        const t = await finished;
+        let t;
+        try { t = await finished; }
+        catch (error) {
+            if (workspace === workspaceVersion && ['replica_verify', 'copy', 'batch_copy'].includes(action)) {
+                // A failed readback is new evidence. Never keep offering a stale shortcut
+                // if the workspace cannot be reached to refresh the recorded outcome.
+                try { await loadList('replicas'); }
+                catch (refreshError) { if (workspace === workspaceVersion) S.replicas = []; }
+                if (workspace === workspaceVersion) { renderReplicas(); archiveGuide(); }
+            }
+            throw error;
+        }
         if (workspace !== workspaceVersion) return t.result;
         if (temporaryPlan(S.plan) && submittedPlan === S.plan) {
             if (action === 'ram_discard') selectPlan(null);
@@ -5224,7 +5235,7 @@ async function replicaHistory(replicaId, offset = 0, existing = null) {
         if (value.state === 'REPLICA_INDEX_FINALIZED') evidence = 'Index finalization recorded; a later mount transition and readback are still required.';
         else if (value.state === 'REPLICA_DETACHED_OBSERVED') evidence = 'Previous mount absence observed; physical reload not established.';
         if (durability) evidence += durability.level === 'POST_REMOUNT_READBACK' ? ' Post-remount readback corroborated by native volume/index and mount evidence.' : ' Mounted readback only.';
-        const context = row.kind === 'replica_finalize' ? 'Index finalization' : row.kind === 'replica_detached' ? 'Observed detachment' : String((row.arguments || {}).kind || 'readback').replace(/_/g, ' ');
+        const context = ({ replica_finalize: 'Index finalization', replica_detached: 'Observed detachment', copy: 'Copy retry', batch_item: 'Batch recheck' })[row.kind] || String((row.arguments || {}).kind || 'readback').replace(/_/g, ' ');
         return [row.created, row.state, context, row.details_omitted ? 'Report retained in workspace' : evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
     })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));

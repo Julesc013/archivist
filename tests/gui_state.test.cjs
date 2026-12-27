@@ -2171,6 +2171,21 @@ async function check(name, fn) {
         h.api.calibrateDialog('/existing'); assert.equal(posted(h, 'calibrate').length, 0); await clickIn(h, 'calibration-panel', 'Verify and calibrate');
         assert.equal(posted(h, 'calibrate')[0].args.bundle, '/existing'); assert(h.node('calibration-result').textContent.includes('2 already recorded'));
     });
+    await check('A failed check immediately withdraws the copy shortcut and keeps the original error', async () => {
+        const h = harness(), replica = { id: 'r', path: '/copy/r', destination_id: 'A', readback_recorded: true };
+        h.api.S.replicas = [replica]; h.api.renderReplicas();
+        assert(h.node('replica-rows').textContent.includes('Copy from here…'));
+        h.respond(url => readAction(url) === 'replicas' ? [{ ...replica, last_check: { outcome: 'REVIEW', state: 'FAILED' } }] : baseRead(url));
+        h.respondWork((action, args) => {
+            if (action === 'replica_verify') throw new Error('Disk disconnected');
+            return { ...args, approval: 'review', packages: ['P000001'] };
+        });
+        h.api.replicaVerifyDialog(replica);
+        await submit(h); await submit(h);
+        assert(!h.node('replica-rows').textContent.includes('Copy from here…'));
+        assert(h.node('replica-rows').textContent.includes('Latest check needs review'));
+        assert(h.node('notice').textContent.includes('Disk disconnected'));
+    });
     await check('Replica after-remount verification records operator context separately from the copy', async () => {
         const h = harness(); h.respond(url => readAction(url) === 'replica_history' ? { replica_id: 'replica-one', rows: [{ created: 'today', state: 'COMPLETE', arguments: { kind: 'after_remount', note: 'Reloaded by operator' } }], total: 1 } : baseRead(url));
         h.respondWork((action, args) => action === 'preflight_replica_verify' ? { ...args, approval: 'replica-review', media_id: 'TAPE001', packages: ['P000001'] } : { kind: args.kind, verification: { state: 'CONTENTS_VERIFIED', packages: 1, members: 1, logical_bytes: 12, parity_state: 'NOT_PRESENT' } });
