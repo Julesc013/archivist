@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import recovery
+from . import recovery, resources
+from .compat import sql_bytes
 from .artifacts import recovery_progress
 from .destinations import DATA, MARKER
 from .contracts import Page
@@ -33,6 +34,63 @@ def describe(row):
         and recovery.sha_text(verification.get("catalogue_sha256"))
     )
     return dict(row, detail=receipt, readback_recorded=checked)
+
+
+def _check_outcome(copy, result):
+    """A successful operation can still report lost protection or unrelated evidence."""
+    if not copy["readback_recorded"] or not isinstance(result, dict):
+        return "REVIEW"
+    verified = result.get("verification")
+    if (
+        not isinstance(verified, dict)
+        or result.get("state") != "REPLICA_VERIFIED"
+        or result.get("replica_id") != copy["id"]
+        or result.get("destination_id") != copy["destination_id"]
+        or verified.get("state") != "CONTENTS_VERIFIED"
+        or verified.get("catalogue_sha256") != copy["detail"]["verification"]["catalogue_sha256"]
+    ):
+        return "REVIEW"
+    parity = verified.get("parity_state")
+    if parity == "DEGRADED":
+        return "DEGRADED"
+    return "VERIFIED" if parity in ("NOT_PRESENT", "VERIFIED") else "REVIEW"
+
+
+def _last_check(store, copy, allowance):
+    # Fetch only one report at a time, after paging the replicas. Finalization
+    # and detachment share this journal but say nothing about content integrity.
+    check = store.one(
+        "SELECT id AS operation_id,state,updated,CASE WHEN state='COMPLETE' AND "
+        f"{sql_bytes('result')}<=? THEN result END AS report FROM operations WHERE id=("
+        "SELECT e.operation_id FROM replica_verification_events e JOIN operations o "
+        "ON o.id=e.operation_id WHERE e.replica_id=? AND o.kind='replica_verify' "
+        "ORDER BY e.created DESC,e.rowid DESC LIMIT 1)",
+        (allowance, copy["id"]),
+    )
+    if check:
+        raw = check.pop("report")
+        check["outcome"] = _check_outcome(copy, json.loads(raw) if raw else None)
+    return check
+
+
+def listing(store, filters, limit, offset):
+    """Read historical checks alongside original receipts without opening media."""
+    keys = [key for key in ("build_id", "destination_id") if filters.get(key)]
+    where = " WHERE " + " AND ".join(key + "=?" for key in keys) if keys else ""
+    rows = store.db.execute(
+        "SELECT replicas.*, (SELECT kind FROM destinations d "
+        "WHERE d.id=replicas.destination_id) AS destination_kind FROM replicas"
+        + where
+        + " ORDER BY created DESC,id LIMIT ? OFFSET ?",
+        (*(filters[k] for k in keys), limit, offset),
+    )
+    allowance = resources.window().queue
+    output = []
+    for row in rows:
+        copy = describe(row)
+        copy["last_check"] = _last_check(store, copy, allowance)
+        output.append(copy)
+    return output
 
 
 def _record(store, replica_id):
@@ -157,7 +215,7 @@ def history(store, replica_id, limit=100, offset=0):
     rows = store.rows(
         "SELECT o.id,o.kind,o.state,o.created,o.updated,o.arguments,o.result,o.error "
         "FROM replica_verification_events e JOIN operations o ON o.id=e.operation_id "
-        "WHERE e.replica_id=? ORDER BY e.created DESC,e.operation_id DESC LIMIT ? OFFSET ?",
+        "WHERE e.replica_id=? ORDER BY e.created DESC,e.rowid DESC LIMIT ? OFFSET ?",
         (*args, limit, offset),
     )
     for row in rows:

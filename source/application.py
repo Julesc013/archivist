@@ -1133,23 +1133,7 @@ class Application:
                 )
             ]
         if action == "replicas":
-            clauses = []
-            values = []
-            for key in ("build_id", "destination_id"):
-                if a.get(key):
-                    clauses.append(key + "=?")
-                    values.append(a[key])
-            where = " WHERE " + " AND ".join(clauses) if clauses else ""
-            return [
-                replicas.describe(r)
-                for r in s.rows(
-                    "SELECT replicas.*, (SELECT kind FROM destinations d "
-                    "WHERE d.id=replicas.destination_id) AS destination_kind FROM replicas"
-                    + where
-                    + " ORDER BY created DESC,id LIMIT ? OFFSET ?",
-                    (*values, limit, offset),
-                )
-            ]
+            return replicas.listing(s, a, limit, offset)
         if action == "recovery_find":
             return catalogue.find_members(
                 a["bundle"],

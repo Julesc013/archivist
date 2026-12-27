@@ -3,6 +3,7 @@
 import json
 import shutil
 from pathlib import Path
+from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call
@@ -121,6 +122,71 @@ class ReplicaLifecycleTests(Fixture):
         history = self.app.call("replica_history", args)
         self.assertEqual(history["total"], 1)
         self.assertEqual(history["rows"][0]["state"], "FAILED")
+        observed = self.app.call("replicas")[0]
+        self.assertTrue(observed["readback_recorded"])
+        self.assertEqual(observed["last_check"]["outcome"], "REVIEW")
+        self.assertEqual(observed["last_check"]["operation_id"], history["rows"][0]["id"])
+        self.assertEqual(observed["last_check"]["state"], "FAILED")
+
+    def test_last_check_is_offline_bound_to_one_copy_and_separate_from_lifecycle(self):
+        built, first, copied = self.copied()
+        other = approved_call(
+            self.app, "destination", {"path": str(self.base / "second"), "label": "B"}
+        )
+        sibling = approved_call(
+            self.app, "copy", {"bundle": built["path"], "destination": other["id"]}
+        )
+        rid = copied["replica_id"]
+        before = self.app.call("replicas", {"destination_id": first["id"]})[0]
+        self.assertIsNone(before["last_check"])
+        with mock.patch("archivist.store.now", return_value="2020-01-01T00:00:00.000+00:00"):
+            checked = approved_call(self.app, "replica_verify", {"replica_id": rid})
+            with Store(self.workspace) as store:
+                failure = store.operation("replica_verify", {"replica_id": rid})
+                store.finish(failure, error={"code": "CANCELLED"})
+                other_event = store.operation("replica_detached", {"replica_id": rid})
+                store.finish(other_event, error={"code": "LTFS_REQUIRED"})
+        Path(first["path"]).rename(self.base / "unplugged")
+        rows = {
+            row["id"]: row for row in self.app.call("replicas", {"build_id": before["build_id"]})
+        }
+        self.assertEqual(rows[rid]["last_check"]["operation_id"], failure)
+        self.assertEqual(rows[rid]["last_check"]["outcome"], "REVIEW")
+        self.assertIsNone(rows[sibling["replica_id"]]["last_check"])
+        self.assertEqual(rows[rid]["detail"], before["detail"])
+        with Store(self.workspace) as store:
+            op = store.operation("replica_verify", {"replica_id": rid})
+            store.finish(op, result=checked)
+        self.assertEqual(
+            self.app.call("replicas", {"destination_id": first["id"]})[0]["last_check"]["outcome"],
+            "VERIFIED",
+        )
+
+    def test_large_or_mismatched_latest_check_never_reverts_to_original_success(self):
+        _, _, copied = self.copied()
+        args = {"replica_id": copied["replica_id"]}
+        checked = approved_call(self.app, "replica_verify", args)
+
+        def latest():
+            return self.app.call("replicas")[0]["last_check"]["outcome"]
+
+        self.assertEqual(latest(), "VERIFIED")
+        with mock.patch(
+            "archivist.replicas.resources.window", return_value=replicas.resources.Window(0)
+        ):
+            self.assertEqual(latest(), "REVIEW")
+        self.assertEqual(latest(), "VERIFIED")
+        for change, wanted in (
+            ({"verification": dict(checked["verification"], parity_state="DEGRADED")}, "DEGRADED"),
+            ({"verification": dict(checked["verification"], catalogue_sha256="a" * 64)}, "REVIEW"),
+            ({"replica_id": "another"}, "REVIEW"),
+            ({"destination_id": "another"}, "REVIEW"),
+            ({"verification": None}, "REVIEW"),
+        ):
+            with Store(self.workspace) as store:
+                op = store.operation("replica_verify", args)
+                store.finish(op, result={**checked, **change})
+            self.assertEqual(latest(), wanted)
 
     def test_re_registration_cannot_relabel_an_existing_media_marker(self):
         _, destination, _ = self.copied()
