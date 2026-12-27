@@ -1331,6 +1331,32 @@ async function check(name, fn) {
         await submit(h);
         assert.deepEqual(posted(h, 'plan')[0].args.policy, policy);
     });
+    await check('Plan limits, tape budgets and reserves retain the last byte above 2^53', async () => {
+        for (const [value, valid] of [['9223372036.854775807', true], ['9223372036.854775808', false]]) {
+            const h = harness();
+            h.api.S.scans = [{id: 'a', state: 'COMPLETE', label: 'Disk', root: '/disk', counts: {eligible_bytes: 1}}];
+            h.respond(baseRead); h.api.newPlan();
+            input(h, 'Maximum · GB').value = value;
+            await submit(h);
+            const review = h.requests.find(r => readAction(r) === 'preflight_plan');
+            assert.equal(!!review, valid);
+            if (valid) assert.equal(readArgs(review).policy.maximum, '9223372036854775807');
+        }
+        const h = harness(); h.respond(baseRead);
+        await h.node('transport-write').onclick();
+        input(h, 'Staged archive sets (one path per line)').value = '/one';
+        input(h, 'Image 1 directory').value = '/new';
+        input(h, 'Image 1 capacity (bytes)').value = '10000000000000000';
+        const reserve = input(h, 'Image 1 reserve (bytes)');
+        reserve.value = '10000000000000000';
+        await submit(h);
+        assert.equal(posted(h, 'preflight_transport_write').length, 0);
+        reserve.value = '9999999999999999';
+        await submit(h);
+        const row = posted(h, 'preflight_transport_write')[0].args.media[0];
+        assert.equal(row.capacity, '10000000000000000');
+        assert.equal(row.reserve, '9999999999999999');
+    });
     await check('Advanced plan option boundaries fail before a job is submitted', async () => {
         for (const [name,value] of [['Flexibility · %','101'],['Flexibility · %','2.5'],['Outer directory depth','524289'],['Outer directory depth','-1'],['Automatic text share · %','101'],['Automatic text minimum · GB','-1']]) {
             const h=harness(); h.api.S.scans=[{id:'scan-one',state:'COMPLETE',label:'Source',root:'/source',counts:{eligible_bytes:1}}]; h.api.S.scan='scan-one'; h.api.newPlan(); input(h,name).value=value; await submit(h);

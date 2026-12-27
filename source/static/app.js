@@ -36,6 +36,12 @@ function clear(e) { e.textContent = ''; return e; }
 function byteAmount(n) {
     return Number.isSafeInteger(n) && n >= 0 || typeof n === 'string' && /^(0|[1-9][0-9]{0,38})$/.test(n);
 }
+// Canonical decimal strings compare by length first. Missing plan fields are automatic.
+function moreBytes(left, right) {
+    if (left === undefined || right === undefined) return false;
+    const a = String(left), b = String(right);
+    return a.length === b.length ? a > b : a.length > b.length;
+}
 function addBytes(left, right) {
     if (typeof left === 'number' && typeof right === 'number' && Number.isSafeInteger(left + right)) return left + right;
     const a = String(left), b = String(right);
@@ -2771,7 +2777,6 @@ function planControls(suggestion = null, held = null, inMemory = false) {
             if (!held && !String(item.input.value).trim() && !(item.input.validity && item.input.validity.badInput)) delete policy[key];
             else {
                 policy[key] = bytes(item, key);
-                if (!Number.isSafeInteger(policy[key])) throw new Error('Package size exceeds the supported archive format.');
             }
         }
         return policy;
@@ -2782,7 +2787,7 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         if (!String(group.input.value).trim() || !Number.isInteger(policy.group_depth) || policy.group_depth < 0 || policy.group_depth > depthLimit) throw new Error('Grouping depth must be a whole number from 0 to ' + depthLimit + '.');
         if (!String(depth.input.value).trim() || !Number.isInteger(policy.outer_depth) || policy.outer_depth < 0 || policy.outer_depth > depthLimit) throw new Error('Outer directory depth must be a whole number from 0 to ' + depthLimit + '.');
         if (!String(fraction.input.value).trim() || !Number.isFinite(policy.text_fraction) || policy.text_fraction < 0 || policy.text_fraction > 1) throw new Error('Automatic text share must be from 0 to 100 percent.');
-        if (policy.minimum > policy.target || policy.minimum > policy.maximum || policy.target > policy.maximum || policy.maximum < 16384 || policy.maximum > 256 * 1024 ** 4) throw new Error('Require minimum ≤ target ≤ maximum; maximum must be 16 KiB to 256 TiB.');
+        if (moreBytes(policy.minimum, policy.target) || moreBytes(policy.minimum, policy.maximum) || moreBytes(policy.target, policy.maximum) || moreBytes(16384, policy.maximum) || moreBytes(policy.maximum, '9223372036854775807')) throw new Error('Require minimum ≤ target ≤ maximum. Use 16384 to 9223372036854775807 bytes for maximum.');
         return {label: label.input.value, policy};
     }
     const fields = [identity, row, fit, groupBox, encoding.panel, advanced];
@@ -3930,8 +3935,8 @@ function transportRequired(input, label) {
     return value;
 }
 function transportBytes(input, label, minimum = 0) {
-    const value = optionalBytes(input.value, label);
-    if (value === null || value < minimum || value > 281474976710656) throw new Error(label + ' must be a whole number from ' + minimum + ' to 281474976710656 bytes.');
+    const value = exactBytes(input.value.trim());
+    if (moreBytes(minimum, value)) throw new Error(label + ' must be at least ' + minimum + ' bytes.');
     return value;
 }
 function transportFormCurrent(workspace) {
@@ -4017,12 +4022,12 @@ $('transport-write').onclick = safe(() => {
         if (!roots.length) throw new Error('Enter at least one staged archive-set directory.');
         const media = rows.map(row => {
             const capacity = transportBytes(row.capacity.input, 'Image capacity', 1), reserve = transportBytes(row.reserve.input, 'Image reserve');
-            if (reserve >= capacity) throw new Error('Each image reserve must be smaller than its capacity.');
+            if (!moreBytes(capacity, reserve)) throw new Error('Each image reserve must be smaller than its capacity.');
             return { id: transportRequired(row.label.input, 'Image label'), path: transportRequired(row.path.input, 'New image directory'), capacity, reserve };
         });
         await reviewAndRun('transport_write', { bundles: roots, media }, result => showTransportResult(result, 'Transport images created and read back'));
     });
-    setDialogOperation('transport_write', () => ({ bundles: bundles.input.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean), media: rows.map(row => ({ id: row.label.input.value.trim(), path: row.path.input.value.trim(), capacity: row.capacity.input.value.trim() ? Number(row.capacity.input.value) : null, reserve: Number(row.reserve.input.value) })) }));
+    setDialogOperation('transport_write', () => ({ bundles: bundles.input.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean), media: rows.map(row => ({ id: row.label.input.value.trim(), path: row.path.input.value.trim(), capacity: row.capacity.input.value.trim() ? transportBytes(row.capacity.input, 'Image capacity', 1) : null, reserve: transportBytes(row.reserve.input, 'Image reserve') })) }));
 });
 function inspectImageTask(trigger, target) {
     const image = field('Transport image directory'), expected = field('Expected recorded volume ID (optional)');
@@ -4076,7 +4081,7 @@ function nativeTapeForm(capture) {
     });
     setDialogOperation(capture ? 'tape_capture' : 'tape_write', () => {
         const args = { device: device.input.value.trim(), expected_drive_serial: drive.input.value.trim(), expected_medium_serial: medium.input.value.trim(), experimental: experimental.input.checked };
-        if (capture) { args.output = output.input.value.trim(); args.max_bytes = maximum.input.value.trim() ? Number(maximum.input.value) : null; args.rewind = rewind.input.checked; if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim(); }
+        if (capture) { args.output = output.input.value.trim(); args.max_bytes = maximum.input.value.trim() ? transportBytes(maximum.input, 'Maximum tape bytes', 10240) : null; args.rewind = rewind.input.checked; if (expected.input.value.trim()) args.expected_volume = expected.input.value.trim(); }
         else { args.image = image.input.value.trim(); args.blank_medium = blank.input.checked; }
         return args;
     });
