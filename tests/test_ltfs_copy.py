@@ -111,6 +111,7 @@ class LTFSServiceTests(Fixture):
         self.assertTrue(second["reused"])
         self.assertEqual(first["replica_id"], second["replica_id"])
         self.assertEqual(len(self.app.call("replicas")), 1)
+        self.assertEqual(self.app.call("replicas")[0]["last_check"]["outcome"], "VERIFIED")
         self.assertEqual(immutable, {name: (target / name).read_bytes() for name in immutable})
 
     def test_native_cancellation_harness_uses_real_partial_payload(self):

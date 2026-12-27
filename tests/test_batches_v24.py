@@ -504,6 +504,14 @@ Application(sys.argv[1], workspace_approval=Application.review_workspace(sys.arg
             approved_call(self.app, "copy", second)
         self.assertEqual(error.exception.code, "COPY_CATALOGUE_CHANGED")
         self.assertEqual(recovery.run(right)["selected_package_ids"], first["packages"])
+        copies = {Path(row["path"]): row for row in self.app.call("replicas")}
+        self.assertIsNone(copies[left]["last_check"])
+        self.assertEqual(copies[right]["last_check"]["outcome"], "REVIEW")
+        right.rename(self.base / "wrong-copy")
+        saved.rename(right)
+        self.assertTrue(approved_call(self.app, "copy", second)["reused"])
+        copies = {Path(row["path"]): row for row in self.app.call("replicas")}
+        self.assertEqual(copies[right]["last_check"]["outcome"], "VERIFIED")
 
     def test_reconciliation_requires_the_original_receipt_to_match_fresh_readback(self):
         built, targets, _ = self.fixture_plan(count=1)
