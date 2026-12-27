@@ -24,7 +24,9 @@ The active checks below still apply to a new candidate.
 [Run 290](https://github.com/Julesc013/archivist/actions/runs/51978001451)
 passed on `45756a323de09416fd92884e532e212a5374302f`. [Run 291 and the
 Linux copy rehearsal](docs/validation/3.0-beta.1-copy-retries.md) cover
-different revisions. Neither qualifies the current source.
+different revisions. The Intel Mac job exceeded the cancellation deadline
+and one Apple Silicon job had no runner. Repeat the cold command after
+the parser split with the same deadline. Neither run qualifies new source.
 
 1. Run the entire native workflow on the exact new commit. Account for
    every skipped test and unavailable runner. Preserve all nine ordinary
