@@ -595,6 +595,12 @@ class JobTests(Fixture):
         args = dict(plan_id=plan["id"], collection=True, media=[dict(destination_id=first["id"])])
         journal = Journal(self.workspace)
         job = journal.enqueue(self.app, "freeze_allocation", args)
+        preview = journal.enqueue(
+            self.app, "collection_allocate", dict(plan_id=plan["id"], media=args["media"])
+        )
+        self.assertEqual(
+            preview["arguments"]["expected_attachments"], job["arguments"]["expected_attachments"]
+        )
         self.assertNotIn("expected_attachments", args)
         moved = bay.rename(self.base / "other-bay")
         current = approved_call(self.app, "destination", dict(path=str(moved), label="Copy"))
@@ -602,9 +608,10 @@ class JobTests(Fixture):
         reopened = reviewed_app(self.workspace)
         coordinator = Coordinator(reopened)
         try:
-            stale = self.wait(reopened, job["id"], states=("FAILED", "COMPLETE"))
-            self.assertEqual(stale["state"], "FAILED")
-            self.assertEqual(stale["error"]["code"], "DEST_CHANGED")
+            for queued in (job, preview):
+                stale = self.wait(reopened, queued["id"], states=("FAILED", "COMPLETE"))
+                self.assertEqual(stale["state"], "FAILED")
+                self.assertEqual(stale["error"]["code"], "DEST_CHANGED")
             with Store(self.workspace) as store:
                 self.assertIsNone(store.one("SELECT 1 FROM frozen_selections"))
             with self.assertRaises(Problem) as retry:

@@ -1437,7 +1437,9 @@ def _roles(action, arguments, workspace):
                     reference=destination["id"],
                     access="resolve-during-current-review",
                 )
-    if base == "freeze_allocation" and arguments.get("collection"):
+    if base == "collection_allocate" or (
+        base == "freeze_allocation" and arguments.get("collection")
+    ):
         for item in arguments.get("media", ()) or ():
             require(isinstance(item, dict), "ARGUMENTS", "Each medium must be an object")
             if item.get("destination_id"):

@@ -81,6 +81,14 @@ class FrozenAllocationTests(Fixture):
         self.assertEqual(result["selection"], group["selection"])
         self.assertEqual(set(review["packages"]), set(group["packages"]))
 
+    def test_bad_media_return_structured_errors_instead_of_starting_measurement(self):
+        self.file("thing")
+        plan = self.plan()
+        for media in ([{}], [None], [{"id": []}], [{"id": "", "capacity": 512}], True):
+            with self.subTest(media=media):
+                for action in ("allocate", "collection_allocate", "freeze_allocation"):
+                    self.assert_problem("MEDIA", action, dict(plan_id=plan["id"], media=media))
+
     def test_registered_fit_checks_shared_space_reserve_and_attachment_before_copy(self):
         self.file("sample", b"data")
         plan = self.plan()
@@ -106,10 +114,16 @@ class FrozenAllocationTests(Fixture):
             "MEDIA", "freeze_allocation", dict(args, media=[dict(media[0], capacity=1)])
         )
         args["media"] = media[:1]
+        preview = self.app.call("collection_allocate", dict(plan_id=plan["id"], media=media[:1]))
+        self.assertEqual(self.counts(), (0, 0))
+        self.assertNotIn("batch_copies", preview)
+        self.assertNotIn("selection", preview["media"][0]["copy_groups"][0])
         self.assert_problem("MEDIA", "freeze_allocation", dict(args, collection=False))
         self.assert_problem("MEDIA", "freeze_allocation", dict(args, media=media[:1] * 2))
         report = self.app.call("freeze_allocation", args)
         result = report["media"][0]
+        for key in ("attachment_id", "destination_id", "used", "usable", "max_file", "packages"):
+            self.assertEqual(preview["media"][0][key], result[key])
         self.assertEqual(result["destination_id"], disks[0]["id"])
         self.assertEqual(result["usable"], 32 * 1024**2 - 1024)
         self.assertEqual(result["max_file"], 10 * 1024**2)

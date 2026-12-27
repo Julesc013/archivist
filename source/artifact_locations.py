@@ -208,18 +208,27 @@ def measured_sets(store, plan, by_id, progress, preservation=None):
     return available, unavailable
 
 
-def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=None):
+def allocate(
+    store,
+    plan_id,
+    media,
+    progress,
+    *,
+    preservation=None,
+    package_ids=None,
+    expected_attachments=None,
+):
     """Fit complete independently recoverable copy groups from many staging roots."""
     plan = store.need("plans", plan_id)
     from .selections import filter_packages
 
+    bins = placement.collection_bins(store, media, progress, expected_attachments)
     recorded = store.rows("SELECT * FROM packages WHERE plan_id=? ORDER BY id", (plan_id,))
     all_packages = filter_packages(recorded, package_ids)
     dependencies, metadata_ids = capacity.package_metadata_dependencies(all_packages)
     roots, unavailable = measured_sets(
         store, plan, {p["id"]: p for p in recorded}, progress, preservation
     )
-    bins = placement.media_bins(media)
     copies = [{} for _ in bins]
     prices = {}
     requested = {p["id"] for p in all_packages}
@@ -288,6 +297,7 @@ def allocate(store, plan_id, media, progress, *, preservation=None, package_ids=
             }
             for root, copy in sets.items()
         ]
+    placement.recheck_attachments(store, bins, progress)
     missing = sorted(requested - placed)
     return {
         "plan_id": plan_id,

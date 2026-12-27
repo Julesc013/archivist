@@ -4,14 +4,123 @@ from __future__ import annotations
 
 from collections import Counter
 
-from . import ltfs_publication, replica_kit
-from .util import require
+from . import ltfs_publication, replica_kit, volumes
+from .util import digest, require
 
 
-def media_bins(media):
+def _registered_ids(media):
+    seen = set()
+    require(isinstance(media, list) and media, "MEDIA", "Choose at least one medium")
+    for item in media:
+        require(isinstance(item, dict), "MEDIA", "Expected a medium description")
+        if "destination_id" not in item:
+            require(isinstance(item.get("id"), str) and item["id"], "MEDIA", "Enter a medium label")
+            continue
+        ident = item["destination_id"]
+        require(
+            len(item) == 1 and isinstance(ident, str) and ident and ident not in seen,
+            "MEDIA",
+            "Choose each registered destination once, without manual capacity overrides",
+        )
+        seen.add(ident)
+        yield ident
+
+
+def bind_attachments(store, media, expected=None):
+    binding = volumes.attachment_digest(store, _registered_ids(media), "DEST_CHANGED")
+    require(
+        expected is None or binding == expected,
+        "DEST_CHANGED",
+        "A selected destination was reattached. Select the current disks and recalculate fit.",
+    )
+    return binding
+
+
+def collection_bins(store, media, progress, expected):
+    """Resolve only explicitly selected bindings, without allocating or writing a target."""
+    from . import destinations, storage_capabilities, workspace_budget
+
+    binding = bind_attachments(store, media, expected)
+    claims = workspace_budget.staging_claims(store, progress) if binding else {}
+    resolved, domains, attachments = [], set(), {}
+    for item in media:
+        progress.check()
+        if "destination_id" not in item:
+            resolved.append(item)
+            continue
+        ident = item["destination_id"]
+        disk, root = destinations.check_destination(store, ident)
+        report = storage_capabilities.require_role(
+            root, "destination", ltfs=disk["kind"] == "ltfs", inspect_pool=True
+        )
+        domain = storage_capabilities.capacity_domain(report)
+        require(
+            domain not in domains,
+            "SHARED_CAPACITY",
+            "These destinations share free space. Choose one per filesystem or pool, "
+            "or plan separate explicit byte budgets.",
+        )
+        domains.add(domain)
+        space = workspace_budget.copy_space(report, disk["reserve"], claims)
+        free = space["observed_free_bytes"] + disk["reserve"]
+        if disk["capacity"] is not None:
+            used = destinations.tree_size(root / destinations.DATA, progress=progress)
+            free = min(free, disk["capacity"] - used)
+        require(
+            free > disk["reserve"],
+            "DEST_SPACE",
+            "This destination has no usable space after its reserve",
+            destination=ident,
+        )
+        attachments[ident] = disk["attachment_id"]
+        resolved.append(
+            dict(
+                id=disk["label"] + " · " + ident,
+                destination_id=ident,
+                attachment_id=disk["attachment_id"],
+                **space,
+                kind=disk["kind"],
+                capacity=free,
+                reserve=disk["reserve"],
+                max_file=storage_capabilities.effective_file_limit(disk["max_file"], report),
+            )
+        )
+    require(
+        not attachments or digest(attachments) == binding,
+        "DEST_CHANGED",
+        "The selected destinations changed during measurement. Recalculate fit.",
+    )
+    return media_bins(resolved, connected=True)
+
+
+def recheck_attachments(store, media, progress):
+    from .destinations import check_destination
+
+    for item in media:
+        if "destination_id" not in item:
+            continue
+        progress.check()
+        current, _ = check_destination(store, item["destination_id"])
+        require(
+            current["attachment_id"] == item["attachment_id"],
+            "DEST_CHANGED",
+            "Reconnect the selected media and recalculate fit",
+        )
+
+
+def media_bins(media, *, connected=False):
     """Validate each destination once and start with no committed charges."""
     require(
-        media and len({m["id"] for m in media}) == len(media),
+        isinstance(media, (list, tuple))
+        and media
+        and all(
+            isinstance(m, dict)
+            and isinstance(m.get("id"), str)
+            and m["id"].strip()
+            and (connected or "destination_id" not in m)
+            for m in media
+        )
+        and len({m["id"] for m in media}) == len(media),
         "MEDIA",
         "Choose distinct destination labels",
     )

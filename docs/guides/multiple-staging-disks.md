@@ -74,9 +74,10 @@ disk IDs, never a drive letter or a label. Omit the option to let Archivist
 place the remaining groups.
 
 For copy planning, put an array such as
-`[{"destination_id":"dest-ID-FOR-VAULT"}]` in `connected.json`. Run
-`python archivist.py allocate-collection PLAN_ID --media connected.json --freeze-selections`.
-This saves exact group selections to the workspace. It does not write copies.
+`[{"destination_id":"dest-ID-FOR-VAULT"}]` in `connected.json`. Preview with
+`python archivist.py allocate-collection PLAN_ID --media connected.json`.
+Add `--freeze-selections` to save the exact group selections in the workspace.
+Neither command writes a copy.
 Keep automatic destination records separate from manually entered capacity
 fields. Copy review checks current identities and available space again.
 

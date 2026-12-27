@@ -927,11 +927,13 @@ class Journal:
                 frozen["expected_attachments"] = bind_attachments(
                     store, frozen.get("members"), frozen.get("expected_attachments")
                 )
-        if action == "freeze_allocation" and frozen.get("collection"):
-            from . import allocation_freeze
+        if action == "collection_allocate" or (
+            action == "freeze_allocation" and frozen.get("collection")
+        ):
+            from . import placement
 
             with self.connection() as store:
-                binding = allocation_freeze.bind_attachments(
+                binding = placement.bind_attachments(
                     store, frozen.get("media"), frozen.get("expected_attachments")
                 )
                 if binding is not None:

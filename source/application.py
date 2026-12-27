@@ -884,6 +884,7 @@ class Application:
                 p,
                 preservation=a.get("preservation"),
                 package_ids=a.get("packages"),
+                expected_attachments=a.get("expected_attachments"),
             )
         if action == "status":
             counts = {
