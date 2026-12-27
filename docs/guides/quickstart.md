@@ -104,6 +104,12 @@ recorded hash can require a fresh review. A scan without hashes cannot establish
 that equal-size, equal-timestamp files stayed identical. The stage computes
 hashes while reading and verifies the resulting archives.
 
+Each inventory has its own recovery folder. The name normally ends in the
+last eight characters of its scan ID. If two names would match, even on a
+case-insensitive disk, a new plan adds a number to distinguish them.
+Reordering the same scans keeps the names stable. Existing plans retain
+their recorded names.
+
 For several staging or destination disks, see [automatic placement](multiple-staging-disks.md).
 Use **Drives** beside a path to see OS-reported locations. The list can be
 incomplete. It never mounts, initializes or formats a device. Use an explicit

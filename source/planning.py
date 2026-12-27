@@ -252,6 +252,29 @@ def namespace(source, snapshot):
     return name + "-" + snapshot[-8:]
 
 
+def _distinct_namespaces(rows):
+    """Keep the usual short folder names unless they collide on a receiving host."""
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["namespace"].casefold(), []).append(row)
+    if len(groups) == len(rows):
+        return
+    reserved = set(groups)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        # Scan identity decides ties. Reordering sources must not move their files.
+        number = 1
+        for row in sorted(group, key=lambda r: r["id"])[1:]:
+            while True:
+                number += 1
+                candidate = f"{row['namespace']}-{number}"
+                if candidate.casefold() not in reserved:
+                    break
+            reserved.add(candidate.casefold())
+            row["namespace"] = candidate
+
+
 def _observations(store, snapshots):
     require(
         isinstance(snapshots, (list, tuple))
@@ -261,23 +284,34 @@ def _observations(store, snapshots):
         "PLAN_SOURCES",
         "Select one or more distinct inventories",
     )
-    for sid in snapshots:
-        scan = store.need("snapshots", sid)
-        require(
-            scan["state"] in ("COMPLETE", "REVIEW"),
-            "SCAN_INCOMPLETE",
-            "Cannot plan from an incomplete scan",
-            snapshot=sid,
-            state=scan["state"],
-        )
-        src = store.need("sources", scan["source_id"])
-        yield {
-            "id": sid,
-            "state": scan["state"],
-            "fingerprint": scan["fingerprint"],
-            "namespace": namespace(src, sid),
-            "source_id": scan["source_id"],
-        }
+    rows = (_observation(store, sid) for sid in snapshots)
+    # A clash requires equal scan suffixes. Stream the usual case, including
+    # automatic sizing, without keeping the full observation records alive.
+    if len(snapshots) > 1 and len({sid[-8:].casefold() for sid in snapshots}) < len(snapshots):
+        tied = list(rows)
+        _distinct_namespaces(tied)
+        yield from tied
+    else:
+        yield from rows
+
+
+def _observation(store, sid):
+    scan = store.need("snapshots", sid)
+    require(
+        scan["state"] in ("COMPLETE", "REVIEW"),
+        "SCAN_INCOMPLETE",
+        "Cannot plan from an incomplete scan",
+        snapshot=sid,
+        state=scan["state"],
+    )
+    src = store.need("sources", scan["source_id"])
+    return {
+        "id": sid,
+        "state": scan["state"],
+        "fingerprint": scan["fingerprint"],
+        "namespace": namespace(src, sid),
+        "source_id": scan["source_id"],
+    }
 
 
 def _check_revert_scope(store, plan_id, target_plan_id):

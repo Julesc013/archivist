@@ -2,9 +2,10 @@
 
 import json
 from pathlib import Path
+from unittest import mock
 
 from test_core import Fixture
-from approval_helpers import approved_call
+from approval_helpers import approved_call, reviewed_restore
 from archivist import capacity, planning, recovery
 from archivist.progress import Progress
 from archivist.store import Store
@@ -12,6 +13,43 @@ from archivist.util import Problem, hash_file
 
 
 class PlanningV2Tests(Fixture):
+    def test_matching_scan_suffixes_keep_source_folders_distinct_through_restore(self):
+        from archivist import inventory
+
+        identifiers = iter(f"scan-{i:08x}abcd1234" for i in range(4))
+        real_uid = inventory.uid
+        scans = {}
+        with mock.patch.object(
+            inventory, "uid", lambda kind: next(identifiers) if kind == "scan" else real_uid(kind)
+        ):
+            for i, label in enumerate(("Photos", "Photos", "photos", "Projects")):
+                root = self.base / f"input-{i}"
+                root.mkdir()
+                (root / "shared.txt").write_bytes(bytes([i]))
+                scan = self.scan(root=str(root), label=label)
+                scans[scan["snapshot_id"]] = i
+
+        def make(ids):
+            plan = approved_call(self.app, "plan", {"snapshots": ids, "policy": {"codec": "none"}})
+            with Store(self.app.workspace) as store:
+                names = dict(
+                    store.db.execute(
+                        "SELECT snapshot_id,namespace FROM plan_sources WHERE plan_id=?",
+                        (plan["id"],),
+                    )
+                )
+            self.assertEqual(len(set(name.casefold() for name in names.values())), 4)
+            return plan, names
+
+        plan, names = make(list(scans))
+        self.assertEqual(names["scan-00000003abcd1234"], "Projects-abcd1234")
+        self.assertEqual(names, make(list(reversed(scans)))[1])
+        bundle = self.build(plan)
+        restored = self.base / "recovered"
+        reviewed_restore(bundle["path"], restored)
+        for sid, i in scans.items():
+            self.assertEqual((restored / names[sid] / "shared.txt").read_bytes(), bytes([i]))
+
     def package_rows(self, plan):
         return self.app.call("packages", {"plan_id": plan["id"]})["packages"]
 
