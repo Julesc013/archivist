@@ -443,7 +443,16 @@ function archiveGuide() {
     const builds = S.builds.filter(b => ready && b.plan_id === plan.id);
     const complete = builds.filter(b => b.state === 'COMPLETE');
     const partial = builds.filter(b => b.state === 'PARTIAL_PLAN');
-    const copies = () => S.replicas.filter(r => r.readback_recorded === true && chosen() && chosen().id === r.build_id);
+    function copies() {
+        const selected = chosen();
+        if (!selected) return [];
+        return S.replicas.filter(row => {
+            const verified = row.detail && row.detail.verification;
+            return row.readback_recorded === true && row.build_id === selected.id && verified
+                && verified.archive_set_scope === 'COMPLETE_PLAN'
+                && selected.detail && selected.detail.catalogue_sha256 === verified.catalogue_sha256;
+        });
+    }
     const blocked = ready && plan.state === 'BLOCKED';
     const main = $('build-plan'), next = $('stage-copy'), multi = $('stage-multiple');
     $('archive-guide').hidden = libraryView;
@@ -478,9 +487,10 @@ function archiveGuide() {
             const copy = recorded.length === 1 ? recorded[0] : null;
             $('copy-recover').hidden = !copy;
             $('stage-choice').classList.toggle('primary', !copy);
-            summary.textContent = copy ? 'Copy read back' : item ? 'Ready to copy' : partial.length ? 'Archives on several disks' : 'Choose a staged set';
+            summary.textContent = copy ? 'Full copy read back' : recorded.length ? 'Choose a verified copy below' : item ? 'Ready to copy' : partial.length ? 'Archives on several disks' : 'Choose a staged set';
             detail.textContent = copy ? copy.path : item ? item.path : '';
             instruction.textContent = copy ? 'Recover into a new folder to check the copy independently. Keep the staging set.' :
+                recorded.length ? 'Several complete copies are recorded. Select the location you want to recover from in Stored copies.' :
                 item ? 'Choose a destination for the whole set or divide it across media. The originals can stay disconnected.' :
                 partial.length ? 'Reconnect the staging disks. Plan the available archives together and review any missing groups.' :
                 'Stage a plan first, or choose a recorded archive below. A completed archive includes its own recovery tools.';
@@ -501,7 +511,7 @@ function archiveGuide() {
         return copyDialog(item.path);
     });
     $('copy-recover').onclick = safe(async () => {
-        const item = copies()[0];
+        const matches = copies(), item = matches.length === 1 && matches[0];
         if (!item || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
         await navigateView('restore');
         setRecoverySource(item.path);

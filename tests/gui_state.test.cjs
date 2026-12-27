@@ -1295,15 +1295,26 @@ async function check(name, fn) {
         const h = harness(), state = h.api.S;
         state.plans = [plan]; state.plan = plan.id;
         state.builds = [{id:'first', plan_id:plan.id, path:'/stage/one',state:'COMPLETE'},
-            {id:'second', plan_id:plan.id, path:'/stage/two',state:'COMPLETE'}];
+            {id:'second', plan_id:plan.id, path:'/stage/two',state:'COMPLETE',detail:{catalogue_sha256:'a'.repeat(64)}}];
         state.replicas = [{id:'bad', build_id:'first', readback_recorded:false, path:'/bad'},
             {id:'good', build_id:'second', readback_recorded:true, path:'/good'}];
         h.api.view('archive');
         assert(!h.node('stage-copy').hidden);
         h.api.view('copy'); assert(h.node('copy-recover').hidden);
         const picker = h.node('stage-choices'); picker.value = 'second'; picker.onchange();
+        const verification = {archive_set_scope:'PARTIAL_PLAN',catalogue_sha256:'a'.repeat(64)};
+        assert(h.node('copy-recover').hidden);
+        state.replicas[1].detail = { verification }; picker.onchange();
+        assert(h.node('copy-recover').hidden);
+        verification.archive_set_scope = 'COMPLETE_PLAN';
+        verification.catalogue_sha256 = 'b'.repeat(64); picker.onchange();
+        assert(h.node('copy-recover').hidden);
+        verification.catalogue_sha256 = 'a'.repeat(64); picker.onchange();
         assert(!h.node('copy-recover').hidden);
         assert.equal(h.node('archive-location').textContent, '/good');
+        state.replicas.push({...state.replicas[1], id:'another', path:'/second'}); picker.onchange();
+        assert(h.node('copy-recover').hidden);
+        assert(h.node('archive-summary').textContent.includes('Choose'));
         state.plan = 'other'; h.api.view('copy');
         assert(h.node('copy-recover').hidden && h.node('stage-choice').hidden);
         assert.equal(posted(h,'copy').length, 0);
