@@ -1327,12 +1327,33 @@ async function check(name, fn) {
         state.replicas[1].last_check = {outcome:'VERIFIED',state:'COMPLETE'};
         picker.onchange();
         assert(!h.node('copy-recover').hidden);
+        state.more.replicas = true;
+        picker.onchange();
+        assert(h.node('copy-recover').hidden);
+        assert(h.node('archive-instruction').textContent.includes('Load older copies'));
+        state.more.replicas = false;
         state.replicas.push({...state.replicas[1], id:'another', path:'/second'}); picker.onchange();
         assert(h.node('copy-recover').hidden);
         assert(h.node('archive-summary').textContent.includes('Choose'));
         state.plan = 'other'; h.api.view('copy');
         assert(h.node('copy-recover').hidden && h.node('stage-choice').hidden);
         assert.equal(posted(h,'copy').length, 0);
+    });
+    await check('Loading an older staging set updates the picker without switching the selected set', async () => {
+        const h = harness(), state = h.api.S;
+        state.plans = [plan]; state.plan = plan.id;
+        const current = { id: 'first', plan_id: plan.id, path: '/stage/current', state: 'COMPLETE' };
+        state.builds = [current]; state.more.builds = true; state.offsets.builds = 1;
+        h.api.view('copy');
+        const picker = h.node('stage-choices');
+        assert(picker.hidden);
+        h.respond(url => readAction(url) === 'builds' ? [{...current, id: 'older', path: '/stage/old'}] : baseRead(url));
+        await h.node('build-load-more').onclick();
+        assert.equal(picker.children.length, 2);
+        assert(!picker.hidden);
+        assert.equal(picker.value, 'first');
+        picker.value = 'older'; picker.onchange();
+        assert.equal(h.node('archive-location').textContent, '/stage/old');
     });
     await check('Regroup from the original scans when newer scans and another drive exist', async () => {
         const h = harness();

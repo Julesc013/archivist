@@ -492,13 +492,14 @@ function archiveGuide() {
             const item = chosen();
             const recorded = copies();
             const warning = recorded.some(copyWarning);
-            const copy = !warning && recorded.length === 1 ? recorded[0] : null;
+            const copy = !warning && !S.more.replicas && recorded.length === 1 ? recorded[0] : null;
             $('copy-recover').hidden = !copy;
             $('stage-choice').classList.toggle('primary', !copy);
             summary.textContent = warning ? 'Review copy history' : copy ? 'Full copy read back' : recorded.length ? 'Choose a verified copy below' : item ? 'Ready to copy' : partial.length ? 'Archives on several disks' : 'Choose a staged set';
             detail.textContent = copy ? copy.path : item ? item.path : '';
             instruction.textContent = warning ? 'A later check needs attention. Keep staging. Open History in Stored copies and verify the affected copy again.' :
                 copy ? 'Recover into a new folder to check the copy independently. Keep the staging set.' :
+                S.more.replicas && item ? 'Select a location in Stored copies or choose Load older copies to check earlier records.' :
                 recorded.length ? 'Several complete copies are recorded. Select the location you want to recover from in Stored copies.' :
                 item ? 'Choose a destination for the whole set or divide it across media. The originals can stay disconnected.' :
                 partial.length ? 'Reconnect the staging disks. Plan the available archives together and review any missing groups.' :
@@ -521,7 +522,7 @@ function archiveGuide() {
     });
     $('copy-recover').onclick = safe(async () => {
         const matches = copies(), item = matches.length === 1 && matches[0];
-        if (!item || copyWarning(item) || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
+        if (!item || S.more.replicas || copyWarning(item) || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
         await navigateView('restore');
         setRecoverySource(item.path);
     });
@@ -4263,7 +4264,7 @@ function renderReplicas() {
     $('stored-copies').hidden = !S.replicas.length;
     if (!S.replicas.length) { const row = el('tr'), cell = el('td', 'No stored copies recorded yet.', 'empty'); cell.colSpan = 5; row.append(cell); rows.append(row); }
 }
-$('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
+$('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); archiveGuide(); });
 $('replica-load-more').onclick = safe(async () => { await loadList('replicas', true); renderReplicas(); archiveGuide(); });
 function transportText(title, value = '') {
     const label = el('label', title), input = el('textarea');
