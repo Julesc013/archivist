@@ -454,14 +454,15 @@ function archiveGuide() {
     $('stage-more').hidden = !!copyView;
     $('archive-go-plan').hidden = !!ready || copyView;
     $('stage-sets').classList.toggle('no-records', !S.builds.length);
-    $('copy-plan').disabled = !ready || blocked;
+    $('connected-results').hidden = !copyView;
+    $('copy-connected').disabled = $('copy-plan').disabled = !ready || blocked;
     $('open-build').disabled = !!blocked || !S.plan || temporaryPlan(S.plan);
     main.disabled = multi.disabled = !!blocked || !ready;
     next.hidden = !complete.length && !partial.length;
     main.classList.toggle('primary', next.hidden);
     main.textContent = complete.length ? 'Stage another set…' : 'Choose staging folder…';
     $('stage-back').hidden = !copyView || !!complete.length;
-    $('copy-plan').classList.toggle('primary', !complete.length && !!partial.length);
+    $('copy-connected').classList.toggle('primary', !complete.length && !!partial.length);
     const current = $('stage-choices').value;
     const picker = clear($('stage-choices'));
     for (const item of complete) {
@@ -597,6 +598,7 @@ function groupEditing(editing) {
 }
 $('edit-groups').onclick = () => groupEditing($('edit-groups').getAttribute('aria-pressed') !== 'true');
 function selectPlan(id) {
+    if (id !== S.plan) clear($('connected-results'));
     groupEditing(false);
     beginRead('packages'); beginRead('members'); beginRead('plan-report'); beginRead('allocation');
     S.report = null;
@@ -3558,7 +3560,7 @@ $('sample-codec').onclick = safe(async () => {
         if (visible()) setText(estimate, 'Offline estimate unavailable. ' + error.message);
     }
 });
-function mediaChanged() { beginRead('allocation'); clear($('allocation-results')); }
+function mediaChanged() { beginRead('allocation'); clear($('allocation-results')); clear($('connected-results')); }
 function addMixedMedium() {
     const row = { label: field('Medium label', 'Medium ' + (mixedMediaRows.length + 1)), kind: select('Medium adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · experimental']], $('media-adapter').value || 'disk'), capacity: field('Medium capacity · GB', $('media-capacity').value), reserve: field('Medium reserve · percent', $('media-reserve').value || '0'), occupied: field('Medium occupied space · GB', '0'), maximum: field('Medium maximum file · GB (optional)', '') };
     row.panel = el('fieldset', undefined, 'mixed-medium'); row.panel.append(el('legend', row.label.input.value));
@@ -3747,6 +3749,60 @@ function mediaPanels(out, media, render) {
     }
     show(0);
 }
+// Opening this chooser only reads registration records. Only the explicit calculation checks
+// selected marker identities and available space. Each write still has its own review.
+async function planConnected(planId, chosen = new Map()) {
+    const workspace = workspaceVersion, opened = dialogVersion;
+    const current = () => workspace === workspaceVersion && planId === S.plan && copyView;
+    const first = await destinationPage();
+    if (!current() || opened !== dialogVersion) return;
+    function add() {
+        if (!current()) throw new Error('Select your staging plan again.');
+        destDialog(disk => {
+            if (!current()) return;
+            chosen.set(disk.id, disk.label);
+            return planConnected(planId, chosen);
+        });
+    }
+    if (!first.rows.length && !chosen.size) return add();
+    const list = el('div'), selected = el('p', '', 'muted');
+    const update = () => { selected.textContent = chosen.size ? 'Selected · ' + Array.from(chosen.values()).join(', ') : 'Choose the destinations to measure.'; };
+    function display(page) {
+        clear(list); destinationPages(list, page, display);
+        for (const disk of page.rows) {
+            const control = checkbox(disk.label + ' · ' + disk.path, chosen.has(disk.id));
+            control.input.disabled = !disk.enabled && !chosen.has(disk.id);
+            control.input.addEventListener('change', () => {
+                if (control.input.checked) chosen.set(disk.id, disk.label);
+                else chosen.delete(disk.id);
+                update();
+            });
+            list.append(control.label);
+        }
+        update();
+        return list.querySelector('input');
+    }
+    const args = () => ({plan_id:planId, media:Array.from(chosen.keys(), destination_id => ({destination_id})), collection:true});
+    display(first);
+    taskPage('Plan copies on connected drives', [
+        el('p', 'Choose one destination per filesystem or storage pool. Include only the media you want to write to. Leave staging disks unselected.'),
+        button('Add destination…', add), list, selected,
+        el('p', 'Check the selected mounts, reserves and staged sets. Save the file groups in this workspace. No archives will be copied yet.', 'muted')
+    ], 'Calculate fit', async () => {
+        if (!chosen.size || !current()) throw new Error('Choose a registered destination for this plan.');
+        mediaChanged();
+        $('allocation').open = false;
+        const ticket = beginRead('allocation'), request = args();
+        closeDialog();
+        const result = await work('freeze_allocation', request);
+        if (!current() || !currentRead('allocation', ticket)) return;
+        const out = clear($('connected-results'));
+        collectionFit(result, out, planId, ticket);
+        out.scrollIntoView({block:'start'});
+    });
+    setDialogOperation('freeze_allocation', args, {current});
+}
+$('copy-connected').onclick = safe(() => planConnected(S.plan));
 function collectionFit(result, out, planId, ticket) {
     out.append(el('p', `Measured from ${result.source_roots.length} available staged sets. Each copy group keeps its own recovery kit and is copied separately. Exact group membership is saved in the workspace.`, 'review-note'));
     mediaPanels(out, result.media, medium => {
@@ -3757,12 +3813,12 @@ function collectionFit(result, out, planId, ticket) {
             if (context) {
                 item.append(selectionSummary(context.selection), button('Copy this staged group…', () => {
                     if (S.plan !== planId || !currentRead('allocation', ticket)) throw new Error('The allocation changed. Calculate fit again before copying.');
-                    return copyDialog(context.allocation_binding.source_bundle, context);
+                    return copyDialog(context.allocation_binding.source_bundle, context, medium.destination_id);
                 }));
             } else item.append(el('p', 'This group has no complete measured selection receipt. Reconnect the source set or complete its metadata, then calculate fit again.', 'review-note'));
             panel.append(item);
         }
-        if (medium.copy_groups.length) panel.append(el('p', 'Choose the currently mounted destination for every group. The medium number is a planning label; copy review checks the actual cartridge or disk identity.', 'muted'));
+        if (medium.copy_groups.length) panel.append(el('p', medium.destination_id ? 'Destination selected. Its identity and space will be checked again during review.' : 'Choose the currently mounted destination for every group. The medium number is a planning label; copy review checks the actual cartridge or disk identity.', 'muted'));
         return panel;
     });
     const missing = allocationCount(result, 'unbuilt_or_unavailable'), unallocated = allocationCount(result, 'unallocated');
@@ -3772,6 +3828,7 @@ function collectionFit(result, out, planId, ticket) {
 }
 $('fit-media').onclick = safe(async () => {
     if (!S.plan) throw new Error('Select a plan.');
+    clear($('connected-results'));
     const ticket = beginRead('allocation'), planId = S.plan, collection = $('media-all-staged').checked,
         args = { plan_id: planId, media: mediaSettings(), collection }, bundle = $('report-bundle').value.trim();
     if (!collection) { args.preservation = $('report-preservation').value || 'logical-files-v1'; if (bundle) args.bundle = bundle; }
@@ -5122,23 +5179,26 @@ function healthTask(trigger, target) {
 }
 $('drive-health').onclick = () => healthTask($('drive-health'), 'health-panel');
 $('media-health').onclick = () => healthTask($('media-health'), 'media-health-panel');
-function copyDialog(bundle, selection = null) {
+function copyDialog(bundle, selection = null, target = null) {
     const receipt = selection && selection.selection, binding = selection && selection.allocation_binding;
     if (selection && (receipt ? !validSelection(receipt, selection.plan_id) || !binding || binding.format !== 'ArchivistAllocatedGroup/1' || binding.source_bundle !== bundle
         || binding.plan_id !== selection.plan_id || binding.plan_fingerprint !== receipt.plan_fingerprint
         || binding.selection_digest !== receipt.selection_digest || binding.measurement_basis !== 'measured'
         || binding.medium_label !== selection.medium || binding.payload_verified !== false || binding.execution_approved !== false
         : !selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
-    if (!S.destinations.length) { destDialog(() => copyDialog(bundle, selection)); return; }
+    if (!target && !S.destinations.length) { destDialog(disk => copyDialog(bundle, selection, disk && disk.id)); return; }
     const count = selection ? receipt ? receipt.package_count : selection.packages.length : null;
-    const workspace = workspaceVersion, dest = destinationPicker('Destination', visibleDestinations()),
+    const workspace = workspaceVersion, dest = target ? select('Destination', [[target, selection ? selection.medium : destinationName(target) + ' · ' + target]], target) : destinationPicker('Destination', visibleDestinations()),
         source = directoryField('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
+    if (target) dest.input.disabled = true;
     if (selection) source.input.disabled = packages.input.disabled = true;
-    const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
+    const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. ${target ? 'Review the assigned destination below.' : 'Choose the mounted destination below.'} No tape is loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
     const subset = el('details');
     subset.open = !!selection;
     subset.append(el('summary', selection ? 'Recorded allocation' : 'Copy selected archives only'), packages.label);
-    const body = [context, source.label, dest.label, subset];
+    const body = [context, source.label, dest.label];
+    if (!selection && !target) body.push(button('Add a destination…', () => destDialog(disk => copyDialog(bundle, null, disk.id))));
+    body.push(subset);
     const saved = S.builds.find(item => item.path === bundle && item.state === 'COMPLETE');
     if (!selection && saved) {
         const forecast = resourcePanel('Estimate for this complete set', () => ({ build_id: saved.id }));
@@ -5712,6 +5772,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         switched = true;
         workspaceVersion++; suspendedDrafts.clear(); clear($('task-drafts')).hidden = true;
         renderRam({state: 'empty'});
+        mediaChanged();
         for (const id of ['snapshot-evidence', 'build-evidence', 'encoding-editor', 'sample-panel', 'calibration-panel', 'replica-history-panel', 'health-panel', 'media-health-panel', 'transport-inspector', 'media-transport-inspector', 'diagnostics-receipt', 'workspace-import-receipt']) closeContextPanel(id);
         for (const id of ['health-result', 'media-health-result', 'calibration-result', 'media-transport-result']) clear($(id));
         S.status = null;
