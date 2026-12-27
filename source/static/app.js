@@ -458,6 +458,7 @@ function workflowGuidance() {
     $('new-scan').disabled = !!scanAttempt && !failed;
     $('plan-title').textContent = S.plan ? 'Review your plan' : 'Plan your archives';
     $('new-plan').classList.toggle('primary', !S.plan);
+    $('adjust-plan').hidden = !S.plan || temporaryPlan(S.plan);
     $('open-build').hidden = !S.plan || temporaryPlan(S.plan);
     $('stage-title').textContent = libraryView ? 'Archive library' : copyView ? 'Copy from staging' : 'Stage your archives';
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
@@ -2728,7 +2729,7 @@ function depthSlider(control, title, zero, changed) {
     return box;
 }
 
-function planControls(suggestion = null, held = null, inMemory = false) {
+function planControls(suggestion = null, held = null, inMemory = false, repeat = false) {
     const policyDefaults = {};
     for (const key of Object.keys(S.status.operational_settings.values)) if (key.startsWith('defaults.plan.')) policyDefaults[key.slice('defaults.plan.'.length)] = defaultOption(key);
     if (held) Object.assign(policyDefaults, {group_depth: 0}, held.plan.policy);
@@ -2781,8 +2782,12 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         try {
             [goal, wanted, hard, mergeBytes, wholeBytes] = [min, target, max, merge, whole].map(item => mediaBytes(String(item.input.value)));
         } catch (error) { setText(fit, error.message); return; }
-        if (![goal, wanted, hard].every(Number.isSafeInteger) || !Number.isInteger(percent) || percent < 0 || percent > 100 || !(0 <= goal && goal <= wanted && wanted <= hard && hard >= 16384)) {
+        if (!Number.isInteger(percent) || percent < 0 || percent > 100 || moreBytes(goal, wanted) || moreBytes(wanted, hard) || moreBytes(16384, hard)) {
             setText(fit, 'Check minimum ≤ target ≤ maximum and flexibility from 0 to 100%.');
+            return;
+        }
+        if (![goal, wanted, hard, mergeBytes, wholeBytes].every(Number.isSafeInteger)) {
+            setText(fit, 'Target ' + byteLabel(wanted) + ' · Maximum ' + byteLabel(hard) + '. Review the exact grouping thresholds before saving.');
             return;
         }
         // Scale the quotient and remainder separately to keep byte precision.
@@ -2827,7 +2832,7 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         } else if (!mix.input.checked) extra.cache_mix = false;
         const policy = Object.assign({}, policyDefaults, extra, encoding.read(), { tar_format: headers.input.value, outer_depth: Number(depth.input.value), group_depth: Number(group.input.value), keep_whole: bytes(whole, 'Whole-subtree threshold'), merge_below: bytes(merge, 'Merge threshold'), text_fraction: Number(fraction.input.value) / 100, text_minimum: bytes(textMin, 'Automatic text minimum') });
         for (const [key, item] of [['minimum', min], ['target', target], ['maximum', max]]) {
-            if (!held && !String(item.input.value).trim() && !(item.input.validity && item.input.validity.badInput)) delete policy[key];
+            if ((!held || repeat) && !String(item.input.value).trim() && !(item.input.validity && item.input.validity.badInput)) delete policy[key];
             else {
                 policy[key] = bytes(item, key);
             }
@@ -2843,37 +2848,64 @@ function planControls(suggestion = null, held = null, inMemory = false) {
         if (moreBytes(policy.minimum, policy.target) || moreBytes(policy.minimum, policy.maximum) || moreBytes(policy.target, policy.maximum) || moreBytes(16384, policy.maximum) || moreBytes(policy.maximum, '9223372036854775807')) throw new Error('Require minimum ≤ target ≤ maximum. Use 16384 to 9223372036854775807 bytes for maximum.');
         return {label: label.input.value, policy};
     }
-    const fields = [identity, row, fit, groupBox, encoding.panel, advanced];
+    const limits = el('details', undefined, 'group-options');
+    limits.open = !!held || suggested;
+    limits.append(el('summary', 'Size limits and folder grouping'), row, fit, groupBox);
+    const fields = [identity, encoding.panel, limits, advanced];
     return {fields, read};
 }
 
-function newPlan(suggestion = null, held = null) {
-    const workspace = workspaceVersion, eligible = held ? [] : eligibleScans();
+function newPlan(suggestion = null, held = null, repeat = null) {
+    const workspace = workspaceVersion, eligible = held ? [] : repeat ? repeat.sources : eligibleScans();
     if (!held && !eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
     const chosen = el('div', undefined, 'object-checks'), checks = [];
     for (const scan of eligible) {
-        const control = checkbox(`${scan.label} · ${scan.root || 'Recorded root unavailable'} · ${size(scan.counts.eligible_bytes)} · ${scan.id}`, scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
+        const suffix = repeat ? scan.snapshot_id : size(scan.counts.eligible_bytes) + ' · ' + localDate(scan.started || '') + ' · ' + scan.id;
+        const control = checkbox(scan.label + ' · ' + (scan.root || 'Recorded root unavailable') + ' · ' + suffix, !!repeat || scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
         checks.push([scan, control]); chosen.append(control.label);
     }
-    const settings = planControls(suggestion, held, !!held);
+    if (!repeat && checks.length > 1) {
+        chosen.append(button('Use the latest listed scan of each source', () => {
+            const used = new Set();
+            // An older explicitly loaded scan may precede the first page.
+            const newest = checks.slice().sort((a, b) => Date.parse(b[0].started) - Date.parse(a[0].started));
+            for (const [scan, control] of newest) {
+                const key = scan.source_id || scan.id;
+                control.input.checked = !used.has(key);
+                used.add(key);
+            }
+            taskInputsChanged();
+        }));
+    }
+    const settings = planControls(suggestion, held || repeat, !!held, !!repeat);
     const selection = el('details');
     selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
     if (!held) selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
+    if (repeat) selection.insertBefore(el('p', 'This creates a separate plan from the original scans. Existing plans stay unchanged. New grouping replaces manual moves, locks and compression overrides in the new plan.', 'review-note'), chosen);
     const recorded = held ? el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' files offline. Changes stay in memory until you save.', 'muted') : selection;
     function inputs() {
-        const source = held ? {project: held.project} : {snapshots: checks.filter(item => item[1].input.checked).map(item => item[0].id)};
+        const source = held ? {project: held.project} : {snapshots: checks.filter(item => item[1].input.checked).map(item => repeat ? item[0].snapshot_id : item[0].id)};
         return Object.assign(source, settings.read());
     }
-    taskPage(held ? 'Adjust grouping' : 'Create directory-first plan', [recorded, ...settings.fields], held ? 'Update plan' : 'Create plan', async () => {
+    taskPage(held ? 'Adjust grouping' : repeat ? 'Adjust your plan' : 'Plan your archives', [recorded, ...settings.fields], held ? 'Update plan' : 'Create plan', async () => {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed. Reopen this plan in the current workspace.');
         const args = inputs(), {policy, snapshots} = args;
         if (held) return startTrial(args);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
-        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. Maximum per archive is ' + size(policy.maximum) + '. ' + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
+        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. ' + (policy.maximum === undefined ? 'Automatic sizing. ' : 'Maximum per archive is ' + size(policy.maximum) + '. ') + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
     });
     setDialogOperation(held ? 'ram_plan' : 'plan', inputs);
 }
 
+$('adjust-plan').onclick = safe(async () => {
+    const workspace = workspaceVersion, id = S.plan, opened = dialogVersion;
+    if (!id || temporaryPlan(id)) return;
+    const record = await read('packages', { plan_id: id, limit: 1 });
+    if (workspace !== workspaceVersion || S.plan !== id || opened !== dialogVersion || S.view !== 'plan') return;
+    if (!record.plan || record.plan.id !== id || !Array.isArray(record.sources) || !record.sources.length ||
+        record.sources.some(row => !row.snapshot_id)) throw new Error('Reload the plan to check its recorded sources.');
+    newPlan(null, null, {plan: record.plan, sources: record.sources});
+});
 $('new-plan').onclick = () => newPlan();
 $('use-plan').onclick = () => newPlan();
 function renderPlanSelector() {
@@ -2975,6 +3007,7 @@ async function packages() {
     summary.append(resourcePanel('Size, time and tape estimates', () => temporary ?
         {project: ramStatus.project || planId.slice(4)} : {plan_id: planId}));
     const headings = Array.from($('package-head').children, cell => cell.textContent);
+    const sourceNames = new Map((r.sources || []).map(src => [src.snapshot_id, src.label || src.namespace]));
     const rows = clear($('package-rows')); for (const p of r.packages) {
     const tr = el('tr');
     tr.dataset.select = p.id;
@@ -2993,7 +3026,7 @@ async function packages() {
     selectCell.append(box);
     const name = el('td');
     const title = p.anchor || (p.kind === 'directories' ? 'Directory metadata' : p.reason === 'SMALL_GROUPS_COMBINED' ? 'Grouped files and folders' : 'Root files');
-    name.append(el('strong', title), el('small', p.id));
+    name.append(el('strong', title), el('small', [sourceNames.get(p.snapshot_id), p.id].filter(Boolean).join(' · ')));
     if (p.locked) name.append(badge('Locked'));
     name.title = reasonText(p.reason);
     if (r.layout && r.layout[p.id]) {
@@ -3002,11 +3035,11 @@ async function packages() {
         preview.onclick = e => e.stopPropagation();
         name.append(preview);
     }
-    if (p.kind === 'data' && r.plan.policy && r.plan.policy.maximum > 0 && Number.isFinite(p.estimated_bytes)) {
+    if (p.kind === 'data' && r.plan.policy && r.plan.policy.maximum > 0 && byteAmount(p.estimated_bytes)) {
         const gauge = el('progress');
-        gauge.className = 'budget-meter'; gauge.max = r.plan.policy.maximum;
+        gauge.className = 'budget-meter'; gauge.max = Number(r.plan.policy.maximum);
         gauge.value = Math.min(gauge.max, p.estimated_bytes);
-        gauge.title = byteLabel(p.estimated_bytes) + ' of ' + byteLabel(gauge.max) + ' grouping limit';
+        gauge.title = byteLabel(p.estimated_bytes) + ' of ' + byteLabel(r.plan.policy.maximum) + ' grouping limit';
         gauge.setAttribute('aria-label', title + ' · ' + gauge.title);
         name.append(gauge);
         const advice = p.size_advice;

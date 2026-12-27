@@ -1291,6 +1291,22 @@ async function check(name, fn) {
         flexibility.value='0'; flexibility.listeners.input[0]();
         assert(body.textContent.includes('5 GB of data') && body.textContent.includes('50 GB'));
     });
+    await check('Regroup from the original scans when newer scans and another drive exist', async () => {
+        const h = harness();
+        const record = { ...plan, policy: { codec:'none', level:0, maximum:'9223372036854775807', target:1000000000, minimum:0, group_depth:7 } };
+        h.api.S.view = 'plan'; h.api.S.plan = plan.id;
+        h.api.S.scans = [{id:'different', state:'COMPLETE', label:'Another disk', counts:{eligible_bytes:1}}];
+        h.respond(call => readAction(call) === 'packages' ? {plan:record,sources:[{snapshot_id:'old',label:'Original',root:'/offline'}]} : baseRead(call));
+        await h.node('adjust-plan').onclick();
+        assert.equal(input(h, 'Maximum · GB').value, '9223372036.854775807');
+        assert.equal(input(h, 'Prefer grouping at depth').value, 7);
+        input(h, 'Maximum · GB').value = '';
+        await submit(h);
+        const args = readArgs(h.requests.find(row => readAction(row) === 'preflight_plan'));
+        assert.deepEqual(args.snapshots, ['old']);
+        assert(!('maximum' in args.policy));
+        assert.equal(posted(h,'plan').length, 0);
+    });
     await check('Matching the outer layout uses the service depth range without truncating deep folders', async () => {
         const h = harness();
         h.api.S.status.max_folder_depth = 100001;
