@@ -433,6 +433,37 @@ class StagingPoolTests(Fixture):
         after = self.app.call("staging_allocate", args)
         self.assertTrue(after["unallocated"])
 
+    def test_explicit_placement_binds_approval_and_follows_the_whole_group(self):
+        with mock.patch.object(staging, "capacity_domain", self.distinct_domains):
+            plan, pool, disks = self.plan_and_pool()
+            args = {"pool_id": pool["id"], "plan_id": plan["id"]}
+            data = self.app.call("packages", dict(plan_id=plan["id"], kind="data"))["packages"]
+            first, second = [row["id"] for row in data]
+            a, b = [disk["id"] for disk in disks]
+            for invalid in ("bad", [[first]], [[first, "missing"]], [[first, a], [first, b]]):
+                self.assert_problem(
+                    "STAGING_ASSIGNMENT", "staging_allocate", dict(args, assignments=invalid)
+                )
+            forced = dict(args, assignments=[[first, b], [second, b]])
+            self.assertTrue(self.app.call("staging_allocate", forced)["unallocated"])
+            self.assert_problem("STAGING_CAPACITY", "preflight_staging_build", forced)
+            original = self.app.call("preflight_staging_build", args)
+            pins = dict(args, assignments=[[first, b]])
+            review = self.app.call("preflight_staging_build", pins)
+            placed = {row["volume_id"]: row["packages"] for row in review["placements"]}
+            self.assertIn(first, placed[b])
+            self.assertIn(second, placed[a])
+            self.assertEqual(len(placed[b]), 2)  # Includes the source's directory metadata.
+            self.assert_problem(
+                "APPROVAL", "staging_build", dict(pins, approval=original["approval"])
+            )
+            self.assertEqual(self.app.call("staging_reservations"), [])
+            built = self.app.call("staging_build", dict(pins, approval=review["approval"]))
+            self.assertEqual(built["state"], "VERIFIED")
+            self.assert_problem(
+                "STAGING_RESERVATION", "staging_allocate", dict(args, assignments=[[first, a]])
+            )
+
     def test_two_capacity_domains_build_and_independently_verify_complete_sets(self):
         with mock.patch.object(staging, "capacity_domain", self.distinct_domains):
             plan, pool, _ = self.plan_and_pool()

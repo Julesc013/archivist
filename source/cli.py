@@ -1211,6 +1211,14 @@ def parser(*, jobs_only=False):
         command = stage_commands.add_parser(name)
         command.add_argument("pool_id")
         command.add_argument("plan_id")
+        command.add_argument(
+            "--place",
+            dest="assignments",
+            nargs=2,
+            action="append",
+            metavar=("ARCHIVE", "DISK"),
+            help="Keep this archive on this staging disk. Repeat for additional archives.",
+        )
         command.add_argument("--packages", nargs="+")
         command.add_argument(
             "--selection", help="JSON file containing a frozen package-selection receipt"

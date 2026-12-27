@@ -359,6 +359,7 @@ def allocate(
     packages=None,
     preservation="logical-files-v1",
     parity_percent=0,
+    assignments=None,
 ):
     from .planning import Policy
 
@@ -551,6 +552,37 @@ def allocate(
         return False
 
     payloads = requested - set(metadata_ids)
+    # Manual placement constrains the existing allocator. A missing or full
+    # disk leaves its groups unallocated, never redirected to a sibling.
+    if assignments is not None:
+        require(
+            isinstance(assignments, list),
+            "STAGING_ASSIGNMENT",
+            "Use a list of archive and disk pairs",
+        )
+        seen = set()
+        for pair in assignments:
+            require(
+                isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, str) for v in pair),
+                "STAGING_ASSIGNMENT",
+                "Each placement needs one archive and one staging disk",
+            )
+            ident, volume = pair
+            require(
+                ident in payloads and ident not in seen and volume in volumes,
+                "STAGING_ASSIGNMENT",
+                "Choose each selected data archive once and use a disk in this pool",
+                package=ident,
+                volume_id=volume,
+            )
+            require(
+                ident not in pins or pins[ident] == volume,
+                "STAGING_RESERVATION",
+                "This archive already has a staging reservation on another disk",
+                package=ident,
+            )
+            seen.add(ident)
+            pins[ident] = volume
     # Existing interrupted placements are considered first and never moved silently.
     order = sorted(
         payloads,
@@ -626,10 +658,13 @@ def preflight(
     accept_exclusions=False,
     preservation="logical-files-v1",
     parity_percent=0,
+    assignments=None,
 ):
     from .artifacts import preflight_build
 
-    report = allocate(store, pool_id, plan_id, progress, packages, preservation, parity_percent)
+    report = allocate(
+        store, pool_id, plan_id, progress, packages, preservation, parity_percent, assignments
+    )
     require(
         not report["unallocated"],
         "STAGING_CAPACITY",
@@ -691,6 +726,8 @@ def preflight(
         for row in report["placements"]
     ]
     binding["build_approvals"] = [row["build_review"]["approval"] for row in report["placements"]]
+    if assignments:
+        binding["assignments"] = sorted(assignments)
     binding["accept_exclusions"] = bool(accept_exclusions)
     report["approval"] = digest(binding)
     return report
@@ -724,9 +761,18 @@ def build(
     accept_exclusions=False,
     preservation="logical-files-v1",
     parity_percent=0,
+    assignments=None,
 ):
     report = preflight(
-        store, pool_id, plan_id, progress, packages, accept_exclusions, preservation, parity_percent
+        store,
+        pool_id,
+        plan_id,
+        progress,
+        packages,
+        accept_exclusions,
+        preservation,
+        parity_percent,
+        assignments,
     )
     require(
         approval == report["approval"],
