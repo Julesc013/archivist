@@ -108,12 +108,23 @@ class InventoryLimits(Fixture):
             self.assertEqual(tree["rows"][0]["total_bytes"], sum(sizes))
             self.assertEqual(web.desktop_values(tree)["rows"][0]["total_bytes"], str(sum(sizes)))
             proposal = approved_call(self.app, "plan", dict(snapshots=[sid]))
-            self.assertEqual(proposal["state"], "BLOCKED")
+            self.assertEqual(proposal["state"], "READY")
             self.assertTrue(proposal["counts"]["exact_once"])
+            groups = self.app.call("packages", dict(plan_id=proposal["id"], kind="data"))[
+                "packages"
+            ]
+            self.assertEqual(sum(p["logical_bytes"] for p in groups), sum(sizes) + 1)
+            self.assertTrue(all(p["estimated_bytes"] < 2**63 for p in groups))
+            self.assertGreaterEqual(len(groups), 2)
+            previous = self.plan(sid, target=1 << 48, maximum=1 << 48)
+            self.assertEqual(previous["state"], "BLOCKED")
             path = str(self.base / f"wide-{suffix}.ap2")
             approved_call(self.app, "export", {"output": path})
             copied = self.base / f"copy-{suffix}"
             approved_call(self.app, "import", dict(input=path, output=str(copied)))
             other = reviewed_app(copied)
             self.assertEqual(other.call("browse", {"snapshot_id": sid})["rows"], tree["rows"])
-            self.assertEqual(other.call("plans")[0]["fingerprint"], proposal["fingerprint"])
+            self.assertEqual(
+                {row["fingerprint"] for row in other.call("plans")},
+                {row["fingerprint"] for row in self.app.call("plans")},
+            )

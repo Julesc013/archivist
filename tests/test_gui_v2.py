@@ -319,15 +319,20 @@ class GuiServiceContractTests(Fixture):
         self.file("plan input & résumé")
         args = {"snapshots": [self.scan()["snapshot_id"]], "policy": {"codec": "gzip"}}
         self.source.rename(self.base / "offline")
+        from archivist.web import desktop_arguments, desktop_values
+
         review = self.read("preflight_plan", args)
-        self.assertEqual(review, self.app.call("preflight_plan", args))
+        native = self.app.call("preflight_plan", args)
+        self.assertEqual(review, desktop_values(native))
+        decoded = desktop_arguments("plan", review["arguments"])
+        self.assertEqual(decoded, native["arguments"])
         self.assertEqual(review["write_targets"], [])
-        report = self.app.describe_operation("plan", review["arguments"])
+        report = self.app.describe_operation("plan", decoded)
         self.assertTrue(report["command"]["copyable"], report["blockers"])
         self.assertEqual(report["authority"]["preflight_action"], "preflight_plan")
         self.assertNotIn(review["approval"], json.dumps(report["command"]))
         self.assertEqual(self.app.call("plans"), [])
-        direct = self.app.call("plan", {**review["arguments"], "approval": review["approval"]})
+        direct = self.app.call("plan", {**decoded, "approval": review["approval"]})
         copied = json.loads(
             subprocess.check_output(
                 report["command"]["argv"] + ["--json", "--quiet", "--yes"], cwd=self.base
