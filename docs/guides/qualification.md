@@ -63,6 +63,36 @@ optional native-dialog fallback. Console errors, completed steps and screenshots
 are retained in the evidence artifact. Browser binaries are qualification tools,
 not shipped runtime assets.
 
+## Portable disk changes on Linux
+
+Run the [disposable rehearsal](quickstart.md#run-a-disposable-rehearsal-on-dev)
+from the candidate kit first. Portable, wheel and source installation tests
+exercise the same offline plan and two-copy route. They also remove the
+installation under test before running the last copy's standalone reader.
+The release receipt requires both readbacks and both recovery selections.
+
+Use the matching development checkout for these additional tests. Set
+`KIT` to the extracted directory containing `archivist.py`. Supply only a
+trusted kit. The first driver needs Bubblewrap with working nested user
+namespaces. The last command needs Playwright and `ARCHIVIST_TEST_CHROMIUM`.
+Run each browser test in a new screenshot directory.
+
+```sh
+python3 -IB review/scale/portable_media.py "$KIT"
+python3 -IB review/scale/ram_desktop.py NEW_SCREENSHOT_DIRECTORY --kit "$KIT"
+```
+
+The media driver accepts no device paths. It creates temporary filesystems
+and exposes selected ones to each process. The one-bay trial changes the disk
+behind the same path and tries the old location both absent and recreated.
+Only the final copy and an empty recovery target are visible at readback.
+The split trial edits two offline scans, pins archives to two staging roots,
+withholds one, then stops the copy worker after its first publication.
+Retry must preserve the first replica. Both standalone readers together
+must recover the file list and the combined restore must match the full
+relative tree, including empty directories. The two trials use generated
+bytes. They cannot establish controller, device or power-loss behaviour.
+
 ## Bounded adversarial and cross-host checks
 
 The release campaign operates on owned temporary copies and a deterministic

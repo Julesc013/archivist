@@ -16,6 +16,13 @@ the originals and the independent reader from every archive set.
 
 ### Guided workflow and capacity
 
+- Run a [disposable rehearsal](docs/guides/quickstart.md#run-a-disposable-rehearsal-on-dev)
+  from the portable kit. Plan offline, copy twice and check selected and full
+  recovery from the last copy. Require both readbacks for release.
+- Distinguish matching source folder names even when scan ID endings coincide.
+  Preserve folder choices when the same inputs are reordered.
+- Release desktop request memory before replying so an immediate follow-up
+  can use it. Keep active submissions charged during dispatch.
 - Scan, adjust an offline plan, stage to one or several locations, copy and
   test recovery from the sidebar. Choose OS-reported locations, review
   commands and override the staging placement of individual archives.
