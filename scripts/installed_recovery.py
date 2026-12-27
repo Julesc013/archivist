@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 def check(condition, message):
@@ -81,13 +83,17 @@ def create_archive(working, command, unrelated, expected_reader):
     (source / "Projects/empty").mkdir()
     global_options = ["--workspace", workspace, "--quiet", "--json", "--yes"]
     transcript = []
+    env = clean_environment()
+    env["ARCHIVIST_CONFIG_HOME"] = str(working / "settings")
 
     def cli(*arguments):
-        result = json.loads(execute(command + global_options + list(arguments), unrelated).stdout)
+        run = execute(command + global_options + list(arguments), unrelated, env=env)
+        result = json.loads(run.stdout)
         transcript.append({"command": str(arguments[0]), "result": result})
         return result
 
     scan = cli("scan", source, "--backend", "filesystem", "--hash-files")
+    offline = source.rename(working / "offline")
     plan = cli(
         "plan",
         scan["snapshot_id"],
@@ -100,6 +106,8 @@ def create_archive(working, command, unrelated, expected_reader):
         "--codec",
         "none",
     )
+    check(plan["counts"]["exact_once"], "Offline plan did not cover each file once")
+    offline.rename(source)
     built = cli("build", plan["id"], "--output", bundle, "--yes")
     verified = cli("verify", bundle)
     check(
@@ -113,17 +121,44 @@ def create_archive(working, command, unrelated, expected_reader):
     index = json.loads((bundle / "ARCHIVE.json").read_text(encoding="utf-8"))
     namespace = index["sources"][0]["namespace"]
     shutil.rmtree(source)
+
+    # Only fixture-owned trees disappear. The second transfer must use the
+    # recorded first copy, even if an installation still has its own reader.
+    locations = [working / "first", working / "last"]
+    previous = None
+    for folder in locations:
+        dest = cli("dest", folder, "--label", folder.name)
+        origin = ["--source-replica", previous["replica_id"]] if previous else []
+        receipt = cli("copy", bundle, "--destination", dest["id"], *origin)
+        check(receipt["state"] == "COPY_READBACK", "Copy did not complete readback")
+        if previous:
+            check(
+                previous["replica_id"] != receipt["replica_id"]
+                and previous["verification"]["catalogue_sha256"]
+                == receipt["verification"]["catalogue_sha256"],
+                "Copy identities or catalogues disagree",
+            )
+        else:
+            bundle.rename(working / "staging-offline")
+        previous = receipt
+        bundle = Path(receipt["path"])
+        check(folder.resolve() in bundle.resolve(strict=True).parents, "Unexpected replica path")
+        check(sha256(bundle / "RESTORE.py") == expected_reader, "Copy changed the reader")
+    locations[0].rename(working / "first-offline")
     shutil.rmtree(workspace)
-    return (bundle, namespace, payloads, chosen), transcript
+    readbacks = sum(
+        row["command"] == "copy" and row["result"]["state"] == "COPY_READBACK" for row in transcript
+    )
+    return (working, bundle, namespace, payloads, chosen, readbacks), transcript
 
 
 def restore_archive(archive, unrelated):
-    """Run only after the caller has removed the installed program."""
-    bundle, namespace, payloads, chosen = archive
-    scratch = bundle.parent / "recovery-scratch"
+    """Use the last copy alone. Installation checks also remove the installed program."""
+    working, bundle, namespace, payloads, chosen, readbacks = archive
+    scratch = working / "recovery-scratch"
     scratch.mkdir()
     for partial in (True, False):
-        output = bundle.parent / ("selected" if partial else "restored")
+        output = working / ("selected" if partial else "restored")
         command = [
             sys.executable,
             "-I",
@@ -165,4 +200,40 @@ def restore_archive(archive, unrelated):
         "helper_sha256": sha256(bundle / "RESTORE.py"),
         "interpreter_flags": ["-I", "-S"],
         "scratch_empty": True,
+        "copy_readbacks": readbacks,
     }
+
+
+def rehearse():
+    """Exercise a trusted portable extraction without accepting input or output paths."""
+    kit = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix="archivist-check-") as tmp:
+        base = Path(tmp).resolve()
+        work = base / "trial"
+        work.mkdir()
+        command = [sys.executable, "-ISB", kit / "archivist.py"]
+        env = clean_environment()
+        env["ARCHIVIST_CONFIG_HOME"] = str(work / "settings")
+        doctor = json.loads(
+            execute(
+                command + ["--workspace", work / "workspace", "--json", "doctor"], base, env=env
+            ).stdout
+        )
+        archive, transcript = create_archive(
+            work, command, base, sha256(kit / "source/recovery.py")
+        )
+        result = restore_archive(archive, base)
+    check(not base.exists(), "Trial directory was not removed")
+    return {
+        "version": doctor["version"],
+        "source_commit": doctor["source_commit"],
+        "operations": [row["command"] for row in transcript],
+        "temporary_directory_removed": True,
+        **result,
+    }
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 1:
+        raise SystemExit("Run without arguments. Only generated temporary files are used.")
+    print(json.dumps(rehearse(), indent=2))

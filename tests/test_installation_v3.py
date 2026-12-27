@@ -33,6 +33,41 @@ class Installation(unittest.TestCase):
     def manage(self, action):
         return setup.manage(self.kit, self.prefix, action)
 
+    def test_disposable_rehearsal_uses_only_the_kit_and_private_temporary_tree(self):
+        script = self.kit / "scripts" / "installed_recovery.py"
+        script.parent.mkdir()
+        shutil.copyfile(ROOT / "scripts" / script.name, script)
+        parent = self.base / "other working directory"
+        parent.mkdir()
+        existing = parent / "input"
+        existing.write_bytes(b"untouched")
+        scratch = self.base / "tmp"
+        scratch.mkdir()
+        env = dict(os.environ, ARCHIVIST_CONFIG_HOME=str(parent / "settings"))
+        for name in ("TEMP", "TMP", "TMPDIR"):
+            env[name] = str(scratch)
+        command = [sys.executable, "-ISB", str(script)]
+        refused = subprocess.run(
+            command + [str(existing)], cwd=parent, env=env, capture_output=True
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(b"without arguments", refused.stderr)
+        run = subprocess.run(command, cwd=parent, env=env, capture_output=True, timeout=100)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        record = json.loads(run.stdout)
+        self.assertEqual(record["version"], __version__)
+        self.assertEqual(record["state"], "RESTORED_VERIFIED")
+        self.assertEqual(record["copy_readbacks"], 2)
+        self.assertEqual(
+            record["operations"],
+            ["scan", "plan", "build", "verify", "dest", "copy", "dest", "copy"],
+        )
+        self.assertEqual((record["selected_files"], record["files"]), (1, 3))
+        self.assertTrue(record["scratch_empty"] and record["temporary_directory_removed"])
+        self.assertEqual(list(scratch.iterdir()), [])
+        self.assertEqual(list(parent.iterdir()), [existing])
+        self.assertEqual(existing.read_bytes(), b"untouched")
+
     def test_doctor_distinguishes_missing_optional_modules_before_install(self):
         from archivist import recovery
 

@@ -45,6 +45,28 @@ For a managed local copy, see [installation, repair and rollback](installation.m
    optional; see [Contributing](../../CONTRIBUTING.md#build-and-distribution-checks)
    for distribution checks.
 
+## Run a disposable rehearsal on dev
+
+From the extracted portable kit, run one command. On Windows replace
+`python3` with `py -3` or your chosen interpreter.
+
+```sh
+python3 -ISB scripts/installed_recovery.py
+```
+
+The script accepts no paths. It creates a private temporary directory
+and approves operations on its own sample files. It disconnects the
+source path during planning, brings it back for staging and removes it
+before copying. After readback it takes staging offline, copies from
+the first replica and uses the second replica's reader for a selected
+and a full restore. It checks paths, bytes, an empty folder and scratch
+cleanup. Keep the JSON result with the ZIP digest.
+
+Look for `RESTORED_VERIFIED`, two `copy_readbacks`, `scratch_empty` and
+`temporary_directory_removed` both true. A failure exits nonzero. This
+uses one temporary filesystem and plain TAR. Separate media, compression,
+optional tools and the desktop need their own tests.
+
 ## Prepare the demo
 
 From the application directory, create a new `demo` directory with these
