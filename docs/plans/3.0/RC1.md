@@ -1,6 +1,6 @@
 # From Beta 1 to a real backup with RC 1
 
-26 December 2026 · Planned acceptance sequence · No release or device qualified by this plan
+28 December 2026 · Planned acceptance sequence · No release or device qualified by this plan
 
 [Roadmap](../../../ROADMAP.md) · [Current queue](../../../TODO.md) · [Software gates](Delivery.md) · [Foundation tests](Foundation.md) · [Format limits](ScaleQualification.md)
 
@@ -8,6 +8,23 @@
 files and recovery kit pass the applicable checks. Record any skipped capability
 and its consequence for real recovery. A changed writer, dependency, migration,
 reader or package restarts affected checks. Preserve prior artifacts and findings.
+
+## What moved into Beta 1
+
+The [two-copy route](../../guides/replicas-and-health.md) covers a single
+drive bay when an intermediate can hold the selected set. Each transfer
+has an independent review, receipt and readback. Preserve these checks in
+Beta 2. For smaller scratch space, resume by verified package identity,
+account for the reader and dependencies at each turn, and record which
+parts still need a medium. Stop cleanly if even one required unit cannot fit.
+Do not discard an original to make room.
+
+Large lengths and multi-destination placement also arrive early. They
+address different limits. A file representable by the reader can still
+exceed the chosen filesystem or cartridge. Until segmented recovery has
+independent missing-part tests, show that conflict during planning and
+offer another placement. Keep hash, catalogue and logical coverage checks
+independent of media size, compression estimates and historical readback.
 
 ## Work in dependency order
 

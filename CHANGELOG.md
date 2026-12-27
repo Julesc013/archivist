@@ -8,7 +8,7 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 Subsequent changes will be recorded here.
 
-## [3.0.0-beta.1] — proposed 2026-12-27
+## [3.0.0-beta.1] — proposed 2026-12-28
 
 Archivist 3.0 brings scanning, offline planning, copying and recovery into
 one workflow. Try it with disposable data in a separate workspace. Keep
@@ -30,6 +30,17 @@ the originals and the independent reader from every archive set.
 - Retune the open workspace cache at commit boundaries. Use signed 64-bit
   object lengths with current recovery kits. Preserve exact decimal input,
   existing reader limits and the separate foreign-archive expansion budget.
+- Copy from a checked disk through a full intermediate copy when only one
+  bay is available. Review each destination separately. See the route and
+  space required before approval. Keep the original and the intermediate.
+- Match a retry to the exact target and catalogue. Require every declared
+  recovery file even after interrupted publication. Keep manual recovery
+  available when protection degrades. Show the latest check separately
+  from the original receipt and withhold automatic suggestions on doubt.
+- Keep the selected staging set when loading older results. Check the
+  complete list before suggesting a unique recovery location. Page
+  operation history within the current memory allowance. Include visible
+  parent limits on separately mounted Linux cgroup v1 controllers.
 
 ### Plan and save
 

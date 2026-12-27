@@ -1,6 +1,6 @@
 # Beta 1 candidate acceptance
 
-27 December 2026 · Unpublished · Use disposable inputs only
+28 December 2026 · Unpublished · Use disposable inputs only
 
 [Delivery gates](Delivery.md) · [Qualification commands](../../guides/qualification.md) · [Development results](../../validation/README.md#current-development) · [Through RC 1](RC1.md)
 
@@ -55,6 +55,11 @@ to observe progress. Follow the [quickstart](../../guides/quickstart.md).
    selected plan. Reconnect disposable inputs only for approved reads.
    Build, copy, verify and use the supplied reader to recover a selection
    and the full set to separate empty locations. Compare independently.
+6. With one bay, use **Copy from here** to make a complete intermediate.
+   Review its identity and space. Swap the original for a different
+   disposable target and repeat from the intermediate. Confirm that
+   pointing at the old path on the wrong volume stops the operation.
+   Recover from the final copy alone and compare with the original list.
 
 For each step retain the observed words, focus destination, expected and
 actual state, any discrepancy and a reproducible case. Use **pass**, **fail**

@@ -49,8 +49,11 @@ exact configured budget and a one-byte deficit. Interrupt the second
 copy before readback. Require a new review after registration changes
 while keeping validated partial objects. Restore with the isolated
 reader after disconnecting the input, project and intermediate set.
-This checks the two-copy protocol on disposable paths. Automation,
-streaming between media and physical removal remain separate.
+The [checked-copy route](../../../tests/test_replicas_v21.py) additionally
+binds the input attachment and receipt to each review. A missing marker
+or failed check prevents an automatic second leg. This uses a complete
+intermediate on disposable paths. A smaller rotating spool, unattended
+media turns and physical removal still need separate evidence.
 
 [Observation comparison](../../../tests/test_observation_diff_v23.py)
 exercises the skipped sequence and a changed snapshot. The
