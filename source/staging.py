@@ -284,18 +284,7 @@ def pools(store, limit=100, offset=0):
 
 def _members(store, pool, plan_id, progress):
     available, offline, domains = [], [], {}
-    # Scan outstanding rows once, even for hundreds of paths in the same
-    # pool. Each row fits SQLite, but their sum may require a wider integer.
-    outstanding = dict.fromkeys((m["capacity_domain"] for m in pool["members"]), 0)
-    for domain, amount in store.db.execute(
-        "SELECT m.capacity_domain,r.bytes FROM staging_reservations r "
-        "JOIN staging_members m ON m.pool_id=r.pool_id AND m.volume_id=r.volume_id "
-        "WHERE r.state IN ('RESERVED','BUILDING','FAILED') AND (r.pool_id!=? OR r.plan_id!=?)",
-        (pool["id"], plan_id),
-    ):
-        progress.check()
-        if domain in outstanding:
-            outstanding[domain] += amount
+    outstanding = workspace_budget.staging_claims(store, progress, excluding=(pool["id"], plan_id))
     for member in pool["members"]:
         progress.check()
         try:
@@ -325,7 +314,7 @@ def _members(store, pool, plan_id, progress):
                     "destination_identity": json.loads(dest["identity"]),
                     "attachment_id": dest["attachment_id"],
                     "max_file": storage_capabilities.effective_file_limit(dest["max_file"], report),
-                    "other_reservations": outstanding[domain],
+                    "other_reservations": outstanding.get(domain, 0),
                     "pending_write_bytes": inflight,
                     "packages": set(),
                     "used": 0,
@@ -342,7 +331,7 @@ def _members(store, pool, plan_id, progress):
                 }
             )
     for domain, free in domains.items():
-        domains[domain] = max(0, free - outstanding[domain])
+        domains[domain] = max(0, free - outstanding.get(domain, 0))
     return available, offline, domains
 
 

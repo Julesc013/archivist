@@ -98,6 +98,7 @@ def _selected_media(store, media, progress, expected):
     from . import storage_capabilities, workspace_budget
 
     binding = bind_attachments(store, media, expected)
+    claims = workspace_budget.staging_claims(store, progress) if binding else {}
     resolved, domains, attachments = [], set(), {}
     for item in media:
         progress.check()
@@ -117,7 +118,8 @@ def _selected_media(store, media, progress, expected):
             "or plan separate explicit byte budgets.",
         )
         domains.add(domain)
-        free = report["free_bytes"] - workspace_budget.disk_claims.pending(domain)
+        space = workspace_budget.copy_space(report, disk["reserve"], claims)
+        free = space["observed_free_bytes"] + disk["reserve"]
         if disk["capacity"] is not None:
             used = destinations.tree_size(root / destinations.DATA, progress=progress)
             free = min(free, disk["capacity"] - used)
@@ -133,6 +135,7 @@ def _selected_media(store, media, progress, expected):
                 id=disk["label"] + " · " + ident,
                 destination_id=ident,
                 attachment_id=disk["attachment_id"],
+                **space,
                 kind=disk["kind"],
                 capacity=free,
                 reserve=disk["reserve"],

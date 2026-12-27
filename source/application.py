@@ -1195,6 +1195,9 @@ class Application:
         if action == "preflight_build":
             return artifacts.preflight_build(s, progress=p, **a)
         if action == "preflight_copy":
+            require(
+                "claims" not in a, "ARGUMENTS", "Copy space claims are measured by the workspace"
+            )
             return destinations.preflight_copy(s, progress=p, **a)
         if action == "preflight_destination_repair":
             return destination_repair.preflight(s, progress=p, **a)

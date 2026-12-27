@@ -21,6 +21,7 @@ from . import (
     storage_capabilities,
     storage_probe,
     volumes,
+    workspace_budget,
     write_access,
 )
 from .artifacts import recovery_progress
@@ -530,7 +531,9 @@ def partial_copy_credit(
     return {"package_bytes": package_bytes, "metadata_bytes": metadata_bytes}
 
 
-def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id=None):
+def copy_recipe(
+    store, bundle, destination, packages, progress, expected_plan_id=None, *, claims=None
+):
     root, kit, refs = recovery.inspect_kit(bundle, packages, recovery_progress(progress))
     index = kit["index"]
     require(
@@ -659,7 +662,10 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
     )
     capacity_breakdown["required_bytes"] -= metadata_credit
     required = capacity_breakdown["required_bytes"]
-    free = shutil.disk_usage(path).free - dest["reserve"]
+    if claims is None:
+        claims = workspace_budget.staging_claims(store, progress)
+    space = workspace_budget.copy_space(storage, dest["reserve"], claims)
+    free = space["observed_free_bytes"]
     incoming = partial if not exclusive and partial.is_dir() and not final.exists() else None
     capacity_left = None
     if dest["capacity"] is not None:
@@ -697,7 +703,7 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
         "packages": [r["package_id"] for r in refs],
         "actual_payload_bytes": bytes_total,
         "estimated_additional_bytes": required,
-        "observed_free_bytes": max(0, free),
+        **space,
         "configured_remaining_bytes": capacity_left,
         "capacity_breakdown": capacity_breakdown,
         "target": str(final),
@@ -728,8 +734,12 @@ def copy_recipe(store, bundle, destination, packages, progress, expected_plan_id
     return review, root, index, refs, files, final, partial, kit, stream
 
 
-def preflight_copy(store, bundle, destination, progress, packages=None, expected_plan_id=None):
-    return copy_recipe(store, bundle, destination, packages, progress, expected_plan_id)[0]
+def preflight_copy(
+    store, bundle, destination, progress, packages=None, expected_plan_id=None, *, claims=None
+):
+    return copy_recipe(
+        store, bundle, destination, packages, progress, expected_plan_id, claims=claims
+    )[0]
 
 
 def copy_file(source, target, expected, progress, *, stream=None, state=None):

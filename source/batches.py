@@ -18,6 +18,7 @@ from . import (
     resources,
     selections,
     storage_capabilities,
+    workspace_budget,
 )
 from .compat import sql_bytes
 from .util import Problem, canonical, digest, no_links, now, require, uid
@@ -457,7 +458,7 @@ def _manifest(store, manifest=None, batch_id=None):
     return manifest, header
 
 
-def _item_review(store, item, recorded, progress):
+def _item_review(store, item, recorded, progress, claims):
     require(
         _destination(store, item["destination"]["id"]) == item["destination"],
         "BATCH_DESTINATION_CHANGED",
@@ -480,6 +481,7 @@ def _item_review(store, item, recorded, progress):
         progress,
         packages=source["packages"],
         expected_plan_id=source["plan_id"],
+        claims=claims,
     )
     required = review["estimated_additional_bytes"]
     if review["publication"] == "atomic-no-replace" and Path(review["target"]).exists():
@@ -532,6 +534,7 @@ def _previous_results(store, header):
 
 def _prepare(store, progress, manifest, header):
     recorded = _previous_results(store, header)
+    claims = workspace_budget.staging_claims(store, progress)
     rows, domains, targets, payloads = [], {}, {}, {}
     for ordinal, item in enumerate(manifest["items"]):
         progress.check()
@@ -542,7 +545,7 @@ def _prepare(store, progress, manifest, header):
             "source_evidence": item["source"],
         }
         try:
-            ready = _item_review(store, item, recorded.pop(ordinal, None), progress)
+            ready = _item_review(store, item, recorded.pop(ordinal, None), progress, claims)
             requested = ready.pop("payload_packages", set())
             key = (item["source"]["catalogue_sha256"], item["destination"]["id"])
             previous = payloads.setdefault(key, set())

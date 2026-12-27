@@ -40,6 +40,35 @@ def _accounting_pool(report):
         return "unresolved"
 
 
+def staging_claims(store, progress, *, excluding=None):
+    """Scan unfinished work once per review. Totals can exceed SQLite SUM's range."""
+    query = (
+        "SELECT m.capacity_domain,r.bytes FROM staging_reservations r "
+        "JOIN staging_members m ON m.pool_id=r.pool_id AND m.volume_id=r.volume_id "
+        "WHERE r.state IN ('RESERVED','BUILDING','FAILED')"
+    )
+    if excluding is not None:
+        query += " AND (r.pool_id!=? OR r.plan_id!=?)"
+    amounts = {}
+    for domain, amount in store.db.execute(query, excluding or ()):
+        progress.check()
+        amounts[domain] = amounts.get(domain, 0) + amount
+    return amounts
+
+
+def copy_space(report, reserve, claims):
+    """Charge future work once to the pool, separately from a folder's quota."""
+    domain = _accounting_pool(report)
+    pending = disk_claims.pending(domain)
+    held = claims.get(domain, 0)
+    free = min(report["free_bytes"], available(report["requested_path"]))
+    return {
+        "observed_free_bytes": max(0, free - reserve - pending - held),
+        "pending_write_bytes": pending,
+        "staging_reserved_bytes": held,
+    }
+
+
 @contextmanager
 def pending_write(root, *, role="workspace", reserve=0, code="IMPORT_SPACE"):
     """Budget future growth only. The filesystem already charges written bytes."""

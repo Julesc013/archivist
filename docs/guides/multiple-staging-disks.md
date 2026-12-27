@@ -128,6 +128,13 @@ assigned to those claims. A second folder on the same disk shares the
 budget. Retry the original selection on its recorded disk to reuse those
 claims. Reverification of a sealed package still reads its contents.
 
+Connected fit, single-copy review and batch review use the smaller of the
+filesystem and observed pool headroom. They deduct the destination reserve,
+pending workspace writes reported by the coordinator and unfinished staging
+claims in this workspace on that pool. A configured destination budget is a
+separate ceiling. Verified bytes already reduce free space. Copy checks space
+again at execution. Unrelated programs can still use space after a check.
+
 Inspect space claims with `staging reservations --pool-id POOL_ID`. To abandon
 placement claims, use `staging release RESERVATION_ID ...`. That command deletes
 no files. Existing archive directories remain protected from overwrite.

@@ -305,6 +305,65 @@ class StagingPoolTests(Fixture):
             self.app.call("preflight_staging_build", args)["approval"], initial["approval"]
         )
 
+    def test_copy_and_connected_fit_share_staging_and_pending_write_claims(self):
+        from archivist import workspace_budget
+
+        plan, pool, _ = self.plan_and_pool()
+        args = dict(plan_id=plan["id"], pool_id=pool["id"])
+        group = self.app.call("staging_allocate", args)["placements"][0]
+        with mock.patch.object(build_service, "build", side_effect=Problem("CANCELLED", "stop")):
+            self.assert_approved_problem(
+                "CANCELLED", "staging_build", dict(args, packages=group["packages"])
+            )
+        held = self.app.call("staging_reservations")
+        reserved = sum(row["bytes"] for row in held)
+        self.assertGreater(reserved, 0)
+        bundle = self.build(plan)["path"]
+        dest = approved_call(
+            self.app, "destination", dict(path=str(self.base / "final"), label="Final", reserve=137)
+        )
+        copy = dict(bundle=bundle, destination=dest["id"])
+        fit = dict(plan_id=plan["id"], collection=True, media=[dict(destination_id=dest["id"])])
+        before = self.app.call("preflight_copy", copy)
+        required = before["estimated_additional_bytes"]
+        free = reserved + required + 137 + 500
+        inspect = staging.storage_capabilities.inspect_path
+
+        def limited(path, role="source", **kwargs):
+            report = inspect(path, role, **kwargs)
+            return dict(report, free_bytes=free) if role == "destination" else report
+
+        ledger = workspace_budget.Capacity()
+        with mock.patch.object(workspace_budget, "disk_claims", ledger), mock.patch.object(
+            staging.storage_capabilities, "inspect_path", limited
+        ), ledger.claim(group["capacity_domain"]) as pending:
+            self.assertTrue(pending.resize(500, free))
+            exact = self.app.call("preflight_copy", copy)
+            self.assertEqual(exact["observed_free_bytes"], required)
+            self.assertEqual(exact["staging_reserved_bytes"], reserved)
+            self.assertEqual(exact["pending_write_bytes"], 500)
+            self.assertEqual(
+                self.app.call("freeze_allocation", fit)["media"][0]["usable"], required
+            )
+            manifest = self.app.call("batch_plan", {"copies": [copy]})["manifest"]
+            self.assertEqual(
+                self.app.call("preflight_batch_copy", dict(manifest=manifest))["ready"], 1
+            )
+            self.assertTrue(pending.resize(501, free))
+            self.assert_problem("DEST_SPACE", "copy", dict(copy, approval=before["approval"]))
+            self.assertEqual(
+                self.app.call("preflight_batch_copy", dict(manifest=manifest))["waiting"], 1
+            )
+            self.assertEqual(
+                self.app.call("freeze_allocation", fit)["media"][0]["usable"], required - 1
+            )
+            self.assertEqual(self.app.call("replicas"), [])
+            self.app.call("staging_release", dict(reservation_ids=[row["id"] for row in held]))
+            self.assertEqual(
+                self.app.call("preflight_copy", copy)["observed_free_bytes"],
+                required + reserved - 1,
+            )
+
     def test_other_plan_reservations_do_not_overflow_sqlite_sum(self):
         plan, pool, _ = self.plan_and_pool()
         args = dict(pool_id=pool["id"], plan_id=plan["id"])
