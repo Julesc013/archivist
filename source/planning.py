@@ -155,7 +155,7 @@ class Policy:
             0 <= self.minimum <= self.target <= self.maximum
             and 16384 <= self.maximum <= recovery.MAX_BYTES,
             "POLICY_LIMIT",
-            "Require minimum <= target <= maximum; maximum must be 16 KiB to 256 TiB",
+            f"Require minimum <= target <= maximum. Use 16384 to {recovery.MAX_BYTES} bytes for maximum",
         )
         require(
             isinstance(self.codec, str) and self.codec in compression.PROFILES,

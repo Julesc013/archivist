@@ -296,9 +296,17 @@ stage when the original helper lacks the required capability.
   settings and free address space can impose smaller limits.
 - A new helper advertises `large-plan-count-v1`. Larger partial plans can
   declare more than 100,000 packages without allocating missing rows. The
-  standalone reader keeps the 256 TiB per-object check, decoder and path
-  limits. Older helpers may need smaller independent sets. A newly advertised
-  optional capability never substitutes for a required decoder.
+  current standalone reader also advertises `signed-object-length-v1`.
+  Its per-object length is at most 9,223,372,036,854,775,807 bytes
+  (2⁶³ − 1), matching catalogue storage. The earlier 256 TiB (2⁴⁸)
+  ceiling still applies when extending a set with an older helper. Start a
+  new stage to use wider lengths. These are representation limits, never
+  suggested package sizes or memory allocations. A 500 TB file needs more
+  than 500 TB for plain TAR framing, manifests, verification records and
+  medium overhead. Plan with the actual native budget, file-size limit and
+  codec. An indivisible group must fit one volume. Independent inspection
+  of foreign archives retains its own 256 TiB expansion budget. Decoder,
+  metadata and path checks still apply.
 - A protected source, read-only mount, uncertain volume identity, unsupported
   preservation requirement or unavailable decoder can prevent an operation.
   Do not infer write permission from a drive label. A runtime without SQLite

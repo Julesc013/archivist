@@ -329,6 +329,35 @@ def _archive_features(packages, policy, preservation, parity_percent):
     return features, fields
 
 
+def _reader_limit(index):
+    """Keep the original reader's promises when resuming an older partial stage."""
+    if index is None or recovery.LARGE_OBJECT_CAPABILITY in index.get("helper_capabilities", ()):
+        return recovery.MAX_BYTES
+    return recovery.LEGACY_OBJECT_BYTES
+
+
+def _check_lengths(limit, *lengths):
+    require(
+        max(lengths) <= limit,
+        "OBJECT_LENGTH",
+        "This recovery helper cannot read an object that large. "
+        "Choose smaller packages or start a new stage with the current reader.",
+        maximum_bytes=limit,
+    )
+
+
+def _check_receipt_lengths(limit, receipt):
+    _check_lengths(
+        limit,
+        receipt["artifact_bytes"],
+        receipt["manifest_bytes"],
+        receipt["logical_bytes"],
+        receipt.get("tar_bytes", 0),
+        receipt.get("native_streams", {}).get("bytes", 0),
+        *(item["bytes"] for item in receipt.get("sidecars", ())),
+    )
+
+
 def _require_reader(index, planned, features):
     """Check retained reader promises before extending a set and again at publication."""
     capabilities = index.get("helper_capabilities", [])
@@ -674,6 +703,7 @@ def preflight_build(
         control_bytes=allowance,
     )
     file_limit = storage_capabilities.effective_file_limit(None, storage)
+    reader_limit = _reader_limit(kit_view["index"])
     largest_estimate = 0
     for package in remaining:
         extra = metadata_review["package_bytes"].get(package["id"], 0) if metadata_review else 0
@@ -703,6 +733,9 @@ def preflight_build(
             native_bytes,
             parity.estimate_bytes(encoded + manifest + native_bytes, parity_percent),
             footprint["receipt_bytes"],
+        )
+        _check_lengths(
+            reader_limit, package["estimated_bytes"] + tar_extra, encoded, manifest, native_bytes
         )
         largest_estimate = max(largest_estimate, largest)
         require(
@@ -749,6 +782,7 @@ def preflight_build(
         "storage_binding": storage["binding"],
         "effective_max_file_bytes": file_limit,
         "estimated_largest_file_bytes": largest_estimate,
+        "reader_object_limit": reader_limit,
         "packages": [p["id"] for p in selected],
         "unsealed_package_receipts": pending,
         "estimated_required_bytes": need,
@@ -866,6 +900,7 @@ def build_package(
     tar_format="pax",
     origin=None,
     parent_ref=None,
+    reader_limit=recovery.MAX_BYTES,
 ):
     require(
         tar_format == "pax"
@@ -1170,6 +1205,7 @@ def build_package(
             "sha256": hash_file(native_path, progress),
             "role": "native-streams",
         }
+    _check_receipt_lengths(reader_limit, receipt)
     # Verify while still staged. Temporarily map receipt paths to this owned directory.
     local = {**receipt, "artifact": artifact.name, "manifest": manifest.name}
     if features:
@@ -1431,6 +1467,7 @@ def build(
                         "RESUME_MISMATCH",
                         "Existing package conversion lineage differs",
                     )
+                    _check_receipt_lengths(review["reader_object_limit"], r)
                     recovery.verify_package(output, ref, recovery_progress(progress))
                     recovery.sidecar_status(output, r, recovery_progress(progress), required=True)
                     refs.setdefault(
@@ -1462,6 +1499,7 @@ def build(
                         parity_percent,
                         output_guard=check_output,
                         maximum_file=review["effective_max_file_bytes"],
+                        reader_limit=review["reader_object_limit"],
                         tar_format=policy.headers(p),
                         origin=origin,
                         parent_ref=inputs,

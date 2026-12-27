@@ -64,8 +64,10 @@ TAR_FILTER_FEATURE = "bzip2-xz-payload-v1"
 MAX_ZIP_MEMBERS = 65_536
 MAX_ZIP_CENTRAL = 8 * 1024**2
 MAX_MEMBER_PATH_BYTES = 32_768
-# Per-object format bound. A reviewed selection can contain many receipts.
-MAX_BYTES = 256 * 1024**4
+# Signed object lengths match the catalogue. Never allocate from this limit.
+MAX_BYTES = (1 << 63) - 1
+LEGACY_OBJECT_BYTES = 1 << 48
+LARGE_OBJECT_CAPABILITY = "signed-object-length-v1"
 LEGACY_PLAN_COUNT = 100_000
 # A count on a partial set never authorizes allocation of missing entries.
 # Inline catalogues and each independent JSON record remain bounded.
@@ -95,6 +97,7 @@ HELPER_CAPABILITIES = (
     TAR_HEADER_FEATURE,
     WRITE_APPROVAL_CAPABILITY,
     LARGE_PLAN_CAPABILITY,
+    LARGE_OBJECT_CAPABILITY,
     PAGED_CATALOGUE,
     DIRECTORY_GROUPS,
 )

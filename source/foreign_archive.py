@@ -41,7 +41,8 @@ MAX_METADATA_BYTES = 32 * 1024**2
 MAX_METADATA_READ = 8 * 1024**2
 MAX_DEPTH = 128
 MAX_EXTENSION_DEPTH = 32
-MAX_LOGICAL_BYTES = recovery.MAX_BYTES
+# Inspection of untrusted inputs has an independent expansion budget.
+MAX_LOGICAL_BYTES = 1 << 48
 
 check = recovery.check
 
