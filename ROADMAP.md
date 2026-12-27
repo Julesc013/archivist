@@ -34,6 +34,22 @@ The [live queue](TODO.md) tracks software still required for Beta 1. The [founda
 
 Hardware breadth is a matrix of named combinations. Catalogue entries and simulated backends do not qualify a driver. If a promised profile cannot be verified, keep the milestone open or record an explicit scope decision. No untested fallback. Distinguish a completed feature gated on compatible hardware from a feature whose implementation is unfinished.
 
+## Keep one workflow across media types
+
+Use the saved scan, immutable plan, measured placement, reviewed operation
+and independent recovery kit across milestones. Beta 1 uses these for
+[guided placement and batch copy](docs/guides/multiple-staging-disks.md).
+An archive that fits on one sufficiently large, capable medium can stay
+whole. Splitting an individual object across media requires new recovery
+semantics and remains in Beta 4. Keep Beta 2 media turns distinct from
+the simultaneous mounted destinations supported by the batch worker.
+
+Next, measure the time, source passes, peak memory and temporary bytes for
+each step with and without other work. Address a measured bottleneck once
+in the owning service. Preserve identical file coverage under memory
+pressure. Do not infer an extra scan, hash pass, codec, raw-device write or
+weaker readback from the current amount of free RAM.
+
 ## Scale work across the campaign
 
 Development builds identify as [3.0.0 alpha with a Git revision](docs/guides/installation.md#identify-a-development-build).

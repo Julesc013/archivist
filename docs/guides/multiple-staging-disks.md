@@ -1,5 +1,34 @@
 # Stage one archive plan across several disks
 
+## From the desktop
+
+1. Select a saved plan. In **Stage**, choose **Use several staging disks**.
+   Add the mounted folders you want to use. Check each proposed path before
+   approving its registration. A registration marker identifies that location.
+2. Choose **Save and plan placement**. Inspect the proposed split. To override
+   a group, pick a staging disk for that archive and preview placement again.
+   Move particular files between archives in **Plan** before staging. A pinned
+   group that cannot fit stays unresolved. Reconnect the expected disks or
+   change the plan. Existing commitments and reservations take precedence.
+3. Review the pool build. Confirm to read the sources, create the archives and
+   verify the staged sets. Each set has its own catalogue and reader. A partial
+   set does not prove coverage of the entire plan.
+4. In **Copy**, choose **Use connected drives** to select or add registered
+   destinations. Exclude the staging disks. Choose **Calculate fit** to read
+   identity, current free space, pending claims, configured capacity, reserves
+   and individual file limits. An allocation shared by two folders counts
+   only once. Choose one location per observed space pool. For disconnected
+   or future media, use **Enter media capacities** and review each mounted
+   destination when it becomes available.
+5. If multiple groups all fit on named destinations, choose **Review all copies**.
+   Check the listed paths and any waiting or failed targets. Confirm to copy
+   sequentially and read back each group. A stopped batch keeps per-target
+   results. Use **Review and continue** on the saved batch after reconnecting.
+   To copy fewer groups, use the individual group actions. Verify complete
+   coverage and rehearse collection recovery before relying on a split set.
+
+## From the terminal
+
 Register each staging disk with the normal `dest` command, then use its returned
 destination ID in a pool definition. Registration writes only Archivist's marker;
 it does not format, erase or mount a disk. Use paths outside sources and the
@@ -38,6 +67,18 @@ may pass `--yes` after reviewing their exact paths. CLI and GUI call the same
 operations. `--packages P000001 P000003` restricts work explicitly and includes
 the corresponding directory metadata. Preservation and parity use the shared
 workspace defaults unless explicitly overridden.
+
+Repeat `--place P000001 DESTINATION_ID` on both `staging allocate` and
+`staging build` for each required placement. Use the package and registered
+disk IDs, never a drive letter or a label. Omit the option to let Archivist
+place the remaining groups.
+
+For copy planning, put an array such as
+`[{"destination_id":"dest-ID-FOR-VAULT"}]` in `connected.json`. Run
+`python archivist.py allocate-collection PLAN_ID --media connected.json --freeze-selections`.
+This saves exact group selections to the workspace. It does not write copies.
+Keep automatic destination records separate from manually entered capacity
+fields. Copy review checks current identities and available space again.
 
 A queued pool edit records the current registration of each selected disk
 without reading the disks. If a disk is detached or registered again before

@@ -76,8 +76,14 @@ have different meanings.
 A workspace connection or a disk-backed scratch index requests `C` in whole
 KiB when it opens. SQLite accepts a signed cache hint, so the magnitude
 ranges from 1 to 2,147,483,647 KiB. This is a per-connection request.
-Pages load on demand. A later index can see less headroom while an existing
-connection keeps its original hint. The independent restore script can run
+Pages load on demand. At workspace commits, a new hint takes effect if
+it has at least doubled or fallen by half. A decrease clears derived paths
+and asks idle SQLite to release unpinned pages. Scratch indexes retain
+their opening hints. Actual resident memory can lag reclamation. This is
+cooperative adjustment, without a background monitor or forced eviction.
+Keep the scan evidence choices explicit. Extra RAM cannot eliminate the
+source reads or prove that optional metadata will be free to collect.
+The independent restore script can run
 without the application's host probe and uses SQLite's own cache default.
 
 File-type reports charge distinct extensions and counters against `C`.

@@ -14,6 +14,18 @@ Archivist 3.0 brings scanning, offline planning, copying and recovery into
 one workflow. Try it with disposable data in a separate workspace. Keep
 the originals and the independent reader from every archive set.
 
+### Guided workflow and capacity
+
+- Scan, adjust an offline plan, stage to one or several locations, copy and
+  test recovery from the sidebar. Choose OS-reported locations, review
+  commands and override the staging placement of individual archives.
+- Fit checked staged groups to selected destinations and review the complete
+  allocation as a sequential batch. Keep individual group actions and
+  capacity-only planning for offline media.
+- Retune the open workspace cache at commit boundaries. Use signed 64-bit
+  object lengths with current recovery kits. Preserve exact decimal input,
+  existing reader limits and the separate foreign-archive expansion budget.
+
 ### Plan and save
 
 - Survey a folder without a workspace or retain its inventory for offline

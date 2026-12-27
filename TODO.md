@@ -21,6 +21,15 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+Repeat the [guided workflow](docs/guides/multiple-staging-disks.md) on the
+current package. Include an offline plan change, a pinned archive, two
+registered staging roots, an aliased destination, changing available space,
+a batch interruption, and independent recovery of every group. Check the
+full-set shortcut with a subset, then with two complete replicas. Verify
+with a retired reader at the old length boundary and with a current reader
+above it. Metadata trials do not establish sustained large-object I/O.
+
+
 [Run 289](https://github.com/Julesc013/archivist/actions/runs/51969533186)
 on `10b7165` passed 39 jobs, including both previously failing Intel Mac
 checks and all three cross-host recovery jobs. The nine portable handoffs

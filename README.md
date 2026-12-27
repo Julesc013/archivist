@@ -93,9 +93,9 @@ comparing results. Use the guide supplied with each published download.
    to compare projected sizes before saving a revision. For a temporary
    scan choose **Edit on Plan** to use those same controls, then
    **Save or continue…** to open a workspace for staging.
-4. **Stage.** Choose **Build this plan**, enter a new output folder inside
+4. **Stage.** Choose **Next: stage archives**, then **Choose staging folder**. Enter a new folder inside
    `demo/staging` and confirm after checking the exact paths.
-5. **Copy.** Select the staged set. Register `demo/replica` as a destination,
+5. **Copy.** Choose **Next: copy archives**, then **Choose destination**. Register `demo/replica`,
    then review and confirm the copy. Keep the stage through readback.
 6. **Recover.** Restore from the stored copy into a new directory and
    compare files and empty directories with your demo.
