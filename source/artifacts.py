@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import membership, resources, seven
+from . import codec_pipes, membership, resources, seven
 from . import execution_evidence
 import contextlib
 import gzip
@@ -155,7 +155,9 @@ def encoded_writer(path, codec, level, progress=None, *, input_bytes=None):
                     shell=False,
                 )
                 stream = proc.stdin
-                if progress is not None:
+                if progress is not None and codec_pipes.POLLABLE:
+                    stream = codec_pipes.PipeWriter(proc.stdin, progress.check)
+                elif progress is not None:
                     # GUI cancellation cannot interrupt a worker blocked while
                     # a stalled encoder holds a full stdin pipe. Killing this
                     # owned child releases that write; finally always reaps it.
@@ -174,8 +176,15 @@ def encoded_writer(path, codec, level, progress=None, *, input_bytes=None):
                                     pass
                                 return
 
-                    monitor = threading.Thread(target=watch_cancellation, daemon=True)
-                    monitor.start()
+                    watcher = threading.Thread(target=watch_cancellation, daemon=True)
+                    try:
+                        watcher.start()
+                    except RuntimeError as exc:
+                        raise Problem(
+                            "ENCODER_RESOURCES",
+                            "Cannot start the encoder cancellation monitor. Free resources and retry.",
+                        ) from exc
+                    monitor = watcher
             counter = CountWriter(stream)
             yield counter
             if progress is not None:
@@ -183,7 +192,12 @@ def encoded_writer(path, codec, level, progress=None, *, input_bytes=None):
             if stream is not raw:
                 stream.close()
             if proc:
-                _check_zstd_exit(proc.wait(timeout=120), errors)
+                code = (
+                    codec_pipes.wait_for_exit(proc, progress.check, 120)
+                    if isinstance(stream, codec_pipes.PipeWriter)
+                    else proc.wait(timeout=120)
+                )
+                _check_zstd_exit(code, errors)
             raw.flush()
             os.fsync(raw.fileno())
         except BaseException as exc:

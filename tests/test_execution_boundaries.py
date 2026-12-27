@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -15,6 +16,46 @@ from archivist.util import Problem, hash_file
 
 
 class ExecutionBoundaryTests(Fixture):
+    @mock.patch("threading.Thread.start", side_effect=RuntimeError("can't start new thread"))
+    def test_encoder_can_finish_or_report_worker_exhaustion_and_reap(self, _start):
+        launch = subprocess.Popen
+        children = []
+
+        def echo(_command, **options):
+            child = launch(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import shutil,sys; shutil.copyfileobj(sys.stdin.buffer,sys.stdout.buffer)",
+                ],
+                **options,
+            )
+            children.append(child)
+            return child
+
+        data = bytes(range(256)) * 8192
+        with mock.patch.object(artifacts.shutil, "which", return_value="echo"), mock.patch.object(
+            artifacts.execution_evidence, "start", side_effect=echo
+        ), recovery.scratch_scope(self.workspace):
+            target = self.base / "out.zst"
+            if os.name == "posix":
+                with artifacts.encoded_writer(target, "zstd", 3, Progress()) as writer:
+                    writer.write(b"")
+                    writer.write(memoryview(data)[:511])
+                    writer.write(data[511:])
+                    self.assertEqual(writer.done, len(data))
+                self.assertEqual(target.read_bytes(), data)
+            with mock.patch.object(artifacts.codec_pipes, "POLLABLE", False), self.assertRaises(
+                Problem
+            ) as error:
+                with artifacts.encoded_writer(self.base / "blocked.zst", "zstd", 3, Progress()):
+                    self.fail("No cancellation monitor")
+            self.assertEqual(error.exception.code, "ENCODER_RESOURCES")
+        for child in children:
+            self.assertIsNotNone(child.poll())
+            self.assertTrue(child.stdin.closed)
+
     def test_encoder_output_limit_is_visible_at_finish_and_while_feeding(self):
         for broken_pipe in (False, True):
             child = mock.Mock()
