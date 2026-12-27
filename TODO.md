@@ -37,6 +37,20 @@ the [encoder and independent reader trial](docs/guides/qualification.md#constrai
 on the replacement ZIP and retain both original failures. Keep this
 process limit separate from the minimum physical RAM question.
 
+[Run 294](https://github.com/Julesc013/archivist/actions/runs/52142696437)
+on `54583e2` passed the 42 jobs before release assembly. Assembly still
+expected the former name of the missing PAR2 sidecar observation. The
+browser now also inspects the stored copy. The matching release check
+and an early comparison against the browser script must pass on the next
+revision. Retain the real parity-loss exercise and all four browser reports.
+
+The extracted Linux ZIP at that revision passed 64 combined encoder,
+copy and recovery cases on Python 3.8.20 and 3.12.16 with per-process
+ceilings from 64,000,000 to 1,000,000,000,000 bytes. CPU affinity ranged
+from one to nine CPUs. The largest ceilings exceeded available memory.
+Keep the [full command](docs/guides/qualification.md#constrained-encoder-and-reader-on-linux)
+with the evidence for the next candidate. No physical-media result is implied.
+
 1. Run the entire native workflow on the exact new commit. Account for
    every skipped test and unavailable runner. Preserve all nine ordinary
    handoffs, mixed recovery cases and project replays. Check the extracted
