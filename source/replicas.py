@@ -228,19 +228,7 @@ def verify(store, replica_id, progress, approval, path=None, kind="readback", no
 def history(store, replica_id, limit=100, offset=0):
     _record(store, replica_id)
     Page(limit, offset)
-    args = (replica_id,)
-    total = store.db.execute(
-        "SELECT COUNT(*) FROM replica_verification_events WHERE replica_id=?", args
-    ).fetchone()[0]
-    rows = store.rows(
-        "SELECT o.id,o.kind,o.state,o.created,o.updated,o.arguments,o.result,o.error "
-        "FROM replica_verification_events e JOIN operations o ON o.id=e.operation_id "
-        "WHERE e.replica_id=? ORDER BY e.created DESC,e.rowid DESC LIMIT ? OFFSET ?",
-        (*args, limit, offset),
-    )
-    for row in rows:
-        for key in ("arguments", "result", "error"):
-            row[key] = json.loads(row[key]) if row[key] else None
+    rows, total = store.operation_page(limit, offset, replica_id=replica_id)
     return {
         "replica_id": replica_id,
         "rows": rows,

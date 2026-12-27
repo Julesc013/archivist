@@ -255,6 +255,35 @@ class ReplicaLifecycleTests(Fixture):
             "VERIFIED",
         )
 
+    def test_global_and_replica_history_page_without_loading_oversized_results(self):
+        _, _, copied = self.copied()
+        rid = copied["replica_id"]
+        args = {"replica_id": rid}
+        with Store(self.workspace) as store:
+            small = store.operation("replica_verify", args)
+            store.finish(small, error={"code": "IO", "message": "disconnected"})
+            large = store.operation("replica_verify", args)
+            store.finish(large, result={"notes": "検査" * 4000})
+        for action, query in (("replica_history", args), ("history", {})):
+            with self.subTest(action=action):
+
+                def page(offset=0):
+                    result = self.app.call(action, {**query, "limit": 2, "offset": offset})
+                    return result if action == "history" else result["rows"]
+
+                original = page()
+                self.assertEqual([r["id"] for r in original], [large, small])
+                with mock.patch.object(
+                    replicas.resources, "window", return_value=replicas.resources.Window(16 * 1024)
+                ):
+                    first, other = page()
+                    self.assertTrue(first.get("details_omitted"))
+                    self.assertEqual(first["arguments"], args)
+                    self.assertIsNone(first["result"])
+                    self.assertEqual(other, original[1])
+                    self.assertEqual(page(1)[0], other)
+                self.assertEqual(page(), original)
+
     def test_large_or_mismatched_latest_check_never_reverts_to_original_success(self):
         _, _, copied = self.copied()
         args = {"replica_id": copied["replica_id"]}

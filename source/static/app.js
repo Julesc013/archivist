@@ -5095,6 +5095,7 @@ async function archiveView() {
     if (S.plan && !temporaryPlan(S.plan)) await archiveContext(); else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
     renderDestinations();
     const hist = clear($('history-list'));
+    if (history.some(entry => entry.details_omitted)) hist.append(historyBudgetNote());
     for (const h of history) {
         hist.append(el('p', `${h.created} · ${h.kind} · ${h.state}${h.error ? ' · ' + h.error.message : ''}`, h.state === 'FAILED' ? 'error' : ''));
         if (h.kind === 'compare_source' && h.result && h.result.format === 'ArchivistSourceComparison/1') hist.append(button('View comparison ' + h.id, () => { view('archive'); showSourceComparison(h.result); }));
@@ -5187,6 +5188,9 @@ function replicaVerifyDialog(replica, initialKind = 'readback') {
     }));
     setDialogOperation('replica_verify', () => ({ replica_id: replica.id, path: path.input.value, kind: kind.input.value, note: note.input.value }));
 }
+function historyBudgetNote() {
+    return el('p', 'Some reports are too large for the available memory. The original records are saved. Free memory and reopen History to see more details.', 'review-note');
+}
 async function replicaHistory(replicaId, offset = 0, existing = null) {
     if (!existing && dialogOpen() && surfaceKind === 'task') {
         suspendTask(); view('copy');
@@ -5213,6 +5217,7 @@ async function replicaHistory(replicaId, offset = 0, existing = null) {
     const body = el('div'), pages = el('div', undefined, 'pager');
     body.append(el('p', replicaId), el('p', 'Events are evidence from individual runs. Native LTFS finalization, observed detachment and corroborated post-remount readback remain separate steps. An operator context alone does not establish physical tape qualification.', 'muted'));
     if (result.rows.some(row => row.result && row.result.verification && row.result.verification.parity_state === 'DEGRADED')) body.append(el('p', 'A listed readback found degraded PAR2 protection. Its payload contents passed, but missing or corrupt repair sidecars still need attention.', 'error'));
+    if (result.rows.some(row => row.details_omitted)) body.append(historyBudgetNote());
     body.append(reportTable(['Recorded', 'Operation state', 'Operation / context', 'Preservation / durability evidence', 'Operator note'], result.rows.map(row => {
         const value = row.result || {}, verification = value.verification, durability = value.durability;
         let evidence = verification ? (verification.metadata_loss ? 'Metadata loss recorded. ' : '') + (verification.parity_state === 'DEGRADED' ? 'Degraded PAR2 protection' : verification.parity_state === 'VERIFIED' ? 'PAR2 hashes verified' : verification.parity_state === 'NOT_PRESENT' ? 'No PAR2 sidecars' : 'See exact verification record') : 'No completed verification evidence';
@@ -5220,7 +5225,7 @@ async function replicaHistory(replicaId, offset = 0, existing = null) {
         else if (value.state === 'REPLICA_DETACHED_OBSERVED') evidence = 'Previous mount absence observed; physical reload not established.';
         if (durability) evidence += durability.level === 'POST_REMOUNT_READBACK' ? ' Post-remount readback corroborated by native volume/index and mount evidence.' : ' Mounted readback only.';
         const context = row.kind === 'replica_finalize' ? 'Index finalization' : row.kind === 'replica_detached' ? 'Observed detachment' : String((row.arguments || {}).kind || 'readback').replace(/_/g, ' ');
-        return [row.created, row.state, context, evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
+        return [row.created, row.state, context, row.details_omitted ? 'Report retained in workspace' : evidence, (row.arguments || {}).note || (row.error && row.error.message) || ''];
     })));
     if (!result.total) body.append(el('p', 'No additional verification events. The original copy receipt remains separate.', 'empty'));
     pager(pages, result.total, offset, PAGE_SIZE, n => replicaHistory(replicaId, n, context)); body.append(pages, exactRecord(result), operationDetailsButton('replica_history', { replica_id: replicaId, limit: PAGE_SIZE, offset }, { current: context.current }));

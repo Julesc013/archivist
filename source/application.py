@@ -1166,13 +1166,8 @@ class Application:
         if action == "preflight_replica_finalize":
             return ltfs_lifecycle.preflight(s, progress=p, **a)
         if action == "history":
-            return [
-                decoded_record(r, ["arguments", "result", "error"])
-                for r in s.rows(
-                    "SELECT * FROM operations ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?",
-                    (limit, offset),
-                )
-            ]
+            rows, _ = s.operation_page(limit, offset)
+            return rows
         if action == "doctor":
             return diagnose_runtime(self.workspace)
         if action == "diagnostics_report":

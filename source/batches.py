@@ -6,7 +6,6 @@ import hashlib
 import json
 import re
 import sqlite3
-from contextlib import contextmanager
 from pathlib import Path
 
 from . import (
@@ -537,16 +536,6 @@ def _item_review(store, item, recorded, progress, claims, *, batch_id):
     }
 
 
-@contextmanager
-def _read_snapshot(store):
-    """Keep the byte count and the rows it covers together, even during a retry."""
-    store.db.execute("SAVEPOINT batch_read")
-    try:
-        yield
-    finally:
-        store.db.execute("RELEASE batch_read")
-
-
 def _saved_bytes(store, header, *, include_errors):
     totals = f"COALESCE(SUM({sql_bytes('result')}), 0)"
     if include_errors:
@@ -560,7 +549,7 @@ def _saved_bytes(store, header, *, include_errors):
 def _previous_results(store, header):
     if header is None:
         return {}
-    with _read_snapshot(store):
+    with store.read_snapshot():
         _check_size(
             _saved_bytes(store, header, include_errors=False), resources.window(fresh=True).queue
         )
@@ -977,7 +966,7 @@ def run(store, progress, approval, manifest=None, batch_id=None):
 
 
 def get(store, batch_id):
-    with _read_snapshot(store):
+    with store.read_snapshot():
         header = _summary(store, batch_id)
         require(header is not None, "BATCH", "Batch not found")
         allowance = resources.window(fresh=True).queue
@@ -1055,41 +1044,7 @@ def history(store, batch_id, limit=100, offset=0):
     )
     prefix = "batchstep-" + batch_id[6:] + "-"
     bounds = (prefix, prefix + "~")
-    # Sort only identifiers and byte counts. A previous attempt can contain
-    # a larger result than the current batch, even after successful recovery.
-    with _read_snapshot(store):
-        rows = store.rows(
-            "SELECT id,kind,state,created,updated,"
-            f"{sql_bytes('arguments')} AS arg_bytes,"
-            f"COALESCE({sql_bytes('result')},0)+COALESCE({sql_bytes('error')},0) AS data_bytes "
-            "FROM operations WHERE id>=? AND id<? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
-            (*bounds, limit, offset),
-        )
-        total = store.db.execute(
-            "SELECT COUNT(*) FROM operations WHERE id>=? AND id<?", bounds
-        ).fetchone()[0]
-        remaining = resources.window(fresh=True).queue
-        for row in rows:
-            size = row.pop("arg_bytes")
-            row["arguments"] = row["result"] = row["error"] = None
-            if size > remaining:
-                row["details_omitted"] = True
-            else:
-                remaining -= size
-        for row in rows:
-            size = row.pop("data_bytes")
-            if row.get("details_omitted"):
-                continue
-            columns = "arguments"
-            if size <= remaining:
-                remaining -= size
-                columns += ",result,error"
-            else:
-                row["details_omitted"] = True
-            values = store.one(f"SELECT {columns} FROM operations WHERE id=?", (row["id"],))
-            for key, value in values.items():
-                if value is not None:
-                    row[key] = json.loads(value)
+    rows, total = store.operation_page(limit, offset, batch_bounds=bounds)
     return {
         "batch_id": batch_id,
         "rows": rows,

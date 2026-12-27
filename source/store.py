@@ -7,7 +7,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
-from .compat import configure_sqlite, require_runtime, workspace_journal_mode
+from .compat import configure_sqlite, require_runtime, sql_bytes, workspace_journal_mode
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
@@ -344,6 +344,63 @@ class Store:
 
     def rows(self, sql, args=()):
         return [dict(r) for r in self.db.execute(sql, args)]
+
+    @contextmanager
+    def read_snapshot(self):
+        """Keep stored byte counts and the rows they describe in the same snapshot."""
+        self.db.execute("SAVEPOINT read_snapshot")
+        try:
+            yield
+        finally:
+            self.db.execute("RELEASE read_snapshot")
+
+    def operation_page(self, limit, offset, *, replica_id=None, batch_bounds=None):
+        """Read journal entries in order. Prefer arguments to potentially large reports."""
+        source, order, args = "operations o", "o.created DESC,o.rowid DESC", ()
+        if replica_id is not None:
+            source = (
+                "replica_verification_events e JOIN operations o ON o.id=e.operation_id "
+                "WHERE e.replica_id=?"
+            )
+            order, args = "e.created DESC,e.rowid DESC", (replica_id,)
+        elif batch_bounds is not None:
+            source = "operations o WHERE o.id>=? AND o.id<?"
+            order, args = "o.created DESC,o.id DESC", batch_bounds
+
+        remaining = resources.window(fresh=True).queue
+        with self.read_snapshot():
+            rows = self.rows(
+                "SELECT o.id,o.kind,o.state,o.created,o.updated,"
+                f"{sql_bytes('o.arguments')} AS arg_bytes,"
+                f"COALESCE({sql_bytes('o.result')},0)+COALESCE({sql_bytes('o.error')},0) AS data_bytes "
+                f"FROM {source} ORDER BY {order} LIMIT ? OFFSET ?",
+                (*args, limit, offset),
+            )
+            total = None
+            if args:
+                total = self.db.execute(f"SELECT COUNT(*) FROM {source}", args).fetchone()[0]
+            for row in rows:
+                size = row.pop("arg_bytes")
+                row["arguments"] = row["result"] = row["error"] = None
+                if size > remaining:
+                    row["details_omitted"] = True
+                else:
+                    remaining -= size
+            for row in rows:
+                size = row.pop("data_bytes")
+                if row.get("details_omitted"):
+                    continue
+                columns = "arguments"
+                if size <= remaining:
+                    remaining -= size
+                    columns += ",result,error"
+                else:
+                    row["details_omitted"] = True
+                values = self.one(f"SELECT {columns} FROM operations WHERE id=?", (row["id"],))
+                for key, value in values.items():
+                    if value is not None:
+                        row[key] = json.loads(value)
+        return rows, total
 
     def source_roots(self, *, distinct=False):
         """Walk recorded path reservations, including unavailable media."""

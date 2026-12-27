@@ -2201,6 +2201,14 @@ async function check(name, fn) {
         h.respond(() => ({ total: 2, rows: [{ kind: 'replica_finalize', state: 'FAILED', error: { message: 'Read-only LTFS mount' }, arguments: {} }, { kind: 'replica_detached', state: 'COMPLETE', result: { state: 'REPLICA_DETACHED_OBSERVED' }, arguments: {} }] }));
         await h.api.replicaHistory('replica-ltfs'); assert(h.node('replica-history-panel').textContent.includes('Index finalization')); assert(h.node('replica-history-panel').textContent.includes('Read-only LTFS mount')); assert(h.node('replica-history-panel').textContent.includes('Previous mount absence observed'));
     });
+    await check('A large saved report stays visible without implying a successful check', async () => {
+        const h = harness();
+        h.respond(() => ({ total: 1, rows: [{ kind: 'replica_verify', state: 'FAILED', details_omitted: true, arguments: null, result: null }] }));
+        await h.api.replicaHistory('replica');
+        const history = h.node('replica-history-panel').textContent;
+        assert(history.includes('FAILED') && history.includes('Report retained in workspace'));
+        assert(history.includes('Free memory and reopen History'));
+    });
     await check('A second copy carries the checked source through review and never defaults to itself', async () => {
         const h = harness(), source = { id: 'first', destination_id: 'A', readback_recorded: true, path: '/slot/first', state: 'COPY_READBACK' };
         h.api.S.destinations = ['A', 'B'].map(id => ({ id, label: id, path: '/disk-' + id, kind: 'disk', enabled: true }));
