@@ -157,7 +157,25 @@ def stage(app, work, stages, plan, groups):
     done = app.call("staging_build", dict(args, approval=fresh["approval"]))
     now = app.call("staging_reservations")
     assert all(r["state"] == "VERIFIED" for r in now)
-    assert {r["id"] for r in now} == {r["id"] for r in held}
+
+    # A retry preserves placement, but renews each claim. An old tab must
+    # not release a new claim, even as part of an otherwise valid request.
+    def layout(rows):
+        return sorted(
+            (r["pool_id"], r["plan_id"], r["volume_id"], r["package_id"], r["detail"]["root"])
+            for r in rows
+        )
+
+    assert layout(now) == layout(held)
+    assert {r["id"] for r in now}.isdisjoint(r["id"] for r in held)
+    stale = next(r["id"] for r in held if r["state"] == "VERIFIED")
+    try:
+        app.call("staging_release", {"reservation_ids": [now[0]["id"], stale]})
+    except Problem as exc:
+        assert exc.code == "STAGING_RESERVATION", exc.code
+    else:
+        raise AssertionError("Old reservation ID released a renewed placement")
+    assert app.call("staging_reservations") == now
     assert done["state"] == "VERIFIED" and evidence(roots[0]) == old and evidence(roots[2]) == last
     out = dict(
         devices=[p.stat().st_dev for p in roots],
@@ -171,7 +189,9 @@ def stage(app, work, stages, plan, groups):
         refusals=refused,
         other_volume_completed_offline=True,
         unrelated_files_unchanged=True,
-        retained_reservation_ids=True,
+        retained_placements=True,
+        renewed_reservation_ids=True,
+        stale_release_refused=True,
         unchanged_verified_objects=len(old) + len(last),
         final=done["state"],
     )
