@@ -37,6 +37,9 @@ the originals and the independent reader from every archive set.
 - Retune the open workspace cache at commit boundaries. Use signed 64-bit
   object lengths with current recovery kits. Preserve exact decimal input,
   existing reader limits and the separate foreign-archive expansion budget.
+- Feed Zstandard and collect sample output on the calling thread on POSIX.
+  Keep a stalled encoder cancellable through final exit. Stop and reap the
+  child if a required pipe worker cannot start.
 - Copy from a checked disk through a full intermediate copy when only one
   bay is available. Review each destination separately. See the route and
   space required before approval. Keep the original and the intermediate.

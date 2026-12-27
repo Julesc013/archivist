@@ -107,6 +107,14 @@ limit. Existing codec and level choices remain binding. Output size and
 compressed bytes can change with encoder settings. Keep the original
 receipts and use the measured size for placement once a build exists.
 
+On POSIX systems, the writer checks cancellation while waiting for codec
+input space or process exit. Sample measurements also drain the two output
+pipes on the calling thread. This avoids reserving separate worker stacks
+when little address space remains. Where pipes require blocking workers,
+failure to start one stops the operation and closes the child. The planned
+codec stays unchanged. [Repeat the constrained encoder trial](qualification.md#constrained-encoder-and-reader-on-linux)
+with and without a measurement.
+
 For an explicit RAM-only save or reopen, a known shortfall stops the
 operation before allocating the next full image. An unknown reading leaves
 the explicit request in effect. `doctor` reports `pending_image_bytes`.

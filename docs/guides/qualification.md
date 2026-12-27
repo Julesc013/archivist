@@ -93,6 +93,31 @@ must recover the file list and the combined restore must match the full
 relative tree, including empty directories. The two trials use generated
 bytes. They cannot establish controller, device or power-loss behaviour.
 
+## Constrained encoder and reader on Linux
+
+Use the extracted `KIT` above. Run the following in fresh processes on
+an isolated host with Zstandard available. The driver takes a CPU count
+and a per-process address-space ceiling in bytes. Pick limits this host
+can apply. The small case deliberately leaves little space for additional
+worker stacks on some Python builds.
+
+```sh
+python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000
+python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000 --sample
+python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000 --codec zstd --sample
+python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000 --codec gzip --sample
+```
+
+Check the reported codec. The first case does no extra measurement.
+The other three read only the reviewed sample of a generated 12 MiB file.
+Compare `read`, `allowance`, `sampled`, `actual` and `budget`. The build
+must stay within the planning allowance even when the estimate differs.
+Require a checked copy, a matching independent restore and cleanup. The
+driver renames the source, workspace and stage before invoking the copied
+reader. It records CPU affinity, interpreter and peak resident set sizes.
+Measure total concurrent usage separately. The operating system, a browser
+and the external encoder need their own memory.
+
 ## Bounded adversarial and cross-host checks
 
 The release campaign operates on owned temporary copies and a deterministic

@@ -29,6 +29,14 @@ include a reproducible desktop reservation race, the source folder fix
 and new two-copy recovery evidence. Run the complete workflow on the
 replacement revision. Keep the original cold cancellation deadline.
 
+The [next preflight](https://github.com/Julesc013/archivist/actions/runs/52133108133)
+on `7b93ebb` predates the pipe changes. Its local Linux ZIP ran out of
+address space verifying a 12 MiB mixed stream under a 64,000,000-byte
+process limit. A Zstandard sample also failed to start a worker. Repeat
+the [encoder and independent reader trial](docs/guides/qualification.md#constrained-encoder-and-reader-on-linux)
+on the replacement ZIP and retain both original failures. Keep this
+process limit separate from the minimum physical RAM question.
+
 1. Run the entire native workflow on the exact new commit. Account for
    every skipped test and unavailable runner. Preserve all nine ordinary
    handoffs, mixed recovery cases and project replays. Check the extracted
