@@ -80,6 +80,24 @@ This saves exact group selections to the workspace. It does not write copies.
 Keep automatic destination records separate from manually entered capacity
 fields. Copy review checks current identities and available space again.
 
+For one review of every group in the requested selection, keep the complete
+JSON output in a file outside the source and archive directories. Run these
+commands in the same workspace.
+
+```sh
+python archivist.py --quiet --json allocate-collection PLAN_ID --media connected.json --freeze-selections > fit.json
+python archivist.py --quiet --json batch plan --copies fit.json > batch.json
+python archivist.py batch review --manifest batch.json
+```
+
+The desktop uses the same proposal. A missing group, a manual capacity
+label or a changed attachment means you need to recalculate fit before a
+combined review. Individual available groups can still be reviewed separately.
+The proposal covers only the requested selection, which may be part of a
+plan. To proceed after checking each path, run
+`python archivist.py batch copy --manifest batch.json` and confirm.
+Keep the batch ID to [resume from its recorded results](archive-fleet.md).
+
 Queued pool edits and connected fit checks record the selected attachments
 without reading the disks. If the workspace sees a replacement or a move
 before work starts, even across a restart, the job stops with

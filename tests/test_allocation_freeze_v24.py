@@ -124,10 +124,50 @@ class FrozenAllocationTests(Fixture):
         self.assert_problem("DEST_CHANGED", "freeze_allocation", args)
         self.assertEqual(self.app.call("replicas"), [])
 
+    def test_connected_fit_feeds_cli_batch_review_and_refuses_a_changed_attachment_or_archive(self):
+        plan, _, roots = self.staged_pair()
+        path = self.base / "disk"
+        target = approved_call(self.app, "destination", dict(path=str(path), label="Copies"))
+        args = dict(plan_id=plan["id"], media=[dict(destination_id=target["id"])], collection=True)
+        report = self.app.call("freeze_allocation", args)
+        copies = report["batch_copies"]
+        self.assertEqual({item["bundle"] for item in copies}, set(map(str, roots)))
+        self.assertEqual({item["destination"] for item in copies}, {target["id"]})
+        filepath = self.base / "fit.json"
+        filepath.write_bytes(canonical(report))
+        from test_batches_v24 import BatchTests
+
+        command = BatchTests.invoke(self, "batch", "plan", "--copies", str(filepath))
+        self.assertEqual(command.returncode, 0, command.stderr)
+        manifest = json.loads(command.stdout)["manifest"]
+        filepath.write_bytes(canonical(dict(report, batch_copies=copies[:1])))
+        shortened = BatchTests.invoke(self, "batch", "plan", "--copies", str(filepath))
+        self.assertNotEqual(shortened.returncode, 0)
+        self.assertIn("BATCH_ITEMS", shortened.stderr + shortened.stdout)
+        self.assertEqual(
+            [item["intent"]["selection"] for item in manifest["items"]],
+            [copy["selection"] for copy in copies],
+        )
+        self.assert_problem("APPROVAL_REQUIRED", "batch_copy", dict(manifest=manifest))
+        path = path.rename(self.base / "moved")
+        approved_call(self.app, "destination", dict(path=str(path), label="Copies"))
+        self.assert_problem("DEST_CHANGED", "batch_plan", dict(copies=copies))
+        fresh = self.app.call("freeze_allocation", args)["batch_copies"]
+        seal = roots[0] / "SHA256SUMS"
+        shutil.copy2(seal.rename(self.base / "old-seal"), seal)
+        self.assert_problem("ARCHIVE_SELECTION_CHANGED", "batch_plan", dict(copies=fresh))
+        self.assertEqual(self.app.call("replicas"), [])
+        roots[0].rename(self.base / "unplugged")
+        incomplete = self.app.call("freeze_allocation", args)
+        self.assertTrue(incomplete["unallocated"])
+        self.assertEqual(incomplete["batch_copies"], [])
+        self.assertTrue(incomplete["media"][0]["copy_groups"][0]["copy_ready"])
+
     def test_collection_references_bind_each_complete_source_group_and_deduplicate(self):
         plan, packages, roots = self.staged_pair()
         report = self.frozen(plan, collection=True)
         groups = report["media"][0]["copy_groups"]
+        self.assertEqual(report["batch_copies"], [])
         self.assertEqual(len(groups), 2)
         self.assertEqual(
             {g["allocation_binding"]["source_bundle"] for g in groups}, set(map(str, roots))

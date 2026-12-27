@@ -636,7 +636,7 @@ def parser(*, jobs_only=False):
     command.add_argument(
         "--copies",
         required=True,
-        help="JSON list of bundle/catalogue, destination and optional package selections",
+        help="Complete connected allocation result or JSON list of copy requests",
     )
     command.add_argument("--label", default="Archive replication")
     command.add_argument("--purpose", choices=["duplicate", "migrate"], default="duplicate")
@@ -2339,7 +2339,9 @@ def execute(argv, *, session_app=None):
     if command == "batch":
         operation = args.pop("batch_command")
         if operation == "plan":
-            args["copies"] = _batch_input(args["copies"])
+            from .allocation_freeze import batch_input
+
+            args["copies"] = batch_input(_batch_input(args["copies"]))
         elif operation in ("review", "copy"):
             if args.get("manifest"):
                 supplied = _batch_input(args["manifest"])

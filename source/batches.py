@@ -12,6 +12,7 @@ from pathlib import Path
 from . import (
     archive_catalogues,
     destinations,
+    intent_files,
     recovery,
     replicas,
     resources,
@@ -186,7 +187,16 @@ def _cached_source(store, intent, progress):
 def _intent(store, value):
     require(
         isinstance(value, dict)
-        and set(value) <= {"bundle", "catalogue_id", "destination", "packages", "selection"},
+        and set(value)
+        <= {
+            "bundle",
+            "catalogue_id",
+            "destination",
+            "packages",
+            "selection",
+            "expected_archive",
+            "expected_attachment",
+        },
         "BATCH_ITEM",
         "Unknown batch copy argument",
     )
@@ -239,6 +249,27 @@ def _current_source(store, intent, progress):
     )[0]
 
 
+def _check_fit(store, value, intent):
+    # These checks bridge a measured allocation to a new plan only. A saved
+    # manifest can still be reviewed after a later, explicit reattachment.
+    if "expected_archive" not in value and "expected_attachment" not in value:
+        return
+    require(
+        isinstance(value.get("expected_archive"), str)
+        and isinstance(value.get("expected_attachment"), str)
+        and set(intent) == {"bundle", "selection"},
+        "BATCH_ITEM",
+        "Choose a complete measured copy group or calculate fit again",
+    )
+    disk, _ = destinations.check_destination(store, value["destination"])
+    require(
+        disk["attachment_id"] == value["expected_attachment"],
+        "DEST_CHANGED",
+        "The destination moved after allocation. Recalculate fit before planning the copy.",
+    )
+    intent_files.bind_archive(intent["bundle"], value["expected_archive"])
+
+
 def plan(store, copies, progress, label="Archive replication", purpose="duplicate"):
     require(
         isinstance(label, str) and 0 < len(label) <= 256,
@@ -262,6 +293,7 @@ def plan(store, copies, progress, label="Archive replication", purpose="duplicat
     for value in copies:
         progress.check()
         intent = _intent(store, value)
+        _check_fit(store, value, intent)
         key = digest(intent)
         if key not in source_cache:
             if intent.get("catalogue_id"):
@@ -303,6 +335,10 @@ def plan(store, copies, progress, label="Archive replication", purpose="duplicat
         item_bytes += len(canonical(item)) + 1
         _check_size(item_bytes, allowance)
         items.append(item)
+    # Measuring later groups can take long enough to change earlier media.
+    for value, item in zip(copies, items):
+        progress.check()
+        _check_fit(store, value, item["intent"])
     manifest = {
         "format": FORMAT,
         "id": uid("batch"),

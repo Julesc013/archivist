@@ -2475,11 +2475,16 @@ async function check(name, fn) {
             const group = allocatedGroup({bundle: '/stage/' + id, packages:['P000001'], required_bytes:5134}, '/stage/' + id, id);
             return {id, destination_id:'dest-' + id, copy_groups:[group]};
         });
-        const result = {media, unallocated:[], unbuilt_or_unavailable:[]};
+        const copies = media.map(m => ({
+            destination:m.destination_id, bundle:'/stage/' + m.id, selection:m.copy_groups[0].selection,
+            expected_attachment:'attachment-' + m.id, expected_archive:'archive-' + m.id
+        }));
+        const result = {media, batch_copies:copies, unallocated:[], unbuilt_or_unavailable:[]};
         const draft = value => JSON.parse(JSON.stringify(h.api.connectedCopies(value, plan.id)));
-        assert.deepEqual(draft(result), media.map(m => ({
-            destination:m.destination_id, bundle:'/stage/' + m.id, selection:m.copy_groups[0].selection
-        })));
+        assert.deepEqual(draft(result), copies);
+        assert.deepEqual(draft({...result, batch_copies:undefined}), []);
+        assert.deepEqual(draft({...result, batch_copies:copies.slice(1)}), []);
+        assert.deepEqual(draft({...result, batch_copies:copies.concat(copies)}), []);
         assert.deepEqual(draft({...result, unallocated_count:1}), []);
         assert.deepEqual(draft({...result, unbuilt_or_unavailable:['P000003']}), []);
         media[1].destination_id = '';

@@ -3813,21 +3813,20 @@ async function planConnected(planId, chosen = new Map()) {
     setDialogOperation('freeze_allocation', args, {current});
 }
 $('copy-connected').onclick = safe(() => planConnected(S.plan));
-// Plan the entire measured allocation only if every group has an exact
-// selection and an explicitly chosen destination. Missing media keep the
-// per-group workflow available. Batch review checks all mounts and budgets.
+// Only forward the backend proposal corresponding to the visible groups.
 function connectedCopies(result, planId) {
-    if (allocationCount(result, 'unbuilt_or_unavailable') || allocationCount(result, 'unallocated')) return [];
-    const copies = [];
+    const copies = result.batch_copies;
+    if (!Array.isArray(copies) || !copies.length || allocationCount(result, 'unbuilt_or_unavailable') || allocationCount(result, 'unallocated')) return [];
+    let index = 0;
     for (const medium of result.media) {
-        if (!medium.destination_id) return [];
         for (const group of medium.copy_groups) {
-            const context = allocationHandoff(group, planId, medium.id);
-            if (!context) return [];
-            copies.push({destination:medium.destination_id, bundle:context.allocation_binding.source_bundle, selection:context.selection});
+            const copy = copies[index++], context = allocationHandoff(group, planId, medium.id);
+            if (!context || !copy || !copy.expected_archive || !copy.expected_attachment
+                || copy.destination !== medium.destination_id || copy.bundle !== group.bundle
+                || !copy.selection || copy.selection.selection_digest !== context.selection.selection_digest) return [];
         }
     }
-    return copies;
+    return index === copies.length ? copies : [];
 }
 function collectionFit(result, out, planId, ticket) {
     const copies = connectedCopies(result, planId);

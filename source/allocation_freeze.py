@@ -132,6 +132,7 @@ def _selected_media(store, media, progress, expected):
             dict(
                 id=disk["label"] + " · " + ident,
                 destination_id=ident,
+                attachment_id=disk["attachment_id"],
                 kind=disk["kind"],
                 capacity=free,
                 reserve=disk["reserve"],
@@ -144,6 +145,47 @@ def _selected_media(store, media, progress, expected):
         "The selected destinations changed during measurement. Recalculate fit.",
     )
     return resolved, attachments
+
+
+def _batch_copies(report):
+    """Offer one review only for the entire requested, measured selection."""
+    if report["unallocated_count"] or report["unbuilt_or_unavailable_count"]:
+        return []
+    copies = []
+    for medium in report["media"]:
+        target = medium.get("destination_id")
+        if not target:
+            return []
+        for group in medium["copy_groups"]:
+            if not group["copy_ready"]:
+                return []
+            bundle = group["bundle"]
+            copies.append(
+                dict(
+                    bundle=bundle,
+                    destination=target,
+                    selection=group["selection"],
+                    expected_archive=report["source_selections"][bundle],
+                    expected_attachment=medium["attachment_id"],
+                )
+            )
+    return copies
+
+
+def batch_input(value):
+    """Keep plain copy lists and check saved proposals against every displayed group."""
+    if not isinstance(value, dict) or value.get("format") != "ArchivistFrozenAllocation/1":
+        return value
+    try:
+        copies = _batch_copies(value) if value.get("collection") is True else []
+    except (KeyError, TypeError, AttributeError):
+        copies = []
+    require(
+        copies and copies == value.get("batch_copies"),
+        "BATCH_ITEMS",
+        "Recalculate fit with all selected archives and registered destinations online",
+    )
+    return copies
 
 
 def run(
@@ -252,6 +294,8 @@ def run(
             "DEST_CHANGED",
             "Reconnect the selected media and recalculate fit",
         )
+    if collection:
+        result["batch_copies"] = _batch_copies(result)
     # Application commits the group rows together with this operation receipt.
     # Cancellation or any later group failure rolls all new references back.
     progress.check()
