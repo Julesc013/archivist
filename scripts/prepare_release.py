@@ -84,7 +84,7 @@ REQUIRED_BROWSER_CHECKS = frozenset(
         "Missing browser capability blocks the app before API submission",
         "GUI selected PAR2 creation and sealed the actual generated sidecars",
         "GUI preservation and restoration retain actual binary user xattrs",
-        "Missing real parity sidecar stays visible in replica completion and history",
+        "Missing parity stays visible in completion, history and stored copies",
         "Named source storage inspection reports observed filesystem evidence",
         "New staging path inspection distinguishes its existing ancestor",
         "Explicit first-source build succeeds while the other source is offline",
@@ -839,9 +839,12 @@ def browser_evidence(row, engine, *, fallback=False):
     dialog = "Modal keyboard focus cycle, Escape dismissal and focus return using " + (
         "fallback dialog" if fallback else "native dialog"
     )
+    observed = set(names)
+    require(len(names) == len(observed), "Native browser check reported more than once")
+    missing = (REQUIRED_BROWSER_CHECKS | {dialog}) - observed
     require(
-        len(names) == len(set(names)) and REQUIRED_BROWSER_CHECKS | {dialog} <= set(names),
-        "Native browser check coverage is incomplete",
+        not missing,
+        "Native browser check coverage is incomplete. Missing " + ", ".join(sorted(missing)),
     )
 
 

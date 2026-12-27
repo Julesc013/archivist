@@ -1,5 +1,7 @@
 """Release preparation rejects failed/stale evidence and changed qualified bytes."""
 
+import ast
+from collections import Counter
 import copy
 import hashlib
 import json
@@ -248,6 +250,25 @@ def unavailable_additional_cells(report, names):
     ]
     report["state"] = "PARTIAL" if report["qualified_formats"] else "NOT_QUALIFIED"
     report["success"] = False
+
+
+class BrowserCoverageTests(unittest.TestCase):
+    def test_every_required_check_has_a_matching_browser_observation(self):
+        # The release fixtures below synthesize reports from the gate itself.
+        # Check the independent emitter before provisioning native runners.
+        source = prepare_release.ROOT / "scripts" / "check_gui.py"
+        calls = ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+        labels = Counter(
+            call.args[0].value
+            for call in calls
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id == "passed"
+            and call.args
+            and isinstance(call.args[0], ast.Constant)
+        )
+        required = prepare_release.REQUIRED_BROWSER_CHECKS
+        self.assertEqual({label: labels[label] for label in required if labels[label] != 1}, {})
 
 
 class ReleasePreparationTests(unittest.TestCase):
@@ -1418,6 +1439,21 @@ History.
                 check({**valid, "native_zoom": {**zoom, **change}}, "Linux", "a" * 40)
         with self.assertRaisesRegex(ValueError, "native zoom"):
             check({**valid, "native_zoom": None}, "Linux", "a" * 40)
+
+    def test_browser_gate_names_missing_checks_and_rejects_duplicate_observations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inputs, _ = self.fixture(Path(temporary))
+            path = inputs / "browser-chromium" / "native" / "gui-validation.json"
+            row = json.loads(path.read_text(encoding="utf-8"))
+            removed = row["checks"].pop(0)
+            row["count"] -= 1
+            with self.assertRaises(ValueError) as missing:
+                prepare_release.browser_evidence(row, "chromium")
+            self.assertIn(removed["check"], str(missing.exception))
+            row["checks"].extend((removed, removed))
+            row["count"] += 2
+            with self.assertRaisesRegex(ValueError, "more than once"):
+                prepare_release.browser_evidence(row, "chromium")
 
     def test_every_browser_path_requires_each_new_completed_workflow(self):
         with tempfile.TemporaryDirectory() as temporary:
