@@ -927,6 +927,15 @@ class Journal:
                 frozen["expected_attachments"] = bind_attachments(
                     store, frozen.get("members"), frozen.get("expected_attachments")
                 )
+        if action == "freeze_allocation" and frozen.get("collection"):
+            from . import allocation_freeze
+
+            with self.connection() as store:
+                binding = allocation_freeze.bind_attachments(
+                    store, frozen.get("media"), frozen.get("expected_attachments")
+                )
+                if binding is not None:
+                    frozen["expected_attachments"] = binding
         if action == "replica_detached":
             from .ltfs_lifecycle import bind_finalization
 

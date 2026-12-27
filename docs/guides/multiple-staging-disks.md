@@ -80,11 +80,13 @@ This saves exact group selections to the workspace. It does not write copies.
 Keep automatic destination records separate from manually entered capacity
 fields. Copy review checks current identities and available space again.
 
-A queued pool edit records the current registration of each selected disk
-without reading the disks. If a disk is detached or registered again before
-the edit runs, even across a restart, the job stops with `STAGING_CHANGED`.
-Review the current disks and submit a fresh edit. Saving also checks the
-actual disks again before recording the pool.
+Queued pool edits and connected fit checks record the selected attachments
+without reading the disks. If the workspace sees a replacement or a move
+before work starts, even across a restart, the job stops with
+`STAGING_CHANGED` or `DEST_CHANGED`. Review the current disks and submit
+a fresh request. Both operations also check the actual disks before saving.
+A marker identifies a registered medium. It cannot prove a physical serial
+number or detect an unplug and return that leaves all identities unchanged.
 
 The result lists independently recoverable sets on each disk. It also records
 reservations so an interruption cannot silently move an unfinished package to a

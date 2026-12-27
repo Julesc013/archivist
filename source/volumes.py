@@ -11,7 +11,19 @@ import os
 from pathlib import Path
 
 from . import quantities
-from .util import Problem, hash_file, no_links, now, require, uid
+from .util import Problem, digest, hash_file, no_links, now, require, uid
+
+
+def attachment_digest(store, identifiers, code):
+    """Snapshot registered paths from the workspace without touching removable media."""
+    selected = {}
+    for ident in identifiers:
+        row = store.one(
+            "SELECT id FROM volume_attachments WHERE volume_id=? AND detached IS NULL", (ident,)
+        )
+        require(row is not None, code, "Register each selected disk again", destination=ident)
+        selected[ident] = row["id"]
+    return digest(selected) if selected else None
 
 
 def guard_duplicate_attachment(store, ident, path, marker_hash):

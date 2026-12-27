@@ -23,6 +23,7 @@ from . import (
     recovery,
     staging_space,
     storage_capabilities,
+    volumes,
     workspace_budget,
 )
 from .progress import Progress
@@ -130,14 +131,8 @@ def _selected_members(members, progress=None):
 
 def bind_attachments(store, members, expected=None, progress=None):
     """Freeze registered attachments for queued pool edits without probing any disk."""
-    selected = {}
-    for _, ident in _selected_members(members, progress):
-        row = store.one(
-            "SELECT id FROM volume_attachments WHERE volume_id=? AND detached IS NULL", (ident,)
-        )
-        require(row is not None, "STAGING_CHANGED", "Register each selected staging disk again")
-        selected[ident] = row["id"]
-    binding = digest(selected)
+    identifiers = (ident for _, ident in _selected_members(members, progress))
+    binding = volumes.attachment_digest(store, identifiers, "STAGING_CHANGED")
     require(
         expected is None or binding == expected,
         "STAGING_CHANGED",

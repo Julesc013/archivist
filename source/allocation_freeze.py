@@ -7,7 +7,7 @@ Copy preflight still checks current source objects and destination identity.
 
 from __future__ import annotations
 
-from . import artifact_locations, destinations, intent_files, planning, selections
+from . import artifact_locations, destinations, intent_files, planning, selections, volumes
 from .util import digest, now, require
 
 PREVIEW = 100
@@ -65,25 +65,46 @@ def _group(store, plan, group, medium, basis, source, progress):
     return result
 
 
-def _selected_media(store, media, progress):
-    """Resolve only explicitly selected bindings, without allocating or writing a target."""
-    from . import storage_capabilities, workspace_budget
-
-    resolved, domains, attachments = [], set(), {}
+def _registered_ids(media):
+    seen = set()
     require(isinstance(media, list) and media, "MEDIA", "Choose at least one medium")
     for item in media:
-        progress.check()
         require(isinstance(item, dict), "MEDIA", "Expected a medium description")
         if "destination_id" not in item:
             require(isinstance(item.get("id"), str) and item["id"], "MEDIA", "Enter a medium label")
-            resolved.append(item)
             continue
         ident = item["destination_id"]
         require(
-            len(item) == 1 and isinstance(ident, str) and ident and ident not in attachments,
+            len(item) == 1 and isinstance(ident, str) and ident and ident not in seen,
             "MEDIA",
             "Choose each registered destination once, without manual capacity overrides",
         )
+        seen.add(ident)
+        yield ident
+
+
+def bind_attachments(store, media, expected=None):
+    binding = volumes.attachment_digest(store, _registered_ids(media), "DEST_CHANGED")
+    require(
+        expected is None or binding == expected,
+        "DEST_CHANGED",
+        "A selected destination was reattached. Select the current disks and recalculate fit.",
+    )
+    return binding
+
+
+def _selected_media(store, media, progress, expected):
+    """Resolve only explicitly selected bindings, without allocating or writing a target."""
+    from . import storage_capabilities, workspace_budget
+
+    binding = bind_attachments(store, media, expected)
+    resolved, domains, attachments = [], set(), {}
+    for item in media:
+        progress.check()
+        if "destination_id" not in item:
+            resolved.append(item)
+            continue
+        ident = item["destination_id"]
         disk, root = destinations.check_destination(store, ident)
         report = storage_capabilities.require_role(
             root, "destination", ltfs=disk["kind"] == "ltfs", inspect_pool=True
@@ -117,6 +138,11 @@ def _selected_media(store, media, progress):
                 max_file=storage_capabilities.effective_file_limit(disk["max_file"], report),
             )
         )
+    require(
+        not attachments or digest(attachments) == binding,
+        "DEST_CHANGED",
+        "The selected destinations changed during measurement. Recalculate fit.",
+    )
     return resolved, attachments
 
 
@@ -130,6 +156,7 @@ def run(
     preservation=None,
     packages=None,
     expected_archive=None,
+    expected_attachments=None,
     progress,
 ):
     require(
@@ -150,14 +177,15 @@ def run(
     plan = store.need("plans", plan_id)
     attachments = {}
     if collection:
-        media, attachments = _selected_media(store, media, progress)
+        media, attachments = _selected_media(store, media, progress, expected_attachments)
         allocated = artifact_locations.allocate(
             store, plan_id, media, progress, preservation=preservation, package_ids=packages
         )
         sources = allocated["source_selections"]
     else:
         require(
-            isinstance(media, list)
+            expected_attachments is None
+            and isinstance(media, list)
             and media
             and all(isinstance(item, dict) and "destination_id" not in item for item in media),
             "MEDIA",

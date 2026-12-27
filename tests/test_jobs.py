@@ -586,6 +586,38 @@ class JobTests(Fixture):
             self.assertEqual(run.call_count, 2)
             self.assertEqual(run.call_args[0][0][-1], args["device"])
 
+    def test_connected_fit_retains_the_selected_attachment_until_the_worker_starts(self):
+        self.file("sample", b"planned")
+        plan = self.plan()
+        self.build(plan)
+        bay = self.base / "bay"
+        first = approved_call(self.app, "destination", dict(path=str(bay), label="Copy"))
+        args = dict(plan_id=plan["id"], collection=True, media=[dict(destination_id=first["id"])])
+        journal = Journal(self.workspace)
+        job = journal.enqueue(self.app, "freeze_allocation", args)
+        self.assertNotIn("expected_attachments", args)
+        moved = bay.rename(self.base / "other-bay")
+        current = approved_call(self.app, "destination", dict(path=str(moved), label="Copy"))
+        self.assertEqual(current["id"], first["id"])
+        reopened = reviewed_app(self.workspace)
+        coordinator = Coordinator(reopened)
+        try:
+            stale = self.wait(reopened, job["id"], states=("FAILED", "COMPLETE"))
+            self.assertEqual(stale["state"], "FAILED")
+            self.assertEqual(stale["error"]["code"], "DEST_CHANGED")
+            with Store(self.workspace) as store:
+                self.assertIsNone(store.one("SELECT 1 FROM frozen_selections"))
+            with self.assertRaises(Problem) as retry:
+                journal.enqueue(reopened, "freeze_allocation", job["arguments"])
+            self.assertEqual(retry.exception.code, "DEST_CHANGED")
+            ident = coordinator.submit("freeze_allocation", args)
+            fresh = self.wait(reopened, ident)
+            self.assertNotEqual(fresh["intent_digest"], job["intent_digest"])
+            report = fresh["result"]
+            self.assertTrue(report["media"][0]["copy_groups"][0]["copy_ready"])
+        finally:
+            coordinator.close()
+
     def test_queued_pool_save_cannot_follow_a_new_attachment_of_the_same_volume(self):
         bay = self.base / "bay"
 
