@@ -367,6 +367,7 @@ def provenance(row, commit, label):
 def installed_recovery_evidence(row, *, wheel=False):
     """Require verified full and selected reads after the installed program is gone."""
     expected = {
+        "copy_readbacks": 2,
         "files": 3,
         "logical_bytes": 2118,
         "empty_directories": 1,

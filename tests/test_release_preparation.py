@@ -30,6 +30,7 @@ READER = (prepare_release.ROOT / "source/recovery.py").read_bytes()
 def synthetic_recovery(**changes):
     return {
         "state": "RESTORED_VERIFIED",
+        "copy_readbacks": 2,
         "files": 3,
         "logical_bytes": 2118,
         "empty_directories": 1,
@@ -1133,6 +1134,7 @@ class ReleasePreparationTests(unittest.TestCase):
 
     def test_release_binds_copied_reader_and_both_restore_scopes_to_the_source(self):
         for route, field, change in (
+            ("python38-distribution-proof", "standalone_restore", {"copy_readbacks": 1}),
             ("python38-distribution-proof", "standalone_restore", {"selected_files": 0}),
             ("python38-distribution-proof", "standalone_restore", {"scratch_empty": False}),
             (
