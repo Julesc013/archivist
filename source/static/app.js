@@ -2120,7 +2120,9 @@ function reviewSpaces(action, review) {
     } else if (action === 'batch_copy') {
         panels.append(batchReviewReport(review));
     } else if (action === 'copy') {
-        panels.append(spaceReview('Staging · existing source artifacts', review.archive_set, null, null, 'Verified artifacts are read from this archive set. They remain available for additional replicas.'));
+        const source = review.source_replica;
+        panels.append(spaceReview(source ? 'Source copy · ' + source.media_id : 'Staging · existing source artifacts', review.archive_set, null, null,
+            source ? 'Reading stored copy ' + source.replica_id + '. Keep it until you have checked the new copy independently.' : 'Verified artifacts are read from this archive set. They remain available for additional replicas.'));
         panels.append(spaceReview('Final destination · this replica', review.target, review.estimated_additional_bytes, review.observed_free_bytes, 'Available space is reported after the configured reserve. Package objects, recovery files and metadata headroom are charged; validated partial copies may reduce the additional requirement.'));
         if (capacity.checked_prefix_bytes > 0) panels.append(el('p', size(capacity.checked_prefix_bytes) + ' of the interrupted copy matched staging. Only the remaining bytes and required overhead count towards additional space. Retry verifies the finished copy.', 'review-note'));
         if (review.configured_remaining_bytes !== null && review.configured_remaining_bytes !== undefined) panels.append(el('p', `Configured destination budget remaining: ${size(review.configured_remaining_bytes)}. This is a separate limit from observed free space.`, 'muted'));
@@ -4211,6 +4213,7 @@ function renderReplicas() {
                 else state.append(badge(r.state));
                 if (ltfs) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
                 actions.append(button('Verify copy…', () => replicaVerifyDialog(r)));
+                if (!warning) actions.append(button('Copy from here…', () => copyDialog(r.path, null, null, r)));
             } else {
                 state.append(badge('Readback unconfirmed'), el('p', 'Keep staging. Check the original receipt with the matching reader.'));
             }
@@ -5022,14 +5025,15 @@ function destinationPages(container, page, render) {
     pages.append(back, range, next);
     container.append(pages);
 }
-function destinationPicker(title, first, manual = false) {
+function destinationPicker(title, first, manual = false, exclude = null) {
     const choice = select(title, [], ''), group = el('div'), pages = el('div');
     const input = choice.input;
     const render = page => {
         const selected = input.value;
         const previous = Array.from(input.children).find(option => option.value === selected);
         clear(input);
-        for (const row of page.rows) {
+        const choices = page.rows.filter(row => row.id !== exclude);
+        for (const row of choices) {
             const option = el('option', row.label + ' · ' + row.kind + ' · ' + row.path + (row.enabled ? '' : ' (unbound)'));
             option.value = row.id; input.append(option);
         }
@@ -5039,7 +5043,7 @@ function destinationPicker(title, first, manual = false) {
             const other = el('option', 'Enter another registered destination ID');
             other.value = ''; input.append(other);
         }
-        input.value = previous ? selected : (page.rows.length ? page.rows[0].id : '');
+        input.value = previous ? selected : (choices.length ? choices[0].id : '');
         destinationPages(clear(pages), page, render);
         return input;
     };
@@ -5251,16 +5255,16 @@ function healthTask(trigger, target) {
 }
 $('drive-health').onclick = () => healthTask($('drive-health'), 'health-panel');
 $('media-health').onclick = () => healthTask($('media-health'), 'media-health-panel');
-function copyDialog(bundle, selection = null, target = null) {
+function copyDialog(bundle, selection = null, target = null, replica = null) {
     const receipt = selection && selection.selection, binding = selection && selection.allocation_binding;
     if (selection && (receipt ? !validSelection(receipt, selection.plan_id) || !binding || binding.format !== 'ArchivistAllocatedGroup/1' || binding.source_bundle !== bundle
         || binding.plan_id !== selection.plan_id || binding.plan_fingerprint !== receipt.plan_fingerprint
         || binding.selection_digest !== receipt.selection_digest || binding.measurement_basis !== 'measured'
         || binding.medium_label !== selection.medium || binding.payload_verified !== false || binding.execution_approved !== false
         : !selection.plan_id || !Array.isArray(selection.packages) || !selection.packages.length || selection.packages.some(id => !/^P\d{6,}$/.test(id)))) throw new Error('The medium does not contain a complete supported package selection. Calculate fit again.');
-    if (!target && !S.destinations.length) { destDialog(disk => copyDialog(bundle, selection, disk && disk.id)); return; }
+    if (!target && !S.destinations.length) { destDialog(disk => copyDialog(bundle, selection, disk && disk.id, replica)); return; }
     const count = selection ? receipt ? receipt.package_count : selection.packages.length : null;
-    const workspace = workspaceVersion, dest = target ? select('Destination', [[target, selection ? selection.medium : destinationName(target)]], target) : destinationPicker('Destination', visibleDestinations()),
+    const workspace = workspaceVersion, dest = target ? select('Destination', [[target, selection ? selection.medium : destinationName(target)]], target) : destinationPicker('Destination', visibleDestinations(), false, replica && replica.destination_id),
         source = directoryField('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
     if (target) dest.input.disabled = true;
     if (selection) source.input.disabled = packages.input.disabled = true;
@@ -5269,7 +5273,8 @@ function copyDialog(bundle, selection = null, target = null) {
     subset.open = !!selection;
     subset.append(el('summary', selection ? 'Recorded allocation' : 'Copy selected archives only'), packages.label);
     const body = [context, source.label, dest.label];
-    if (!selection && !target) body.push(button('Add a destination…', () => destDialog(disk => copyDialog(bundle, null, disk.id))));
+    if (replica) body.unshift(el('p', 'Reading stored copy ' + replica.id + '. If the disk moved, choose its current archive-set directory. Archivist checks the disk marker and receipt before copying.', 'review-note'));
+    if (!selection && !target) body.push(button('Add a destination…', () => destDialog(disk => copyDialog(source.input.value, null, disk.id, replica))));
     body.push(subset);
     const saved = S.builds.find(item => item.path === bundle && item.state === 'COMPLETE');
     if (!selection && saved) {
@@ -5280,22 +5285,22 @@ function copyDialog(bundle, selection = null, target = null) {
     }
     if (receipt) body.push(selectionSummary(receipt));
     body.push(el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted'));
-    taskPage('Copy verified artifacts', body, 'Review copy', () => {
-        if (workspace !== workspaceVersion || selection && S.plan !== selection.plan_id) throw new Error('Plan or workspace changed. Reopen the copy selection.');
-        if (!source.input.value.trim()) throw new Error('Enter the archive-set directory.');
+    const current = () => workspace === workspaceVersion && (!selection || S.plan === selection.plan_id);
+    function copyArguments() {
         const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
         if (receipt) args.selection = receipt;
         else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value); if (ids.length) args.packages = ids; }
         if (selection) args.expected_plan_id = selection.plan_id;
-        return reviewAndRun('copy', args, () => navigateView('copy'));
-    });
-    setDialogOperation('copy', () => {
-        const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
-        if (receipt) args.selection = receipt;
-        else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value); if (ids.length) args.packages = ids; }
-        if (selection) args.expected_plan_id = selection.plan_id;
+        if (replica) args.source_replica_id = replica.id;
         return args;
-    }, { current: () => workspace === workspaceVersion && (!selection || S.plan === selection.plan_id) });
+    }
+    taskPage('Copy verified artifacts', body, 'Review copy', () => {
+        if (!current()) throw new Error('Plan or workspace changed. Reopen the copy selection.');
+        if (!source.input.value.trim()) throw new Error('Enter the archive-set directory.');
+        if (!dest.input.value || replica && dest.input.value === replica.destination_id) throw new Error('Choose or add a different destination for this copy.');
+        return reviewAndRun('copy', copyArguments(), () => navigateView('copy'), current);
+    });
+    setDialogOperation('copy', copyArguments, { current });
 }
 function showRecovery(r, target = 'recovery-result', source = null) {
     const out = clear($(target)); out.hidden = false;

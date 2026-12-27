@@ -2201,6 +2201,27 @@ async function check(name, fn) {
         h.respond(() => ({ total: 2, rows: [{ kind: 'replica_finalize', state: 'FAILED', error: { message: 'Read-only LTFS mount' }, arguments: {} }, { kind: 'replica_detached', state: 'COMPLETE', result: { state: 'REPLICA_DETACHED_OBSERVED' }, arguments: {} }] }));
         await h.api.replicaHistory('replica-ltfs'); assert(h.node('replica-history-panel').textContent.includes('Index finalization')); assert(h.node('replica-history-panel').textContent.includes('Read-only LTFS mount')); assert(h.node('replica-history-panel').textContent.includes('Previous mount absence observed'));
     });
+    await check('A second copy carries the checked source through review and never defaults to itself', async () => {
+        const h = harness(), source = { id: 'first', destination_id: 'A', readback_recorded: true, path: '/slot/first', state: 'COPY_READBACK' };
+        h.api.S.destinations = ['A', 'B'].map(id => ({ id, label: id, path: '/disk-' + id, kind: 'disk', enabled: true }));
+        h.api.S.replicas = [source, { ...source, id: 'suspect', last_check: { outcome: 'DEGRADED' } }];
+        h.api.renderReplicas();
+        const copies = descendants(h.node('replica-rows'), 'BUTTON').filter(item => item.textContent === 'Copy from here…');
+        assert.equal(copies.length, 1);
+        await copies[0].listeners.click[0]();
+        assert.equal(input(h, 'Destination').value, 'B');
+        assert.equal(input(h, 'Archive-set directory').value, source.path);
+        assert.equal(h.requests.length, 0);
+        input(h, 'Archive-set directory').value = '/remounted/first';
+        h.respond(baseRead);
+        h.respondWork((action, args) => ({ ...args, source_replica: { replica_id: source.id, media_id: 'A' }, archive_set: args.bundle, approval: 'second-copy' }));
+        await submit(h);
+        assert.deepEqual(posted(h, 'preflight_copy')[0].args, { bundle: '/remounted/first', destination: 'B', source_replica_id: 'first' });
+        assert.equal(posted(h, 'copy').length, 0);
+        assert(h.node('dialog-body').textContent.includes('Source copy · A'));
+        await submit(h);
+        assert.deepEqual(posted(h, 'copy')[0].args, { ...posted(h, 'preflight_copy')[0].args, approval: 'second-copy' });
+    });
     await check('An unchecked placement cannot borrow a verified sibling’s readback or lifecycle actions', async () => {
         const h = harness();
         const record = { destination_id: 'tape', state: 'COPY_READBACK', detail: { verification: { logical_bytes: 1048576 } } };
