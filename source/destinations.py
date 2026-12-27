@@ -18,6 +18,7 @@ from . import (
     quantities,
     recovery,
     replica_kit,
+    replicas,
     storage_capabilities,
     storage_probe,
     volumes,
@@ -46,8 +47,8 @@ from .util import (
     uid,
 )
 
-MARKER = ".ap20-destination.json"
-DATA = "AP20-archives"
+MARKER = replicas.MARKER
+DATA = replicas.DATA
 
 
 def prepare_exclusive_kit(root, index, refs, kit, folder):
@@ -532,9 +533,31 @@ def partial_copy_credit(
 
 
 def copy_recipe(
-    store, bundle, destination, packages, progress, expected_plan_id=None, *, claims=None
+    store,
+    bundle,
+    destination,
+    packages,
+    progress,
+    expected_plan_id=None,
+    *,
+    claims=None,
+    source_replica_id=None,
 ):
-    root, kit, refs = recovery.inspect_kit(bundle, packages, recovery_progress(progress))
+    source = None
+    if source_replica_id is None:
+        root, kit, refs = recovery.inspect_kit(bundle, packages, recovery_progress(progress))
+    else:
+        require(
+            isinstance(bundle, str) and bundle, "REPLICA_PATH", "Choose the source copy directory"
+        )
+        root, kit, refs, source, _ = replicas.inspect_source(
+            store, source_replica_id, bundle, progress, packages=packages, copying=True
+        )
+        require(
+            destination != source["destination_id"],
+            "COPY_SAME_MEDIUM",
+            "Choose a destination different from the recorded source medium",
+        )
     index = kit["index"]
     require(
         expected_plan_id is None
@@ -700,6 +723,7 @@ def copy_recipe(
         "storage_inspection": storage,
         "effective_max_file_bytes": dest["max_file"],
         "archive_set": str(root),
+        **({"source_replica": source} if source else {}),
         "build_id": index["build_id"],
         "packages": [r["package_id"] for r in refs],
         "actual_payload_bytes": bytes_total,
@@ -721,6 +745,7 @@ def copy_recipe(
                 "attachment": dest["attachment_id"],
                 "source": str(root),
                 "source_identity": root_identity(root),
+                "source_replica": source,
                 "target": str(final),
                 "capacity": dest["capacity"],
                 "reserve": dest["reserve"],
@@ -738,10 +763,25 @@ def copy_recipe(
 
 
 def preflight_copy(
-    store, bundle, destination, progress, packages=None, expected_plan_id=None, *, claims=None
+    store,
+    bundle,
+    destination,
+    progress,
+    packages=None,
+    expected_plan_id=None,
+    *,
+    claims=None,
+    source_replica_id=None,
 ):
     return copy_recipe(
-        store, bundle, destination, packages, progress, expected_plan_id, claims=claims
+        store,
+        bundle,
+        destination,
+        packages,
+        progress,
+        expected_plan_id,
+        claims=claims,
+        source_replica_id=source_replica_id,
     )[0]
 
 
@@ -921,9 +961,25 @@ def check_copy_metadata(partial, dest, review, replacements=None, context=None):
     )
 
 
-def copy(store, bundle, destination, progress, approval, packages=None, expected_plan_id=None):
+def copy(
+    store,
+    bundle,
+    destination,
+    progress,
+    approval,
+    packages=None,
+    expected_plan_id=None,
+    *,
+    source_replica_id=None,
+):
     review, root, index, refs, files, final, partial, kit, stream = copy_recipe(
-        store, bundle, destination, packages, progress, expected_plan_id
+        store,
+        bundle,
+        destination,
+        packages,
+        progress,
+        expected_plan_id,
+        source_replica_id=source_replica_id,
     )
     require(
         review["approval"] == approval,

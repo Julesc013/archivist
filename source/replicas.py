@@ -14,10 +14,11 @@ from pathlib import Path
 from . import recovery, resources
 from .compat import sql_bytes
 from .artifacts import recovery_progress
-from .destinations import DATA, MARKER
 from .contracts import Page
 from .util import digest, hash_file, json_read, no_links, require, root_identity
 
+MARKER = ".ap20-destination.json"
+DATA = "AP20-archives"
 VERIFICATION_KINDS = ("readback", "after_remount", "independent_readback")
 
 
@@ -99,9 +100,9 @@ def _record(store, replica_id):
     return row
 
 
-def preflight(store, replica_id, path=None, kind="readback", note="", progress=None):
-    require(kind in VERIFICATION_KINDS, "VERIFY_KIND", "Unknown verification context")
-    require(isinstance(note, str) and len(note) <= 4096, "VERIFY_NOTE", "Note is too long")
+def inspect_source(store, replica_id, path, progress, *, packages=None, copying=False):
+    """Bind a mounted location to a recorded copy without rebinding it for writes."""
+    require(isinstance(replica_id, str) and replica_id, "REPLICA_MISSING", "Choose a recorded copy")
     row = describe(_record(store, replica_id))
     require(
         row["readback_recorded"],
@@ -109,6 +110,14 @@ def preflight(store, replica_id, path=None, kind="readback", note="", progress=N
         "No matching completed readback receipt. Keep staging and inspect this copy with its matching reader.",
         replica_id=replica_id,
     )
+    if copying:
+        latest = _last_check(store, row, resources.window().queue)
+        require(
+            latest is None or latest["outcome"] == "VERIFIED",
+            "REPLICA_CHECK_REQUIRED",
+            "Review the last check and verify this copy again before using it as a source",
+            replica_id=replica_id,
+        )
     recorded = row["detail"]
     location = no_links(Path(path or row["path"]))
     require(location.is_dir(), "REPLICA_OFFLINE", "Replica directory is unavailable")
@@ -132,10 +141,11 @@ def preflight(store, replica_id, path=None, kind="readback", note="", progress=N
         "REPLICA_RECEIPT_CHANGED",
         "Replica receipt differs from the original copy evidence",
     )
-    _, index, refs = recovery.inspect(
-        location, progress=recovery_progress(progress) if progress else None
+    root, kit, refs = recovery.inspect_kit(
+        location, packages, progress=recovery_progress(progress) if progress else None
     )
-    catalogue_hash = hash_file(location / "ARCHIVE.json")
+    index = kit["index"]
+    catalogue_hash = kit["catalogue_sha256"]
     require(
         index["build_id"] == row["build_id"]
         and catalogue_hash == recorded["verification"]["catalogue_sha256"],
@@ -144,25 +154,35 @@ def preflight(store, replica_id, path=None, kind="readback", note="", progress=N
     )
     observed = root_identity(medium)
     original = {key: registered[key] for key in observed if key in registered}
-    result = {
-        "operation": "replica_verify",
+    identity = {
         "replica_id": replica_id,
         "destination_id": row["destination_id"],
         "media_id": marker.get("media_id", marker["id"]),
         "path": str(location),
-        "kind": kind,
-        "note": note,
-        "context_basis": "operator_declared" if kind != "readback" else "current_readback",
         "recorded_root_identity": original,
         "observed_root_identity": observed,
         "root_identity_changed": observed != original,
         "marker_sha256": hash_file(marker_path),
         "replica_receipt_sha256": hash_file(receipt_path),
         "catalogue_sha256": catalogue_hash,
+    }
+    return root, kit, refs, identity, destination["kind"]
+
+
+def preflight(store, replica_id, path=None, kind="readback", note="", progress=None):
+    require(kind in VERIFICATION_KINDS, "VERIFY_KIND", "Unknown verification context")
+    require(isinstance(note, str) and len(note) <= 4096, "VERIFY_NOTE", "Note is too long")
+    _, _, refs, identity, medium_kind = inspect_source(store, replica_id, path, progress)
+    result = {
+        **identity,
+        "operation": "replica_verify",
+        "kind": kind,
+        "note": note,
+        "context_basis": "operator_declared" if kind != "readback" else "current_readback",
         "packages": [ref["package_id"] for ref in refs],
         "physical_tape_qualified": False,
     }
-    if destination["kind"] == "ltfs":
+    if medium_kind == "ltfs":
         if kind == "after_remount":
             from .ltfs_lifecycle import verification_context
 

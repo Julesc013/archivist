@@ -2,10 +2,12 @@
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
-from test_core import Fixture
+from test_core import Fixture, ROOT
 from approval_helpers import approved_call
 from archivist import recovery, replicas
 from archivist.store import Store
@@ -30,6 +32,84 @@ class ReplicaLifecycleTests(Fixture):
         review = self.app.call("preflight_copy", args)
         copied = self.app.call("copy", {**args, "approval": review["approval"]})
         return built, destination, copied
+
+    def test_one_bay_transfer_keeps_a_checked_intermediate_and_two_reviews(self):
+        built, slot, first = self.copied()
+        Path(built["path"]).rename(self.base / "staging-offline")
+        buffer = approved_call(
+            self.app, "destination", {"path": str(self.base / "intermediate"), "label": "Buffer"}
+        )
+        args = dict(bundle=first["path"], destination=buffer["id"])
+        by_path = self.app.call("preflight_copy", args)
+        args["source_replica_id"] = first["replica_id"]
+        bound = self.app.call("preflight_copy", args)
+        self.assertNotEqual(by_path["approval"], bound["approval"])
+        self.assertEqual(by_path["selection_digest"], bound["selection_digest"])
+        self.assertEqual(bound["source_replica"]["media_id"], "TAPE-A001")
+        preview = self.app.describe_operation("copy", args)
+        self.assertTrue(preview["command"]["copyable"], preview["blockers"])
+        self.assertEqual(
+            preview["command"]["decoded_intent"]["arguments"]["source_replica_id"],
+            first["replica_id"],
+        )
+        with self.assertRaises(Problem) as error:
+            self.app.call("copy", {**args, "approval": by_path["approval"]})
+        self.assertEqual(error.exception.code, "APPROVAL")
+        temp = self.app.call("copy", {**args, "approval": bound["approval"]})
+        Path(slot["path"]).rename(self.base / "first-disk-offline")
+        new = approved_call(
+            self.app, "destination", {"path": slot["path"], "label": "B", "media_id": "B-002"}
+        )
+        self.assertNotEqual(slot["id"], new["id"])
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "archivist.py"),
+                "--workspace",
+                str(self.workspace),
+                "--quiet",
+                "--json",
+                "--yes",
+                "copy",
+                temp["path"],
+                "--source-replica",
+                temp["replica_id"],
+                "--destination",
+                new["id"],
+            ],
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        copies = {row["destination_id"]: row for row in self.app.call("replicas")}
+        self.assertEqual(len(copies), 3)
+        self.assertTrue(Path(temp["path"]).is_dir())
+        self.assertEqual(
+            recovery.run(copies[new["id"]]["path"])["catalogue_sha256"],
+            first["verification"]["catalogue_sha256"],
+        )
+
+    def test_stale_intermediate_does_not_write_another_copy(self):
+        _, slot, first = self.copied()
+        target = approved_call(
+            self.app, "destination", {"path": str(self.base / "next"), "label": "Next"}
+        )
+        args = dict(
+            bundle=first["path"], destination=target["id"], source_replica_id=first["replica_id"]
+        )
+        review = self.app.call("preflight_copy", args)
+        marker = Path(slot["path"]) / ".ap20-destination.json"
+        original = marker.read_bytes()
+        marker.write_bytes(original + b" ")
+        with self.assertRaises(Problem) as error:
+            self.app.call("copy", {**args, "approval": review["approval"]})
+        self.assertEqual(error.exception.code, "REPLICA_MEDIA_CHANGED")
+        self.assertFalse(Path(review["target"]).parent.exists())
+        marker.write_bytes(original)
+        with self.assertRaises(Problem) as error:
+            self.app.call("preflight_copy", {**args, "destination": slot["id"]})
+        self.assertEqual(error.exception.code, "COPY_SAME_MEDIUM")
 
     def test_only_bound_readback_evidence_can_mark_a_copy_as_checked(self):
         _, _, result = self.copied()
@@ -127,6 +207,19 @@ class ReplicaLifecycleTests(Fixture):
         self.assertEqual(observed["last_check"]["outcome"], "REVIEW")
         self.assertEqual(observed["last_check"]["operation_id"], history["rows"][0]["id"])
         self.assertEqual(observed["last_check"]["state"], "FAILED")
+        other = approved_call(
+            self.app, "destination", {"path": str(self.base / "second"), "label": "B"}
+        )
+        with self.assertRaises(Problem) as error:
+            self.app.call(
+                "preflight_copy",
+                dict(
+                    bundle=observed["path"],
+                    destination=other["id"],
+                    source_replica_id=observed["id"],
+                ),
+            )
+        self.assertEqual(error.exception.code, "REPLICA_CHECK_REQUIRED")
 
     def test_last_check_is_offline_bound_to_one_copy_and_separate_from_lifecycle(self):
         built, first, copied = self.copied()

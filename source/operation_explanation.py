@@ -193,7 +193,11 @@ _arguments(
     "plan_id output",
     accept_exclusions=False,
 )
-_arguments("copy", "bundle destination packages expected_plan_id selection", "bundle destination")
+_arguments(
+    "copy",
+    "bundle destination packages expected_plan_id selection source_replica_id",
+    "bundle destination",
+)
 _arguments("verify", "bundle packages", "bundle")
 _arguments("compare_source", "build_id packages resume_from", "build_id")
 _arguments("calibrate", "bundle", "bundle")

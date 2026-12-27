@@ -808,6 +808,11 @@ def parser(*, jobs_only=False):
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("copy", help="Copy to a registered destination and read back")
     s.add_argument("bundle")
+    s.add_argument(
+        "--source-replica",
+        dest="source_replica_id",
+        help="Bind this input directory to a checked replica ID in this workspace",
+    )
     s.add_argument("--selection", help="JSON file containing a frozen package-selection receipt")
     s.add_argument("--destination", required=True)
     s.add_argument("--package", dest="packages", action="append")
