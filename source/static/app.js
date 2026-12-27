@@ -435,6 +435,13 @@ function eligibleScans() {
     const selected = S.scanRecord && S.scanRecord.id === S.scan && !S.scans.some(scan => scan.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans;
     return selected.filter(scan => ['COMPLETE', 'REVIEW'].includes(scan.state));
 }
+function copyWarning(row) {
+    const check = row.last_check;
+    if (!check || check.outcome === 'VERIFIED') return '';
+    return check.outcome === 'DEGRADED'
+        ? 'PAR2 protection is degraded. Keep staging and check the missing or damaged recovery files.'
+        : 'Latest check needs review (' + check.state + '). Keep staging and inspect History.';
+}
 // Derive the next action from the selected plan and recorded evidence. No
 // workflow flag survives a restart and no button asserts a drive is attached.
 function archiveGuide() {
@@ -484,12 +491,14 @@ function archiveGuide() {
         if (copyView) {
             const item = chosen();
             const recorded = copies();
-            const copy = recorded.length === 1 ? recorded[0] : null;
+            const warning = recorded.some(copyWarning);
+            const copy = !warning && recorded.length === 1 ? recorded[0] : null;
             $('copy-recover').hidden = !copy;
             $('stage-choice').classList.toggle('primary', !copy);
-            summary.textContent = copy ? 'Full copy read back' : recorded.length ? 'Choose a verified copy below' : item ? 'Ready to copy' : partial.length ? 'Archives on several disks' : 'Choose a staged set';
+            summary.textContent = warning ? 'Review copy history' : copy ? 'Full copy read back' : recorded.length ? 'Choose a verified copy below' : item ? 'Ready to copy' : partial.length ? 'Archives on several disks' : 'Choose a staged set';
             detail.textContent = copy ? copy.path : item ? item.path : '';
-            instruction.textContent = copy ? 'Recover into a new folder to check the copy independently. Keep the staging set.' :
+            instruction.textContent = warning ? 'A later check needs attention. Keep staging. Open History in Stored copies and verify the affected copy again.' :
+                copy ? 'Recover into a new folder to check the copy independently. Keep the staging set.' :
                 recorded.length ? 'Several complete copies are recorded. Select the location you want to recover from in Stored copies.' :
                 item ? 'Choose a destination for the whole set or divide it across media. The originals can stay disconnected.' :
                 partial.length ? 'Reconnect the staging disks. Plan the available archives together and review any missing groups.' :
@@ -512,7 +521,7 @@ function archiveGuide() {
     });
     $('copy-recover').onclick = safe(async () => {
         const matches = copies(), item = matches.length === 1 && matches[0];
-        if (!item || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
+        if (!item || copyWarning(item) || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
         await navigateView('restore');
         setRecoverySource(item.path);
     });
@@ -4197,7 +4206,9 @@ function renderReplicas() {
         if (!rendered || rendered.key !== key) {
             const row = el('tr'), state = el('td'), actions = el('td');
             if (r.readback_recorded === true) {
-                state.append(badge(r.state));
+                const warning = copyWarning(r);
+                if (warning) state.append(badge(r.last_check.outcome), el('p', warning, 'review-note'));
+                else state.append(badge(r.state));
                 if (ltfs) actions.append(button('LTFS lifecycle…', () => replicaLifecycleDialog(r)));
                 actions.append(button('Verify copy…', () => replicaVerifyDialog(r)));
             } else {
@@ -4219,7 +4230,7 @@ function renderReplicas() {
     if (!S.replicas.length) { const row = el('tr'), cell = el('td', 'No stored copies recorded yet.', 'empty'); cell.colSpan = 5; row.append(cell); rows.append(row); }
 }
 $('build-load-more').onclick = safe(async () => { await loadList('builds', true); renderBuilds(); });
-$('replica-load-more').onclick = safe(async () => { await loadList('replicas', true); renderReplicas(); });
+$('replica-load-more').onclick = safe(async () => { await loadList('replicas', true); renderReplicas(); archiveGuide(); });
 function transportText(title, value = '') {
     const label = el('label', title), input = el('textarea');
     input.setAttribute('aria-label', title); input.rows = 4; input.spellcheck = false; input.value = value; label.append(input);

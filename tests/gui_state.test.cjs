@@ -1312,6 +1312,21 @@ async function check(name, fn) {
         verification.catalogue_sha256 = 'a'.repeat(64); picker.onchange();
         assert(!h.node('copy-recover').hidden);
         assert.equal(h.node('archive-location').textContent, '/good');
+        for (const outcome of ['REVIEW', 'DEGRADED']) {
+            state.replicas[1].last_check = { outcome, state: outcome === 'REVIEW' ? 'FAILED' : 'COMPLETE' };
+            picker.onchange();
+            assert(h.node('copy-recover').hidden);
+            assert(h.node('archive-summary').textContent.includes('Review'));
+            assert(!h.node('archive-location').textContent.includes('/good'));
+            h.api.renderReplicas();
+            const row = h.node('replica-rows').children[1];
+            assert(row.textContent.includes('Keep staging'));
+            assert(row.textContent.includes(outcome === 'DEGRADED' ? 'PAR2' : 'FAILED'));
+            assert(row.textContent.includes('Verify copy…') && row.textContent.includes('Recover'));
+        }
+        state.replicas[1].last_check = {outcome:'VERIFIED',state:'COMPLETE'};
+        picker.onchange();
+        assert(!h.node('copy-recover').hidden);
         state.replicas.push({...state.replicas[1], id:'another', path:'/second'}); picker.onchange();
         assert(h.node('copy-recover').hidden);
         assert(h.node('archive-summary').textContent.includes('Choose'));

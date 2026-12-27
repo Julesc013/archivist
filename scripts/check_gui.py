@@ -2889,8 +2889,11 @@ def main():
                         page.get_by_role(
                             "button", name="Close replica verification history", exact=True
                         ).click()
+                        expect(page.locator("#stored-copies")).to_contain_text(
+                            "PAR2 protection is degraded. Keep staging", timeout=15000
+                        )
                         passed(
-                            "Missing real parity sidecar stays visible in replica completion and history"
+                            "Missing parity stays visible in completion, history and stored copies"
                         )
                     ordinary = base / "ordinary archive with spaces.zip"
                     with zipfile.ZipFile(
