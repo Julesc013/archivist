@@ -1415,6 +1415,7 @@ def main():
                         text = checkbox.locator("..").inner_text()
                         checkbox.set_checked(first_scan in text or second_scan in text)
                     expect(page.get_by_label("Archive sizes", exact=True)).to_have_count(0)
+                    open_disclosure("#dialog-body .group-options")
                     expect(page.get_by_label("Flexibility · %", exact=True)).to_have_value("10")
                     expect(page.get_by_label("Target · GB", exact=True)).to_have_value("")
                     expect(page.get_by_label("Maximum · GB", exact=True)).to_have_value("")
@@ -1723,7 +1724,9 @@ def main():
                         "Mixed-media rows pass distinct adapter and capacity choices to the shared allocator"
                     )
                     page.locator("#media-entry").select_option("uniform")
-                    page.get_by_role("button", name="Build this plan…", exact=True).click()
+                    page.locator("#open-build").click()
+                    page.locator("#build-plan").click()
+                    open_disclosure("#dialog-body .build-extras")
                     page.get_by_label("Staging output directory", exact=True).fill(str(staging))
                     page.get_by_label("Preservation profile", exact=True).select_option(
                         "posix-user-xattrs-v1" if a.user_xattrs else "logical-files-v1"
@@ -2225,7 +2228,7 @@ def main():
                     passed(
                         "Explicit nonexistent-device health query reports absence/error without inventing a health pass"
                     )
-                    gui_usability.navigate(page, "Recover")
+                    gui_usability.navigate(page, "5 Recover")
                     page.get_by_label("Archive-set directory", exact=True).fill(str(replicas[0]))
                     page.get_by_text("Find paths and choose packages", exact=True).click()
                     page.get_by_label("Path or filename", exact=True).fill("loose.txt")
@@ -2532,7 +2535,7 @@ def main():
                     # Both source roots are now absent while collection recovery runs.
                     source.rename(first_offline)
                     second_source.rename(second_offline)
-                    gui_usability.navigate(page, "Recover")
+                    gui_usability.navigate(page, "5 Recover")
                     page.locator("#collection-mode").select_option("new")
                     page.locator("#collection-roots").fill(str(pool_roots[0]))
                     collection_output = base / "collection-restored"
@@ -2937,7 +2940,7 @@ def main():
                     # Native browser/API fleet workflow with real archive copies.
                     # Renaming an owned fixture models offline media; no physical
                     # detach, drive failure or tape durability is claimed.
-                    gui_usability.navigate(page, "3 Stage")
+                    gui_usability.navigate(page, "4 Copy")
                     open_disclosure("#archive-catalogues")
                     page.locator("#adopt-catalogue").click()
                     page.get_by_label("Archive directory to catalogue", exact=True).fill(
@@ -3309,6 +3312,7 @@ def main():
                         "Workshop retained staging", timeout=15000
                     )
                     assert_narrow_page_width()
+                    gui_usability.navigate(page, "4 Copy")
                     # The previously opened real catalogue remains displayed.
                     # Its long ID must wrap within the toolbar, not overflow.
                     catalogue_title = page.locator("#catalogue-title")
@@ -3331,6 +3335,7 @@ def main():
                                     return r.width > 0 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
                                 });
                         }"""), f"Narrow rows must keep their actions in view: {rows}"
+                    gui_usability.navigate(page, "3 Stage")
                     open_disclosure("#staging-pools")
                     page.locator("#new-staging-pool").click()
                     expect(page.locator("#dialog-title")).to_have_text(
@@ -3338,7 +3343,7 @@ def main():
                     )
                     page.keyboard.press("Escape")
                     expect(page.locator("#new-staging-pool")).to_be_focused()
-                    gui_usability.navigate(page, "Recover")
+                    gui_usability.navigate(page, "5 Recover")
                     page.locator("#collection-session").scroll_into_view_if_needed()
                     assert_narrow_page_width()
                     passed(
@@ -3492,6 +3497,8 @@ def main():
                     stage_from_file = base / "gui-handoff-stage"
                     local_intent = base / "gui-local-build.json"
                     page.locator("#open-build").click()
+                    page.locator("#build-plan").click()
+                    open_disclosure("#dialog-body .build-extras")
                     page.get_by_label("Staging output directory", exact=True).fill(
                         str(stage_from_file)
                     )

@@ -1725,3 +1725,40 @@ body { font-variant-numeric:tabular-nums; }
 .drive-picker .drive-path small { display:block; font-weight:400; margin-top:4px; }
 .drive-picker details { margin:8px 0; }
 .drive-picker p { margin:0 0 9px; }
+
+/* Keep decisions next to their scope. Detailed evidence stays reachable below. */
+.step-guide {
+  display:flex; flex-wrap:wrap; gap:22px; align-items:center;
+  margin:0 0 16px; padding:clamp(16px, 2vw, 26px);
+  color:var(--ink); background:var(--surface); border:1px solid var(--rule);
+  border-radius:12px; border-inline-start:5px solid var(--accent);
+}
+.step-copy { min-width:0; flex:1 1 350px; overflow-wrap:anywhere; }
+.step-copy h2 { margin:0 0 8px; font-size:1.22rem; letter-spacing:-.02em; }
+.step-copy p { margin:0; line-height:1.55; max-width:62ch; }
+.step-copy .path { color:var(--muted); margin-top:8px; font-size:.9rem; }
+.step-copy select { margin-top:12px; width:100%; }
+.step-actions { display:flex; flex-direction:column; gap:8px; min-width:0; flex:0 1 244px; }
+.step-actions button,.view-actions > .primary { min-height:42px; }
+#stage-more { margin-bottom:0; }
+#stage-more[open] > button { margin:8px 0; }
+#copy-allocation:not(:empty) { margin-bottom:14px; }
+#stage-sets.no-records:not(:target) .table-scroll { display:none; }
+#view-archive:not(.copy-view):not(.library-view) #stored-copies { display:none; }
+#view-archive:not(.copy-view):not(.library-view) #archive-catalogues { display:none; }
+#view-archive:not(.copy-view):not(.library-view) #archive-fleet { display:none; }
+#view-plan .view-head { flex-wrap:wrap; }
+#view-plan .view-head > div:first-child { flex:1 1 325px; }
+#view-plan .view-head .view-actions { flex-shrink:1; margin-left:0; }
+#package-rows td:first-child details,#package-rows td:nth-child(2) details { margin:4px 0; padding:0; border:0; }
+#package-rows td details summary { font-size:.8rem; color:var(--accent); }
+#package-rows .budget-meter { display:none; }
+#package-rows tr.selected .budget-meter { display:block; }
+#dialog .group-options[open] > summary { margin-bottom:12px; }
+#dialog .mode-note { padding:12px 14px; background:var(--selection); border-radius:var(--radius); }
+#dialog-body details > summary { line-height:1.45; }
+@media(max-width:900px) {
+  .step-actions { flex:1 1 100%; }
+  .step-guide { gap:12px; }
+  .view-head .view-actions { margin-left:0; }
+}

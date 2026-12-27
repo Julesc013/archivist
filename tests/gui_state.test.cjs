@@ -1291,6 +1291,23 @@ async function check(name, fn) {
         flexibility.value='0'; flexibility.listeners.input[0]();
         assert(body.textContent.includes('5 GB of data') && body.textContent.includes('50 GB'));
     });
+    await check('Next step stays bound to the selected staging set and a confirmed readback', async () => {
+        const h = harness(), state = h.api.S;
+        state.plans = [plan]; state.plan = plan.id;
+        state.builds = [{id:'first', plan_id:plan.id, path:'/stage/one',state:'COMPLETE'},
+            {id:'second', plan_id:plan.id, path:'/stage/two',state:'COMPLETE'}];
+        state.replicas = [{id:'bad', build_id:'first', readback_recorded:false, path:'/bad'},
+            {id:'good', build_id:'second', readback_recorded:true, path:'/good'}];
+        h.api.view('archive');
+        assert(!h.node('stage-copy').hidden);
+        h.api.view('copy'); assert(h.node('copy-recover').hidden);
+        const picker = h.node('stage-choices'); picker.value = 'second'; picker.onchange();
+        assert(!h.node('copy-recover').hidden);
+        assert.equal(h.node('archive-location').textContent, '/good');
+        state.plan = 'other'; h.api.view('copy');
+        assert(h.node('copy-recover').hidden && h.node('stage-choice').hidden);
+        assert.equal(posted(h,'copy').length, 0);
+    });
     await check('Regroup from the original scans when newer scans and another drive exist', async () => {
         const h = harness();
         const record = { ...plan, policy: { codec:'none', level:0, maximum:'9223372036854775807', target:1000000000, minimum:0, group_depth:7 } };

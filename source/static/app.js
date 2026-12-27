@@ -435,6 +435,88 @@ function eligibleScans() {
     const selected = S.scanRecord && S.scanRecord.id === S.scan && !S.scans.some(scan => scan.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans;
     return selected.filter(scan => ['COMPLETE', 'REVIEW'].includes(scan.state));
 }
+// Derive the next action from the selected plan and recorded evidence. No
+// workflow flag survives a restart and no button asserts a drive is attached.
+function archiveGuide() {
+    const plan = S.planRecord && S.planRecord.id === S.plan ? S.planRecord : S.plans.find(p => p.id === S.plan);
+    const ready = !!plan && !temporaryPlan(plan.id);
+    const builds = S.builds.filter(b => ready && b.plan_id === plan.id);
+    const complete = builds.filter(b => b.state === 'COMPLETE');
+    const partial = builds.filter(b => b.state === 'PARTIAL_PLAN');
+    const copies = () => S.replicas.filter(r => r.readback_recorded === true && chosen() && chosen().id === r.build_id);
+    const blocked = ready && plan.state === 'BLOCKED';
+    const main = $('build-plan'), next = $('stage-copy'), multi = $('stage-multiple');
+    $('archive-guide').hidden = libraryView;
+    $('stage-actions').hidden = !!copyView || !ready;
+    $('copy-actions').hidden = !copyView;
+    $('stage-choice').hidden = !copyView || !complete.length;
+    $('stage-choices').hidden = !copyView || complete.length < 2;
+    $('stage-more').hidden = !!copyView;
+    $('archive-go-plan').hidden = !!ready || copyView;
+    $('stage-sets').classList.toggle('no-records', !S.builds.length);
+    $('copy-plan').disabled = !ready || blocked;
+    $('open-build').disabled = !!blocked || !S.plan || temporaryPlan(S.plan);
+    main.disabled = multi.disabled = !!blocked || !ready;
+    next.hidden = !complete.length && !partial.length;
+    main.classList.toggle('primary', next.hidden);
+    main.textContent = complete.length ? 'Stage another set…' : 'Choose staging folder…';
+    $('stage-back').hidden = !copyView || !!complete.length;
+    $('copy-plan').classList.toggle('primary', !complete.length && !!partial.length);
+    const current = $('stage-choices').value;
+    const picker = clear($('stage-choices'));
+    for (const item of complete) {
+        const option = el('option', item.path); option.value = item.id; picker.append(option);
+    }
+    picker.value = complete.some(b => b.id === current) ? current : complete.length ? complete[0].id : '';
+    const chosen = () => complete.find(b => b.id === picker.value);
+    const summary = $('archive-summary'), instruction = $('archive-instruction'), detail = $('archive-location');
+    function update() {
+        if (copyView) {
+            const item = chosen();
+            const recorded = copies();
+            const copy = recorded.length === 1 ? recorded[0] : null;
+            $('copy-recover').hidden = !copy;
+            $('stage-choice').classList.toggle('primary', !copy);
+            summary.textContent = copy ? 'Copy read back' : item ? 'Ready to copy' : partial.length ? 'Archives on several disks' : 'Choose a staged set';
+            detail.textContent = copy ? copy.path : item ? item.path : '';
+            instruction.textContent = copy ? 'Recover into a new folder to check the copy independently. Keep the staging set.' :
+                item ? 'Choose a destination for the whole set or divide it across media. The originals can stay disconnected.' :
+                partial.length ? 'Reconnect the staging disks. Plan the available archives together and review any missing groups.' :
+                'Stage a plan first, or choose a recorded archive below. A completed archive includes its own recovery tools.';
+        } else {
+            const count = ready && plan.counts;
+            summary.textContent = ready ? plan.label : 'Choose a saved plan';
+            detail.textContent = count && byteAmount(count.files) && byteAmount(count.packages) ? [count.files.toLocaleString() + ' files', size(count.logical_bytes), count.packages.toLocaleString() + ' archives and metadata groups'].join('  ·  ') : '';
+            instruction.textContent = blocked ? 'Resolve blocked groups or scan errors in Plan before staging.' :
+                complete.length ? 'A complete set is recorded. Connect the staging disk to copy it. You can disconnect the original drives.' :
+                partial.length ? 'Some groups are staged. Continue a build below, or check coverage across your staging disks.' :
+                'Connect the original drives. Choose a separate folder for the archives. Archivist will package, hash and verify the files in one operation.';
+        }
+    }
+    picker.onchange = update; update();
+    $('stage-choice').onclick = safe(() => {
+        const item = chosen();
+        if (!item || !S.builds.includes(item) || S.plan !== item.plan_id) throw new Error('Refresh the staged sets before copying.');
+        return copyDialog(item.path);
+    });
+    $('copy-recover').onclick = safe(async () => {
+        const item = copies()[0];
+        if (!item || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
+        await navigateView('restore');
+        setRecoverySource(item.path);
+    });
+}
+$('stage-copy').onclick = safe(() => navigateView('copy'));
+$('stage-back').onclick = safe(() => navigateView('archive'));
+$('stage-multiple').onclick = safe(() => stagingPoolDialog(null, true));
+$('copy-plan').onclick = safe(() => {
+    const fit = $('allocation');
+    $('media-all-staged').checked = true;
+    $('media-all-staged').dispatchEvent(new Event('change', {bubbles: true}));
+    mediaChanged(); fit.open = true;
+    fit.scrollIntoView({block: 'start'});
+    fit.querySelector('summary').focus();
+});
 function workflowGuidance() {
     const eligible = eligibleScans().length > 0, scans = S.scans.length > 0;
     const ready = eligible && !scanAttempt && (!S.scanRecord || S.scanRecord.state !== 'FAILED');
@@ -454,7 +536,7 @@ function workflowGuidance() {
     $('use-plan').classList.toggle('primary', ready);
     $('new-scan').classList.toggle('primary', !ready && !failed);
     $('tree-up').disabled = !S.scan || S.parent === null;
-    $('source-title').textContent = failed ? 'Review the failed scan' : scanAttempt ? 'Scanning your source' : scans ? 'Inspect your source' : 'Choose your source';
+    $('source-title').textContent = failed ? 'Review the failed scan' : scanAttempt ? 'Scanning your source' : scans ? 'Your sources' : 'Choose your source';
     $('new-scan').disabled = !!scanAttempt && !failed;
     $('plan-title').textContent = S.plan ? 'Review your plan' : 'Plan your archives';
     $('new-plan').classList.toggle('primary', !S.plan);
@@ -463,12 +545,14 @@ function workflowGuidance() {
     $('stage-title').textContent = libraryView ? 'Archive library' : copyView ? 'Copy from staging' : 'Stage your archives';
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
         : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
-        ? 'Review files and exclusions, add another source or create a plan.'
+        ? 'Review files and exclusions. Add another source or create your plan offline.'
         : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Scan once, then review files and plan archives offline. Your originals stay in place.';
     $('plan-go-sources').hidden = eligible;
     ramPlanGuidance();
     $('archive-go-plan').hidden = !!S.plan && !temporaryPlan(S.plan);
     $('archive-go-plan').textContent = temporaryPlan(S.plan) || S.plans.length || eligible ? 'Go to Plan' : 'Go to Sources';
+    $('archive-next').hidden = !libraryView;
+    archiveGuide();
     $('archive-next').textContent = libraryView ? 'Inspect recorded packages, staged sets and stored copies. Verification requires the recorded media.' : copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : temporaryPlan(S.plan) ? 'Choose Save or continue on Plan before building from memory.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
         : 'Choose a saved plan to build, or work with the recorded archive sets and copies below.';
 }
@@ -480,7 +564,6 @@ function planActions() {
     $('merge-packages').disabled = !S.plan || S.selected.size < 2;
     const temporary = temporaryPlan(S.plan);
     const saved = !!S.plan && !temporary;
-    $('open-build').disabled = $('build-plan').disabled = !saved;
     $('plan-analysis').hidden = $('allocation').hidden = temporary;
     for (const id of ['review-plan', 'estimate-plan', 'duplicate-plan', 'export-review', 'export-handoff', 'archive-context-handoff', 'archive-context-refresh']) $(id).disabled = !saved;
     const selected = S.packageRecord && S.packagePlan === S.plan && S.packageRecord.id === S.package;
@@ -1165,6 +1248,11 @@ function view(name) {
     $('view-archive').classList.toggle('library-view', library);
     if (library) $('archive-catalogues').open = true;
     $('view-archive').classList.toggle('copy-view', copy);
+    const allocationHome = $(copy ? 'copy-allocation' : 'plan-allocation');
+    if ($('allocation').parentElement !== allocationHome) {
+        allocationHome.append($('allocation'));
+        $('allocation').open = false;
+    }
     document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'view-' + screen);
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false'));
     workflowGuidance();
@@ -2472,7 +2560,7 @@ function ramPlanGuidance() {
     $('plan-open-ram').disabled = ['busy', 'unavailable'].includes(ramStatus.state);
     $('plan-next').textContent = temporary && ramStatus.state === 'unavailable' ? 'Reconnect to check your changes in memory.'
         : temporary ? 'Editing in memory. Save a copy before closing, or continue on disk to build.'
-        : S.plan ? 'Select an archive to inspect its files before staging.'
+        : S.plan ? 'Select an archive to see its files. Adjust the plan to try different settings, or edit individual groups.'
         : available && ramStatus.state === 'unavailable' ? 'Reconnect to check the RAM project. Unsaved changes may be unavailable.'
         : available ? 'Open your temporary plan to adjust grouping or continue on disk for staging.'
         : eligibleScans().length ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
@@ -3812,7 +3900,20 @@ function buildDialog(options = {}) {
     }
     const resumeNote = options.build_id ? el('p', `Continue ${options.build_id}. Settings came from the owned build marker; ${Array.isArray(options.completed_package_ids) ? options.completed_package_ids.length : 0} committed packages are recorded. This has not reverified their payload bytes. Choose a scope and request a fresh review.`, 'review-note') : el('p', `Plan: ${planId}`, 'muted');
     const estimate = resourcePanel('Estimate for the full plan', () => ({ plan_id: planId }));
-    taskPage('Build archive set', [resumeNote, output.label, archiveInput.label, moreInputs, addInput, scratch.label, estimate, inspectStorage(output.input, 'staging'), scope.label, scopeNote, chosen, ids.label, preservation.label, parity.label, accept.label, el('p', 'User xattrs require supported POSIX filesystems and are rechecked against the review. Other metadata is outside that profile. PAR2 requires an installed par2 executable, protects each payload and member manifest, and adds measured sidecar space. Ordinary files need neither extension.', 'muted'), el('p', 'Completed archives are decoded and checked before being committed. Original files and staging artifacts are retained.', 'muted')], 'Review build', async () => {
+    const reencode = el('details'), extras = el('details', undefined, 'build-extras');
+    reencode.open = !!inputPaths[0];
+    reencode.append(el('summary', 'Use existing archives instead of the originals'), archiveInput.label, moreInputs, addInput, scratch.label);
+    extras.open = !!options.build_id || preservation.input.value !== 'logical-files-v1' || Number(parity.input.value) > 0;
+    extras.append(el('summary', 'Extra metadata and repair files'), preservation.label, parity.label,
+        el('p', 'PAR2 requires par2 and extra staging space. Additional metadata needs a compatible source and recovery filesystem.', 'muted'));
+    const plan = S.planRecord && S.planRecord.id === planId ? S.planRecord : S.plans.find(p => p.id === planId);
+    const recorded = plan && plan.counts;
+    if (!options.build_id && recorded) resumeNote.textContent = plan.label + ' · ' + size(recorded.logical_bytes) + ' · ' + recorded.packages + ' groups';
+    // Leave consent visible when exclusion counts are missing. Never pre-accept.
+    accept.label.hidden = !!recorded && recorded.excluded_observations === 0;
+    taskPage('Stage and verify archives', [resumeNote, output.label, scope.label, scopeNote, chosen, ids.label, accept.label,
+        el('p', 'Each file is hashed as it enters the archive. Archivist reads the archive back before recording it as verified.', 'mode-note'),
+        inspectStorage(output.input, 'staging'), estimate, extras, reencode], 'Review build', async () => {
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
         const percent = Number(parity.input.value);
         if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error('PAR2 redundancy must be a whole percentage from 0 to 100.');
@@ -3883,7 +3984,7 @@ function rebindBuildDialog(build, options = {}) {
     });
     setDialogOperation(recovery ? 'rebase_rebind' : 'rebind_build', () => ({ build_id: buildId, path: path.input.value }));
 }
-$('open-build').onclick = buildDialog;
+$('open-build').onclick = safe(() => navigateView('archive'));
 $('build-plan').onclick = buildDialog;
 function rowActions(label, entries) {
     const details = el('details', undefined, 'row-actions-menu'), summary = el('summary', label), body = el('div', undefined, 'row-actions-list');
@@ -3973,7 +4074,7 @@ function renderBuilds() {
         key: b.id, label: b.path, bytes: b.detail && b.detail.archive_bytes, row: desired[i]
     })), 'Loaded builds · Encoded archives only, excluding receipts and recovery files');
     $('stage-space').hidden = !S.builds.length;
-    if (!S.builds.length) { const tr = el('tr'), td = el('td', 'No archive sets built yet. Choose Build saved plan to review your staging output.', 'empty'); td.colSpan = 4; tr.append(td); rows.append(tr); }
+    if (!S.builds.length) { const tr = el('tr'), td = el('td', 'No archive sets built yet. Choose a staging folder to review your staging output.', 'empty'); td.colSpan = 4; tr.append(td); rows.append(tr); }
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(rows);
 }
 function renderReplicas() {
@@ -4790,7 +4891,7 @@ async function archiveView() {
     const ticket = beginRead('archive');
     const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset), loadBatches(batchOffset), loadCatalogues(catalogueOffset)]);
     if (!currentRead('archive', ticket)) return;
-    renderBuilds(); renderReplicas();
+    renderBuilds(); renderReplicas(); archiveGuide();
     if (S.plan && !temporaryPlan(S.plan)) await archiveContext(); else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
     renderDestinations();
     const hist = clear($('history-list'));
@@ -4966,7 +5067,10 @@ function copyDialog(bundle, selection = null) {
         source = directoryField('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
     if (selection) source.input.disabled = packages.input.disabled = true;
     const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. Choose the mounted destination below; no tape is selected or loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
-    const body = [context, source.label, dest.label, packages.label];
+    const subset = el('details');
+    subset.open = !!selection;
+    subset.append(el('summary', selection ? 'Recorded allocation' : 'Copy selected archives only'), packages.label);
+    const body = [context, source.label, dest.label, subset];
     const saved = S.builds.find(item => item.path === bundle && item.state === 'COMPLETE');
     if (!selection && saved) {
         const forecast = resourcePanel('Estimate for this complete set', () => ({ build_id: saved.id }));
@@ -4983,7 +5087,7 @@ function copyDialog(bundle, selection = null) {
         if (receipt) args.selection = receipt;
         else { const ids = selection ? selection.packages.slice() : packageIds(packages.input.value); if (ids.length) args.packages = ids; }
         if (selection) args.expected_plan_id = selection.plan_id;
-        return reviewAndRun('copy', args, async () => { view('archive'); await archiveView(); });
+        return reviewAndRun('copy', args, () => navigateView('copy'));
     });
     setDialogOperation('copy', () => {
         const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };
