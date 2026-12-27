@@ -63,7 +63,15 @@ def exercise(base, captures, browser):
                 page.screenshot(path=captures / "copy-narrow.png")
                 for control in ("pause-task", "cancel-task", "show-activity"):
                     expect(page.locator("#" + control)).to_be_in_viewport()
-                expect(page.locator("#build-rows .primary")).to_be_in_viewport()
+                # The selected set now has a direct control above the history.
+                # Check its hit target too. The fixed activity bar can cover it.
+                destination = page.locator("#stage-choice")
+                expect(destination).to_be_in_viewport(ratio=1)
+                destination.click(trial=True)
+                history = page.locator("#build-rows .primary")
+                history.scroll_into_view_if_needed()
+                expect(history).to_be_in_viewport(ratio=1)
+                history.click(trial=True)
                 assert page.locator("#build-rows").evaluate(
                     "node => node.scrollWidth <= node.clientWidth + 1"
                 )

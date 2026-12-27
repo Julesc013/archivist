@@ -145,13 +145,18 @@ def main():
                     page.locator('button[data-view="plan"]').click()
                     page.locator("#plan-select").select_option(child["id"])
                     expect(page.locator("#plan-summary")).to_contain_text("packages")
-                    page.get_by_role("button", name="Build this plan…", exact=True).click()
+                    page.locator("#open-build").click()
+                    page.locator("#build-plan").click()
                     page.get_by_label("Staging output directory", exact=True).fill(args["output"])
+                    page.get_by_text(
+                        "Use existing archives instead of the originals", exact=True
+                    ).click()
                     page.get_by_label("Re-encode from archive (optional)", exact=True).fill(
                         str(inputs[0])
                     )
                     page.get_by_role("button", name="Add input location", exact=True).click()
                     page.get_by_label("Input archive 2", exact=True).fill(str(inputs[1]))
+                    page.get_by_text("Extra metadata and repair files", exact=True).click()
                     page.get_by_label("PAR2 redundancy (%) · 0 disables", exact=True).fill("5")
                     page.get_by_role("button", name="Review build", exact=True).click()
                     for expected in parents + [
