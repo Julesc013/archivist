@@ -2419,7 +2419,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         if (action === 'sample') clear($('sample-results'));
         try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { if (result.state && !['export', 'export_inventory'].includes(action)) notice(`${action}: ${result.state}`); if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle); if (completed) await completed(result); }); }
         catch (error) {
-            if (action === 'batch_copy') { try { view('archive'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }
+            if (action === 'batch_copy') { try { view('copy'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }
             // A refused approval is a recorded failed attempt, not permission to
             // replay it. Only restore the input form, never the old approval.
             if (saved && error.code === 'APPROVAL' && workspace === workspaceVersion) {
@@ -4629,7 +4629,7 @@ function batchWorkerActive() {
 async function reviewBatch(args) {
     if (batchWorkerActive()) throw new Error('A replication batch is queued or running. Use Jobs to pause or cancel it and wait for the stopped state before reviewing another continuation.');
     await reviewAndRun('batch_copy', args, async result => {
-        view('archive'); await loadBatches(batchOffset); await showBatch(result.id);
+        view('copy'); await loadBatches(batchOffset); await showBatch(result.id);
         notice('Replication batch: ' + result.state + (result.execution_state === 'WAITING' ? ' · inspect waiting targets before continuing.' : ''));
     });
 }
@@ -4827,7 +4827,7 @@ async function catalogueAdoptDialog(record = {}) {
         if (!root.input.value.trim()) throw new Error('Enter an archive-set directory.');
         const args = argumentsForCatalogue(); closeDialog();
         await work('catalogue_adopt', args, async result => {
-            view('archive'); await loadCatalogues(0); const out = clear($('catalogue-result'));
+            view(libraryView ? 'library' : 'copy'); $('archive-catalogues').open = true; await loadCatalogues(0); const out = clear($('catalogue-result'));
             out.append(el('h3', 'Catalogue verified'), el('p', result.catalogue_id, 'path'), el('p', result.packages + ' packages · ' + result.object_count + ' sealed objects recorded. Source files remain unchanged.'), exactRecord(result, 'Adoption verification evidence'));
             await cataloguePackages(result.catalogue_id);
         });
@@ -5056,7 +5056,7 @@ function replicaVerifyDialog(replica, initialKind = 'readback') {
 }
 async function replicaHistory(replicaId, offset = 0, existing = null) {
     if (!existing && dialogOpen() && surfaceKind === 'task') {
-        suspendTask(); view('archive');
+        suspendTask(); view('copy');
     }
     const context = existing || openContextPanel('replica-history-panel', 'Replica verification history', []);
     if (!context.current()) return;
