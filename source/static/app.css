@@ -721,6 +721,14 @@ dialog h2 {
 .object-checks label {
   font-size:.875rem
 }
+.plan-sources { max-height:min(33vh,360px); border-radius:var(--radius); padding:0; gap:0; }
+.plan-sources label { margin:0; padding:10px 12px; }
+.plan-sources label + label { border-top:1px solid var(--rule); }
+.plan-sources label:focus-within,.plan-sources label:hover { background:var(--selection); }
+.plan-sources label > span { min-width:0; }
+.plan-sources .path,.plan-sources small { display:block; color:var(--muted); }
+.plan-sources .path { margin-block:2px; }
+.source-totals { margin:8px 0; font-weight:600; font-size:.9rem; overflow-wrap:anywhere; }
 pre {
   white-space:pre-wrap;
   overflow-wrap:break-word;

@@ -1445,6 +1445,24 @@ async function check(name, fn) {
         const review = h.requests.find(r => readAction(r) === 'preflight_plan');
         assert.equal(readArgs(review).policy.outer_depth, 300);
     });
+    await check('Multiple sources total the chosen scans exactly and keep rescans distinct', async () => {
+        const h = harness();
+        const scan = {label: 'Photo library', root: '/disk', source_id:'s', state:'COMPLETE'};
+        h.api.S.scans = [
+            {...scan, id:'old', started:'2026-01-01', counts:{eligible_bytes: 6}},
+            {...scan, id:'new', started:'2026-02-01', counts:{eligible_bytes: '9007199254740992'}},
+            {...scan, id:'other', source_id:'s2', started:'2026-01-02', counts:{eligible_bytes: 7}}
+        ];
+        h.api.S.scan = 'old';
+        h.respond(baseRead); h.api.newPlan();
+        const body = h.node('dialog-body');
+        assert.match(body.textContent, /1 of 3 scans selected/);
+        await clickIn(h, 'dialog-body', 'Use the latest listed scan of each source');
+        assert.match(body.textContent, /2 of 3 scans selected · 9007199254740999 B/);
+        await submit(h);
+        const review = h.requests.find(request => readAction(request) === 'preflight_plan');
+        assert.deepEqual(readArgs(review).snapshots, ['new','other']);
+    });
     await check('Large plan thresholds retain the final byte through GB editing and review', async () => {
         const h = harness();
         h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/data', counts: {eligible_bytes: 10} }];

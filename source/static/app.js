@@ -3043,14 +3043,29 @@ function planControls(suggestion = null, held = null, inMemory = false, repeat =
 function newPlan(suggestion = null, held = null, repeat = null) {
     const workspace = workspaceVersion, eligible = held ? [] : repeat ? repeat.sources : eligibleScans();
     if (!held && !eligible.length) { view('sources'); notice('Scan a source or load an eligible recorded observation before creating a plan.'); return; }
-    const chosen = el('div', undefined, 'object-checks'), checks = [];
+    const chosen = el('div', undefined, 'object-checks plan-sources'), checks = [];
+    const totals = el('div', undefined, 'source-totals');
+    totals.setAttribute('role', 'status');
+    function updateTotals() {
+        const picked = checks.filter(([, control]) => control.input.checked);
+        const sizes = picked.map(([scan]) => scan.counts && scan.counts.eligible_bytes);
+        const bytes = sizes.length && sizes.every(byteAmount) ? ' · ' + size(sizes.reduce(addBytes, 0)) : '';
+        totals.textContent = picked.length + ' of ' + checks.length + ' scans selected' + bytes;
+    }
     for (const scan of eligible) {
-        const suffix = repeat ? scan.snapshot_id : size(scan.counts.eligible_bytes) + ' · ' + localDate(scan.started || '') + ' · ' + scan.id;
-        const control = checkbox(scan.label + ' · ' + (scan.root || 'Recorded root unavailable') + ' · ' + suffix, !!repeat || scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
+        const control = checkbox('', !!repeat || scan.id === S.scan || (!scanAttempt && !S.scan && eligible.length === 1));
+        const identity = el('span');
+        identity.append(el('strong', scan.label), el('span', scan.root || 'Recorded root unavailable', 'path'));
+        const record = el('small', repeat ? scan.snapshot_id : [size(scan.counts.eligible_bytes), localDate(scan.started || ''), scan.id].filter(Boolean).join(' · '));
+        identity.append(record);
+        control.label.append(identity);
+        control.input.addEventListener('change', updateTotals);
         checks.push([scan, control]); chosen.append(control.label);
     }
+    updateTotals();
+    let latest;
     if (!repeat && checks.length > 1) {
-        chosen.append(button('Use the latest listed scan of each source', () => {
+        latest = button('Use the latest listed scan of each source', () => {
             const used = new Set();
             // An older explicitly loaded scan may precede the first page.
             const newest = checks.slice().sort((a, b) => Date.parse(b[0].started) - Date.parse(a[0].started));
@@ -3059,13 +3074,15 @@ function newPlan(suggestion = null, held = null, repeat = null) {
                 control.input.checked = !used.has(key);
                 used.add(key);
             }
-            taskInputsChanged();
-        }));
+            updateTotals(); taskInputsChanged();
+        });
     }
     const settings = planControls(suggestion, held || repeat, !!held, !!repeat);
     const selection = el('details');
     selection.open = eligible.length > 1 || !checks.some(item => item[1].input.checked);
     if (!held) selection.append(el('summary', eligible.length > 1 ? 'Choose recorded sources' : 'Source · ' + (eligible[0].label || eligible[0].root)), chosen);
+    if (checks.length > 1) selection.append(totals);
+    if (latest) selection.append(latest);
     if (repeat) selection.insertBefore(el('p', 'This creates a separate plan from the original scans. Existing plans stay unchanged. New grouping replaces manual moves, locks and compression overrides in the new plan.', 'review-note'), chosen);
     const recorded = held ? el('p', 'Reuse ' + held.scan.counts.eligible_files.toLocaleString() + ' files offline. Changes stay in memory until you save.', 'muted') : selection;
     function inputs() {
