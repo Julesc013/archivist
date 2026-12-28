@@ -797,6 +797,7 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
         self.assertEqual(repeated["state"], "RESTORED_VERIFIED")
         report = repeated["metadata_application"]
         self.assertTrue(report["read_only_reconciliation"])
+        self.assertFalse(repeated["xattrs_discarded"])
         self.assertEqual(report["state"], "DEGRADED")
         self.assertGreaterEqual(report["timestamp_mismatches"], 1)
         self.assertEqual(target.stat().st_ino, original_inode)
@@ -810,7 +811,7 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
             "Published retry did not repeat the output-parent flush",
         )
 
-    def test_published_retry_refuses_changed_user_attributes_without_repairing_them(self):
+    def prepare_attributed_collection(self):
         if os.name != "posix" or not hasattr(os, "setxattr"):
             self.skipTest("POSIX user attributes are unavailable on this host")
         source = self.file("attributed.txt", b"retained")
@@ -818,9 +819,25 @@ app.call('collection_restore', json.loads(Path(sys.argv[2]).read_text()))
             os.setxattr(source, "user.archivist-test", b"original")
         except OSError as error:
             self.skipTest("Fixture filesystem does not support user attributes: " + str(error))
-        plan = self.plan()
-        self.sets = [Path(self.build(plan, preservation="posix-user-xattrs-v1")["path"])]
+        self.sets = [Path(self.build(self.plan(), preservation="posix-user-xattrs-v1")["path"])]
         self.output = self.base / "restored"
+        return source
+
+    def test_discarded_attributes_remain_visible_on_collection_retry(self):
+        source = self.prepare_attributed_collection()
+        result, _ = self.run_restore(discard_xattrs=True)
+        repeated, _ = self.run_restore(session=result["session"])
+        for report in (result, repeated):
+            self.assertEqual(report["state"], "RESTORED_VERIFIED")
+            self.assertTrue(report["xattrs_discarded"])
+            self.assertTrue(report["metadata_loss"])
+        target = next(self.output.rglob("attributed.txt"))
+        self.assertEqual(target.read_bytes(), b"retained")
+        self.assertNotIn("user.archivist-test", os.listxattr(target))
+        self.assertEqual(os.getxattr(source, "user.archivist-test"), b"original")
+
+    def test_published_retry_refuses_changed_user_attributes_without_repairing_them(self):
+        self.prepare_attributed_collection()
         completed, _ = self.run_restore()
         target = next(self.output.rglob("attributed.txt"))
         self.assertEqual(os.getxattr(target, "user.archivist-test"), b"original")

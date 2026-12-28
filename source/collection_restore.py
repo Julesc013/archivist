@@ -1644,6 +1644,12 @@ def restore(
             "INSERT INTO meta VALUES('state','COMPLETE') ON CONFLICT(key) DO UPDATE SET value=excluded.value"
         )
         db.commit()
+        # Preserve the session decision on a retry, even when the timestamps
+        # and permission bits on the already-published tree still match.
+        discarded = state["intent"]["discard_xattrs"] and any(
+            row["receipt"].get("preservation") == recovery.XATTR_PROFILE
+            for row in state["rows"].values()
+        )
         return {
             "state": "RESTORED_VERIFIED",
             "retained_partials": capacity["retained_partials"],
@@ -1656,15 +1662,10 @@ def restore(
             "missing_package_ids": [],
             "results": results,
             **native_report,
+            "xattrs_discarded": discarded,
             "metadata_loss": native_report["metadata_loss"]
             or metadata["state"] == "DEGRADED"
-            or (
-                state["intent"]["discard_xattrs"]
-                and any(
-                    row["receipt"].get("preservation") == recovery.XATTR_PROFILE
-                    for row in state["rows"].values()
-                )
-            ),
+            or discarded,
             "metadata_application": metadata,
             "storage_check": storage_check,
             "scope": "COMPLETE_PLAN"
