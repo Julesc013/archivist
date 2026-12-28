@@ -9,7 +9,7 @@ Local development needs no repository service or account.
 
 ## Current release direction
 
-Work on [3.0 Beta 1](docs/plans/3.0/Implementation.md) against the [queue](TODO.md) and [delivery gates](docs/plans/3.0/Delivery.md). Keep the standalone recovery control and use the [foundation checks](docs/plans/3.0/Foundation.md) when adding a provider or a public format. The offline review is a visual and behavioural reference. The [roadmap](ROADMAP.md) assigns later beta work and sets the stable compatibility boundary.
+Work on [3.0 Beta 2](docs/plans/3.0/Beta2.md) against the [queue](TODO.md) and [delivery gates](docs/plans/3.0/Delivery.md). Keep the standalone recovery control and use the [foundation checks](docs/plans/3.0/Foundation.md) when adding a provider or a public format. The offline review is a visual and behavioural reference. The [roadmap](ROADMAP.md) assigns later beta work and sets the stable compatibility boundary.
 
 ## Boundaries
 

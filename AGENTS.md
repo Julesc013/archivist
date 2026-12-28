@@ -7,7 +7,8 @@ adapters call `Application` operations rather than implementing separate workflo
 
 ## Release scopes and planning
 
-Start 3.0 Beta 1 with the [implementation handoff](docs/plans/3.0/Implementation.md)
+Start 3.0 Beta 2 with the [work order](docs/plans/3.0/Beta2.md).
+Keep the [implementation handoff](docs/plans/3.0/Implementation.md)
 and [delivery gates](docs/plans/3.0/Delivery.md). Use the [foundation checks](docs/plans/3.0/Foundation.md)
 for later beta capabilities and the root roadmap for milestone ownership. The sidebar, direct portable launch,
 automatic validated default and one-button theme are settled. Treat the HTML
