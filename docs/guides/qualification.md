@@ -155,8 +155,17 @@ The split trial edits two offline scans, pins archives to two staging roots,
 withholds one, then stops the copy worker after its first publication.
 Retry must preserve the first replica. Both standalone readers together
 must recover the file list and the combined restore must match the full
-relative tree, including empty directories. The two trials use generated
-bytes. They cannot establish controller, device or power-loss behaviour.
+relative tree, including empty directories.
+
+The smaller-buffer trial uses three 4 MiB files, a 10 MiB temporary
+filesystem and one path for alternating disks. Each cycle must refuse the
+entire set, copy one package with directory metadata, check both transfers
+and restore independently from the new disk. The test namespace releases
+its own temporary buffer. A final pass with no project, source or buffer
+checks the exact union of paths and requires every file once. The test
+driver supplies the sequence. Automatic scheduling, resuming between
+turns and retiring real intermediate files remain Beta 2 work. These
+trials cannot establish controller, device or power-loss behaviour.
 
 ## Constrained encoder and reader on Linux
 

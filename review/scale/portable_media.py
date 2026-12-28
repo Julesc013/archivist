@@ -17,8 +17,10 @@ import tempfile
 ROLES = {
     "turns": ("system", "source", "staging", "first", "buffer", "second", "restore"),
     "fleet": ("system", "photos", "docs", "stage1", "stage2", "vault1", "vault2", "restore"),
+    "shuttle": ("system", "source", "staging", "first", "second", "restore"),
 }
 DRIVER = str(Path(__file__).resolve())
+BUFFER_BYTES = 10 << 20
 
 
 def child(kit, mode, base):
@@ -52,6 +54,10 @@ def isolated(kit, base, mode, views=None, writable=()):
                 str(base / role),
                 str(base / view),
             ]
+    if mode.startswith("cycle:"):
+        # One anonymous filesystem per cycle. Nothing in the application
+        # removes a copy. The mount disappears with this test namespace.
+        command += ["--size", str(BUFFER_BYTES), "--tmpfs", str(base / "buffer")]
     command += ["--", *child(kit, mode, base)]
     result = subprocess.run(
         command,
@@ -129,6 +135,95 @@ def swap(kit, base):
     )
 
 
+def shuttle(kit, base):
+    """Fit one data package with its directory metadata into each temporary buffer."""
+    source = base / "source/docs"
+    source.mkdir()
+    (source / "empty").mkdir()
+    for i in range(3):
+        (source / f"{i}.bin").write_bytes(hashlib.shake_128(bytes([i])).digest(4 << 20))
+    before = tree(source)
+    first = isolated(
+        kit,
+        base,
+        "packages",
+        dict(source="source", system="system", staging="staging", slot="first"),
+        ("system", "staging", "slot"),
+    )
+    assert tree(source) == before and len(first["data"]) == 3
+    original = tree(base / "first")
+    cycles = []
+    for package in first["data"]:
+        result = isolated(
+            kit,
+            base,
+            "cycle:" + package + ":" + first["copy"],
+            dict(system="system", first="first", second="second", restore="restore"),
+            ("system", "second", "restore"),
+        )
+        assert tree(source) == before and tree(base / "first") == original
+        cycles.append(result)
+    # Copies of directory metadata may overlap. Every file must occur exactly
+    # once and the union must include the source's empty directory.
+    namespace = "docs-" + first["snapshot"][-8:]
+    expected = [[namespace + "/", 0, ""]] + tree(source, (namespace,))
+    read = isolated(kit, base, "read-all", dict(slot="second", restore="restore"), ("restore",))
+    assert read["sets"] == len(cycles)
+    assert sorted(payload(read["entries"])) == sorted(payload(expected))
+    assert {tuple(e) for e in read["entries"]} == {tuple(e) for e in expected}
+    return dict(
+        commit=first["commit"],
+        buffer_bytes=BUFFER_BYTES,
+        cycles=cycles,
+        files=len(payload(expected)),
+        source_unchanged=True,
+        first_unchanged=True,
+    )
+
+
+def cycle(kit, base, package, source_id):
+    """Expose only one of the two disks to the writer, swapping it at the same path."""
+    assert not (base / "staging").exists() and not (base / "source").exists()
+    stats = os.statvfs(base / "buffer")
+    assert stats.f_blocks * stats.f_frsize == BUFFER_BYTES
+    filled = isolated(
+        kit,
+        base,
+        "fill:" + package + ":" + source_id,
+        dict(system="system", slot="first", buffer="buffer"),
+        ("system", "buffer"),
+    )
+    kept = tree(base / "buffer")
+    written = isolated(
+        kit,
+        base,
+        "drain:" + filled["copy"],
+        dict(system="system", slot="second", buffer="buffer"),
+        ("system", "slot"),
+    )
+    assert tree(base / "buffer") == kept
+    assert filled["slot_device"] != written["slot_device"]
+    assert filled["catalogue"] == written["catalogue"]
+    assert filled["state"] == written["state"] == "COPY_READBACK"
+    # Recover the new set before the ephemeral buffer is released.
+    read = isolated(
+        kit,
+        base,
+        "read:" + written["catalogue"],
+        dict(slot="second", restore="restore"),
+        ("restore",),
+    )
+    assert read["sets"] == 1 and len(payload(read["entries"])) == 1
+    return dict(
+        package=package,
+        required=filled["required"],
+        full_refused=filled["refused"],
+        catalogue=written["catalogue"],
+        readbacks=2,
+        standalone="RESTORED_VERIFIED",
+    )
+
+
 def standalone(root, scratch, dest):
     result = subprocess.run(
         [
@@ -157,13 +252,22 @@ def turn(kit, base, mode):
         base / k for k in ("system", "source", "staging", "slot", "buffer", "restore")
     ]
     assert bay.is_mount()
-    if mode == "read":
+    if mode in ("read", "read-all") or mode.startswith("read:"):
         assert not any(p.exists() for p in [staging, source, buffer, system, base / "first"])
-        (reader,) = bay.rglob("RESTORE.py")
         scratch = restored / "scratch"
-        scratch.mkdir()
-        entries = standalone(reader.parent, scratch, restored / "verified")
-        return dict(phase=mode, entries=entries, state="RESTORED_VERIFIED", retained_scratch=0)
+        scratch.mkdir(exist_ok=True)
+        entries, sets = [], 0
+        for reader in bay.rglob("RESTORE.py"):
+            digest = hashlib.sha256((reader.parent / "ARCHIVE.json").read_bytes()).hexdigest()
+            if mode.startswith("read:") and digest != mode.split(":")[1]:
+                continue
+            output = restored / (("combined-" if mode == "read-all" else "single-") + digest[:16])
+            entries.extend(standalone(reader.parent, scratch, output))
+            sets += 1
+        assert sets > 0 and (mode == "read-all" or sets == 1)
+        return dict(
+            phase=mode, sets=sets, entries=entries, state="RESTORED_VERIFIED", retained_scratch=0
+        )
 
     from archivist import __commit__
     from archivist.util import Problem
@@ -177,13 +281,53 @@ def turn(kit, base, mode):
     def disk(where, label):
         return run("destination", path=str(where / "media"), label=label, media_id=label)["id"]
 
-    if mode == "first":
+    extra = {}
+    if mode in ("first", "packages"):
         snap = run(
             "scan", root=str(source / "docs"), hash_files=True, backend="filesystem", label="docs"
         )
-        plan = run("plan", snapshots=[snap["snapshot_id"]], policy={"codec": "gzip", "level": 3})
+        policy = {"codec": "gzip", "level": 3}
+        if mode == "packages":
+            policy = dict(codec="none", minimum=0, target=4 << 20, maximum=5 << 20)
+        plan = run("plan", snapshots=[snap["snapshot_id"]], policy=policy)
+        if mode == "packages":
+            rows = app.call("packages", {"plan_id": plan["id"]})["packages"]
+            extra["data"] = [r["id"] for r in rows if r["kind"] == "data"]
         stage = run("build", plan_id=plan["id"], output=str(staging / "set"))
         copy = run("copy", bundle=stage["path"], destination=disk(bay, "FIRST"))
+    elif mode.startswith("fill:"):
+        from archivist import recovery
+
+        assert not staging.exists() and not source.exists()
+        _, package, source_id = mode.split(":")
+        first = next(r for r in app.call("replicas") if r["id"] == source_id)
+        assert bay in Path(first["path"]).parents and first["readback_recorded"]
+        args = dict(
+            bundle=first["path"], source_replica_id=first["id"], destination=disk(buffer, "BUFFER")
+        )
+        try:
+            app.call("preflight_copy", args)
+            raise AssertionError("Whole set fit a smaller buffer")
+        except Problem as error:
+            assert error.code == "DEST_SPACE", error
+            extra["refused"] = error.code
+        _, index, _ = recovery.inspect(first["path"])
+        _, metadata = recovery.directory_dependencies(index)
+        args["packages"] = [package, *metadata]
+        review = app.call("preflight_copy", args)
+        assert review["metadata_completeness"] == "complete"
+        assert 0 < review["estimated_additional_bytes"] <= BUFFER_BYTES
+        extra["required"] = review["estimated_additional_bytes"]
+        copy = run("copy", **args)
+    elif mode.startswith("drain:"):
+        assert not staging.exists() and not source.exists()
+        temp = next(r for r in app.call("replicas") if r["id"] == mode.split(":")[1])
+        copy = run(
+            "copy",
+            bundle=temp["path"],
+            source_replica_id=temp["id"],
+            destination=disk(bay, "SECOND"),
+        )
     elif mode == "buffer":
         assert not staging.exists() and not source.exists()
         first = app.call("replicas")[0]
@@ -227,7 +371,8 @@ def turn(kit, base, mode):
         copy=copy["replica_id"],
         catalogue=copy["verification"]["catalogue_sha256"],
         state=copy["state"],
-        snapshot=snap["snapshot_id"] if mode == "first" else None,
+        snapshot=snap["snapshot_id"] if mode in ("first", "packages") else None,
+        **extra,
         previous_source_refused=refusal if mode == "second" else None,
     )
 
@@ -411,7 +556,7 @@ def main():
             with tempfile.TemporaryDirectory(prefix="archivist-volumes-") as tmp:
                 reports[scenario] = isolated(kit, Path(tmp), scenario)
             assert not Path(tmp).exists()
-        assert reports["turns"]["commit"] == reports["fleet"]["commit"]
+        assert len({report["commit"] for report in reports.values()}) == 1
         return dict(python=sys.version, state="PASS", removed=True, **reports)
 
     mode, base = sys.argv[2], Path(sys.argv[3])
@@ -422,8 +567,13 @@ def main():
         roots = [base / role for role in ROLES[mode]]
         assert all(root.is_mount() and not list(root.iterdir()) for root in roots)
         assert len({root.stat().st_dev for root in roots}) == len(roots)
-        report = swap(kit, base) if mode == "turns" else split(kit, base, mode)
+        if mode == "fleet":
+            report = split(kit, base, mode)
+        else:
+            report = (swap if mode == "turns" else shuttle)(kit, base)
         return dict(distinct_volumes=len(roots), **report)
+    if mode.startswith("cycle:"):
+        return cycle(kit, base, *mode.split(":")[1:])
     if mode == "stop":
         return split(kit, base, mode)
     return turn(kit, base, mode)
