@@ -1,6 +1,9 @@
 # Automatic resource use
 
-In the 3.0 development build, leave size fields empty to use automatic
+See [system requirements and working space](system-requirements.md) for
+the measured trials and recommended starting budgets.
+
+In Archivist 3.0, leave size fields empty to use automatic
 sizing. Run `python archivist.py --json doctor` to see this process's current
 estimates under `resources`. An allowance is permission to grow on demand.
 It does not reserve memory or guarantee that a job will finish.

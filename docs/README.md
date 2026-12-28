@@ -9,6 +9,7 @@ in the [validation index](validation/README.md), not in a feature description.
 
 | Task | Guide |
 |---|---|
+| Estimate CPU, memory and storage | [System requirements](guides/system-requirements.md) |
 | Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) · [Installation and rollback](guides/installation.md) |
 | Choose scan data, estimate space and time, review observed costs | [Index choices and forecasts](guides/scan-options.md) |
 | Check 3.0 Beta 1 | [Candidate and operator checks](plans/3.0/Beta1.md) · [Start here](plans/3.0/Implementation.md) · [Design reference](../review/workbench/README.md) · [Foundation](plans/3.0/Foundation.md) · [Delivery](plans/3.0/Delivery.md) |
@@ -60,7 +61,9 @@ in the [validation index](validation/README.md), not in a feature description.
 - [Roadmap](../ROADMAP.md): scope and sequencing of future work.
 
 Keep 2.4.4 stable. The published 2.5 RC1 is on hold for promotion.
-[3.0 Beta 1 is the development target](plans/3.0/README.md).
+[3.0 Beta 1](plans/3.0/Beta1.md) is for disposable data. Check its
+[release record](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1)
+and the receipt supplied with the download.
 Maintained guides and specifications describe current behaviour.
 Planning changes no format, version or published artifact.
 

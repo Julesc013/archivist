@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Host sizing and the release rehearsal](3.0-beta.1-requirements.md)
+  separates whole-guest capacity from process measurements, workspace
+  sizes and the new cross-platform portable test.
+
 - [Interrupted copies and archive refreshes](3.0-beta.1-power-and-refresh.md)
   covers clean boots with separate ext4 disks, two abrupt stops in a
   single copy and a Windows first-use failure.

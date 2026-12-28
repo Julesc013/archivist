@@ -10,12 +10,15 @@ the Python and SQLite floors below. New workspaces use [schema 12](migration.md#
 Keep earlier workspaces and recovery kits separate. See the [qualification
 matrix](../plans/3.0/Delivery.md#qualification-matrix) for remaining checks.
 
+For CPU, available RAM and storage, see [system requirements](system-requirements.md).
+The recommendations are planning estimates. Automatic sizing uses live measurements.
+
 ## Python and SQLite
 
 Archivist uses Python **3.8 or later**. No mandatory third-party Python package
 is required. Plain TAR and ZIP Store need no compression program. Gzip and
 ZIP Deflate use zlib. Check that Python includes bz2 or lzma for bzip2 or XZ.
-The development default is PAX TAR with Zstandard level 3. Keep the external
+The 3.0 default is PAX TAR with Zstandard level 3. Keep the external
 `zstd` program available for both writing and recovery or select an alternative
 before building. Prefer a maintained interpreter. Supporting old Python
 syntax does not renew upstream security maintenance; consult the
