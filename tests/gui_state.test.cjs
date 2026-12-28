@@ -1783,13 +1783,44 @@ async function check(name, fn) {
         await h.api.polling(); assert.equal(h.api.waitingTasks.size, 1); assert(h.node('connection-state').textContent.includes('reconnecting'));
         assert.equal(h.requests.length, 1);
     });
+    await check('Recorded recovery follows one catalogue across remounts and forgets previous restore options', async () => {
+        const h = harness(), digest = 'a'.repeat(64), panel = h.node('recovery-records');
+        const verification = { catalogue_sha256: digest, archive_set_scope: 'PARTIAL_PLAN' };
+        const row = { path: '/media/set', created: '2026-12-28', detail: { verification }, readback_recorded: true };
+        h.respond(url => readAction(url) === 'replicas' ? [row, { ...row, readback_recorded: false }] : [
+            { path: '/stage', state: 'COMPLETE', detail: { catalogue_sha256: 'b'.repeat(64) } },
+            { path: '/old', state: 'RETIRED', detail: { catalogue_sha256: 'c'.repeat(64) } }
+        ]);
+        panel.open = true; await panel.listeners.toggle[0]();
+        assert.equal(descendants(h.node('recover-replicas'), 'BUTTON').length, 1);
+        assert.equal(descendants(h.node('recover-builds'), 'BUTTON').length, 1);
+        assert(h.node('recover-replicas').textContent.includes('Part of the plan'));
+        await clickIn(h, 'recover-replicas', 'Use copy');
+        assert.equal(panel.open, false);
+        assert.equal(h.api.recoveryArgs().bundle, row.path);
+        assert.equal(h.api.recoveryArgs().expect_catalogue_sha256, digest);
+        h.node('restore-members').value = 'disk/photo'; h.node('recover-output').value = '/out';
+        h.node('restore-discard-xattrs').checked = true;
+        const input = h.node('recover-source'); input.value = '/moved'; input.listeners.input[0]();
+        assert.equal(h.node('restore-members').value, ''); assert.equal(h.node('recover-output').value, '');
+        assert.equal(h.node('restore-discard-xattrs').checked, false);
+        h.node('recover-query').value = 'photo';
+        assert.equal(h.api.recoverySearchArgs().expect_catalogue_sha256, digest);
+        assert.equal(h.api.recoveryArgs().bundle, '/moved');
+        await h.node('recovery-change').onclick();
+        assert.equal(input.value, ''); assert.equal(h.api.recoveryArgs().expect_catalogue_sha256, undefined);
+        panel.open = true; await panel.listeners.toggle[0]();
+        await clickIn(h, 'recover-builds', 'Use staged set');
+        assert.equal(h.api.recoveryArgs().expect_catalogue_sha256, 'b'.repeat(64));
+    });
     await check('Recovery lookup selects full matched packages and required directory metadata explicitly', async () => {
         const h = harness(); h.node('recover-source').value = '/archive'; h.node('recover-query').value = 'notes';
-        h.respond(() => ({ total: 1, rows: [{ path: 'Projects/notes.txt', package_id: 'P000001', size: 12 }], package_ids: ['P000001', 'P000002'], metadata_completeness: 'complete', payload_verified: false }));
+        h.respond(() => ({ catalogue_sha256: 'f'.repeat(64), total: 1, rows: [{ path: 'Projects/notes.txt', package_id: 'P000001', size: 12 }], package_ids: ['P000001', 'P000002'], metadata_completeness: 'complete', payload_verified: false }));
         await h.api.findRecovery(); assert.equal(h.api.S.recoveryPackages, null);
         await h.node('use-recovery-matches').onclick();
         assert.equal(JSON.stringify(h.api.recoveryArgs().packages), JSON.stringify(['P000001', 'P000002']));
         assert(h.node('recovery-selection').textContent.includes('Other members'));
+        assert.equal(h.api.recoveryArgs().expect_catalogue_sha256, 'f'.repeat(64));
         h.node('recover-source').value = '/other'; assert.throws(() => h.api.recoveryArgs(), /Archive set changed/);
     });
     await check('Partial recovery kits report missing or unknown directory metadata honestly', async () => {

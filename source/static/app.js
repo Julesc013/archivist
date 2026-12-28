@@ -541,7 +541,7 @@ function archiveGuide() {
         const matches = copies(), item = matches.length === 1 && matches[0];
         if (!item || S.more.replicas || copyWarning(item) || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
         await navigateView('restore');
-        setRecoverySource(item.path);
+        setRecoverySource(item.path, item.detail.verification.catalogue_sha256);
     });
 }
 function openCopies(showStored = false) {
@@ -4297,9 +4297,9 @@ function renderBuilds() {
         const more = [];
         if (!['RETIRED', 'RECLAIMED'].includes(b.state)) {
             const complete = b.state === 'COMPLETE';
-            primary.append(button(complete ? 'Copy…' : 'Continue build…', () => complete ? copyDialog(b.path) : resumeBuild(b), 'primary'), button('Verify', () => { $('archive-verification-result').hidden = true; return work('verify', { bundle: b.path }, result => showRecovery(result, 'archive-verification-result', b.path)); }), button('Recover', () => { view('restore'); setRecoverySource(b.path); }));
+            primary.append(button(complete ? 'Copy…' : 'Continue build…', () => complete ? copyDialog(b.path) : resumeBuild(b), 'primary'), button('Verify', () => { $('archive-verification-result').hidden = true; return work('verify', buildRecoveryArgs(b), result => showRecovery(result, 'archive-verification-result', b.path)); }), button('Recover', () => { view('restore'); setRecoverySource(b.path, buildRecoveryArgs(b).expect_catalogue_sha256); }));
             if (complete || b.state === 'PARTIAL_PLAN') more.push({ label: 'Compare current source…', run: () => compareSourceDialog(b.id) });
-            more.push({ label: complete ? 'Continue build…' : 'Copy…', run: () => complete ? resumeBuild(b) : copyDialog(b.path) }, { label: 'Reconnect staging…', run: () => rebindBuildDialog(b) }, { label: 'Calibrate…', run: () => calibrateDialog(b.path) }, { label: 'Export complete sealed checksums…', run: () => sealedCopyTask(b.path) }, { label: 'Operation details · verify', run: () => showOperationDetails('verify', { bundle: b.path }) });
+            more.push({ label: complete ? 'Continue build…' : 'Copy…', run: () => complete ? resumeBuild(b) : copyDialog(b.path) }, { label: 'Reconnect staging…', run: () => rebindBuildDialog(b) }, { label: 'Calibrate…', run: () => calibrateDialog(b.path) }, { label: 'Export complete sealed checksums…', run: () => sealedCopyTask(b.path) }, { label: 'Operation details · verify', run: () => showOperationDetails('verify', buildRecoveryArgs(b)) });
         }
         if (b.state !== 'RECLAIMED') more.push({ label: 'Retention…', run: () => stagingRetentionDialog(b), danger: true });
         more.push({ label: 'Evidence', run: () => {
@@ -4345,7 +4345,7 @@ function renderReplicas() {
             } else {
                 state.append(badge('Readback unconfirmed'), el('p', 'Keep staging. Check the original receipt with the matching reader.'));
             }
-            actions.append(button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path); }));
+            actions.append(button('History', () => replicaHistory(r.id)), button('Recover', () => { view('restore'); setRecoverySource(r.path, copyCatalogue(r)); }));
             row.append(state, el('td', r.id), el('td', r.path, 'path'), el('td', r.created), actions);
             rendered = { row, key }; replicaRowViews.set(r.id, rendered);
         }
@@ -5482,7 +5482,7 @@ function showRecovery(r, target = 'recovery-result', source = null) {
     out.append(exactRecord(r, 'Exact verification and preservation evidence'));
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(out);
     if (target === 'archive-verification-result' && source) {
-        out.append(button('Recover from this set', () => { view('restore'); setRecoverySource(source); }, 'primary'));
+        out.append(button('Recover from this set', () => { view('restore'); setRecoverySource(source, r.catalogue_sha256); }, 'primary'));
         if (S.view === 'archive' && typeof out.scrollIntoView === 'function') out.scrollIntoView({ block: 'nearest' });
     }
     notice(r.state + (r.metadata_loss ? ' · metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
@@ -5499,8 +5499,77 @@ function resetRecoverySearch() {
     for (const id of ['recovery-search-summary', 'recovery-space', 'recovery-matches', 'recovery-pages', 'recovery-result']) clear($(id));
 }
 $('restore-storage-inspector').append(inspectStorage($('recover-output'), 'restore'));
-function setRecoverySource(path) { $('recover-source').value = path; $('recovery-result').hidden = true; resetRecoverySearch(); }
-$('recover-source').addEventListener('input', () => { $('recovery-result').hidden = true; resetRecoverySearch(); });
+function copyCatalogue(row) {
+    return row.readback_recorded && row.detail && row.detail.verification && row.detail.verification.catalogue_sha256;
+}
+function buildRecoveryArgs(row) {
+    const digest = row.detail && row.detail.catalogue_sha256;
+    return digest ? { bundle: row.path, expect_catalogue_sha256: digest } : { bundle: row.path };
+}
+// A removable set may come back on a different mount. Keep its identity
+// through path edits until the operator explicitly chooses another set.
+let recoveryCatalogue = null;
+function expectRecoveryCatalogue(digest) {
+    recoveryCatalogue = digest || null;
+    const label = $('recovery-expected');
+    label.textContent = digest ? 'Required catalogue · ' + digest.slice(0, 12) + '…' : '';
+    label.title = digest || '';
+    $('recovery-match').hidden = !digest;
+}
+function bindRecovery(args) {
+    if (recoveryCatalogue) args.expect_catalogue_sha256 = recoveryCatalogue;
+    return args;
+}
+function resetRecoveryInput() {
+    beginRead('recovery-verification');
+    $('recovery-result').hidden = true; resetRecoverySearch();
+    $('recover-output').value = '';
+    $('restore-mode').checked = $('restore-discard-xattrs').checked = false;
+    delete $('restore-native-metadata').dataset.userChoice;
+    syncOperationChoices();
+}
+function setRecoverySource(path, digest = null) {
+    $('recovery-records').open = false;
+    $('recover-source').value = path;
+    expectRecoveryCatalogue(digest);
+    resetRecoveryInput();
+}
+$('recover-source').addEventListener('input', resetRecoveryInput);
+$('recovery-change').onclick = () => { setRecoverySource(''); $('recover-source').focus(); };
+async function recoveryRecords(kind, offset = 0) {
+    const id = 'recover-' + kind, ticket = beginRead(id), copies = kind === 'replicas';
+    const list = clear($(id)), pages = clear($(id + '-pages'));
+    list.append(el('p', 'Loading…'));
+    const rows = await read(kind, { limit: PAGE_SIZE, offset });
+    if (!currentRead(id, ticket)) return;
+    clear(list);
+    if (!rows.length && !offset) list.append(el('p', copies ? 'No recorded copies.' : 'No staged sets.', 'muted'));
+    for (const row of rows) {
+        const digest = copies ? copyCatalogue(row) : buildRecoveryArgs(row).expect_catalogue_sha256;
+        const scope = copies ? digest && row.detail.verification.archive_set_scope : row.state;
+        const usable = /^[0-9a-f]{64}$/.test(digest) && (copies || ['COMPLETE', 'PARTIAL_PLAN'].includes(scope));
+        const line = el('div', undefined, 'toolbar'), info = el('div', undefined, 'grow');
+        info.append(el('strong', row.path, 'path'));
+        const coverage = scope === 'PARTIAL_PLAN' ? 'Part of the plan' : scope === 'COMPLETE_PLAN' || scope === 'COMPLETE' ? 'Full plan' : row.state;
+        info.append(el('p', (usable ? coverage : 'Unavailable · ' + row.state) + ' · ' + row.created, 'muted'));
+        const warning = copies && row.readback_recorded && copyWarning(row);
+        if (warning) info.append(el('p', warning, 'review-note'));
+        line.append(info);
+        if (usable) {
+            const choose = button(copies ? 'Use copy' : 'Use staged set', () => {
+                if (!currentRead(id, ticket)) throw new Error('Reopen the recorded sets before choosing a location.');
+                setRecoverySource(row.path, digest); $('recover-source').focus();
+            });
+            choose.setAttribute('aria-label', choose.textContent + ' ' + row.path);
+            line.append(choose);
+        }
+        list.append(line);
+    }
+    boundedPage(pages, offset, rows.length, next => recoveryRecords(kind, next));
+}
+$('recovery-records').addEventListener('toggle', safe(() => {
+    if ($('recovery-records').open) return Promise.all([recoveryRecords('replicas'), recoveryRecords('builds')]);
+}));
 function invalidateRecoverySearch() {
     beginRead('recovery'); S.recoverySearch = null; $('use-recovery-matches').disabled = true;
     for (const id of ['recovery-search-summary', 'recovery-space', 'recovery-matches', 'recovery-pages']) clear($(id));
@@ -5520,7 +5589,7 @@ function recoverySearchArgs() {
     const ids = packageIds($('recover-packages').value);
     if (ids.length) args.package_ids = ids;
     if (!query && !args.kind && min === null && max === null && !ids.length) throw new Error('Enter a path/name or choose a member-kind, size or package filter.');
-    return args;
+    return bindRecovery(args);
 }
 $('clear-recovery-selection').onclick = clearRecoverySelection;
 function recoveryMetadataText(result) {
@@ -5543,7 +5612,8 @@ async function findRecovery(offset = 0) {
     if (!currentRead('recovery', ticket)) return;
     let current; try { current = JSON.stringify(recoverySearchArgs()); } catch (error) { return; }
     if (current !== identity) return;
-    S.recoverySearch = Object.assign({}, r, { bundle: args.bundle, query: args.query, identity }); S.recoveryOffset = offset;
+    if (r.catalogue_sha256) expectRecoveryCatalogue(r.catalogue_sha256);
+    S.recoverySearch = Object.assign({}, r, { bundle: args.bundle, query: args.query, identity: JSON.stringify(recoverySearchArgs()) }); S.recoveryOffset = offset;
     const rows = clear($('recovery-matches'));
     for (const m of r.rows) {
         const row = el('tr'), name = el('td', m.path, 'path');
@@ -5578,11 +5648,17 @@ $('use-recovery-matches').onclick = safe(() => {
 function recoveryArgs() {
     const bundle = $('recover-source').value;
     if (S.recoveryPackages && S.recoveryPackages.bundle !== bundle) throw new Error('Archive set changed. Choose packages again or select all packages.');
-    return Object.assign({ bundle }, S.recoveryPackages ? { packages: S.recoveryPackages.ids } : {});
+    return bindRecovery(S.recoveryPackages ? { bundle, packages: S.recoveryPackages.ids } : { bundle });
 }
 $('verify-set').onclick = safe(() => {
     const args = recoveryArgs(); $('recovery-result').hidden = true;
-    return work('verify', args, result => showRecovery(result, 'recovery-result', args.bundle));
+    const ticket = beginRead('recovery-verification');
+    return work('verify', args, result => {
+        if (!currentRead('recovery-verification', ticket) || args.bundle !== $('recover-source').value) return;
+        if (recoveryCatalogue && result.catalogue_sha256 !== recoveryCatalogue) return;
+        if (result.catalogue_sha256) expectRecoveryCatalogue(result.catalogue_sha256);
+        showRecovery(result, 'recovery-result', args.bundle);
+    });
 });
 function restorePaths(input) {
     // Spaces are data. Only line separators delimit archive names.
@@ -6033,7 +6109,11 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         for (const id of ['source-space','plan-space','stage-space','copy-space','recovery-space']) {
             clear($(id)); $(id).hidden = true; delete $(id).dataset.selectedKey;
         }
-        selectPlan(null); resetRecoverySearch(); beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
+        selectPlan(null); setRecoverySource('');
+        for (const kind of ['replicas', 'builds']) {
+            beginRead('recover-' + kind); clear($('recover-' + kind)); clear($('recover-' + kind + '-pages'));
+        }
+        beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
         for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
         await refresh();
         S.scan = (S.scans[0] && S.scans[0].id) || null; if (S.scan) await tree();
