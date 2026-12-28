@@ -113,6 +113,20 @@ copies and the offline catalogue.
 5. **Copy.** Choose **Next: copy archives**. For one complete set, select it and choose **Choose destination**. If needed register `demo/replica` as a disk destination. Registration and copy require separate approvals. Leave **Space reserve and size limits** closed for an ordinary disk with no extra budget. **Manage disks and destinations** lets you register a drive in advance. Choose **Review copy**, then **Confirm copy**. Inspect the separate readback result. Keep the stage. For mounted LTFS or experimental sequential transport, use the [workshop guide](workshop-first-archive.md) before any physical rehearsal.
 6. **Recover.** Choose **Next: test recovery** for a single complete copy with recorded readback, or **Recover** on the intended stored copy. Verify its contents, choose separate scratch and enter a new restore path. Review and confirm the restore. Compare the files and empty directories against the originals and test the independent recovery kit.
 
+After reopening the workspace, use **Recover → Choose a recorded copy or
+staged set**. Check the location and whether it covers the whole plan.
+Changing a drive letter or mount path keeps the required catalogue. On the
+next search, verification or restore, a different catalogue stops the action.
+**Choose another set** clears this requirement and the previous restore
+choices. With no workspace, enter the archive folder directly. A successful
+search or check remembers its catalogue for the current selection.
+
+Choose **Restore specific files or folders** to limit the output. Leave the
+list empty to restore all selected packages. If you accept metadata loss,
+the summary under **Permissions and metadata** shows that choice even when
+closed. For packages spread over several archive sets, open **Recover across
+archive sets** and keep the session path to continue on the next disk.
+
 To move an existing checked copy between two disks that share one bay,
 use [two reviewed transfers through an intermediate disk](replicas-and-health.md#when-two-disks-share-one-drive-bay).
 You can leave the original sources and staging offline for both transfers.
@@ -417,6 +431,14 @@ python3 RESTORE.py --help
 python3 RESTORE.py . --scratch /path/to/existing-scratch
 python3 RESTORE.py . --to /path/to/new-restore --scratch /path/to/existing-scratch
 ```
+
+If you have the **previously recorded** SHA-256 of `ARCHIVE.json`, add
+`--expect-catalogue-sha256 DIGEST` to either current reader command or to
+Archivist's `find`, `verify` or `restore`. Use all 64 hexadecimal digits from
+your saved record. The short value on screen identifies the selection.
+**Operation details** shows the full argument. This distinguishes sets that
+reuse a path. Identical copies of a set can share the same catalogue, so use
+the replica history when you need evidence for one particular disk.
 
 Choose existing local scratch that is neither inside nor an ancestor of the
 archive set or new output. It holds temporary verification indexes. The restore

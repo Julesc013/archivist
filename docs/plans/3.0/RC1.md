@@ -19,6 +19,11 @@ account for the reader and dependencies at each turn, and record which
 parts still need a medium. Stop cleanly if even one required unit cannot fit.
 Do not discard an original to make room.
 
+Recovery now carries the selected catalogue SHA-256 through a path change.
+Keep this identity check when resuming a shorter transfer in Beta 2. Exercise
+two different sets at the same mount, the original set at a new mount, and
+a second good copy of that set. Keep physical device evidence separate.
+
 Large lengths and multi-destination placement also arrive early. They
 address different limits. A file representable by the reader can still
 exceed the chosen filesystem or cartridge. Until segmented recovery has

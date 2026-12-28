@@ -23,6 +23,13 @@ the originals and the independent reader from every archive set.
   a task. Keep tape operations, device management and optional size budgets
   behind named controls. Ordinary disk registration skips tape questions.
 
+- Pick a recorded copy or staged set in Recover. Keep the catalogue
+  SHA-256 across path changes, member searches and restores, with the same
+  optional check in the CLI and independent reader.
+- Refuse reuse of a disconnected staging path before creating a new build
+  marker. Reconnect the original or choose a fresh output.
+- Account for outstanding reservations by other processes against shared
+  headroom and track process address space separately.
 - Run a [disposable rehearsal](docs/guides/quickstart.md#run-a-disposable-rehearsal-on-dev)
   from the portable kit. Plan offline, copy twice and check selected and full
   recovery from the last copy. Require both readbacks for release.
