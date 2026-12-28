@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Cold recovery on a second Linux guest](3.0-beta.1-cold-recovery.md) covers a
+  file larger than guest RAM, separate virtual disks, exact restored hashes
+  and the 40-file browser workflow on the Beta 1 ZIP.
+
 - [Corrected Beta 1 on Linux](3.0-beta.1-linux.md) covers 15 minimal
   guest boots, a competing writer, process ceilings, retries and a
   smaller one-bay buffer.
