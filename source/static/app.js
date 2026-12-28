@@ -504,6 +504,18 @@ function archiveGuide() {
     }
     picker.value = complete.some(b => b.id === current) ? current : complete.length ? complete[0].id : '';
     const chosen = () => complete.find(b => b.id === picker.value);
+    const workspace = workspaceVersion;
+    // List reads settle independently. A fresh copy of the same row can
+    // arrive before the other reads finish and redraw the stage picker.
+    function currentStage() {
+        const shown = chosen();
+        if (!shown || workspace !== workspaceVersion || S.plan !== shown.plan_id) return null;
+        const latest = S.builds.find(row => row.id === shown.id);
+        if (!latest || latest.state !== 'COMPLETE' || latest.plan_id !== shown.plan_id || latest.path !== shown.path) return null;
+        const digest = row => row.detail && row.detail.catalogue_sha256;
+        return digest(latest) === digest(shown) ? latest : null;
+    }
+    let offeredCopy = null;
     const summary = $('archive-summary'), instruction = $('archive-instruction'), detail = $('archive-location');
     function update() {
         if (copyView) {
@@ -511,6 +523,7 @@ function archiveGuide() {
             const recorded = copies();
             const warning = recorded.some(copyWarning);
             const copy = !warning && !S.more.replicas && recorded.length === 1 ? recorded[0] : null;
+            offeredCopy = copy;
             $('copy-recover').hidden = !copy;
             $('stage-choice').classList.toggle('primary', !copy);
             summary.textContent = warning ? 'Review copy history' : copy ? 'Full copy read back' : recorded.length ? 'Choose a verified copy below' : item ? 'Ready to copy' : partial.length ? 'Archives on several disks' : 'Choose a staged set';
@@ -534,13 +547,14 @@ function archiveGuide() {
     }
     picker.onchange = update; update();
     $('stage-choice').onclick = safe(() => {
-        const item = chosen();
-        if (!item || !S.builds.includes(item) || S.plan !== item.plan_id) throw new Error('Refresh the staged sets before copying.');
+        const item = currentStage();
+        if (!item) throw new Error('Refresh the staged sets before copying.');
         return copyDialog(item.path);
     });
     $('copy-recover').onclick = safe(async () => {
         const matches = copies(), item = matches.length === 1 && matches[0];
-        if (!item || S.more.replicas || copyWarning(item) || !S.replicas.includes(item) || !plan || S.plan !== plan.id) throw new Error('Refresh the copy list before recovery.');
+        if (!currentStage() || !item || !offeredCopy || item.id !== offeredCopy.id || item.path !== offeredCopy.path ||
+            S.more.replicas || copyWarning(item)) throw new Error('Refresh the copy list before recovery.');
         await navigateView('restore');
         setRecoverySource(item.path, item.detail.verification.catalogue_sha256);
     });

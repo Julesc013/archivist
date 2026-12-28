@@ -1401,6 +1401,42 @@ async function check(name, fn) {
         assert(h.node('copy-recover').hidden && h.node('stage-choice').hidden);
         assert.equal(posted(h,'copy').length, 0);
     });
+    await check('Copy during refresh accepts the same staging record but stops for a different binding', async () => {
+        const staged = { id: 'stage', plan_id: plan.id, state: 'COMPLETE', path: '/drive/A', detail: { catalogue_sha256: 'a'.repeat(64) } };
+        for (const change of [null, { id:'other' }, { plan_id:'other' }, { path:'/drive/B' }, { state:'PARTIAL_PLAN' }, { detail:{catalogue_sha256:'b'.repeat(64)} }]) {
+            const h = harness(), s = h.api.S;
+            s.plans = [plan]; s.plan = plan.id; s.builds = [staged];
+            h.api.view('copy');
+            // The builds read has settled. Other reads still own the pending redraw.
+            s.builds = [{ ...staged, detail:{...staged.detail}, ...change }];
+            await h.node('stage-choice').onclick();
+            if (change) {
+                assert(h.node('notice').textContent.includes('Refresh the staged sets'));
+                assert(!h.node('dialog').open);
+            } else assert.equal(h.node('dialog-title').textContent, 'Register destination');
+            assert.equal(posted(h, 'copy').length, 0);
+        }
+    });
+    await check('A list refresh cannot substitute another readback for the one shown on Copy', async () => {
+        const h = harness(), s = h.api.S;
+        const digest = 'a'.repeat(64);
+        s.plans = [plan]; s.plan = plan.id;
+        s.builds = [{id:'first', plan_id:plan.id, path:'/stage/one', state:'COMPLETE', detail:{catalogue_sha256:digest}}];
+        const saved = {id:'readback',build_id:'first',path:'/one',readback_recorded:true,
+            detail:{verification:{archive_set_scope:'COMPLETE_PLAN',catalogue_sha256:digest}}};
+        s.replicas = [saved]; h.api.view('copy');
+        assert.equal(h.node('archive-location').textContent, '/one');
+        for (const change of [{id:'another'}, {path:'/two'}]) {
+            s.replicas = [{...saved, ...change}];
+            await h.node('copy-recover').onclick();
+            assert.equal(s.view, 'archive');
+            assert(h.node('notice').textContent.includes('Refresh the copy list'));
+        }
+        s.replicas = [{...saved}];
+        await h.node('copy-recover').onclick();
+        assert.equal(h.node('recover-source').value, '/one');
+        assert.equal(h.node('recovery-expected').title, digest);
+    });
     await check('Loading an older staging set updates the picker without switching the selected set', async () => {
         const h = harness(), state = h.api.S;
         state.plans = [plan]; state.plan = plan.id;
