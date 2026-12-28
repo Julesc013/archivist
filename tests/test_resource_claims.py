@@ -9,6 +9,45 @@ from archivist import resources, claim_ledger
 
 
 class CapacityTests(unittest.TestCase):
+    def test_image_preview_and_admission_apply_the_same_two_ceilings(self):
+        from archivist import evidence, ram_recovery
+        from archivist.util import Problem
+
+        class Serializer:
+            def serialize(self):
+                raise AssertionError("Admission must not allocate the database")
+
+        db = Serializer()
+        memory = resources.Window(80, 200)
+        with patch.object(claim_ledger, "host") as host, patch.object(
+            resources, "window", return_value=memory
+        ):
+            host.peers.return_value = 60
+            host.replace.side_effect = lambda key, total, limit: (
+                limit is None or total + 60 <= limit
+            )
+            with resources.image_claims.claim("ram") as ticket:
+                self.assertTrue(evidence._use_ram_image(db, 20, False))
+                self.assertFalse(evidence._use_ram_image(db, 21, False))
+                self.assertTrue(evidence._use_ram_image(db, 20, False, ticket))
+                self.assertFalse(evidence._use_ram_image(db, 21, False, ticket))
+                self.assertEqual(ticket.amount, 40)
+                self.assertTrue(evidence._use_ram_image(db, 40, True, ticket))
+                with self.assertRaises(Problem):
+                    ram_recovery._image_room(ticket, 41, 2)
+                self.assertEqual(ticket.amount, 80)
+                report = resources.report()
+                self.assertEqual(report["local_pending_image_bytes"], 80)
+                self.assertEqual(report["pending_image_bytes"], 140)
+                self.assertEqual(report["shared_headroom_bytes"], 200)
+                self.assertEqual(report["headroom_bytes"], 80)
+            self.assertEqual(resources.image_claims.pending("ram"), 60)
+            # The process still has 80 bytes, but another job now leaves
+            # just 38 of the 100 bytes available to automatic work.
+            host.peers.return_value = 62
+            self.assertFalse(evidence._use_ram_image(db, 20, False))
+            self.assertTrue(evidence._use_ram_image(db, 19, False))
+
     def test_concurrent_admission_is_atomic_and_drops_idle_domains(self):
         # All contenders see the same free space. Hold every successful
         # reservation until the last contender has made its decision.

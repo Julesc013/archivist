@@ -375,7 +375,9 @@ def window(*, fresh=False):
     now = time.monotonic()
     if fresh or _last is None or not 0 <= now - _sampled < 0.25:
         shared = headroom(include_process=False)
-        _last = Window(_effective_room(shared), shared)
+        _last = Window(
+            _effective_room(shared), shared if sys.platform.startswith("linux") else None
+        )
         _sampled = now
     return _last
 
