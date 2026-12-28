@@ -63,6 +63,44 @@ optional native-dialog fallback. Console errors, completed steps and screenshots
 are retained in the evidence artifact. Browser binaries are qualification tools,
 not shipped runtime assets.
 
+## Portable resource observations
+
+With the development packages in `requirements-browser.txt`, full Chromium
+installed by Playwright and a clean local build in `dist`, run
+
+```sh
+python scripts/gui_usability.py --native-zoom --portable-dist dist --output browser-usability/usability.json
+```
+
+Each native first-use job checks the ZIP against
+the build receipt, extracts it and runs its own `scripts/installed_recovery.py`
+in an isolated temporary directory. The observer uses psutil outside the
+application. Production commands and the standalone reader require no psutil.
+
+In `release-receipt.json` inspect each
+`browser_usability_hosts[].portable_desktop.resource_trial` alongside the
+ZIP digest. The parent report identifies the platform. Fields ending in
+`_bytes` are bytes.
+
+- `recovery.available_cpus` and `recovery.headroom_bytes` come from the
+  extracted application's initial doctor call. Unknown headroom is null.
+  Compare with the runner's logical CPU count and prior available-memory
+  sample. Neither is an imposed limit.
+- The observer waits 20 ms between passes. It records the largest individual
+  RSS and largest concurrent RSS sum for the trial parent and descendants.
+  Shared pages can count twice. Short spikes can escape observation.
+- `max_trial_file_bytes` samples logical files under the private trial root,
+  including the demo data, workspace, staging, both copies and recovery.
+  Journals can appear and vanish between samples. Allocation units, file
+  metadata and OS caches are outside this sum. `extracted_file_bytes`
+  measures a separate clean application directory.
+- `desktop_after_review_rss_bytes` samples the launched local service and
+  its launcher after the scan review is cancelled. It excludes Chromium,
+  Playwright and the measuring process. It is a snapshot, not a peak.
+- Compare like workloads. This tiny uncompressed run establishes neither
+  sustained throughput nor a universal minimum. Require successful readback
+  of both copies, selected and full restore and scratch cleanup in all cases.
+
 ## Portable disk changes on Linux
 
 Run the [disposable rehearsal](quickstart.md#run-a-disposable-rehearsal-on-dev)

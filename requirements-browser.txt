@@ -1,2 +1,4 @@
 # Optional development-only browser qualification; no application dependency.
 playwright==1.65.2
+# Sample only the verified portable trial and its launcher during qualification.
+psutil==7.2.2

@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from archivist import __commit__, __version__
-from scripts import browser_zoom
+from scripts import browser_zoom, portable_resources
 from scripts.build_release import DEFAULT_EPOCH, build
 from scripts.check_release import check_installer, extract_verified, sha256
 
@@ -89,7 +89,7 @@ def launch(root, work):
                 if child.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError(f"{launcher} did not start. {text[-600:]}")
                 time.sleep(0.05)
-            yield match[1], workspace, launcher
+            yield match[1], workspace, launcher, child.pid
             assert child.wait(timeout=20) == 0
         finally:
             stop_failed_launch(child)
@@ -187,7 +187,7 @@ def check_project_close(browser, root, work, source):
 
     work.mkdir()
     errors = []
-    with launch(root, work) as (url, workspace, _):
+    with launch(root, work) as (url, workspace, _, _):
         context = browser.new_context(viewport={"width": 1280, "height": 800})
         context.on(
             "page", lambda page: page.on("pageerror", lambda error: errors.append(str(error)))
@@ -266,6 +266,7 @@ def check(browser, distribution=None, *, zoom_browser=None):
         target = work / "Portable program"
         target.mkdir()
         root, sealed = extract_verified(archive, target)
+        measurements = portable_resources.measure(root, __commit__)
         lifecycle = check_installer(root, work, __version__)
         source = work / "写真 01"
         source.mkdir()
@@ -282,7 +283,7 @@ def check(browser, distribution=None, *, zoom_browser=None):
         # A larger browser default exercises text reflow independently of pixel density.
         cdp = page.context.new_cdp_session(page)
         cdp.send("Page.setFontSizes", {"fontSizes": {"standard": 32, "fixed": 26}})
-        with launch(root, work) as (url, workspace, launcher):
+        with launch(root, work) as (url, workspace, launcher, pid):
             page.goto(url)
             expect(page.locator("#workspace-onboarding")).to_be_visible()
             expect(page.locator("#workspace-approval-path")).to_have_value(str(workspace))
@@ -307,6 +308,7 @@ def check(browser, distribution=None, *, zoom_browser=None):
 
             steps, display = scan_review(page, source, touch=True)
             keyboard.update(steps)
+            measurements["desktop_after_review_rss_bytes"] = portable_resources.resident(pid)[0]
             assert (
                 display["touch"] > 0 and display["ratio"] == 2 and display["locale"] == "de-DE"
             ), display
@@ -346,4 +348,5 @@ def check(browser, distribution=None, *, zoom_browser=None):
             cancelled_without_scan=True,
             clean_exit=True,
             installer_lifecycle=lifecycle,
+            resource_trial=measurements,
         )

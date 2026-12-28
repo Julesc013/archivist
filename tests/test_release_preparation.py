@@ -104,6 +104,21 @@ def synthetic_desktop(system, commit):
         launcher={"Windows": "GUI.cmd", "Darwin": "GUI.command", "Linux": "GUI.sh"}[system],
         sha256="3" * 64,
         sealed_files=450,
+        resource_trial=dict(
+            samples=200,
+            max_tree_rss_bytes=50000000,
+            max_process_rss_bytes=36000000,
+            max_trial_file_bytes=1500000,
+            desktop_after_review_rss_bytes=44000000,
+            extracted_file_bytes=12000000,
+            recovery=synthetic_recovery(
+                version=FIXTURE_VERSION,
+                source_commit=commit,
+                available_cpus=1,
+                headroom_bytes=None,
+                temporary_directory_removed=True,
+            ),
+        ),
         version=FIXTURE_VERSION,
         source_commit=commit,
         display=dict(locale="de-DE", ratio=2, width=320, scroll=320, touch=1, root_px=32),
@@ -1383,6 +1398,28 @@ History.
         child.wait.assert_called_once_with(timeout=10)
         child.terminate.assert_not_called()
         child.kill.assert_not_called()
+
+    def test_first_archive_samples_belong_to_a_successful_portable_trial(self):
+        for invalid in (
+            {"samples": False},
+            {"max_process_rss_bytes": 50000001},
+            {"max_trial_file_bytes": 0},
+            {"desktop_after_review_rss_bytes": None},
+            {"extracted_file_bytes": "100"},
+            {"recovery": {"source_commit": "b" * 40}},
+            {"recovery": {"copy_readbacks": 1}},
+            {"recovery": {"available_cpus": 0}},
+            {"recovery": {"headroom_bytes": -1}},
+            {"recovery": {"temporary_directory_removed": False}},
+        ):
+            row = synthetic_desktop("Linux", FIXTURE_COMMIT)
+            trial = row["resource_trial"]
+            if "recovery" in invalid:
+                trial["recovery"].update(invalid["recovery"])
+            else:
+                trial.update(invalid)
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                prepare_release.portable_desktop_evidence(row, "Linux", FIXTURE_COMMIT)
 
     def test_native_portable_launcher_evidence_binds_source_and_observed_controls(self):
         check = prepare_release.portable_desktop_evidence

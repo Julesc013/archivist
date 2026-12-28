@@ -441,6 +441,37 @@ def portable_desktop_evidence(row, system, commit):
         "Incomplete or mismatched portable desktop launch evidence",
     )
     installer_evidence(row.get("installer_lifecycle"))
+    trial = row.get("resource_trial")
+    require(
+        isinstance(trial, dict)
+        and all(
+            type(trial.get(name)) is int and trial[name] > 0
+            for name in (
+                "samples",
+                "max_process_rss_bytes",
+                "max_tree_rss_bytes",
+                "max_trial_file_bytes",
+                "desktop_after_review_rss_bytes",
+                "extracted_file_bytes",
+            )
+        )
+        and trial["max_tree_rss_bytes"] >= trial["max_process_rss_bytes"],
+        "Missing or inconsistent portable resource observations",
+    )
+    recovery = installed_recovery_evidence(trial.get("recovery"))
+    require(
+        recovery.get("source_commit") == commit
+        and recovery.get("version") == __version__
+        and type(recovery.get("available_cpus")) is int
+        and recovery["available_cpus"] > 0
+        and "headroom_bytes" in recovery
+        and (
+            recovery["headroom_bytes"] is None
+            or (type(recovery["headroom_bytes"]) is int and recovery["headroom_bytes"] >= 0)
+        )
+        and recovery.get("temporary_directory_removed") is True,
+        "Unrelated or unfinished portable resource trial",
+    )
     native_zoom_evidence(row.get("native_zoom"))
     tabs = row.get("project_tabs")
     require(
