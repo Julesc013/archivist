@@ -56,12 +56,12 @@ jobs:
           - {os: windows-2022, python: '3.13'}
           - {os: macos-15, python: '3.12', extra_python: '3.14'}
     runs-on: ${{ matrix.os }}
-    # Windows 3.14 took 58m19s on run 51969533186. Intel 3.8 took
-    # 88m48s and ARM took 55m22s on 51240241816. Leave room for
-    # setup and reporting. Keep every test and the 120s stall watchdog.
+    # On 52263718639 Intel 3.8 completed the Python suite in 108m59s
+    # but the job hit 110m before all checks finished. Reserve time for
+    # runner variance, setup and reporting. Keep the 120s stall watchdog.
     # Two isolated workers split whole modules. Discovery and all reports
     # stay mandatory. Use serial qualification elsewhere and for releases.
-    timeout-minutes: ${{ ((matrix.os == 'windows-2022' || matrix.os == 'macos-15') && 90) || (matrix.os == 'macos-15-intel' && 110) || 30 }}
+    timeout-minutes: ${{ ((matrix.os == 'windows-2022' || matrix.os == 'macos-15') && 90) || (matrix.os == 'macos-15-intel' && 150) || 30 }}
     env:
       ARCHIVIST_CI_WORKERS: ${{ github.ref == 'refs/heads/dev' && startsWith(matrix.os, 'macos-') && 2 || 1 }}
     steps:
