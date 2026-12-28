@@ -1,6 +1,6 @@
 # Archivist 3.0
 
-**Next release target · 3.0.0-beta.1** · [Development queue](../../../TODO.md) · [Cumulative release plan](../../../ROADMAP.md)
+**[Beta 1 release scope](Beta1.md#scope-for-publication)** · [Development queue](../../../TODO.md) · [Cumulative release plan](../../../ROADMAP.md)
 
 Resume from [the current integration decisions](ScaleQualification.md) and the [development queue](../../../TODO.md). Retain the [portable launch test](Implementation.md#original-launch-regression). Keep the accepted interaction design. Build the real client against the application services. A beta allows changes to pre-stable contracts while retaining the full standard of proof for every claimed result.
 

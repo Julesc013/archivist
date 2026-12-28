@@ -1,6 +1,6 @@
 # Archivist release roadmap
 
-**27 December 2026 · Next target 3.0.0-beta.1 · No release published by this plan**
+**28 December 2026 · 3.0 software betas and the path to RC 1**
 
 Use the [Beta 1 checklist](docs/plans/3.0/Beta1.md) for candidate review, [TODO](TODO.md) for the next tasks and [the 3.0 plan](docs/plans/3.0/README.md) for implementation. The stable download remains [2.4.4](https://github.com/Julesc013/archivist/releases/tag/v2.4.4). Keep [2.5.0-rc.1](https://github.com/Julesc013/archivist/releases/tag/v2.5.0-rc.1) and its independent reader available. No new 2.x train is scheduled.
 
@@ -14,13 +14,13 @@ Use the [RC 1 acceptance plan](docs/plans/3.0/RC1.md) to connect each beta to
 the disposable hardware rehearsal, a recoverable real-data pilot and the
 separate stable decision.
 
-Publish Beta 1 once its software is complete and the exact candidate passes software qualification. Start Beta 2 immediately while users exercise the released Beta 1. Apply this overlap throughout the campaign. Record feedback against the published build and carry fixes forward.
+Publish Beta 1 from main for the [declared software scope](docs/plans/3.0/Beta1.md#scope-for-publication). Verify the published downloads. Start Beta 2 immediately on dev, independently of optional user trials. Apply this overlap throughout the campaign. Record feedback against the published build and carry fixes forward.
 
 **Physical qualification follows the last beta and precedes RC 1.** This timing supersedes earlier plans. Each beta still exercises native hosts, disposable files, image devices, generated scale cases, failure injection, clean recovery and distribution packages. Mark hardware results pending. Neither early user testing nor a successful simulator run qualifies physical media.
 
 Beta 1 takes the former 3.0 software target. Treat the later rows as cumulative coverage deadlines. Bring work forward whenever its dependencies and recovery path are ready. Test the effect on earlier choices, including data layout, editing, footprint, failure recovery and the operator experience. Replace earlier designs when the evidence supports a better one. Breaking changes remain possible until RC 1. Preserve published recovery fixtures and document how to leave a development workspace behind safely.
 
-The [live queue](TODO.md) tracks software still required for Beta 1. The [foundation examples](docs/plans/3.0/Foundation.md) exercise later needs before contracts freeze. Use the same implementation and evidence across the series.
+The [live queue](TODO.md) tracks unfinished work across releases. The [foundation examples](docs/plans/3.0/Foundation.md) exercise later needs before contracts freeze. Use the same implementation and evidence across the series.
 
 | Milestone | Required additions | Exit demonstration |
 | --- | --- | --- |

@@ -2,7 +2,10 @@
 
 **3.0 Beta 1 · 28 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
-Publish Beta 1 when its **software** is complete and qualified. Start Beta 2 immediately while users try the published Beta 1. Schedule physical qualification after the last beta and before RC 1. This supersedes any earlier requirement to supply physical results for Beta 1. The [numbered candidate](docs/plans/3.0/Beta1.md) is unpublished. Match [source and package digests](docs/guides/installation.md#identify-a-development-build) for every result.
+Use the [software prerelease scope](docs/plans/3.0/Beta1.md#scope-for-publication).
+Release Beta 1 from main only through the full qualification workflow. Continue
+on dev immediately after download readback. Match [source and package
+digests](docs/guides/installation.md#identify-a-development-build) for every result.
 
 ## What works on dev
 
@@ -21,136 +24,39 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
-[Run 301 and the ext4 trials](docs/validation/3.0-beta.1-power-and-refresh.md)
-at `2a34b71` include a Windows read queue failure and recovery after two
-abrupt stops. Repeat on the amended UI with three overlapping refreshes.
-Check paging and late history responses without extending deadlines.
+[Run 302 and the previous host measurements](docs/validation/3.0-beta.1-requirements.md)
+cover development revision `9d0bcdf`. The Windows Stage to Copy failure
+was corrected and all 43 development jobs passed after an unassigned
+macOS restore job was retried. [Earlier runs and outstanding controls](https://github.com/Julesc013/archivist/blob/96c4ef3a9bf5430465d3094ec4b2bce912fcf1fe/TODO.md#qualification-status)
+retain the failures, skips and reproduction routes.
 
-The [small Linux guest and one-bay trials](docs/validation/3.0-beta.1-small-hosts.md)
-at `2307165` include the 64 MiB failures, the separate 96 MiB outcomes and
-an intermittent missed review heading. Repeat with the current ZIP and
-retain both operator observations and machine results.
+For the [numbered release](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1)
+match the tag, receipt, eight downloads and independent consumer result.
+Retain separate results for [software](docs/guides/qualification.md) and
+[operator trials](docs/plans/3.0/Beta1.md#operator-check-on-a-fresh-extraction).
 
-The [Linux rehearsal at 8f403cc](docs/validation/3.0-beta.1-remount.md)
-includes process competition, four million-file trees, copy interruption,
-recovery with the wrong drive and automated screen-reader output. Repeat
-on the current checkout. Check that the spoken result distinguishes a
-selection from the full plan and that changing a destination during review
-cannot present an old proposal.
+## First work on dev
 
-[Run 295](https://github.com/Julesc013/archivist/actions/runs/52152695287)
-at `b36aafa90f9272a77f3b64d6944e9fb5b8c58011` passed the 43 development
-jobs including release assembly. Two Apple Silicon jobs required a retry.
-The rehearsal receipt lists 19 native results and four browser workflows.
-The portable ZIP has SHA-256
-`13c3b4d788df90944cfadf810599edfde9f0bad37baa112658ccb38b07cb827c`.
-Publication and download verification were skipped on dev. Repeat on the
-new interface, including focus after navigating back to the archive list.
-Record actual speech and touch on the extracted ZIP separately.
-
-[Run 290](https://github.com/Julesc013/archivist/actions/runs/51978001451)
-passed on `45756a323de09416fd92884e532e212a5374302f`. [Run 291 and the
-Linux copy rehearsal](docs/validation/3.0-beta.1-copy-retries.md) cover
-different revisions. [Run 292 and the subsequent local checks](docs/validation/3.0-beta.1-rehearsal.md)
-include a reproducible desktop reservation race, the source folder fix
-and new two-copy recovery evidence. Run the complete workflow on the
-replacement revision. Keep the original cold cancellation deadline.
-
-The [next preflight](https://github.com/Julesc013/archivist/actions/runs/52133108133)
-on `7b93ebb` predates the pipe changes. Its local Linux ZIP ran out of
-address space verifying a 12 MiB mixed stream under a 64,000,000-byte
-process limit. A Zstandard sample also failed to start a worker. Repeat
-the [encoder and independent reader trial](docs/guides/qualification.md#constrained-encoder-and-reader-on-linux)
-on the replacement ZIP and retain both original failures. Keep this
-process limit separate from the minimum physical RAM question.
-
-[Run 294](https://github.com/Julesc013/archivist/actions/runs/52142696437)
-on `54583e2` passed the 42 jobs before release assembly. Assembly still
-expected the former name of the missing PAR2 sidecar observation. The
-browser now also inspects the stored copy. The matching release check
-and an early comparison against the browser script must pass on the next
-revision. Retain the real parity-loss exercise and all four browser reports.
-
-The extracted Linux ZIP at that revision passed 64 combined encoder,
-copy and recovery cases on Python 3.8.20 and 3.12.16 with per-process
-ceilings from 64,000,000 to 1,000,000,000,000 bytes. CPU affinity ranged
-from one to nine CPUs. The largest ceilings exceeded available memory.
-Keep the [full command](docs/guides/qualification.md#constrained-encoder-and-reader-on-linux)
-with the evidence for the next candidate. No physical-media result is implied.
-
-1. Run the entire native workflow on the exact new commit. Account for
-   every skipped test and unavailable runner. Preserve all nine ordinary
-   handoffs, mixed recovery cases and project replays. Check the extracted
-   ZIP, TAR.GZ, wheel and source distribution through installation,
-   interruption, update, rollback and independent recovery.
-2. Repeat the [guided workflow](docs/guides/multiple-staging-disks.md).
-   Use an offline edit, pinned archive, two staging roots, shared space,
-   interruption after publication and independent recovery of every group.
-   Change a marker at the same path. Check one subset, two complete copies
-   and an older page. Verify that a degraded check is visible after restart.
-   Include the [one-bay route](docs/guides/replicas-and-health.md).
-3. Repeat the [four million-file layouts](docs/guides/qualification.md#one-million-filesystem-entries)
-   on hosts with suitable space. Record the indexes retained and scratch
-   cleanup. Keep the reader length probes separate from sustained I/O.
-4. Collect [operator evidence](docs/plans/3.0/Beta1.md) on the actual ZIP.
-   Resolve the remaining work below. Publish only after software acceptance,
-   then check the downloads. Keep physical qualification before RC 1.
-
-### Earlier runs
-
-[Run 289](https://github.com/Julesc013/archivist/actions/runs/51969533186)
-on `10b7165` passed 39 jobs, including both previously failing Intel Mac
-checks and all three cross-host recovery jobs. The nine portable handoffs
-each matched 120 files after accepting 244 metadata differences in regenerated
-inputs. [Firefox](https://github.com/Julesc013/archivist/actions/runs/51969533186/job/160681313406)
-reported a page crash while reading the batch destination options. Its cause
-is unconfirmed. Apple Silicon core and native filesystem jobs were cancelled
-before starting. Release rehearsal did not run. Repeat the full matrix with
-the individual destination assertions and the [RAM cleanup change](docs/validation/3.0-beta.1-memory.md).
-
-[Run 288](https://github.com/Julesc013/archivist/actions/runs/51960238827)
-passed the instrumented retirement case, all three portable launchers and
-the extended Linux software scale checks. Two Intel Mac job tests timed
-out and three Apple Silicon jobs never started. Keep the [failure details
-and numbered Linux rehearsal](docs/validation/3.0-beta.1-numbered-rehearsal.md)
-separate from the next native run.
-
-Run the [candidate checks](docs/plans/3.0/Beta1.md) on a fresh checkout.
-Retain the [Linux rehearsal](docs/validation/3.0-alpha-release-checks.md)
-as a control. Repeat all nine editable project replays alongside the plan
-and archive handoffs. Record actual reader and touch observations separately.
-Keep publication and the post-download verification open.
-
-[Run 287](https://github.com/Julesc013/archivist/actions/runs/51951388196)
-on `754a33c` passed all three native portable launches and the corrected
-source-protection check. The Intel macOS Python 3.14 retirement test
-[timed out](docs/validation/3.0-alpha-queues-and-reports.md#native-retirement-interruption).
-Repeat the instrumented check and the complete workflow before relying
-on any candidate. The local [million-file run](docs/validation/3.0-alpha-queues-and-reports.md)
-and [20,000,001-row catalogue](docs/validation/3.0-alpha-reattachment.md)
-have distinct input types. The workflow requires both.
-
-[Run 286](https://github.com/Julesc013/archivist/actions/runs/51943789842)
-on `0e29814` failed source protection qualification and Windows first use.
-Two macOS ARM jobs were cancelled without a runner. Repeat both and
-[the failing checks](docs/validation/3.0-alpha-reporting-and-restore.md#qualification-failures)
-on the corrected source and its distributed files. The new desktop
-check also requires the same ZIP on Linux, Windows and macOS.
-
-[Run 285](https://github.com/Julesc013/archivist/actions/runs/51932447104)
-passed 42 required jobs on `303fdf2` after an unassigned macOS ARM job
-was retried. Earlier green development runs were
-[281](https://github.com/Julesc013/archivist/actions/runs/51899973640),
-[282](https://github.com/Julesc013/archivist/actions/runs/51906461020),
-[283](https://github.com/Julesc013/archivist/actions/runs/51913571631)
-and [284](https://github.com/Julesc013/archivist/actions/runs/51921033293).
-Development skips publication and download checks. Record all
-[software gates](docs/plans/3.0/Delivery.md#decision-gates), skips and
-the same-run release receipt on the exact candidate.
+1. Repeat the generated kit trial against the published baseline. Add
+   native interruption and delayed-write cases. Check planned, written,
+   read-back and restored state separately after restart.
+2. Make metadata differences visible by field, path and policy. Resolve
+   the remaining subtree and residual placement exceptions with exact
+   membership tests. Keep the original archive and workspace intact.
+3. Extend the [one-bay intermediate](docs/guides/replicas-and-health.md)
+   to package-sized turns and deferred verification. A later readback
+   must prove the same catalogue and medium before promotion.
+4. Repeat keyboard and task changes under load. Keep actual screen reader
+   and touch observations distinct from automation. Apply optional feedback
+   to its source revision. Do not wait for it to exercise the next beta.
 
 ## Remaining Beta 1 software
 
-Bring later work into this beta when it is ready. Review changes against the [cumulative roadmap](ROADMAP.md), including deferred verification, repeated media turns, snapshots, segmentation and recovery without a workspace. Physical testing follows the complete beta series.
+These follow-ups carry into Beta 2. Keep the [existing behaviour](docs/plans/3.0/Beta1.md#scope-for-publication)
+covered while extending it. The [cumulative roadmap](ROADMAP.md) assigns
+snapshots, segmentation and physical qualification to later milestones.
+Treat any loss, wrong-target write or false verification as an immediate
+defect regardless of milestone.
 
 | Area | Finish and demonstrate |
 | --- | --- |
@@ -162,7 +68,7 @@ Bring later work into this beta when it is ready. Review changes against the [cu
 | Build, transfer and recovery | Complete multi-location reservations, partial sets, evidence and cross-location restore. Repeat staging and disk copy publication tests with storage faults and native hosts. Reconcile prior attempts without duplicating writes. Verify contents and metadata in a clean restore with source, project and stage unavailable. Repeat all nine native producer/consumer pairs for ordinary and mixed sets. |
 | Media and providers | Exercise disk, parity, native metadata, Everything, snapshot, LTFS, sequential tape and image paths in the software matrix. Withhold a volume, change attachment and exhaust scratch. Report exactly which data can still be recovered. Hardware tests belong after the beta series. |
 | CLI, jobs and desktop | Verify exact CLI equivalents, interruption handling and durable cancellation for all shared actions, including those below. Finish Windows workspace launch, project switching, task views, readable errors, keyboard, focus, zoom, touch, screen-reader and narrow-window tests. Remove obsolete routes after parity checks. |
-| Packaging and distribution | Exercise the [future-feature examples](docs/plans/3.0/Foundation.md) before freezing data contracts. Prepare the actual 3.0.0-beta.1 source, portable ZIP and TAR.GZ, 3.0.0b1 wheel and source distribution, matching recovery kit, operator instructions, dependency notes and release receipt. Repeat clean installs, early interruption, update, rollback, uninstall and standalone readback on all target hosts using the exact candidate. Publish the qualified prerelease through main. |
+| Packaging and distribution | Preserve the published reader and exact release evidence. Recheck upgrades from Beta 1, interrupted install, rollback, uninstall and reader independence on every later kit. |
 
 ## Outstanding operation decisions
 

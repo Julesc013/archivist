@@ -1,6 +1,6 @@
-# Beta 1 candidate acceptance
+# Beta 1 software prerelease
 
-28 December 2026 · Unpublished · Use disposable inputs only
+28 December 2026 · 3.0.0-beta.1 · Use disposable inputs only
 
 [Delivery gates](Delivery.md) · [Qualification commands](../../guides/qualification.md) · [Development results](../../validation/README.md#current-development) · [Through RC 1](RC1.md)
 
@@ -9,6 +9,23 @@ per-host reports for each decision. The display version alone cannot
 distinguish rehearsals. Keep the ZIP, TAR.GZ, wheel and source distribution
 from one run together. Record failures and skips, including any host that
 never started. A replacement commit needs its own evidence.
+
+## Scope for publication
+
+This beta targets a disposable, mounted-folder backup and independent
+restore. Use a fresh workspace and at least one separate copy of anything
+important. A device catalogue, a mounted path or a simulation alone cannot
+qualify a specific controller or medium. This decision narrows the scope
+of earlier checklists. It changes no automated release gate.
+
+| Decision | Evidence and limits |
+| --- | --- |
+| Require before upload | Exact main checkout, all native and browser jobs, packaging, negative cases, handoffs, resource observations, release assembly and independent recovery. See the [workflow](../../../.github/workflows/test.yml). |
+| Require after upload | Download all eight assets, check channel and hashes, reinstall and recover. A tag alone is insufficient. |
+| Keep explicit | The ordinary content profile does not guarantee native metadata across platforms. In the preceding run, seven Windows cases reported mode or time differences. Read the current receipt, including expected refusals, before choosing a policy. |
+| Carry to Beta 2 | Additional low-space, delayed write and interruption cases on native filesystems, remaining placement exceptions, metadata diagnostics and operator ergonomics. Keep failures reproducible and fix any loss, wrong target or false completion immediately. |
+| Observe when available | Real keyboard, speech and touchscreen sessions. Automated focus, emulation and speech traces remain separate evidence. User feedback is welcome and optional. |
+| Before RC 1 | Physical controllers and media, power removal, realistic contention, clean-system recovery and actual human operator checks. Keep original media and earlier readers. |
 
 ## Candidate checklist
 
@@ -70,8 +87,9 @@ actual speech. Record unsupported devices explicitly.
 
 ## Decision
 
-Keep the candidate on dev until the software evidence is complete and the
-prerelease is approved. A main-branch release run must qualify its own
-checkout. Check all eight downloads and the reader after publication.
+Use the numbered [GitHub prerelease](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1)
+and its receipt to identify the published bytes. A main-branch release
+run must qualify its own checkout. Start Beta 2 on dev after readback.
+Keep unchecked operator items marked unobserved until performed.
 [Physical qualification and the real backup pilot](RC1.md) come later.
 Preserve originals and all earlier recovery paths.

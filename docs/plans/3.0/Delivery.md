@@ -1,12 +1,18 @@
 # Archivist 3.0 beta delivery and qualification
 
-**27 December 2026 · G0 accepted · Software qualification in progress**
+**28 December 2026 · Software qualification and release policy**
 
 [Decision](README.md) · [Interface](Interface.md) · [Technical contract](Contracts.md) · [Work packages](scope.psv) · [Historical routing](historical-routing.csv)
 
 Use the [candidate checklist](Beta1.md) for sign-off and operator observations. The target is `3.0.0-beta.1`. Start with the [implementation handoff](Implementation.md) and its portable-launch test. Keep a single maintained implementation on dev. Preserve published artifacts. The design decision conveys no release authority or qualification result.
 
 ## When to qualify
+
+Apply the [Beta 1 publication scope](Beta1.md#scope-for-publication) to
+the checklist below. Operator observations and named physical combinations
+are separate from automated software results. Deferred cases stay in the
+[development queue](../../../TODO.md) until reproduced and resolved.
+The beta cycle continues independently of optional field feedback.
 
 Use the [roadmap](../../../ROADMAP.md) to time the matrix. Complete the software portion of G1–G7 for each beta, including the native handoffs, failure cases and recovery from the actual packages. Publish the first complete beta before asking users to test it. Start the next beta during that testing period. **All physical qualification waits until after the final beta and before RC 1**, including actual disk and tape devices, cold measurements, matched physical filesystems, device removal, dense workloads and reload. Keep untested hardware clearly labelled. This decision supersedes earlier milestone assignments. Historical results retain their original scope.
 
