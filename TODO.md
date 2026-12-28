@@ -21,6 +21,11 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+[Run 301 and the ext4 trials](docs/validation/3.0-beta.1-power-and-refresh.md)
+at `2a34b71` include a Windows read queue failure and recovery after two
+abrupt stops. Repeat on the amended UI with three overlapping refreshes.
+Check paging and late history responses without extending deadlines.
+
 The [small Linux guest and one-bay trials](docs/validation/3.0-beta.1-small-hosts.md)
 at `2307165` include the 64 MiB failures, the separate 96 MiB outcomes and
 an intermittent missed review heading. Repeat with the current ZIP and

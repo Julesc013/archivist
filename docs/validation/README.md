@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Interrupted copies and archive refreshes](3.0-beta.1-power-and-refresh.md)
+  covers clean boots with separate ext4 disks, two abrupt stops in a
+  single copy and a Windows first-use failure.
+
 - [Small Linux hosts and the portable workflow](3.0-beta.1-small-hosts.md)
   separates guest RAM, swap and per-process pressure. It also covers a
   105-destination trial and a missed review heading.

@@ -16,6 +16,8 @@ the originals and the independent reader from every archive set.
 
 ### Guided workflow and capacity
 
+- Keep room for job updates when moving directly from Stage to Copy.
+  A delayed refresh respects a newer page choice and archive history.
 - See which drives are needed at each step. Check scan totals before
   planning and see the first archive's saved paths without reconnecting.
   Use the narrow-screen controls to move between a group and its contents.
