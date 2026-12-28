@@ -1629,6 +1629,7 @@ def handoff_evidence(inputs, commit):
                         "project": expected_project,
                         "commands": 3,
                         "sources_unbound": 2,
+                        "membership_sha256": observed["sha256"],
                     }
                 ),
                 "Handoff editable project replay is missing or differs",

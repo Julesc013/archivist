@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 import re
 import tempfile
 
+from archivist import handoff
 from archivist.application import Application
 from archivist.util import canonical, hash_file, json_read, require
 from scripts.qualified_operations import approved_call
@@ -98,8 +100,31 @@ def preserve(app, plan, output):
     }
 
 
-def replay(directory, receipt, cli):
+def membership_digest(path, exported, producer):
+    """Match the producer's full ordered handoff after an offline AP2 import."""
+    # The new export identifies the current host and version. Restore only
+    # those two fields for the comparison. Keep every other byte of evidence,
+    # including package boundaries, empty directories, node hashes and paths.
+    header = dict(
+        exported["header"],
+        producer_host=producer["host"],
+        producer_version=producer["product_version"],
+    )
+    digest = hashlib.sha256(canonical(header) + b"\n")
+    checked = handoff.inspect(path, visitor=lambda row: digest.update(canonical(row) + b"\n"))
+    require(
+        checked["sha256"] == exported["sha256"]
+        and checked["counts"] == producer["counts"]
+        and digest.hexdigest() == producer["handoff_sha256"],
+        "PROJECT_REPLAY",
+        "The imported project's complete membership differs from the producer",
+    )
+    return digest.hexdigest()
+
+
+def replay(directory, producer, cli):
     """Read the original graph on a new host. Never execute argv from a file."""
+    receipt = producer["project"]
     directory = Path(directory).resolve()
     project, transcript = directory / PROJECT, directory / TRANSCRIPT
     commands = _commands(receipt["plan_id"])
@@ -139,6 +164,14 @@ def replay(directory, receipt, cli):
             "PROJECT_REPLAY",
             "Offline CLI results differ from the original plan",
         )
+        reopened = Application(
+            imported, workspace_approval=Application.review_workspace(imported)["approval"]
+        )
+        stream = base / "replayed.jsonl"
+        exported = approved_call(
+            reopened, "handoff_export", {"plan_id": receipt["plan_id"], "output": str(stream)}
+        )
+        membership = membership_digest(stream, exported, producer)
     require(
         not base.exists()
         and hash_file(project) == receipt["project_sha256"]
@@ -151,4 +184,5 @@ def replay(directory, receipt, cli):
         "project": receipt,
         "commands": len(commands),
         "sources_unbound": len(sources),
+        "membership_sha256": membership,
     }

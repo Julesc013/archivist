@@ -1,6 +1,7 @@
 """Complete portable handoff must preserve scope and fresh local write authority."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -15,6 +16,7 @@ from archivist.application import Application
 from archivist.util import Problem, canonical, root_identity
 from approval_helpers import approved_call, reviewed_app
 from test_core import Fixture, ROOT
+from scripts import project_replay
 
 
 class HandoffTests(Fixture):
@@ -34,6 +36,35 @@ class HandoffTests(Fixture):
             ],
             "protection": protection or [],
         }
+
+    def test_project_replay_covers_each_member_even_with_an_unchanged_control_header(self):
+        for i in range(4):
+            self.file("path/%s.bin" % i, bytes([i]) * 64)
+        (self.source / "empty").mkdir()
+        plan = self.plan(self.scan(hash_files=True)["snapshot_id"])
+        path, report = self.export(plan)
+        data = path.read_bytes().splitlines(keepends=True)
+        header = dict(report["header"], producer_host="darwin", producer_version="3.0.0-beta.1")
+
+        def expected(lines):
+            return hashlib.sha256(canonical(header) + b"\n" + b"".join(lines[1:-1])).hexdigest()
+
+        producer = {
+            "host": header["producer_host"],
+            "product_version": header["producer_version"],
+            "handoff_sha256": expected(data),
+            "counts": report["counts"],
+        }
+        self.assertEqual(
+            project_replay.membership_digest(path, report, producer), producer["handoff_sha256"]
+        )
+        member = json.loads(data[-2])
+        self.assertEqual(member["record"], "member")
+        member["path"] += "-changed"
+        data[-2] = canonical(member) + b"\n"
+        producer["handoff_sha256"] = expected(data)
+        with self.assertRaisesRegex(Problem, "complete membership"):
+            project_replay.membership_digest(path, report, producer)
 
     def test_multpage_complete_membership_and_changed_attachment_reconciliation(self):
         for i in range(115):

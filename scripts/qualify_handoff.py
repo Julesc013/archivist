@@ -176,7 +176,7 @@ def receive(inputs, output, local=False, dirty=False, producer_host="win32"):
         "QUALIFICATION_INPUT",
         "Producer evidence differs",
     )
-    replayed = project_replay.replay(inputs, producer["project"], cli)
+    replayed = project_replay.replay(inputs, producer, cli)
     inspected = handoff.inspect(path)
     require(
         inspected["sha256"] == producer["handoff_sha256"]
@@ -477,7 +477,7 @@ if __name__ == "__main__":
             **source_record(),
             "producer_commit": producer["source_commit"],
             "producer_version": producer["product_version"],
-            "project_replay": project_replay.replay(args.inputs, producer["project"], cli),
+            "project_replay": project_replay.replay(args.inputs, producer, cli),
         }
         with Path(args.output).open("x", encoding="utf-8") as output:
             json.dump(value, output, indent=2)

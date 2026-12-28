@@ -119,6 +119,7 @@ class HandoffReleaseGateTests(unittest.TestCase):
                             "project": project,
                             "commands": 3,
                             "sources_unbound": 2,
+                            "membership_sha256": control_hash,
                         },
                         "local_selection_packages": 134,
                         "files_compared": 120,
@@ -196,7 +197,11 @@ class HandoffReleaseGateTests(unittest.TestCase):
                     path.write_bytes(original)
                 path = root / "extension-cross-host-linux/handoff-from-win32.json"
                 result = json.loads(path.read_text())
-                result["project_replay"]["commands"] = 2
-                path.write_text(json.dumps(result), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "editable project replay"):
-                    prepare_release.handoff_evidence(root, "a" * 40)
+                for key, wrong in (("commands", 2), ("membership_sha256", "0" * 64)):
+                    report = result["project_replay"]
+                    saved = report[key]
+                    report[key] = wrong
+                    path.write_text(json.dumps(result), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "editable project replay"):
+                        prepare_release.handoff_evidence(root, "a" * 40)
+                    report[key] = saved
