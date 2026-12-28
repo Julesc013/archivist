@@ -435,6 +435,18 @@ def _build_packages(store, plan_id, requested, progress):
     return selected
 
 
+def _check_build_path(store, output, build_id):
+    """An empty mount point may still be reserved for a disconnected set."""
+    recorded = store.one("SELECT id FROM builds WHERE path=?", (str(output),))
+    require(
+        recorded is None or recorded["id"] == build_id,
+        "STAGING_CHANGED",
+        "This folder belongs to another recorded set. Reconnect the original staging disk, "
+        "use Reconnect staging if it moved, or choose a new folder for this set.",
+        path=str(output),
+    )
+
+
 def preflight_build(
     store,
     plan_id,
@@ -562,6 +574,7 @@ def preflight_build(
         from . import build_rebind
 
         build_rebind.require_idle(store, state.get("id"))
+        _check_build_path(store, output, state.get("id"))
         staging_rebind_id = state.get("staging_rebind_id")
         require(
             conversion.same_input(state.get("conversion"), origin),
@@ -598,6 +611,8 @@ def preflight_build(
             # directories. Retry must not demand approval merely for its own
             # durable progress; replacing that original anchor still refuses.
             output_location = saved_location
+    else:
+        _check_build_path(store, output, None)
     check_staging_location(output_location)
     storage = storage_capabilities.inspect_path(output_location["path"], "staging")
     require(storage["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only")
@@ -1348,7 +1363,9 @@ def build(
     marker = output / "BUILD.json"
     if marker.exists():
         state = json_read(marker)
+        _check_build_path(store, output, state.get("id"))
     else:
+        _check_build_path(store, output, None)
         state = {
             "format": "AP20Build/1",
             **({"conversion": origin} if origin else {}),

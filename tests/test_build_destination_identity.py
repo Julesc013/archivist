@@ -17,6 +17,27 @@ class BuildDestinationIdentityTests(Fixture):
         stage.mkdir()
         return {"plan_id": plan["id"], "output": str(stage / "set")}
 
+    def test_offline_set_leaves_its_recorded_path_reserved_until_reconnection(self):
+        args = self.args()
+        result = approved_call(self.app, "build", args)
+        output = Path(args["output"])
+        unplugged = output.with_name("unplugged")
+        output.rename(unplugged)
+        # An empty path on a replacement disk is not a new build slot.
+        self.assert_problem("STAGING_CHANGED", "preflight_build", args)
+        self.assertFalse(output.exists())
+        replacements = dict(args, output=str(output.with_name("second-set")))
+        second = approved_call(self.app, "build", replacements)
+        self.assertNotEqual(result["build_id"], second["build_id"])
+        Path(replacements["output"]).rename(output)
+        self.assert_problem("STAGING_CHANGED", "preflight_build", args)
+        self.assertEqual(json_read(output / "BUILD.json")["id"], second["build_id"])
+        output.rename(replacements["output"])
+        unplugged.rename(output)
+        resumed = approved_call(self.app, "build", args)
+        self.assertEqual(resumed["build_id"], result["build_id"])
+        self.assertEqual(len(self.app.call("builds")), 2)
+
     def test_approved_staging_ancestor_replacement_requires_new_review(self):
         args = self.args()
         stage = Path(args["output"]).parent
