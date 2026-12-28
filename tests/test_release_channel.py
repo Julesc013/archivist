@@ -12,6 +12,7 @@ class ReleaseChannelTests(unittest.TestCase):
             ("2.4.4", "2.4.4", "stable", "[release]"),
             ("2.5.0-rc.1", "2.5.0rc1", "prerelease", "[prerelease]"),
             ("3.0.0-beta.1", "3.0.0b1", "prerelease", "[prerelease]"),
+            ("3.0.0-beta.2", "3.0.0b2", "prerelease", "[prerelease]"),
             ("3.0.0-beta.12", "3.0.0b12", "prerelease", "[prerelease]"),
             ("3.0.0-rc.1", "3.0.0rc1", "prerelease", "[prerelease]"),
             ("3.0.0", "3.0.0", "stable", "[release]"),

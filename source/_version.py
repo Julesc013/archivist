@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-BASE_VERSION = "3.0.0-beta.1"
+BASE_VERSION = "3.0.0-beta.2"
 # git archive expands this line. Our other builders freeze it in their output only.
 STAMP = "$Format:%H$"
 _OID = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"

@@ -6,7 +6,14 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 ## [Unreleased]
 
-Subsequent changes will be recorded here.
+Development builds for 3.0 Beta 2 use the numbered identifier below.
+Match the source commit before comparing them.
+
+## [3.0.0-beta.2] — in development
+
+Beta 2 starts from the Beta 1 release branch. Keep its earlier portable kit
+and matching reader for comparisons. This entry describes development
+work only. It does not announce a second prerelease.
 
 ## [3.0.0-beta.1] — 2026-12-28
 
