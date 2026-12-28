@@ -531,7 +531,7 @@ td .link {
   background:var(--surface)
 }
 .storage-inspector>button {
-  margin-bottom:8px
+  margin:0 8px 8px 0
 }
 .storage-observation {
   border:1px solid #d3d9e0;
@@ -1783,7 +1783,18 @@ body { font-variant-numeric:tabular-nums; }
 #view-plan .view-head > div:first-child { flex:1 1 325px; }
 #view-plan .view-head .view-actions { flex-shrink:1; margin-left:0; }
 #package-rows td:first-child details,#package-rows td:nth-child(2) details { margin:4px 0; padding:0; border:0; }
+#package-rows td details { background:transparent; }
 #package-rows td details summary { font-size:.8rem; color:var(--accent); }
+#package-name { overflow-wrap:anywhere; }
+.plan-jump { display:none; }
+@media(max-width:1140px) {
+  .plan-jump { display:inline-flex; margin-block:6px; min-height:40px; align-items:center; }
+  #return-to-groups { margin:0 0 12px; }
+}
+@media(min-width:1141px) and (min-height:650px) {
+  #inspector { position:sticky; top:0; align-self:start; max-height:calc(100vh - 145px); overflow:auto; }
+  #inspector .member-list { max-height:none; }
+}
 #package-rows .budget-meter { display:none; }
 #package-rows tr.selected .budget-meter { display:block; }
 #dialog .group-options[open] > summary { margin-bottom:12px; }

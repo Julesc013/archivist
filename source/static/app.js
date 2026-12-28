@@ -3240,6 +3240,16 @@ async function packages() {
     status.append(badge(p.status));
     tr.append(status);
     headings.forEach((title, index) => tr.children[index].setAttribute('data-label', title));
+    const inspect = button(p.kind === 'directories' ? 'View folders' : 'View files', () => {
+        if (!S.packages.includes(p)) return;
+        const loading = S.package === p.id ? null : inspectArchive(p);
+        $('package-name').focus();
+        $('inspector').scrollIntoView({ block: 'start' });
+        return loading;
+    }, 'plan-jump');
+    inspect.setAttribute('aria-label', inspect.textContent + ' in ' + title + ' · ' + p.id);
+    inspect.onclick = event => event.stopPropagation();
+    name.append(inspect);
     tr.onclick = safe(() => inspectArchive(p));
     tr.tabIndex = 0;
     tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) {
@@ -3259,6 +3269,13 @@ async function packages() {
     else await previewArchive();
     planActions();
 }
+$('return-to-groups').onclick = () => {
+    const rows = $('package-rows');
+    const active = Array.from(rows.children).find(row => row.dataset.select === S.package);
+    const target = active || rows.children[0] || $('plan-select');
+    target.focus();
+    target.scrollIntoView({block:'center'});
+};
 // Inspect just one page of the saved inventory. Never tick a group or member
 // on the user's behalf, replace an explicit choice, or open a source disk.
 async function previewArchive() {
@@ -3294,7 +3311,7 @@ async function members() {
     }
     if (!current()) return;
     const directories = p.kind === 'directories';
-    $('package-name').textContent = packageId + (p.locked ? ' · Locked' : '');
+    $('package-name').textContent = (p.anchor || (directories ? 'Directory metadata' : 'Grouped files')) + ' · ' + packageId + (p.locked ? ' · Locked' : '');
     $('package-reason').textContent = directories ?
         'Choose Edit groups to move all files under a folder, including files assigned to other archives. Empty folders stay here.' :
         reasonText(p.reason) + ' · Grouping size ' + size(p.estimated_bytes) + '.';

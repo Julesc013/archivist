@@ -841,7 +841,7 @@ async function check(name, fn) {
         assert.equal(h.api.S.package, null, 'No background preview on Source');
         h.api.view('plan');
         await h.api.packages();
-        assert.equal(h.node('package-name').textContent, fullPackage.id);
+        assert.equal(h.node('package-name').textContent, 'Projects · ' + fullPackage.id);
         assert.match(h.node('member-rows').textContent, /Projects\/notes/);
         assert.equal(h.api.S.selected.size + h.api.S.members.size, 0);
         await h.api.packages();
