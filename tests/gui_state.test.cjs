@@ -3239,8 +3239,26 @@ async function check(name, fn) {
     await check('Pause request remains visibly running until a safe checkpoint is recorded', async () => {
         const h = harness(), progress = { phase: 'Encoding', done: 1, total: 5, unit: 'bytes', elapsed_seconds: 2, idle_seconds: 0, events: [], pause_requested: true };
         h.respond(url => url === '/api/job-control' ? { state: 'RUNNING', pause_requested: true } : [{ id: 'job-one', action: 'build', state: 'RUNNING', control: 'PAUSE', progress }]);
-        await h.api.controlJob('job-one', 'pause'); assert(h.node('jobs-list').textContent.includes('Running · pause requested')); assert(h.node('notice').textContent.includes('Current recorded state: RUNNING'));
+        await h.api.controlJob('job-one', 'pause'); assert(h.node('jobs-list').textContent.includes('Running · pause requested')); assert(h.node('notice').textContent.includes('Pause requested for job-one'));
         h.api.renderProgress({ id: 'job-one', action: 'build', state: 'RUNNING', progress }); assert.equal(h.node('pause-task').disabled, true); assert.equal(h.api.S.active, 'job-one');
+    });
+    await check('Stop notices follow their own acknowledged state and respect dismissal or replacement', async () => {
+        for (const next of ['acknowledge', 'dismiss', 'replace']) {
+            const h = harness(), progress = { phase: 'Scan', done: 0, unit: 'items', elapsed_seconds: 1, idle_seconds: 0 };
+            const worker = { id: 'one', action: 'scan', state: 'RUNNING', progress };
+            const other = { id: 'two', action: 'scan', state: 'CANCELLED', progress };
+            h.respond((url, options) => url === '/api/job-control' ?
+                (JSON.parse(options.body).id === 'one' ? worker : other) : [other, worker]);
+            await h.api.controlJob('one', 'pause');
+            await h.api.polling();
+            assert(h.node('notice').textContent.includes('Pause requested for one'));
+            if (next === 'dismiss') h.node('notice-dismiss').onclick();
+            if (next === 'replace') await h.api.controlJob('two', 'cancel');
+            worker.state = 'PAUSED';
+            await h.api.polling();
+            if (next === 'dismiss') assert(h.node('notice-bar').hidden);
+            else assert.equal(h.node('notice').textContent, next === 'replace' ? 'Job two · cancelled' : 'Job one · paused');
+        }
     });
     await check('Paused and resource-waiting jobs release foreground promises without implicit retries', async () => {
         for (const state of ['PAUSED', 'WAITING', 'INTERRUPTED']) {

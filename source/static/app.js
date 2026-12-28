@@ -135,6 +135,7 @@ function duration(n) { if (n === null || n === undefined)
 function notice(text, error = false) {
     const box = $('notice'), bar = $('notice-bar');
     box.hidden = bar.hidden = false; box.className = bar.className = error ? 'error' : '';
+    delete box.dataset.stopJob;
     box.textContent = text;
     // The frame keeps notices visible at normal sizes. In document-flow
     // windows make an operation error visible even when deep in a view.
@@ -1690,6 +1691,13 @@ function renderJobs() {
     }
     jobPageControls.previous.disabled = jobOffset === 0; jobPageControls.next.disabled = jobRows.length < PAGE_SIZE;
 }
+function jobOutcome(id, result) { notice('Job ' + id + ' · ' + jobState(result)); }
+function stopNotice(id, action, result) {
+    if (['QUEUED', 'RUNNING'].includes(result.state)) {
+        notice((action === 'pause' ? 'Pause' : 'Cancellation') + ' requested for ' + id + '. A running worker stops only at a safe checkpoint.');
+        $('notice').dataset.stopJob = id;
+    } else jobOutcome(id, result);
+}
 async function controlJob(id, action, expected = {}) {
     if (serviceStopped || workspaceSwitching) throw new Error('Reconnect the active workspace before controlling a job.');
     if (jobControls.has(id)) throw new Error('A control request for this job is still in flight.');
@@ -1717,7 +1725,7 @@ async function controlJob(id, action, expected = {}) {
             throw error;
         }
         if (workspace !== workspaceVersion) return result;
-        if (action === 'pause' || action === 'cancel') notice('Job ' + action + ' requested. Current recorded state: ' + String(result.state || 'unknown') + '. A running worker stops only at a safe checkpoint.');
+        if (action === 'pause' || action === 'cancel') stopNotice(id, action, result);
         else if (restarting) {
             if (!result || !['QUEUED', 'RUNNING'].includes(result.state)) throw new Error('The retry response did not confirm a queued attempt. Check Jobs and reconnect the workspace; settings autosave remains paused.');
             unconfirmedResumes.delete(id);
@@ -6143,7 +6151,9 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         S.status = null;
         S.scans = []; S.plans = []; S.builds = []; S.replicas = []; useDestinations({rows: [], offset: 0, more: false});
         for (const id of ['archive-verification-result', 'recovery-result']) { $(id).hidden = true; clear($(id)); }
-        disconnectedFocus = lastWorker = null;
+        disconnectedFocus = null;
+        lastWorker = null;
+        if ($('notice').dataset.stopJob) $('notice-dismiss').onclick();
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); replicaRowViews.clear(); buildRowViews.clear(); selectedReplicaHistory = selectedBuildEvidence = null; jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
@@ -6327,7 +6337,7 @@ $('cancel-task').onclick = safe(async () => {
     const id = S.active; $('cancel-task').disabled = true;
     try {
         const result = await request('/api/cancel', Object.assign({ id }, S.activeExpectation));
-        notice(result.cancel_requested ? 'Cancellation requested. The worker will stop at its next safe check; completed packages are retained.' : `Operation already ${String(result.state || 'finished').toLowerCase()}.`);
+        stopNotice(id, 'cancel', result);
         schedulePolling(0);
     } catch (error) { $('cancel-task').disabled = false; throw error; }
 });
@@ -6345,7 +6355,7 @@ function activityRecord(rows, byId) {
     const observed = Array.from(byId.values());
     const active = observed.find(t => t.state === 'RUNNING') || observed.find(t => t.state === 'QUEUED');
     // History is ordered by submission. A newer cancellation can precede
-    // the worker whose pause just took effect. Keep its outcome across idle
+    // the worker whose pause just took effect. Keep that worker’s outcome on idle
     // polls, without treating it as active or fetching extra history.
     const newest = rows[0];
     if (active || !newest || (lastWorker && lastWorker.newest !== newest.id)) lastWorker = null;
@@ -6421,6 +6431,10 @@ async function polling() {
         else setService('running', 'Service running');
         renderProgress(activityRecord(rows, byId));
         if (stale) return;
+        const requested = byId.get($('notice').dataset.stopJob);
+        if (requested && !$('notice-bar').hidden && !['QUEUED', 'RUNNING'].includes(requested.state)) {
+            jobOutcome(requested.id, requested);
+        }
         restoreJobFocus(byId);
         for (const [id, waiter] of waitingTasks) {
             const task = byId.get(id);
