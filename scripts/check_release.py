@@ -18,7 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.release_support import extract_plain_tar, relative_name
-from scripts.installed_recovery import create_archive, restore_archive, sha256
+from scripts.installed_recovery import create_archive, execute, restore_archive, sha256
 
 
 # Run inside the extracted application's interpreter. Stop after the entire
@@ -38,11 +38,40 @@ installation.manage(Path(kit), Path(prefix), 'upgrade')
 """
 
 
-def check_installer(root, work, version):
-    """Compare a fresh installation and a resumed update to the same sealed kit."""
+def previous_kit(archive, expected_sha256, work):
+    """Bind a real upgrade rehearsal to a particular published download."""
+    local = work / ("previous" + archive.suffix)
+    shutil.copyfile(archive, local)
+    if sha256(local) != expected_sha256:
+        raise ValueError("Previous distribution digest differs")
+    target = work / "previous-kit"
+    target.mkdir()
+    root, sealed = extract_verified(local, target)
+    if not {"install.py", "source/recovery.py", "source/_version.py"} <= sealed:
+        raise ValueError("Previous distribution lacks the versioned installer or reader")
+    version = execute([sys.executable, "-ISB", root / "archivist.py", "--version"], work)
+    return root, version.stdout.strip()
+
+
+def check_previous_copy(launcher, work, expected, bundle, catalogue, step):
+    """Verify the previous archive with the active executable and a fresh workspace."""
+    if execute(launcher + ["--version"], work).stdout.strip() != expected:
+        raise ValueError("Launched version differs after " + step)
+    checked = execute(
+        launcher
+        + ["--quiet", "--json", "--yes", "--workspace", work / ("check-" + step), "verify", bundle],
+        work,
+    )
+    report = json.loads(checked.stdout)
+    if report["state"] != "CONTENTS_VERIFIED" or report["catalogue_sha256"] != catalogue:
+        raise ValueError("Previous archive could not be verified after " + step)
+
+
+def check_installer(root, work, version, *, previous=None):
+    """Exercise interrupted upgrade, rollback, reactivation and standalone recovery."""
     prefix = work / "installed app"
 
-    def run(action, *, kit=root):
+    def run(action, *, kit=root, expected=version):
         command = [
             sys.executable,
             "-I",
@@ -58,7 +87,7 @@ def check_installer(root, work, version):
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
         row = json.loads(result.stdout)
-        if action != "uninstall" and row["version"] != version:
+        if action != "uninstall" and row["version"] != expected:
             raise ValueError("Installed product version differs")
         return row
 
@@ -69,16 +98,31 @@ def check_installer(root, work, version):
     if prefix.exists():
         raise ValueError("Installation left files behind")
 
-    # Synthetic prior installation, same program version and distinct file
-    # inventory. Keep the tested distribution and its seals untouched.
-    prior = work / "prior"
-    prior.mkdir()
-    for name in ("archivist.py", "install.py", "LICENSE", "THIRD-PARTY.md"):
-        shutil.copyfile(root / name, prior / name)
-    shutil.copytree(root / "source", prior / "source")
-    with (prior / "source/static/app.css").open("ab") as asset:
-        asset.write(b"\n/* installer qualification control */\n")
-    initial = run("install", kit=prior)["active"]
+    launcher = [sys.executable, "-I", prefix / "bin/archivist.py"]
+
+    def build_proof(kit, folder):
+        proof = work / folder
+        proof.mkdir()
+        archive, _ = create_archive(proof, launcher, work, sha256(kit / "source/recovery.py"))
+        return archive
+
+    if previous:
+        prior, prior_version = previous_kit(*previous, work)
+        if prior_version == version:
+            raise ValueError("Cross-version upgrade requires different product versions")
+    else:
+        # Keep the offline same-version test available without a prior release.
+        prior, prior_version = work / "prior", version
+        prior.mkdir()
+        for name in ("archivist.py", "install.py", "LICENSE", "THIRD-PARTY.md"):
+            shutil.copyfile(root / name, prior / name)
+        shutil.copytree(root / "source", prior / "source")
+        with (prior / "source/static/app.css").open("ab") as asset:
+            asset.write(b"\n/* installer qualification control */\n")
+    initial = run("install", kit=prior, expected=prior_version)["active"]
+    earlier = build_proof(prior, "earlier-recovery") if previous else None
+    if earlier:
+        catalogue = sha256(earlier[1] / "ARCHIVE.json")
     if initial == fresh:
         raise ValueError("Upgrade needs distinct installation contents")
     keep = prefix / "unrelated.txt"
@@ -99,30 +143,28 @@ def check_installer(root, work, version):
     if (
         state.read_bytes() != before
         or not (prefix / "versions" / fresh).is_dir()
-        or run("validate")["active"] != initial
+        or run("validate", expected=prior_version)["active"] != initial
     ):
         raise ValueError("Interrupted upgrade did not preserve the previous installation")
-    for action, active, previous in (
-        ("upgrade", fresh, initial),
-        ("rollback", initial, fresh),
-        ("rollback", fresh, initial),
+    if earlier:
+        check_previous_copy(launcher, work, prior_version, earlier[1], catalogue, "interrupt")
+    for step, action, active, inactive in (
+        ("upgrade", "upgrade", fresh, initial),
+        ("rollback", "rollback", initial, fresh),
+        ("reactivate", "rollback", fresh, initial),
     ):
-        changed = run(action)
+        expected = prior_version if active == initial else version
+        changed = run(action, expected=expected)
         if (
             changed["active"] != active
-            or changed["previous"] != previous
+            or changed["previous"] != inactive
             or changed["installed_versions"] != 2
-            or run("validate")["active"] != active
+            or run("validate", expected=expected)["active"] != active
         ):
             raise ValueError("Wrong installation after " + action)
-    proof = work / "recovery"
-    proof.mkdir()
-    archive, _ = create_archive(
-        proof,
-        [sys.executable, "-I", prefix / "bin/archivist.py"],
-        work,
-        sha256(root / "source/recovery.py"),
-    )
+        if earlier:
+            check_previous_copy(launcher, work, expected, earlier[1], catalogue, step)
+    archive = build_proof(root, "recovery")
     removed = run("uninstall")
     if (
         not removed["preserved_other_files"]
@@ -130,9 +172,8 @@ def check_installer(root, work, version):
         or keep.read_bytes() != b"user content"
     ):
         raise ValueError("Uninstall changed unrelated data or left managed files behind")
-    return dict(
+    result = dict(
         active=fresh,
-        synthetic_previous=initial,
         interrupted_before_switch=stopped.returncode,
         resumed=True,
         rolled_back=True,
@@ -140,6 +181,17 @@ def check_installer(root, work, version):
         preserved_other_files=True,
         standalone_restore=restore_archive(archive, work),
     )
+    if earlier:
+        result.update(
+            previous_install=initial,
+            previous_version=prior_version,
+            previous_sha256=previous[1],
+            previous_catalogue_sha256=catalogue,
+            previous_restore=restore_archive(earlier, work),
+        )
+    else:
+        result["synthetic_previous"] = initial
+    return result
 
 
 def extract_verified(archive: Path, work: Path):
@@ -194,7 +246,7 @@ def extract_verified(archive: Path, work: Path):
     return root, sealed
 
 
-def verify(archive: Path) -> dict:
+def verify(archive: Path, *, previous=None) -> dict:
     with tempfile.TemporaryDirectory(prefix="archivist-release-") as temp:
         work = Path(temp).resolve()
         root, sealed = extract_verified(archive, work)
@@ -224,8 +276,12 @@ def verify(archive: Path) -> dict:
             and commit != os.environ["GITHUB_SHA"]
         ):
             raise ValueError("Extracted build does not match the CI commit")
+        if previous and "install.py" not in sealed:
+            raise ValueError("Upgrade candidate lacks an installer")
         lifecycle = (
-            check_installer(root, work, doctor["version"]) if "install.py" in sealed else None
+            check_installer(root, work, doctor["version"], previous=previous)
+            if "install.py" in sealed
+            else None
         )
         if os.name != "nt":
             shell = subprocess.run(
@@ -259,8 +315,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("archives", nargs="+", type=Path)
     p.add_argument("--json-out", type=Path)
+    p.add_argument("--previous", type=Path, help="Previously published portable ZIP or TAR.GZ")
+    p.add_argument("--previous-sha256", help="Digest from the earlier release's SHA256SUMS")
     args = p.parse_args()
-    results = [verify(path.resolve()) for path in args.archives]
+    if bool(args.previous) != bool(args.previous_sha256):
+        p.error("--previous and --previous-sha256 must be supplied together")
+    previous = (args.previous.resolve(), args.previous_sha256) if args.previous else None
+    results = [verify(path.resolve(), previous=previous) for path in args.archives]
     text = json.dumps(results, indent=2) + "\n"
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)

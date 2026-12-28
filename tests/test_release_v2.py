@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from scripts.check_release import verify
+from scripts.check_release import check_previous_copy, previous_kit, verify
 from archivist import _version
 from scripts import build_release, check_python_distribution
 from scripts.release_support import extract_plain_tar
@@ -116,6 +116,48 @@ class ReleaseSealTests(unittest.TestCase):
             if extra:
                 out.writestr("candidate/unsealed.py", b"pass\n")
         return path
+
+    def test_previous_build_digest_checked_before_extraction(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = self.archive(root, "")
+            with mock.patch("scripts.check_release.extract_verified") as extract:
+                with self.assertRaisesRegex(ValueError, "digest differs"):
+                    previous_kit(archive, "0" * 64, root)
+                extract.assert_not_called()
+
+    def test_previous_build_must_have_an_installer_and_reader(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sha = hashlib.sha256(b'raise RuntimeError("must not execute")\n').hexdigest()
+            archive = self.archive(root, sha + "  archivist.py\n")
+            with mock.patch("scripts.check_release.execute") as run:
+                with self.assertRaisesRegex(ValueError, "versioned installer"):
+                    previous_kit(archive, hashlib.sha256(archive.read_bytes()).hexdigest(), root)
+                run.assert_not_called()
+
+    def test_cross_version_check_matches_executable_state_and_old_catalogue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for version, state, catalogue, error in (
+                ("old", "CONTENTS_VERIFIED", "matching", "Launched version"),
+                ("new", "WAITING", "matching", "could not be verified"),
+                ("new", "CONTENTS_VERIFIED", "other", "could not be verified"),
+                ("new", "CONTENTS_VERIFIED", "matching", None),
+            ):
+                with self.subTest(version=version, state=state, catalogue=catalogue):
+                    report = json.dumps(dict(state=state, catalogue_sha256=catalogue))
+                    responses = [mock.Mock(stdout=version + "\n"), mock.Mock(stdout=report)]
+                    with mock.patch("scripts.check_release.execute", side_effect=responses) as run:
+                        args = (["launcher"], root, "new", root / "old", "matching", "upgrade")
+                        if error:
+                            with self.assertRaisesRegex(ValueError, error):
+                                check_previous_copy(*args)
+                        else:
+                            check_previous_copy(*args)
+                            self.assertIn(root / "check-upgrade", run.call_args[0][0])
+                            self.assertEqual(run.call_args[0][0][-2:], ["verify", root / "old"])
+                        self.assertEqual(run.call_count, 1 if version == "old" else 2)
 
     def test_empty_seal_rejects_before_launcher(self):
         with tempfile.TemporaryDirectory() as temp:
