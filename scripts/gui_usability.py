@@ -172,7 +172,9 @@ def click_during_archive_refresh(page, selector):
     target = segment.element_handle()
     page.mouse.down()
     try:
-        page.evaluate("() => archiveView()")
+        # Reproduce overlapping completion, navigation and user refresh on
+        # fast hosts too. Keep the original click and deadline throughout.
+        page.evaluate("() => Promise.all([archiveView(), archiveView(), archiveView()])")
         assert target.evaluate("node => node.isConnected"), "Refresh detached the pressed segment"
     finally:
         page.mouse.up()
