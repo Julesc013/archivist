@@ -13,6 +13,27 @@ Use a private disposable scratch directory on Linux with Git, Python 3.12 and SQ
 validation for arbitrary input. The Zstandard comparisons use `compression.zstd` where available or
 `backports.zstd` (tested with 1.9.0). These lab dependencies are separate from the restore kit.
 
+### Check a portable kit one process at a time
+
+On Linux with Python 3 and `sha256sum`, run the following from a checkout.
+Choose the directory that contains the extracted `archivist.py`.
+
+```sh
+sh review/scale/direct_trial.sh "/path/to/extracted kit"
+```
+
+The script creates its own temporary inputs and workspace in `/tmp`. It
+uses the regular CLI and approves only the test paths. It disconnects
+folders by renaming them. After two readbacks it restores from the last
+copy, checks three hashes and an empty directory, then removes the trial
+directory. Look for `MANUAL_RESTORE_MATCH`. Read the script to see each
+command. Keep `--yes` confined to the disposable rehearsal.
+
+This comparison skips the doctor call and the selected restore. It runs
+without a waiting Python parent and does not replace the installation test.
+
+### Directory and ownership measurements
+
 For the [directory and ownership comparison](../../docs/validation/3.0-beta.1-owner-pages.md), run the commands below from the checkout root with a writable system temporary directory and space beside the checkout. Both scripts create and remove their own generated inputs. The second builds a 100,000-file fixture and verifies all assignments after reopening each candidate database. It uses an in-memory test oracle. Do not use its dense ID or one-byte owner assumptions in the runtime.
 
 ```sh
