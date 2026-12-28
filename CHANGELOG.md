@@ -8,11 +8,40 @@ and actual test environments are recorded in [docs/validation](docs/validation/R
 
 Subsequent changes will be recorded here.
 
-## [3.0.0-beta.1] — proposed 2026-12-28
+## [3.0.0-beta.1] — 2026-12-28
 
 Archivist 3.0 brings scanning, offline planning, copying and recovery into
 one workflow. Try it with disposable data in a separate workspace. Keep
 the originals and the independent reader from every archive set.
+
+### Try the portable kit
+
+Download [the portable ZIP](https://github.com/Julesc013/archivist/releases/download/v3.0.0-beta.1/archivist-3.0.0-beta.1.zip)
+or the portable TAR.GZ and compare it with `SHA256SUMS`. Extract everything.
+Use Python 3.8+ with SQLite 3.31.0+ and its required features.
+Start in the extracted folder with a generated trial.
+
+- Windows · `py -3 -ISB scripts/installed_recovery.py`, then `launchers/GUI.cmd`.
+- Linux · `python3 -ISB scripts/installed_recovery.py`, then `launchers/GUI.sh`.
+- macOS · `python3 -ISB scripts/installed_recovery.py`, then `launchers/GUI.command`.
+
+Look for `RESTORED_VERIFIED`, two copy readbacks and removal of the temporary
+directory. This trial uses plain TAR. For the default compressed workflow
+install `zstd` on both ends or choose Plain TAR in Plan. The separate
+tutorial ZIP contains illustrated instructions. Keep the supplied reader
+and use the [migration guide](https://github.com/Julesc013/archivist/blob/v3.0.0-beta.1/docs/guides/migration.md)
+before opening an older project.
+
+### System requirements
+
+For a small command-line trial, start with one available logical CPU,
+512 MiB available RAM and 1 GiB free working space. For everyday desktop
+work allow two logical CPUs, 4 GiB available RAM and 10 GiB free working
+space, plus the data volumes and recovery scratch. These are estimates.
+Check the [measurements and limitations](https://github.com/Julesc013/archivist/blob/v3.0.0-beta.1/docs/guides/system-requirements.md)
+for Linux, Windows and macOS. Use **File → Check tools** to inspect the
+current host. The release receipt records each first-use host's sampled
+memory and file sizes for the same portable recovery trial.
 
 ### Guided workflow and capacity
 
@@ -34,7 +63,7 @@ the originals and the independent reader from every archive set.
   marker. Reconnect the original or choose a fresh output.
 - Account for outstanding reservations by other processes against shared
   headroom and track process address space separately.
-- Run a [disposable rehearsal](docs/guides/quickstart.md#run-a-disposable-rehearsal)
+- Run a [disposable rehearsal](https://github.com/Julesc013/archivist/blob/v3.0.0-beta.1/docs/guides/quickstart.md#run-a-disposable-rehearsal)
   from the portable kit. Plan offline, copy twice and check selected and full
   recovery from the last copy. Require both readbacks for release.
 - Distinguish matching source folder names even when scan ID endings coincide.
@@ -126,7 +155,17 @@ the originals and the independent reader from every archive set.
 Use the release receipt for exact software, platform, skipped test and
 artifact details. Simulated volume changes, synthetic catalogues and sparse
 files do not qualify a real controller, filesystem, tape or optical device.
-Keep staging and source data until independent recovery has been verified.
+Keep originals and other backups throughout the beta series.
+
+- Content recovery can succeed with permission or timestamp differences,
+  particularly on Windows. Check `extension_qualifications.cross-host`
+  in the receipt. Choose a matching host when native metadata matters.
+- Archive groups must fit an eligible volume. A single giant member cannot
+  span media. Use a new stage for current object lengths. Preserve old kits.
+- Additional interruption, placement and metadata work continues in Beta 2.
+  Physical media, controller qualification, human screen-reader and
+  touchscreen trials remain outstanding. [Scope and operator checks](https://github.com/Julesc013/archivist/blob/v3.0.0-beta.1/docs/plans/3.0/Beta1.md)
+  describe what to record. This prerelease is for disposable testing.
 
 ## [2.5.0-rc.1] — 2026-12-14
 
