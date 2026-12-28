@@ -1958,6 +1958,32 @@ async function check(name, fn) {
         assert(h.node('allocation-results').textContent.includes('Build PAR2 sidecars to measure their allocation cost.'));
         assert.equal(posted(h, 'freeze_allocation')[0].args.media[0].kind, 'ltfs');
     });
+    await check('An unavailable encoder gives a usable alternative without changing the plan', async () => {
+        const h = harness();
+        h.api.S.doctor.zstd = { path: null };
+        h.api.S.status.operational_settings = workspaceSettings({ 'defaults.plan.codec': 'zstd' });
+        h.api.S.scans = [{ id: 'scan-one', state: 'COMPLETE', label: 'Source', root: '/source', counts: { eligible_bytes: 1 } }];
+        h.api.S.scan = 'scan-one';
+        h.api.newPlan();
+        assert.equal(input(h, 'Encoding').value, 'zstd');
+        assert.match(h.node('dialog-body').textContent, /Plain TAR/);
+        assert.match(h.node('dialog-body').textContent, /zstd was not found/);
+        const level = input(h, 'Compression level');
+        level.value = '0'; level.listeners.input[0]();
+        assert(!h.node('dialog-body').textContent.includes('zstd was not found'));
+        assert(onlyReads(h.requests));
+    });
+    await check('The last tool check distinguishes unknown and zero available memory', async () => {
+        for (const [bytes, expected] of [[null, 'Memory estimate unavailable'], [0, '0 B'], [1048576, '1 MiB']]) {
+            const h = harness();
+            h.respond(() => ({ platform: 'Linux', resources: { available_cpus: 1, headroom_bytes: bytes } }));
+            await h.api.fileAction('doctor');
+            const body = h.node('dialog-body').textContent;
+            assert(body.includes(expected), body);
+            assert(body.includes('1 logical CPU') && !body.includes('1 logical CPUs'));
+            assert(onlyReads(h.requests));
+        }
+    });
     await check('Diagnostics show actionable checks before optional exact details', async () => {
         const h = harness(); h.respond(() => ({ platform: 'Linux', zstd: { path: null }, checks: [{ label: 'Zstandard', state: 'missing', detail: 'Not on PATH', action: 'Choose TAR or install zstd.' }] }));
         await h.api.fileAction('doctor'); assert(h.node('dialog-body').textContent.includes('Choose TAR or install zstd.'));

@@ -2846,7 +2846,11 @@ function encodingControls(initial, initialLevel, mode, trials) {
             '0 · Off   —   ' + maximum + ' · Maximum';
         const notes = [];
         if (!level.label.hidden && n > 19) notes.push('Zstandard ultra uses extra memory and a single encoding thread.');
-        if ((mixed || method.input.value === 'auto' || method.input.value === 'zstd') && (n || level.label.hidden)) notes.push('Building and recovering Zstandard archives requires zstd.');
+        if ((mixed || method.input.value === 'auto' || method.input.value === 'zstd') && (n || level.label.hidden)) {
+            const missing = S.doctor && S.doctor.zstd && !S.doctor.zstd.path;
+            notes.push(missing ? 'zstd was not found at the last check. Choose Plain TAR or install zstd before building and recovering Zstandard archives.' :
+                'Building and recovering Zstandard archives requires zstd.');
+        }
         if (!mixed && method.input.value === 'xz' && n >= 7) notes.push('High XZ levels can use substantial working memory.');
         if (!mixed && method.input.value.startsWith('7z-')) notes.push('7z stores ordinary files in separate streams. LZMA2 needs Python lzma. High levels use extra memory. Use PAX for native streams.');
         if (!mixed && method.input.value.startsWith('zip-')) notes.push('ZIP supports ordinary files. Use PAX to preserve native streams.');
@@ -6020,6 +6024,14 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
 } if (action === 'doctor') {
     const r = await read('doctor'); S.doctor = r; renderEnvironment();
     const body = el('div');
+    if (r.resources) {
+        const cpus = r.resources.available_cpus;
+        const bytes = r.resources.headroom_bytes;
+        const memory = bytes == null ? 'Memory estimate unavailable' : size(bytes) + ' of estimated memory available';
+        body.append(el('h3', 'Available at this check'),
+            el('p', cpus + ' logical CPU' + (cpus === 1 ? '' : 's') + ' · ' + memory),
+            el('p', 'Automatic settings adjust as other programs use or release memory.', 'muted'));
+    }
     for (const check of r.checks || []) {
         const item = el('section', undefined, 'diagnostic');
         item.append(el('h3', `${check.label} · ${check.state.replace(/_/g, ' ')}`), el('p', check.detail));
