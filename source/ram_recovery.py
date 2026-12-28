@@ -500,7 +500,7 @@ def _read(stream, length, expected, progress, image=None):
 def _image_room(claim, length, copies):
     room = resources.window(fresh=True)
     require(
-        claim.resize(length * copies, room.available),
+        claim.resize(length * copies, room.memory_limit(explicit=True)),
         "RAM_LIMIT",
         "Insufficient room to reopen this project. Free memory or import it on disk.",
         needed=length * copies,

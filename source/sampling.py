@@ -180,9 +180,7 @@ def _trial_bytes(payload, files, names=0):
 
 def _trial_room():
     budget = resources.window(fresh=True)
-    return max(
-        0, min(resources.ADDRESSABLE, budget.working) - resources.image_claims.pending("ram")
-    )
+    return budget.memory_limit().remaining(*resources.image_claims.usage("ram"))
 
 
 def automatic_read():
@@ -955,7 +953,7 @@ def apply(store, args, progress, *, commit=True, session=None):
     )
     with resources.image_claims.claim("ram") as claim:
         budget = resources.window(fresh=True)
-        working = min(resources.ADDRESSABLE, budget.working)
+        working = budget.memory_limit()
         require(
             claim.resize(reviewed["estimated_working_bytes"], working),
             "SAMPLE_LIMIT",

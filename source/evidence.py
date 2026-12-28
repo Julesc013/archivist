@@ -230,9 +230,9 @@ def _use_ram_image(db, length, memory_only, claim=None):
     room = resources.window(fresh=True)
     if not memory_only and (room.available is None or length > AUTO_RAM_IMAGE_BYTES):
         return False
-    limit = room.available if memory_only else room.working
+    limit = room.memory_limit(explicit=memory_only)
     if claim is None:
-        fits = limit is None or length * 2 + resources.image_claims.pending("ram") <= limit
+        fits = limit is None or length * 2 <= limit.remaining(*resources.image_claims.usage("ram"))
     else:
         fits = claim.resize(length * 2, limit)
     if memory_only:

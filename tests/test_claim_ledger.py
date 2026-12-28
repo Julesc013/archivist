@@ -18,7 +18,7 @@ CHILD = """
 import sys
 from archivist import claim_ledger
 account = claim_ledger.Ledger(sys.argv[1])
-key = claim_ledger.identity("test", sys.argv[2])
+key = bytes.fromhex(sys.argv[2])
 print("ready",flush=True)
 sys.stdin.readline()
 accepted = account.replace(key, int(sys.argv[3]), int(sys.argv[4]))
@@ -53,9 +53,18 @@ class SharedCapacity(unittest.TestCase):
             fd = ledger.shm.shm_open(self.name, os.O_RDONLY)
             os.close(fd)
 
-    def worker(self, size, limit, *, script=CHILD):
+    def worker(self, size, limit, *, script=CHILD, key=None):
         child = subprocess.Popen(
-            [sys.executable, "-B", "-c", script, self.name, "pool", str(size), str(limit)],
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                script,
+                self.name,
+                (key or self.key).hex(),
+                str(size),
+                str(limit),
+            ],
             cwd=ROOT,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -138,6 +147,42 @@ with resources.image_claims.claim("ram") as image, workspace_budget.pending_writ
                             self.assertEqual(kind, "memory")
             resources.window(fresh=True)
             self.assert_retired()
+
+    def test_peer_reservations_use_shared_room_and_not_local_address_space(self):
+        from archivist import resources, sampling
+
+        # Another process holds 32 MiB. This process has 8 MiB left under
+        # its own address-space limit. Only the host budget is shared.
+        unit = 1 << 20
+        child = self.worker(32 * unit, 64 * unit, key=ledger.identity("image", "ram"))
+        self.assertTrue(self.start(child))
+        self.addCleanup(resources.window, fresh=True)
+        with patch.object(ledger, "host", self.account), patch.object(
+            resources, "_address_room", return_value=8 * unit
+        ), patch.object(resources, "_linux", return_value=[128 * unit]) as host:
+            room = resources.window(fresh=True)
+            self.assertEqual(room.available, 8 * unit)
+            self.assertEqual(room.image, 2 * unit)
+            self.assertEqual(sampling._trial_room(), 4 * unit)
+            with resources.image_claims.claim("ram") as first:
+                self.assertTrue(first.resize(3 * unit, room.memory_limit()))
+                self.assertEqual(sampling._trial_room(), unit)
+                with resources.image_claims.claim("ram") as second:
+                    self.assertFalse(second.resize(unit + 1, room.memory_limit()))
+                    self.assertTrue(second.resize(unit, room.memory_limit()))
+                # Reduced host headroom must still include both promises.
+                host.return_value = [70 * unit]
+                tight = resources.window(fresh=True)
+                self.assertEqual(tight.image, 0)
+                self.assertEqual(sampling._trial_room(), 0)
+                self.assertFalse(first.resize(3 * unit + 1, tight.memory_limit()))
+                self.assertEqual(first.amount, 3 * unit)
+                self.assertTrue(first.resize(3 * unit, tight.memory_limit()))
+            self.assertEqual(resources.image_claims.pending("ram"), 32 * unit)
+        child.stdin.write("\n")
+        child.stdin.flush()
+        self.assertEqual(child.wait(timeout=10), 0)
+        self.assert_retired()
 
     def test_competing_processes_and_abrupt_exit(self):
         workers = [self.worker(4, 10) for _ in range(4)]

@@ -104,13 +104,30 @@ def _linux():
             break
     for group, legacy in _linux_groups("memory"):
         yield from (_legacy_remaining(group) if legacy else _remaining(group))
-    import resource
 
-    limit = resource.getrlimit(resource.RLIMIT_AS)[0]
-    if 0 <= limit < ADDRESSABLE:
-        statm = _read("/proc/self/statm").split()
-        if statm:
-            yield max(0, limit - int(statm[0]) * os.sysconf("SC_PAGE_SIZE"))
+
+def _address_room():
+    """Only allocations in this process consume its address-space allowance."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        import resource
+
+        limit = resource.getrlimit(resource.RLIMIT_AS)[0]
+        if 0 <= limit < ADDRESSABLE:
+            statm = _read("/proc/self/statm").split()
+            if statm:
+                return max(0, limit - int(statm[0]) * os.sysconf("SC_PAGE_SIZE"))
+    except (ImportError, OSError, AttributeError, ValueError, OverflowError):
+        pass
+    return None
+
+
+def _effective_room(shared):
+    local = _address_room()
+    if local is None:
+        return shared
+    return local if shared is None else min(local, shared)
 
 
 def _windows():
@@ -153,8 +170,8 @@ def _mac():
         system.mach_port_deallocate(task, host)
 
 
-def headroom():
-    """Smallest observed remaining allowance. Unknown differs from zero."""
+def headroom(*, include_process=True):
+    """Observe host and container limits, optionally including this process."""
     readings = []
     try:
         if sys.platform.startswith("linux"):
@@ -169,7 +186,8 @@ def headroom():
                 readings.append(pages * os.sysconf("SC_PAGE_SIZE"))
     except (ImportError, OSError, AttributeError, ValueError, IndexError, OverflowError):
         pass
-    return min([ADDRESSABLE] + readings) if readings else None
+    shared = min([ADDRESSABLE] + readings) if readings else None
+    return _effective_room(shared) if include_process else shared
 
 
 def release_unused_memory():
@@ -188,6 +206,17 @@ def release_unused_memory():
     except Exception:
         # An optional allocator hint must never mask the operation's outcome.
         pass
+
+
+@dataclass(frozen=True)
+class MemoryLimit:
+    """Maximum outstanding claims in this process and across cooperating processes."""
+
+    local: int
+    shared: int
+
+    def remaining(self, local, peers):
+        return max(0, min(self.local - local, self.shared - local - peers))
 
 
 class Capacity:
@@ -213,10 +242,13 @@ class Capacity:
         return None
 
     def pending(self, pool):
+        return sum(self.usage(pool))
+
+    def usage(self, pool):
         with self._lock:
             key = self._key(pool)
             peers = claim_ledger.host.peers(key) if key is not None else 0
-            return self._totals.get(pool, 0) + peers
+            return self._totals.get(pool, 0), peers
 
     @contextmanager
     def claim(self, pool):
@@ -254,6 +286,12 @@ class _Claim:
     def _replace(self, amount, available):
         totals = self.capacity._totals
         total = totals.get(self.pool, 0) - self.amount + amount
+        # Filesystem claims have one shared ceiling. A private virtual
+        # address limit must never be charged for a sibling's allocations.
+        if isinstance(available, MemoryLimit):
+            if total > available.local:
+                return False
+            available = available.shared
         if available is not None and total > available:
             return False
         if self.key is not None and not claim_ledger.host.replace(self.key, total, available):
@@ -275,6 +313,7 @@ image_claims = Capacity("image")
 @dataclass(frozen=True)
 class Window:
     available: int | None
+    shared_available: int | None = None
 
     @property
     def working(self):
@@ -302,13 +341,28 @@ class Window:
         # retain a fixed fraction of all free memory for each path cache.
         return min(self.working // 16, math.isqrt(self.working * 16384))
 
+    def memory_limit(self, *, explicit=False):
+        # Retain the ordinary half-room margin. Explicit RAM-only saves
+        # already use the full observation and allow unknown headroom.
+        local = self.available if explicit else self.working
+        if local is None:
+            return None
+        shared = self.shared_available
+        if shared is None:
+            shared = local
+        elif not explicit:
+            shared //= 2
+        return MemoryLimit(min(ADDRESSABLE, local), min(ADDRESSABLE, shared))
+
     @property
     def image(self):
-        return self.image_limit(image_claims.pending("ram"))
+        return self.image_limit(*image_claims.usage("ram"))
 
-    def image_limit(self, pending):
+    def image_limit(self, local, peers):
         # Serialization and the returned Python bytes may coexist.
-        return max(0, self.working - pending) // 2 if self.available is not None else 0
+        if self.available is None:
+            return 0
+        return self.memory_limit().remaining(local, peers) // 2
 
 
 _last = None
@@ -320,7 +374,8 @@ def window(*, fresh=False):
     global _last, _sampled
     now = time.monotonic()
     if fresh or _last is None or not 0 <= now - _sampled < 0.25:
-        _last = Window(headroom())
+        shared = headroom(include_process=False)
+        _last = Window(_effective_room(shared), shared)
         _sampled = now
     return _last
 
@@ -394,23 +449,25 @@ def report():
     import sqlite3
 
     budget = window(fresh=True)
-    pending = image_claims.pending("ram")
+    local, peers = image_claims.usage("ram")
     ledger = claim_ledger.host
     serialize = callable(getattr(sqlite3.Connection, "serialize", None))
     return {
         "headroom_bytes": budget.available,
+        "shared_headroom_bytes": budget.shared_available,
         "available_cpus": _cpu_count(),
         "database_allowance_bytes": budget.database,
         "report_page_rows": budget.report_rows,
         "private_queue_bytes": budget.queue,
         "cache_hint_bytes": budget.cache,
         "transfer_hint_bytes": max(8192, budget.cache // 4),
-        "pending_image_bytes": pending,
+        "pending_image_bytes": local + peers,
+        "local_pending_image_bytes": local,
         "claim_coordination": {
             "scope": "same-user Linux shared memory, when available" if ledger else "process",
             "last_error": ledger.error if ledger else None,
         },
-        "automatic_image_bytes": budget.image_limit(pending) if serialize else 0,
+        "automatic_image_bytes": budget.image_limit(local, peers) if serialize else 0,
         "can_serialize": serialize,
         "can_reopen_private": callable(getattr(sqlite3.Connection, "deserialize", None)),
         "basis": "Live headroom"
