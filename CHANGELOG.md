@@ -22,7 +22,9 @@ the originals and the independent reader from every archive set.
 - Resume a draft on the same step and use browser history after completing
   a task. Keep tape operations, device management and optional size budgets
   behind named controls. Ordinary disk registration skips tape questions.
-
+- Keep the last worker’s result visible when a newer queued job was
+  cancelled. Stop requests name the job and update after acknowledgement.
+  Review pages describe the focused Close button with the current heading.
 - Pick a recorded copy or staged set in Recover. Keep the catalogue
   SHA-256 across path changes, member searches and restores, with the same
   optional check in the CLI and independent reader.

@@ -247,6 +247,11 @@ def first_use(page, base, app):
     page.get_by_label("Read every file now and record SHA-256 (slower)").check()
     control("Scan").click()
     expect(page.locator("#dialog-title")).to_have_text("Review scan")
+    # Entering review moves focus to Close. The screen reader may skip
+    # the surrounding region name when that region was already open.
+    close_review = page.locator("#dialog-close")
+    expect(close_review).to_be_focused()
+    expect(close_review).to_have_accessible_description("Review scan")
     assert not app.call("scans")
     control("Back to edit").click()
     expect(page.get_by_label("Source directory", exact=True)).to_have_value(str(source))
@@ -372,6 +377,8 @@ def first_use(page, base, app):
     fill("Restore into a new directory", restored)
     control("Review restoration…").click()
     expect(page.locator("#dialog-title")).to_have_text("Review restore", timeout=30000)
+    expect(close_review).to_be_focused()
+    expect(close_review).to_have_accessible_description("Review restore")
     assert not restored.exists()
     confirm("Confirm restore")
     expect(page.locator("#recovery-result")).to_have_attribute(
