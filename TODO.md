@@ -21,6 +21,16 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+[Run 295](https://github.com/Julesc013/archivist/actions/runs/52152695287)
+at `b36aafa90f9272a77f3b64d6944e9fb5b8c58011` passed the 43 development
+jobs including release assembly. Two Apple Silicon jobs required a retry.
+The rehearsal receipt lists 19 native results and four browser workflows.
+The portable ZIP has SHA-256
+`13c3b4d788df90944cfadf810599edfde9f0bad37baa112658ccb38b07cb827c`.
+Publication and download verification were skipped on dev. Repeat on the
+new interface, including focus after navigating back to the archive list.
+Record actual speech and touch on the extracted ZIP separately.
+
 [Run 290](https://github.com/Julesc013/archivist/actions/runs/51978001451)
 passed on `45756a323de09416fd92884e532e212a5374302f`. [Run 291 and the
 Linux copy rehearsal](docs/validation/3.0-beta.1-copy-retries.md) cover
