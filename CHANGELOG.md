@@ -16,6 +16,13 @@ the originals and the independent reader from every archive set.
 
 ### Guided workflow and capacity
 
+- See which drives are needed at each step. Check scan totals before
+  planning and see the first archive's saved paths without reconnecting.
+  Use the narrow-screen controls to move between a group and its contents.
+- Resume a draft on the same step and use browser history after completing
+  a task. Keep tape operations, device management and optional size budgets
+  behind named controls. Ordinary disk registration skips tape questions.
+
 - Run a [disposable rehearsal](docs/guides/quickstart.md#run-a-disposable-rehearsal-on-dev)
   from the portable kit. Plan offline, copy twice and check selected and full
   recovery from the last copy. Require both readbacks for release.

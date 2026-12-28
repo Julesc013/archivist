@@ -1,5 +1,9 @@
 # Sequential transport and independent archive groups
 
+In Stage or Copy, expand **Transport images and experimental tape operations**.
+For ordinary directories, use **Choose destination** in Copy. A mounted LTFS
+volume uses the separate experimental adapter in disk registration.
+
 The 2.3 transport workflow takes content-verified staged archive sets and forms
 independent groups. Each group contains a payload package, its required directory
 metadata, receipts, manifests, sidecars and its own ordinary recovery kit. The
