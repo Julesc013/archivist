@@ -2086,12 +2086,16 @@ async function runWork(action, args, completed) {
         let refreshError = null;
         try { if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh(); } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
-        if (t.state === 'WAITING') notice(action.replace(/_/g, ' ') + ' is waiting for required media or resources.');
+        const waiting = t.state === 'WAITING';
+        const outcome = action.replace(/_/g, ' ') + (waiting ? ' is waiting for required media or resources' : ' completed');
+        if (waiting) notice(outcome + '.');
         if (completed) {
             try { await completed(t.result); }
             catch (error) { refreshError = error; }
         }
-        if (refreshError) notice(`${action.replace(/_/g, ' ')} completed, but the recorded view could not be refreshed. Use Refresh to reconnect. ${refreshError.message}`, true);
+        if (refreshError && workspace === workspaceVersion) {
+            notice(outcome + ', but the recorded view could not be refreshed. Use Refresh to reconnect. ' + refreshError.message, true);
+        }
         return t.result;
     } finally {
         // Completion callbacks can change the saved selection. Flush only once

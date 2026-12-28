@@ -3741,6 +3741,20 @@ async function check(name, fn) {
         await h.api.polling(); assert.equal(resolved, null); assert(h.api.waitingTasks.has(task.id)); assert(h.node('connection-state').textContent.includes('awaiting durable details'));
         fresh = true; await h.api.polling(); assert.equal(resolved.result.snapshot_id, 'saved'); assert.equal(h.api.waitingTasks.size, 0);
     });
+    await check('A refresh failure cannot promote a waiting collection to completed', async () => {
+        const h = harness();
+        h.respond(url => {
+            if (readAction(url) === 'status') throw new Error('connection lost');
+            return baseRead(url);
+        });
+        h.respondWork(() => ({ execution_state: 'WAITING', state: 'WAITING_MEDIA', published: false, session: '/session', output: '/restored', packages: 1, expected_packages: 2 }));
+        const result = await h.api.work('collection_restore', { bundles: ['/a'], output: '/restored' }, h.api.showCollectionRecovery);
+        assert.equal(result.state, 'WAITING_MEDIA');
+        const notice = h.node('notice').textContent;
+        assert(notice.includes('waiting for required media') && notice.includes('Refresh'), notice);
+        assert(!notice.includes('completed'), notice);
+        assert.equal(posted(h, 'collection_restore').length, 1);
+    });
     await check('Partial collection WAITING results reach the session renderer without claiming completion', async () => {
         const h = harness(); h.respond(baseRead); h.respondWork(() => ({ execution_state: 'WAITING', state: 'WAITING_MEDIA', published: false, session: '/session', output: '/restored', packages: 1, expected_packages: 2 }));
         const result = await h.api.work('collection_restore', { bundles: ['/a'], output: '/restored' }, h.api.showCollectionRecovery);
