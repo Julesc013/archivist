@@ -120,6 +120,7 @@ def find_members(
     min_bytes: int | None = None,
     max_bytes: int | None = None,
     package_ids: list[str] | None = None,
+    expect_catalogue_sha256: str | None = None,
     progress: Progress | None = None,
 ) -> dict[str, Any]:
     """Search sealed manifests, retaining only the requested result page in RAM.
@@ -167,7 +168,9 @@ def find_members(
     )
     p = progress or Progress()
     p.check()
-    root, index, refs = recovery.inspect(bundle, progress=p.recovery_callback())
+    root, kit, refs = recovery.inspect_kit(bundle, progress=p.recovery_callback())
+    recovery.check_catalogue(kit, expect_catalogue_sha256)
+    index = kit["index"]
     available = {ref["package_id"] for ref in refs}
     require(
         package_ids is None or set(package_ids) <= available,
@@ -253,6 +256,7 @@ def find_members(
     required_tools = ["zstd"] if any(row["codec"] == "zstd" for row in selected) else []
     p.set_package(None)
     return {
+        "catalogue_sha256": kit["catalogue_sha256"],
         "query": query,
         "mode": mode,
         "filters": {

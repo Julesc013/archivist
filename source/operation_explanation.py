@@ -198,7 +198,7 @@ _arguments(
     "bundle destination packages expected_plan_id selection source_replica_id",
     "bundle destination",
 )
-_arguments("verify", "bundle packages", "bundle")
+_arguments("verify", "bundle packages expect_catalogue_sha256", "bundle")
 _arguments("compare_source", "build_id packages resume_from", "build_id")
 _arguments("calibrate", "bundle", "bundle")
 _arguments("register_artifacts", "bundle packages", "bundle")
@@ -224,7 +224,7 @@ _arguments(
 _arguments("replica_detached", "replica_id", "replica_id")
 _arguments(
     "restore",
-    "bundle output packages member_paths permissions discard_xattrs native_metadata",
+    "bundle output packages member_paths permissions discard_xattrs native_metadata expect_catalogue_sha256",
     "bundle output",
     permissions=False,
     discard_xattrs=False,
@@ -357,7 +357,7 @@ _arguments(
 )
 _arguments(
     "recovery_find",
-    "bundle query mode kind min_bytes max_bytes package_ids limit offset",
+    "bundle query mode kind min_bytes max_bytes package_ids limit offset expect_catalogue_sha256",
     "bundle query",
     mode="substring",
     limit=100,

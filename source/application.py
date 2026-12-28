@@ -1145,6 +1145,7 @@ class Application:
                 min_bytes=a.get("min_bytes"),
                 max_bytes=a.get("max_bytes"),
                 package_ids=a.get("package_ids"),
+                expect_catalogue_sha256=a.get("expect_catalogue_sha256"),
                 progress=p,
             )
         if action == "plan_review":
@@ -1569,7 +1570,10 @@ class Application:
         if action == "verify":
             with intent_files.checked_archive(a["bundle"], a.get("expected_archive")):
                 result = recovery.run(
-                    a["bundle"], packages=a.get("packages"), progress=artifacts.recovery_progress(p)
+                    a["bundle"],
+                    packages=a.get("packages"),
+                    progress=artifacts.recovery_progress(p),
+                    expect_catalogue_sha256=a.get("expect_catalogue_sha256"),
                 )
             p.check()
             return result
@@ -1616,6 +1620,7 @@ class Application:
                 a.get("discard_xattrs", False),
                 member_paths=a.get("member_paths"),
                 native_metadata=a.get("native_metadata", "native"),
+                expect_catalogue_sha256=a.get("expect_catalogue_sha256"),
                 progress=p,
             )
             require(
@@ -1637,6 +1642,7 @@ class Application:
                 _max_file_bytes=review["storage_inspection"]["max_file_bytes"],
                 member_paths=a.get("member_paths"),
                 write_approval=review["reader_approval"],
+                expect_catalogue_sha256=a.get("expect_catalogue_sha256"),
             )
             if result.get("storage_check"):
                 p.event("INFO", "STORAGE_CAPABILITY_CHECK", **result["storage_check"])
@@ -1707,6 +1713,7 @@ class Application:
         *,
         member_paths=None,
         native_metadata="native",
+        expect_catalogue_sha256=None,
         progress=None,
     ):
         progress = progress or Progress()
@@ -1719,6 +1726,7 @@ class Application:
         callback = artifacts.recovery_progress(progress)
         selection = recovery.MemberSelection(member_paths) if member_paths is not None else None
         root, kit, refs = recovery.inspect_kit(bundle, packages, callback)
+        recovery.check_catalogue(kit, expect_catalogue_sha256)
         index = kit["index"]
         if index.get("preservation") == "posix-user-xattrs-v1" and not discard_xattrs:
             require(

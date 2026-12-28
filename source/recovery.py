@@ -3754,6 +3754,15 @@ def inspect_kit(root, packages=None, progress=None, *, _pending_copy=None):
     return root, kit, selected
 
 
+def check_catalogue(kit, expected):
+    """Keep a recorded selection bound to its catalogue across media changes."""
+    if expected is not None:
+        check(
+            sha_text(expected) and kit["catalogue_sha256"] == expected,
+            "Archive catalogue differs from the selected set. Check the drive and archive path.",
+        )
+
+
 def same_generation(root, kit, progress=None):
     """Recheck the exact control bytes from inspect_kit before reporting readback."""
     controls = ("ARCHIVE.json", "SHA256SUMS")
@@ -5265,6 +5274,7 @@ def run(
     _output_parent_identity=None,
     _max_file_bytes=None,
     write_approval=None,
+    expect_catalogue_sha256=None,
 ):
     check(
         not _summary or (output is None and packages is None),
@@ -5328,6 +5338,7 @@ def run(
         ]
         maximum_file = min(limits) if limits else None
     root, kit, refs = inspect_kit(root, packages, progress, _pending_copy=_pending_copy)
+    check_catalogue(kit, expect_catalogue_sha256)
     index = kit["index"]
     if output:
         check(
@@ -5610,6 +5621,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive_set", type=Path)
     parser.add_argument(
+        "--expect-catalogue-sha256",
+        help="Require this recorded ARCHIVE.json digest before reading packages or restoring",
+    )
+    parser.add_argument(
         "--to", type=Path, help="New destination directory; omit for verification only"
     )
     parser.add_argument("--package", action="append", help="Optional package ID; can be repeated")
@@ -5695,6 +5710,7 @@ def main():
                         native_metadata=args.native_metadata,
                         member_paths=args.member,
                         write_approval=consent["approval"] if consent else None,
+                        expect_catalogue_sha256=args.expect_catalogue_sha256,
                     ),
                     indent=2,
                 )

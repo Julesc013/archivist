@@ -95,6 +95,13 @@ def detail_depth(value):
     return "all" if value.lower() == "all" else int(value)
 
 
+def _catalogue_check(parser):
+    parser.add_argument(
+        "--expect-catalogue-sha256",
+        help="Require the selected ARCHIVE.json digest, even if another valid set occupies this path",
+    )
+
+
 def add_commands(sub):
     s = sub.add_parser("operations", help="Inspect shared approval, queue and retry contracts")
     s.add_argument("name", nargs="?", help="Optional application operation name")
@@ -626,6 +633,7 @@ def add_commands(sub):
     s = sub.add_parser(
         "find", help="Search sealed archive manifests; outputs whole-package restore selection"
     )
+    _catalogue_check(s)
     s.add_argument("bundle")
     s.add_argument("query")
     s.add_argument("--mode", choices=["substring", "subtree"], default="substring")
@@ -700,6 +708,7 @@ def add_commands(sub):
     s.add_argument("--package", dest="packages", action="append")
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("verify", help="Verify receipts, encoded bytes and decoded contents")
+    _catalogue_check(s)
     s.add_argument("bundle")
     s.add_argument("--package", dest="packages", action="append")
     s = sub.add_parser(
@@ -724,6 +733,7 @@ def add_commands(sub):
     )
     s.add_argument("--yes", action="store_true")
     s = sub.add_parser("restore", help="Restore into a NEW directory; no silent merging/overwrite")
+    _catalogue_check(s)
     s.add_argument("bundle")
     s.add_argument("--output", required=True)
     s.add_argument("--package", dest="packages", action="append")
