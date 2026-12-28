@@ -227,6 +227,8 @@ def rehearse():
     return {
         "version": doctor["version"],
         "source_commit": doctor["source_commit"],
+        "available_cpus": doctor["resources"]["available_cpus"],
+        "headroom_bytes": doctor["resources"]["headroom_bytes"],
         "operations": [row["command"] for row in transcript],
         "temporary_directory_removed": True,
         **result,

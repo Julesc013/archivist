@@ -58,6 +58,11 @@ class Installation(unittest.TestCase):
         self.assertEqual(record["version"], __version__)
         self.assertEqual(record["state"], "RESTORED_VERIFIED")
         self.assertEqual(record["copy_readbacks"], 2)
+        self.assertGreaterEqual(record["available_cpus"], 1)
+        self.assertIn("headroom_bytes", record)
+        if record["headroom_bytes"] is not None:
+            self.assertGreaterEqual(record["headroom_bytes"], 0)
+        self.assertNotIn(str(parent), run.stdout.decode())
         self.assertEqual(
             record["operations"],
             ["scan", "plan", "build", "verify", "dest", "copy", "dest", "copy"],
