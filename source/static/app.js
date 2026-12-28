@@ -463,14 +463,28 @@ function archiveGuide() {
         });
     }
     const blocked = ready && plan.state === 'BLOCKED';
+    const canPlan = !!(temporaryPlan(S.plan) || S.plans.length || eligibleScans().length || ramStatus.project);
+    const earlier = ready && !blocked ? 'Stage' : canPlan ? 'Plan' : 'Sources';
+    const nextStep = earlier === 'Stage' ? 'Stage this plan to make archives you can copy.'
+        : blocked ? 'Resolve the blocked groups or scan errors in Plan.'
+        : temporaryPlan(S.plan) || ramStatus.project && !S.plan ? 'Continue your plan on disk before staging.'
+        : S.plans.length ? 'Select a saved plan to choose which files to stage.'
+        : canPlan ? 'Create a plan from your recorded scans. You can leave the source drives unplugged until staging.'
+        : 'Scan a folder or drive, then decide how to group the files into archives.';
     const main = $('build-plan'), next = $('stage-copy'), multi = $('stage-multiple');
     $('archive-guide').hidden = libraryView;
-    $('stage-actions').hidden = !!copyView || !ready;
+    $('stage-actions').hidden = !!copyView || !ready || blocked;
     $('copy-actions').hidden = !copyView;
     $('stage-choice').hidden = !copyView || !complete.length;
     $('stage-choices').hidden = !copyView || complete.length < 2;
     $('stage-more').hidden = !!copyView;
-    $('archive-go-plan').hidden = !!ready || copyView;
+    $('archive-go-plan').hidden = !!copyView || ready && !blocked;
+    $('archive-go-plan').textContent = $('stage-back').textContent = 'Go to ' + earlier;
+    $('archive-go-plan').onclick = $('stage-back').onclick = safe(() =>
+        navigateView(earlier === 'Stage' ? 'archive' : earlier === 'Plan' ? 'plan' : 'sources'));
+    $('archive-context').hidden = !S.plan && !S.plans.length;
+    $('copy-allocation').hidden = !ready;
+    $('copy-connected').hidden = $('copy-plan').hidden = !ready || blocked;
     $('stage-sets').classList.toggle('no-records', !S.builds.length);
     $('connected-results').hidden = !copyView;
     $('copy-connected').disabled = $('copy-plan').disabled = !ready || blocked;
@@ -480,6 +494,7 @@ function archiveGuide() {
     main.classList.toggle('primary', next.hidden);
     main.textContent = complete.length ? 'Stage another set…' : 'Choose staging folder…';
     $('stage-back').hidden = !copyView || !!complete.length;
+    $('stage-back').classList.toggle('primary', !partial.length);
     $('copy-connected').classList.toggle('primary', !complete.length && !!partial.length);
     const current = $('stage-choices').value;
     const picker = clear($('stage-choices'));
@@ -505,12 +520,12 @@ function archiveGuide() {
                 recorded.length ? 'Several complete copies are recorded. Select the location you want to recover from in Stored copies.' :
                 item ? 'Choose a destination for the whole set or divide it across media. The originals can stay disconnected.' :
                 partial.length ? 'Reconnect the staging disks. Plan the available archives together and review any missing groups.' :
-                'Stage a plan first, or choose a recorded archive below. A completed archive includes its own recovery tools.';
+                nextStep + (S.builds.length ? ' You can also choose a recorded set below.' : ' Already staged elsewhere? Register the set below.');
         } else {
             const count = ready && plan.counts;
-            summary.textContent = ready ? plan.label : 'Choose a saved plan';
+            summary.textContent = ready ? plan.label : earlier === 'Plan' ? 'Prepare your plan' : 'Start with a source';
             detail.textContent = count && byteAmount(count.files) && byteAmount(count.packages) ? [count.files.toLocaleString() + ' files', size(count.logical_bytes), count.packages.toLocaleString() + ' archives and metadata groups'].join('  ·  ') : '';
-            instruction.textContent = blocked ? 'Resolve blocked groups or scan errors in Plan before staging.' :
+            instruction.textContent = !ready || blocked ? nextStep :
                 complete.length ? 'A complete set is recorded. Connect the staging disk to copy it. You can disconnect the original drives.' :
                 partial.length ? 'Some groups are staged. Continue a build below, or check coverage across your staging disks.' :
                 'Connect the original drives. Choose a separate folder for the archives. Archivist will package, hash and verify the files in one operation.';
@@ -542,7 +557,6 @@ function openCopies(showStored = false) {
 }
 $('stage-copy').onclick = $('guide-copy').onclick = safe(() => openCopies());
 $('guide-check-copies').onclick = safe(() => openCopies(true));
-$('stage-back').onclick = safe(() => navigateView('archive'));
 $('stage-multiple').onclick = safe(() => stagingPoolDialog(null, true));
 $('copy-plan').onclick = safe(() => {
     const fit = $('allocation');
@@ -584,15 +598,15 @@ function workflowGuidance() {
         : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Scan once, then review files and plan archives offline. Your originals stay in place.';
     $('plan-go-sources').hidden = eligible;
     ramPlanGuidance();
-    $('archive-go-plan').hidden = !!S.plan && !temporaryPlan(S.plan);
-    $('archive-go-plan').textContent = temporaryPlan(S.plan) || S.plans.length || eligible ? 'Go to Plan' : 'Go to Sources';
+    $('plan-selection').hidden = !S.plan && !S.plans.length;
+    $('bulk-codec').hidden = !S.plan;
+    $('new-plan').hidden = !eligible;
+    $('plan-go-sources').classList.toggle('primary', !S.plan && !S.plans.length);
     $('archive-next').hidden = !libraryView;
     archiveGuide();
-    $('archive-next').textContent = libraryView ? 'Inspect recorded packages, staged sets and stored copies. Verification requires the recorded media.' : copyView ? 'Choose Copy on a completed set. You will review the destination before writing and reading it back.' : temporaryPlan(S.plan) ? 'Choose Save or continue on Plan before building from memory.' : S.plan ? 'Build and check the selected plan on separate storage. Keep the staged files for copying.'
-        : 'Choose a saved plan to build, or work with the recorded archive sets and copies below.';
+    $('archive-next').textContent = 'Browse staged archives and copies. Connect the recorded media to verify them.';
 }
 $('plan-go-sources').onclick = () => view('sources');
-$('archive-go-plan').onclick = () => view(temporaryPlan(S.plan) || S.plans.length || eligibleScans().length ? 'plan' : 'sources');
 function planActions() {
     workflowGuidance();
     $('bulk-codec').disabled = !S.plan;
@@ -2638,7 +2652,9 @@ function ramPlanGuidance() {
         : S.plan ? 'Select an archive to see its files. Adjust the plan to try different settings, or edit individual groups.'
         : available && ramStatus.state === 'unavailable' ? 'Reconnect to check the RAM project. Unsaved changes may be unavailable.'
         : available ? 'Open your temporary plan to adjust grouping or continue on disk for staging.'
-        : eligibleScans().length ? 'Create a plan from one or more recorded observations, or select a saved plan.' : 'Scan your source disks first or load older recorded scans. You can still select an existing saved plan.';
+        : eligibleScans().length ? 'Choose scanned folders or drives. Preview how the files fit together before connecting any staging storage.'
+        : S.plans.length ? 'Select a saved plan below or scan a source to create a new plan.'
+        : 'Scan a folder or drive first. You can then organise the files and try compression settings with the drive disconnected.';
 }
 function renderRam(status) {
     const changed = ramStatus.project !== status.project || ramStatus.state !== status.state;

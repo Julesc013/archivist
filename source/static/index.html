@@ -132,7 +132,7 @@
   </section>
   <section id="view-plan" class="view" hidden>
     <div class="view-head"><div><h1 id="plan-title">Review your plan</h1><p id="plan-next">Choose recorded source observations to create a plan. Every edit saves a separate revision.</p></div><div class="view-actions"><button id="new-plan" class="primary">New plan…</button><button id="adjust-plan" hidden>Adjust plan…</button><button id="open-build" class="primary" disabled>Next: stage archives →</button><button id="plan-open-ram" type="button" hidden>Open RAM plan…</button><button id="plan-go-sources" type="button" hidden>Go to Sources</button></div></div>
-    <div class="toolbar"><label class="grow"><span id="plan-selection-label">Saved plan</span> <select id="plan-select"></select></label><button id="plan-load-more" hidden>Load older plans</button><button id="edit-groups" aria-pressed="false" title="Lock, split or merge groups and move files or folders">Edit groups</button><button id="bulk-codec" disabled>Compression…</button><button id="merge-packages" disabled>Merge selected</button></div>
+    <div id="plan-selection" class="toolbar"><label class="grow"><span id="plan-selection-label">Saved plan</span> <select id="plan-select"></select></label><button id="plan-load-more" hidden>Load older plans</button><button id="edit-groups" aria-pressed="false" title="Lock, split or merge groups and move files or folders">Edit groups</button><button id="bulk-codec" disabled>Compression…</button><button id="merge-packages" disabled>Merge selected</button></div>
     <div id="plan-summary" class="summary"></div>
     <div id="plan-space" class="storage-map" hidden></div><div class="workpair package-pair"><section class="panel"><div class="table-scroll" tabindex="0" role="region" aria-label="Plan packages"><table class="stacked-report"><thead><tr id="package-head"><th class="select-col"><span class="sr-only">Select</span></th><th>Package / group</th><th>Files</th><th>Logical size</th><th>Encoding</th><th>State</th></tr></thead><tbody id="package-rows"></tbody></table></div><div id="package-pages" class="pager"></div></section>
       <aside id="inspector" class="panel"><div class="toolbar"><h2 id="package-name">Select a package</h2><button id="edit-codec" class="end" disabled>Encoding…</button></div><p id="package-reason" class="muted"></p><div class="toolbar"><button id="sample-codec" disabled>Estimate size…</button><button id="move-members" disabled>Move selected files…</button><button id="split-package" class="group-action" disabled>Split…</button><button id="lock-package" class="group-action" disabled>Lock group</button></div>
@@ -150,13 +150,14 @@
     <div id="plan-allocation"><details id="allocation"><summary>Check fit on media</summary><p class="muted">Calculate fit saves exact package-group selections in the workspace for later copy review. It uses measured artifacts when a checked build is available; otherwise uses estimates without promised compression savings. Enter native capacity or observed free space in decimal GB. The copy review checks actual space. A blank reserve adds no extra margin.</p><div class="toolbar"><label>Filesystem adapter <select id="media-adapter" aria-label="Filesystem adapter"><option value="disk">Disk directory</option><option value="ltfs">Mounted LTFS · experimental</option></select></label><label>Capacity / available GB <input id="media-capacity" inputmode="decimal" placeholder="Enter capacity" title="One GB is 1,000,000,000 bytes. No compression or formatting allowance is assumed."></label><label>Count <input id="media-count" type="number" min="1" value="1"></label><label>Reserve % <input id="media-reserve" inputmode="decimal" placeholder="Optional"></label><button id="fit-media">Calculate fit</button></div><label>Media entry <select id="media-entry"><option value="uniform">Identical capacity and adapter</option><option value="mixed">Different disks or cartridges</option></select></label><div id="mixed-media" hidden><p class="muted">Each row is a planning label. The copy review still checks the actual attached medium. Capacity is native or observed; no compression multiplier is applied.</p><div id="mixed-media-rows"></div><button id="add-mixed-medium">Add medium</button></div><label class="check"><input id="media-all-staged" type="checkbox">Use all staged sets for this plan</label><p class="muted">Uses available staged archives with their recovery records. Review each group before copying.</p><div id="allocation-results"></div></details></div>
   </section>
   <section id="view-archive" class="view" hidden>
-    <div class="view-head"><div><h1 id="stage-title" tabindex="-1">Stage your archives</h1><p id="archive-next">Build and verify on the staging disk, then copy the same artifacts to a separate disk or mounted tape.</p></div><div class="view-actions"><button id="archive-go-plan" type="button" hidden>Go to Plan</button></div></div>
+    <div class="view-head"><div><h1 id="stage-title" tabindex="-1">Stage your archives</h1><p id="archive-next">Build and verify on the staging disk, then copy the same artifacts to a separate disk or mounted tape.</p></div></div>
     <section id="archive-guide" class="step-guide" aria-labelledby="archive-summary">
       <div class="step-copy">
         <h2 id="archive-summary"></h2><p id="archive-instruction"></p>
         <p id="archive-location" class="path"></p>
         <select id="stage-choices" aria-label="Staged set to copy" hidden></select>
       </div>
+      <button id="archive-go-plan" type="button" class="primary" hidden>Go to Plan</button>
       <div class="step-actions" id="stage-actions">
         <button id="stage-copy" class="primary" hidden>Next: copy archives →</button>
         <button id="build-plan" class="primary" disabled>Choose staging folder…</button>
@@ -165,7 +166,7 @@
       <div class="step-actions" id="copy-actions" hidden>
         <button id="copy-recover" class="primary" hidden>Next: test recovery →</button>
         <button id="stage-choice" class="primary" hidden>Choose destination…</button>
-        <button id="stage-back" hidden>Go to Stage</button>
+        <button id="stage-back" class="primary" hidden>Go to Stage</button>
         <button id="copy-connected">Use connected drives…</button>
         <button id="copy-plan">Enter media capacities…</button>
       </div>

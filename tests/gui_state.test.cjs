@@ -1327,6 +1327,27 @@ async function check(name, fn) {
         flexibility.value='0'; flexibility.listeners.input[0]();
         assert(body.textContent.includes('5 GB of data') && body.textContent.includes('50 GB'));
     });
+    await check('Empty and blocked workflow steps point to the first missing input', async () => {
+        const h = harness(), state = h.api.S;
+        h.api.view('plan');
+        assert(h.node('plan-selection').hidden && h.node('new-plan').hidden);
+        h.api.view('archive');
+        assert.equal(h.node('archive-go-plan').textContent, 'Go to Sources');
+        assert(h.node('archive-context').hidden && h.node('stage-actions').hidden);
+        h.api.view('copy');
+        assert.equal(h.node('stage-back').textContent, 'Go to Sources');
+        assert(h.node('copy-connected').hidden && h.node('copy-plan').hidden);
+        state.scans = [{id:'s1', state:'COMPLETE', counts:{eligible_bytes:1}}];
+        h.api.view('copy');
+        assert.equal(h.node('stage-back').textContent, 'Go to Plan');
+        state.plans = [{...plan, state: 'BLOCKED'}]; state.plan = plan.id;
+        h.api.view('archive');
+        assert(!h.node('archive-go-plan').hidden && h.node('stage-actions').hidden);
+        assert.match(h.node('archive-instruction').textContent, /blocked/);
+        state.plans = [plan]; h.api.view('copy');
+        assert.equal(h.node('stage-back').textContent, 'Go to Stage');
+        assert(!h.node('copy-connected').hidden && !h.node('copy-plan').hidden);
+    });
     await check('Next step stays bound to the selected staging set and a confirmed readback', async () => {
         const h = harness(), state = h.api.S;
         state.plans = [plan]; state.plan = plan.id;
