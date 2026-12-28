@@ -1,6 +1,6 @@
 # Archivist development queue
 
-**3.0 Beta 2 development · 28 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
+**3.0 Beta 2 development · 29 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
 Follow the [Beta 2 work order](docs/plans/3.0/Beta2.md).
 Keep the [Beta 1 portable release](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1)
@@ -30,10 +30,12 @@ was corrected and all 43 development jobs passed after an unassigned
 macOS restore job was retried. [Earlier runs and outstanding controls](https://github.com/Julesc013/archivist/blob/96c4ef3a9bf5430465d3094ec4b2bce912fcf1fe/TODO.md#qualification-status)
 retain the failures, skips and reproduction routes.
 
-For the [numbered release](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1)
-match the tag, receipt, eight downloads and independent consumer result.
-Retain separate results for [software](docs/guides/qualification.md) and
+[Beta 1 was published and checked](docs/validation/3.0-beta.1-publication.md)
+from main at `7f68c8a`. Preserve its eight downloads and the separate
 [operator trials](docs/plans/3.0/Beta1.md#operator-check-on-a-fresh-extraction).
+Use that ZIP as the earlier installation for every Beta 2 upgrade check.
+The unexplained Intel macOS staging interruption needs another observation
+with the new pool diagnostics if it recurs.
 
 ## First work on dev
 
@@ -42,8 +44,8 @@ shortfalls and a three-turn disposable buffer test are available on dev.
 The buffer test controls swaps. Automatic transfer scheduling and later
 verification remain open.
 
-1. Repeat the [two-version trial](docs/guides/qualification.md#upgrading-from-a-published-kit) on all native hosts. Add
-   native interruption and delayed-write cases. Check planned, written,
+1. Keep the [two-version trial](docs/guides/qualification.md#upgrading-from-a-published-kit)
+   on all native desktop hosts. Add interruption and delayed-write cases. Check planned, written,
    read-back and restored state separately after restart.
 2. Repeat the single-set and collection metadata views on native filesystems.
    Check field, path, precision, permission and discarded-attribute reports. Resolve
