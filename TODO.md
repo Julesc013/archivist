@@ -1,11 +1,11 @@
 # Archivist development queue
 
-**3.0 Beta 1 · 28 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
+**3.0 Beta 2 development · 28 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
-Use the [software prerelease scope](docs/plans/3.0/Beta1.md#scope-for-publication).
-Release Beta 1 from main only through the full qualification workflow. Continue
-on dev immediately after download readback. Match [source and package
-digests](docs/guides/installation.md#identify-a-development-build) for every result.
+Follow the [Beta 2 work order](docs/plans/3.0/Beta2.md).
+Keep the [Beta 1 portable release](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1)
+as a separate baseline. Match [source and package digests](docs/guides/installation.md#identify-a-development-build)
+for every result.
 
 ## What works on dev
 
@@ -37,10 +37,16 @@ Retain separate results for [software](docs/guides/qualification.md) and
 
 ## First work on dev
 
-1. Repeat the generated kit trial against the published baseline. Add
+A cross-version installer and recovery exercise, exact copy space
+shortfalls and a three-turn disposable buffer test are available on dev.
+The buffer test controls swaps. Automatic transfer scheduling and later
+verification remain open.
+
+1. Repeat the [two-version trial](docs/guides/qualification.md#upgrading-from-a-published-kit) on all native hosts. Add
    native interruption and delayed-write cases. Check planned, written,
    read-back and restored state separately after restart.
-2. Make metadata differences visible by field, path and policy. Resolve
+2. Repeat the single-set and collection metadata views on native filesystems.
+   Check field, path, precision, permission and discarded-attribute reports. Resolve
    the remaining subtree and residual placement exceptions with exact
    membership tests. Keep the original archive and workspace intact.
 3. Extend the [one-bay intermediate](docs/guides/replicas-and-health.md)
@@ -50,9 +56,9 @@ Retain separate results for [software](docs/guides/qualification.md) and
    and touch observations distinct from automation. Apply optional feedback
    to its source revision. Do not wait for it to exercise the next beta.
 
-## Remaining Beta 1 software
+## Software carried into Beta 2
 
-These follow-ups carry into Beta 2. Keep the [existing behaviour](docs/plans/3.0/Beta1.md#scope-for-publication)
+Keep the [existing behaviour](docs/plans/3.0/Beta1.md#scope-for-publication)
 covered while extending it. The [cumulative roadmap](ROADMAP.md) assigns
 snapshots, segmentation and physical qualification to later milestones.
 Treat any loss, wrong-target write or false verification as an immediate

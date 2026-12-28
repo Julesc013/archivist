@@ -12,6 +12,7 @@ in the [validation index](validation/README.md), not in a feature description.
 | Estimate CPU, memory and storage | [System requirements](guides/system-requirements.md) |
 | Install or run; create, copy and recover a small archive | [Quickstart](guides/quickstart.md) · [Installation and rollback](guides/installation.md) |
 | Choose scan data, estimate space and time, review observed costs | [Index choices and forecasts](guides/scan-options.md) |
+| Follow development | [Beta 2 work order](plans/3.0/Beta2.md) · [Release candidate criteria](plans/3.0/RC1.md) |
 | Check 3.0 Beta 1 | [Candidate and operator checks](plans/3.0/Beta1.md) · [Start here](plans/3.0/Implementation.md) · [Design reference](../review/workbench/README.md) · [Foundation](plans/3.0/Foundation.md) · [Delivery](plans/3.0/Delivery.md) |
 | Check current evidence | [Workshop results](validation/workshop-development.md) · [Measurements](validation/acquisition-study.md) · [Field replay](validation/rc1-field-replay.md) |
 | Rehearse a suspect USB source, SAS stage and SAS or FC LTFS replica | [RC2 workshop plan](https://github.com/Julesc013/archivist/blob/631933f2593560d9dd2d6a22f6d059d360c9b2eb/docs/plans/2.5/rc2-workshop.md) |

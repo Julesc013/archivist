@@ -382,7 +382,7 @@ and explicit EFU import. A provider capability does not qualify a host.
 4. Benchmark the versioned ratio model, order-aware sampling and measured
    stage against the current estimator. Report confidence only where supported.
    Keep the placement tests independent of forecast quality.
-5. Continue the [existing Beta 1 backlog](../../../TODO.md#remaining-beta-1-software),
+5. Continue the [existing Beta 1 backlog](../../../TODO.md#software-carried-into-beta-2),
    especially cross-generation merges, recovery with unavailable locations,
    large/deep traversal, shared command review, accessibility, provider limits
    and native handoffs. The [roadmap](../../../ROADMAP.md) retains physical

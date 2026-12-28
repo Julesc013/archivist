@@ -85,7 +85,8 @@ restores a selection and the full set from the final copy. Check for
 ### First archive in the GUI
 
 The [Beta 1 prerelease](docs/plans/3.0/Beta1.md) is for disposable tests.
-Several builds can show **3.0.0-beta.1**. Check the [exact source and
+The dev branch is working on [Beta 2](docs/plans/3.0/Beta2.md). Its
+version number alone does not identify a release. Check the [exact source and
 package](docs/guides/installation.md#identify-a-development-build) before
 comparing results. Use the guide supplied with each published download.
 
