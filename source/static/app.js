@@ -5245,12 +5245,26 @@ $('media-staging-pools').onclick = safe(async () => { await navigateView('archiv
 $('media-prepare-images').onclick = () => $('transport-write').onclick();
 $('media-native-write').onclick = () => nativeTapeForm(false);
 $('media-native-capture').onclick = () => nativeTapeForm(true);
+function deferArchivePage(key, load, offset) {
+    // A page chosen while the main lists are loading takes precedence.
+    const ticket = beginRead(key);
+    return () => currentRead(key, ticket) && load(offset);
+}
 async function archiveView() {
     const ticket = beginRead('archive');
-    const [, , history] = await Promise.all([loadList('builds'), loadList('replicas'), read('history', { limit: 20 }), loadStagingPools(stagingPoolOffset), loadBatches(batchOffset), loadCatalogues(catalogueOffset)]);
+    const pools = deferArchivePage('staging-pools', loadStagingPools, stagingPoolOffset);
+    const batches = deferArchivePage('batches', loadBatches, batchOffset);
+    const catalogues = deferArchivePage('catalogues', loadCatalogues, catalogueOffset);
+    // A build completion, Copy navigation and manual refresh can overlap.
+    // Start with the two lists needed for selection. Only the latest view
+    // needs the remaining reads, leaving room for live status requests.
+    await Promise.all([loadList('builds'), loadList('replicas')]);
+    if (!currentRead('archive', ticket)) return;
+    const [history] = await Promise.all([read('history', { limit: 20 }), pools(), batches(), catalogues()]);
     if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas(); archiveGuide();
     if (S.plan && !temporaryPlan(S.plan)) await archiveContext(); else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
+    if (!currentRead('archive', ticket)) return;
     renderDestinations();
     const hist = clear($('history-list'));
     if (history.some(entry => entry.details_omitted)) hist.append(historyBudgetNote());

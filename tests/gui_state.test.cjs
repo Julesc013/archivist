@@ -2523,6 +2523,50 @@ async function check(name, fn) {
             assert.equal(scrolls, before);
         }
     });
+    await check('Overlapping Stage and Copy refreshes reserve space for job status and read only current panels', async () => {
+        const h = harness();
+        let release;
+        const slow = new Promise(resolve => { release = resolve; });
+        h.respond(url => slow.then(() => baseRead(url)));
+        const refreshes = [h.api.archiveView(), h.api.archiveView(), h.api.archiveView()];
+        const status = h.api.read('status');
+        release();
+        const results = await Promise.all([...refreshes, status]);
+        assert.equal(results[3].version, 'test');
+        assert(onlyReads(h.requests));
+        for (const panel of ['staging_pools', 'batches', 'catalogues']) {
+            assert.equal(h.requests.filter(call => readAction(call) === panel).length, 1, panel);
+        }
+    });
+    await check('Paging while the archive list is loading supersedes the pending batch panel', async () => {
+        const h = harness();
+        let release;
+        h.respond(url => readAction(url) === 'builds' ? new Promise(resolve => { release = resolve; }) : baseRead(url));
+        const opening = h.api.archiveView();
+        await h.api.loadBatches(100);
+        release([]); await opening;
+        const pages = h.requests.filter(call => readAction(call) === 'batches');
+        assert.deepEqual(pages.map(call => readArgs(call).offset), [100]);
+    });
+    await check('Late plan coverage cannot restore the previous archive history', async () => {
+        const h = harness();
+        h.api.S.plan = 'plan-one';
+        let started, release, revision = 0;
+        const waiting = new Promise(resolve => { started = resolve; });
+        h.respond(url => {
+            if (readAction(url) === 'history') return [{ kind: 'build', state: 'revision-' + (++revision) }];
+            if (readAction(url) === 'archive_overview' && revision === 1) {
+                return new Promise(resolve => { release = resolve; started(); });
+            }
+            return baseRead(url);
+        });
+        const opening = h.api.archiveView();
+        await waiting;
+        await h.api.archiveView();
+        release({ label: 'Old coverage' }); await opening;
+        assert(h.node('history-list').textContent.includes('revision-2'));
+        assert(!h.node('archive-context-facts').textContent.includes('Old coverage'));
+    });
     await check('Archive refresh preserves an unchanged replica control through a pending click', async () => {
         const h = harness(), replica = { id: 'disk-copy', readback_recorded: true, destination_id: 'disk', path: '/disk/set', state: 'COMPLETE', created: 'today' }; let release;
         h.api.S.destinations = [{ id: 'disk', kind: 'disk' }]; h.api.S.replicas = [replica]; h.api.renderReplicas();
