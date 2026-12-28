@@ -595,7 +595,7 @@ function workflowGuidance() {
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
         : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
         ? 'Review files and exclusions. Add another source or create your plan offline.'
-        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Scan once, then review files and plan archives offline. Your originals stay in place.';
+        : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Start with the files you want to back up. Your originals stay in place.';
     $('plan-go-sources').hidden = eligible;
     ramPlanGuidance();
     $('plan-selection').hidden = !S.plan && !S.plans.length;

@@ -101,14 +101,34 @@
   <section id="view-sources" class="view">
     <div class="view-head"><div><h1 id="source-title">Choose your source</h1><p id="sources-next">Connect a source disk and scan its mounted directory. Add each disk separately, then create a shared plan.</p></div><div id="source-actions" class="view-actions"><button id="retry-scan" class="primary" hidden>Edit failed scan…</button><button id="use-plan" hidden disabled>Create plan…</button></div></div>
     <section id="source-empty" aria-label="Start a scan">
-      <div class="panel source-choices">
+      <div class="source-choices">
         <div id="scan-start">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13 6 5h12l3 8v6H3zM3 13h18M6 16h2m2 0h1"/></svg>
-          <div><h2>Add a folder or drive</h2><p>Start with one source. Add the next after scanning. You can plan with the disks unplugged.</p></div>
+          <svg aria-hidden="true" viewBox="0 0 225 136" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+            <ellipse cx="112" cy="109" rx="102" ry="16" stroke="none" fill="currentColor" opacity=".08"/>
+            <g class="source-folder">
+              <path d="M110 99V29q0-6 6-6h27l11 11h43q6 0 6 6v59Z"/>
+              <path d="M121 78V38h36l7 7h27v33Z" fill="var(--surface)"/>
+              <path d="M110 98l14-41q1-4 6-4h82q5 0 3 5l-14 41q-2 5-8 5h-78q-6 0-5-6Z"/>
+            </g>
+            <g fill="var(--surface)">
+              <path d="M18 87l18-52q1-4 7-4h53q6 0 8 5l17 51v17q0 6-7 6H24q-6 0-6-6Z"/>
+              <rect x="18" y="82" width="103" height="28" rx="7"/>
+              <path d="M30 96h26m46 0h6" stroke-width="4"/>
+              <ellipse cx="69" cy="57" rx="25" ry="13" fill="var(--selection)"/>
+              <ellipse cx="69" cy="57" rx="7" ry="4"/>
+            </g>
+            <path d="M57 18h30m-23-8h16m-30 8h.5M145 75h27m-27 9h17" opacity=".65"/>
+          </svg>
+          <div><h2>Scan a folder or drive</h2><p>Choose one source to start. Archivist records file names, sizes and dates. You can add more drives after each scan.</p></div>
           <button id="new-scan" class="primary">Scan a source…</button>
         </div>
+        <div class="drive-order">
+          <section><h3>Plan offline</h3><p>Disconnect the source after scanning. Review the files in each archive and adjust compression.</p></section>
+          <section><h3>Stage with the originals</h3><p>Reconnect the source and choose separate storage. Archivist builds and checks the archives there.</p></section>
+          <section><h3>Copy and test</h3><p>Keep staging connected. Copy to your backup media, then restore into a new folder and check the result.</p></section>
+        </div>
       </div>
-      <p class="muted source-caution">Scanning reads the drive. Pause here if it may be failing. Job history stays on disk.</p>
+      <p class="muted source-caution">A scan reads the drive. If it may be failing, pause before scanning. Job history stays in the workspace.</p>
     </section>
     <div id="source-inspection" class="workpair source-pair" hidden><aside class="panel"><h2>Recorded scans</h2><div id="scan-list" class="object-list"></div><button id="scan-load-more" hidden>Load older scans</button><button id="source-bind" class="secondary">Bind a moved/imported source…</button></aside>
       <section class="panel"><div class="toolbar" id="source-browse"><button id="tree-up" title="Parent directory" disabled>↑ Up</button><span id="tree-path" class="path"></span><button id="survey-source" class="end" disabled>Folder summary…</button><button id="compare-source" disabled>Compare observations…</button><button id="rescan-source" disabled>Rescan source…</button></div><div id="scan-summary" class="summary"><p class="empty">Scan a source to inspect its contents and exclusions.</p></div>
