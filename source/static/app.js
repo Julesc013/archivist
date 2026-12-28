@@ -6128,6 +6128,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         S.status = null;
         S.scans = []; S.plans = []; S.builds = []; S.replicas = []; useDestinations({rows: [], offset: 0, more: false});
         for (const id of ['archive-verification-result', 'recovery-result']) { $(id).hidden = true; clear($(id)); }
+        disconnectedFocus = null;
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); replicaRowViews.clear(); buildRowViews.clear(); selectedReplicaHistory = selectedBuildEvidence = null; jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
@@ -6178,6 +6179,28 @@ function stopUncertainWorkspace(message) {
     for (const [id, waiter] of waitingTasks) waiter.reject(new Error(message + ' Review operation history before retrying task ' + id + '.'));
     waitingTasks.clear();
 }
+// Native disabled buttons lose keyboard focus. Keep the user's position
+// on the labelled row during an outage, without making stale actions usable.
+let disconnectedFocus = null;
+function suspendJobControl(control, owner, id, expected = {}) {
+    if (control === document.activeElement && !control.disabled && id) {
+        disconnectedFocus = { control, owner, id, expected, workspaceVersion };
+        owner.tabIndex = -1;
+        owner.focus({preventScroll: true});
+    }
+    control.disabled = true;
+}
+function restoreJobFocus(records) {
+    const saved = disconnectedFocus;
+    disconnectedFocus = null;
+    if (!saved || saved.workspaceVersion !== workspaceVersion || saved.owner !== document.activeElement) return;
+    const {owner, control, id, expected} = saved, record = records.get(id);
+    if (!record || control.hidden || control.disabled) return;
+    if (owner === $('activity-bar') && S.active !== id) return;
+    if (expected.expected_generation !== record.control_generation ||
+        (expected.expected_state && expected.expected_state !== record.state)) return;
+    control.focus({preventScroll: true});
+}
 function setService(state, label, detail = '') {
     const indicator = $('connection-state');
     setText(indicator, label);
@@ -6188,7 +6211,9 @@ function setService(state, label, detail = '') {
         // counter, or a cached "Ready", stand in for a live observation.
         setText($('task-phase'), 'Activity unknown');
         $('activity-bar').classList.add('activity-offline');
-        $('pause-task').disabled = $('cancel-task').disabled = true;
+        for (const control of [$('pause-task'), $('cancel-task')]) {
+            suspendJobControl(control, $('activity-bar'), S.active, S.activeExpectation);
+        }
         if (selectedJob && !$('job-details').hidden) {
             setText($('job-live'), 'Current activity unavailable. Last recorded details below.');
             setText($('job-title'), 'Job status unknown');
@@ -6196,9 +6221,9 @@ function setService(state, label, detail = '') {
         renderRam(Object.assign({}, ramStatus, {state: 'unavailable'}));
         if (S.view === 'jobs') {
             setText($('jobs-summary'), 'Last known records · Reconnect to check current job states.');
-            for (const nodes of jobCards.values()) {
+            for (const [id, nodes] of jobCards) {
                 nodes.bar.hidden = true;
-                for (const control of nodes.controls.values()) control.disabled = true;
+                for (const control of nodes.controls.values()) suspendJobControl(control, nodes.card, id, nodes.expected);
             }
         }
     }
@@ -6370,6 +6395,7 @@ async function polling() {
         const active = observed.find(t => t.state === 'RUNNING') || observed.find(t => t.state === 'QUEUED');
         renderProgress(active || rows[0] || null);
         if (stale) return;
+        restoreJobFocus(byId);
         for (const [id, waiter] of waitingTasks) {
             const task = byId.get(id);
             if (!task) continue;

@@ -76,15 +76,20 @@ def exercise(base, captures, browser):
                     "node => node.scrollWidth <= node.clientWidth + 1"
                 )
                 page.set_viewport_size({"width": 1280, "height": 820})
+                pause = page.locator("#pause-task")
+                pause.focus()
                 page.context.set_offline(True)
                 expect(page.locator("#connection-state")).to_have_text(
                     "Disconnected · reconnecting"
                 )
                 expect(page.locator("#task-phase")).to_have_text("Activity unknown")
                 expect(page.locator("#task-progress")).to_be_hidden()
+                expect(pause).to_be_disabled()
+                expect(page.locator("#activity-bar")).to_be_focused()
                 page.screenshot(path=captures / "disconnected.png")
                 page.context.set_offline(False)
                 expect(page.locator("#connection-state")).to_have_text("Service running")
+                expect(pause).to_be_focused()
                 expect(page.locator("#task-phase")).to_contain_text("Copying")
                 expect(page.locator("#task-progress")).to_have_js_property("value", 6 * 1024**2)
                 page.locator("#show-activity").click()

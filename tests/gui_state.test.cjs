@@ -1071,12 +1071,15 @@ async function check(name, fn) {
         });
         await h.api.polling();
         assert.equal(h.node('task-phase').textContent, 'Copying archive object');
+        h.node('pause-task').focus();
         online = false; await h.api.polling();
         assert.equal(h.node('task-phase').textContent, 'Activity unknown');
         assert.equal(h.api.S.active, 'existing');
         assert.notEqual(h.node('connection-state').textContent, 'Service stopped');
         assert(h.node('cancel-task').disabled && h.node('pause-task').disabled);
+        assert(h.document.activeElement === h.node('activity-bar'));
         online = true; await h.api.polling();
+        assert(h.document.activeElement === h.node('pause-task'));
         assert.equal(h.node('task-phase').textContent, 'Copying archive object');
         assert(!h.node('cancel-task').disabled);
         job.state = 'COMPLETE'; await h.api.polling();
@@ -1551,6 +1554,38 @@ async function check(name, fn) {
         h.api.renderProgress({ id: 'copy', action: 'copy', state: 'RUNNING', progress: { ...p, total: 8192 } });
         assert(h.node('task-metrics').textContent.includes(' of '));
         assert(h.node('task-metrics').title.includes((8192).toLocaleString() + ' bytes'));
+    });
+    await check('A disconnected queue keeps focus with the original job and respects a new choice', async () => {
+        const h = harness(); h.api.S.view = 'jobs';
+        const record = (id, state) => ({ id, state, control_generation: 1, action: 'scan', progress: { phase: 'Scan', unit: 'items', done: 0, total: 1 } });
+        const first = record('camera', 'RUNNING'), second = record('letters', 'QUEUED');
+        let online = true;
+        h.respond(() => {
+            if (!online) throw new Error('Transport unavailable');
+            return [first, second];
+        });
+        await h.api.polling();
+        const [camera, letters] = h.node('jobs-list').children;
+        const button = (row, text) => descendants(row, 'BUTTON').find(node => node.textContent === text);
+        const cancel = button(letters, 'Cancel'), details = button(camera, 'Details and events');
+        const disconnect = async () => {
+            cancel.focus(); online = false; await h.api.polling(); await h.api.polling();
+            assert(cancel.disabled);
+            assert(h.document.activeElement === letters);
+        };
+        await disconnect();
+        online = true; await h.api.polling();
+        assert(!cancel.disabled && h.document.activeElement === cancel);
+        await disconnect();
+        details.focus(); online = true; await h.api.polling();
+        assert(h.document.activeElement === details);
+        await disconnect();
+        second.control_generation++; online = true; await h.api.polling();
+        assert(h.document.activeElement === letters);
+        await disconnect();
+        second.state = 'COMPLETE'; online = true; await h.api.polling();
+        assert(cancel.hidden && h.document.activeElement === letters);
+        assert(h.requests.every(r => r.url === '/api/tasks'));
     });
     await check('Older job pages pin active work outside history without changing pagination', async () => {
         const h = harness(); h.api.S.view = 'jobs';
