@@ -6,7 +6,7 @@ from unittest import mock
 
 from test_core import Fixture
 from approval_helpers import approved_call
-from archivist import recovery
+from archivist import capacity, recovery
 from archivist.util import Problem
 
 
@@ -93,6 +93,24 @@ class CopyResumeV2Tests(Fixture):
         self.assertEqual(helper.read_bytes(), changed)
         self.assertFalse(final.exists())
 
+    def test_copy_shortfalls_are_independent_and_exact_beyond_64_bits(self):
+        required = 500 * 10**18 + 17
+        breakdown = dict(required_bytes=required)
+        space = dict(observed_free_bytes=required - 1, pending_write_bytes=3)
+        with self.assertRaises(Problem) as caught:
+            capacity.require_copy_space(breakdown, space, -5, 128)
+        error = caught.exception
+        self.assertEqual(error.code, "DEST_SPACE")
+        self.assertIn("short by 1 B.", str(error))
+        self.assertIn("configured destination budget", str(error))
+        self.assertEqual(error.detail["configured_shortfall_bytes"], required + 5)
+        self.assertEqual(error.detail["observed_shortfall_bytes"], 1)
+        self.assertEqual(error.detail["pending_write_bytes"], 3)
+        self.assertEqual(error.detail["destination_reserve_bytes"], 128)
+        space["observed_free_bytes"] = required
+        capacity.require_copy_space(breakdown, space, required, 128)
+        capacity.require_copy_space(breakdown, space, None, 128)
+
     def test_orphan_temporary_bytes_remain_charged(self):
         arguments, _, partial, final = self.interrupted_copy()
         orphan = partial / ".payload.tar.partial-unfinished"
@@ -100,6 +118,11 @@ class CopyResumeV2Tests(Fixture):
         with self.assertRaises(Problem) as caught:
             self.app.call("preflight_copy", arguments)
         self.assertEqual(caught.exception.code, "DEST_CAPACITY")
+        detail = caught.exception.detail
+        self.assertEqual(detail["observed_shortfall_bytes"], 0)
+        self.assertEqual(detail["configured_shortfall_bytes"], len(b"orphan bytes"))
+        self.assertEqual(detail["available"] + len(b"orphan bytes"), detail["required"])
+        self.assertGreater(detail["capacity_breakdown"]["completed_package_bytes"], 0)
         self.assertEqual(orphan.read_bytes(), b"orphan bytes")
         self.assertFalse(final.exists())
 

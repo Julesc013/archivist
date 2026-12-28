@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 
 from . import recovery, seven, staging_space
-from .util import no_links, require
+from .util import Problem, no_links, require, sizes
 
 COPY_SET_ALLOWANCE_BYTES = 4 * 1024 * 1024
 MANIFEST_ENTRY_ESTIMATE_BYTES = 512
@@ -245,6 +245,41 @@ def copy_requirement(
         + protocol_metadata_bytes,
         "basis": "Package objects plus recovery kit and bounded metadata headroom; destination reserve is separate",
     }
+
+
+def require_copy_space(breakdown, space, configured_remaining, reserve):
+    """Keep pool headroom and the medium's own budget separate, including on retry."""
+    required = breakdown["required_bytes"]
+    free = space["observed_free_bytes"]
+    disk_gap = max(0, required - free)
+    budget_gap = 0 if configured_remaining is None else max(0, required - configured_remaining)
+    if not (disk_gap or budget_gap):
+        return
+
+    def amount(value):
+        return f"{value:,} B" if value < 1024 else sizes(value)
+
+    reasons = [f"This copy needs {amount(required)} of additional space."]
+    if disk_gap:
+        reasons.append(
+            f"The disk has {amount(free)} available after reservations, short by {amount(disk_gap)}."
+        )
+    if budget_gap:
+        reasons.append(f"The configured destination budget is short by {amount(budget_gap)}.")
+    reasons.append("Choose another destination or review a smaller package selection.")
+    # Preserve the original error codes and fields for existing job consumers.
+    raise Problem(
+        "DEST_SPACE" if disk_gap else "DEST_CAPACITY",
+        " ".join(reasons),
+        required=required,
+        free=free,
+        available=configured_remaining,
+        observed_shortfall_bytes=disk_gap,
+        configured_shortfall_bytes=budget_gap,
+        destination_reserve_bytes=reserve,
+        capacity_breakdown=breakdown,
+        **space,
+    )
 
 
 def staging_requirement(

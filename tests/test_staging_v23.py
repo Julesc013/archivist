@@ -350,7 +350,15 @@ class StagingPoolTests(Fixture):
                 self.app.call("preflight_batch_copy", dict(manifest=manifest))["ready"], 1
             )
             self.assertTrue(pending.resize(501, free))
-            self.assert_problem("DEST_SPACE", "copy", dict(copy, approval=before["approval"]))
+            failure = self.assert_problem(
+                "DEST_SPACE", "copy", dict(copy, approval=before["approval"])
+            )
+            self.assertEqual(failure.detail["free"], required - 1)
+            self.assertEqual(failure.detail["observed_shortfall_bytes"], 1)
+            self.assertEqual(failure.detail["configured_shortfall_bytes"], 0)
+            self.assertEqual(failure.detail["staging_reserved_bytes"], reserved)
+            self.assertEqual(failure.detail["pending_write_bytes"], 501)
+            self.assertIn("short by 1 B.", str(failure))
             self.assertEqual(
                 self.app.call("preflight_batch_copy", dict(manifest=manifest))["waiting"], 1
             )

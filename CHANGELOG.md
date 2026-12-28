@@ -15,6 +15,9 @@ Beta 2 starts from the Beta 1 release branch. Keep its earlier portable kit
 and matching reader for comparisons. This entry describes development
 work only. It does not announce a second prerelease.
 
+- See which [copy space limit](docs/guides/replicas-and-health.md#if-a-copy-does-not-fit)
+  was reached and the separate shortfalls after reservations and checked
+  partial data. The copy rules and readback requirement are unchanged.
 - [Check an upgrade from an earlier release](docs/guides/qualification.md#upgrading-from-a-published-kit)
   with a recorded download digest. Exercise interrupted installation, rollback
   and recovery of both generations without an installed copy.

@@ -17,6 +17,27 @@ may be a disk label or cartridge barcode. It is recorded alongside the medium
 marker's identity; a label alone does not authenticate a cartridge. A changed
 marker, copy receipt or catalogue is an error, not a prompt to bless new bytes.
 
+## If a copy does not fit
+
+A copy review checks two different limits. Free space includes the effects of
+the destination reserve, outstanding writes and staging claims in the same
+pool. The optional destination budget tracks the registered archive area
+and reserve. A large disk can still have a small configured budget. When
+both are short, resolve both. The shortages overlap, so do not add them.
+
+The CLI and desktop show the space still needed after crediting checked
+partial objects. In the JSON error, compare `observed_shortfall_bytes`
+and `configured_shortfall_bytes`. The latter includes any existing budget
+overrun. `capacity_breakdown` separates remaining payload, reader and
+catalogue costs, allowances and validated credits. Keep interrupted data
+until the retry checks it. Refresh the review after changing media or
+changing a selection.
+
+A smaller selection can have its own recovery kit and dependencies.
+Review the required directory metadata and keep a record of every
+package still outstanding. A successful subset alone cannot establish
+that the entire plan is recoverable.
+
 ## When two disks share one drive bay
 
 If you register a different disk at the same path and later reconnect the

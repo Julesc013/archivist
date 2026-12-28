@@ -689,7 +689,6 @@ def copy_recipe(
     if claims is None:
         claims = workspace_budget.staging_claims(store, progress)
     space = workspace_budget.copy_space(storage, dest["reserve"], claims)
-    free = space["observed_free_bytes"]
     incoming = partial if not exclusive and partial.is_dir() and not final.exists() else None
     capacity_left = None
     if dest["capacity"] is not None:
@@ -698,20 +697,7 @@ def copy_recipe(
     elif incoming is not None:
         tree_size(incoming, incoming=incoming, progress=progress, measure=False)
     if not final.exists() or exclusive:
-        require(
-            free >= required,
-            "DEST_SPACE",
-            "Insufficient observed destination free space",
-            required=required,
-            free=free,
-        )
-        require(
-            capacity_left is None or capacity_left >= required,
-            "DEST_CAPACITY",
-            "Configured medium budget would be exceeded",
-            required=required,
-            available=capacity_left,
-        )
+        capacity.require_copy_space(capacity_breakdown, space, capacity_left, dest["reserve"])
     dependencies, metadata_ids = recovery.directory_dependencies(index)
     review = {
         "operation": "copy",
