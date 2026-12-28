@@ -26,11 +26,17 @@ parser.add_argument("--codec", choices=["auto", "gzip", "zstd"], default="auto")
 parser.add_argument(
     "--sample", action="store_true", help="Review and run the planned codec measurement"
 )
+parser.add_argument(
+    "--peer-bytes",
+    type=int,
+    default=0,
+    help="Keep a separate process's reservation live in an isolated Linux capacity ledger",
+)
 config = parser.parse_args()
 kit = config.kit.resolve(strict=True)
 cpus, ram, requested = config.cores, config.address_bytes, config.codec
 soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-if cpus < 1 or ram < 1 or (soft != resource.RLIM_INFINITY and ram > soft):
+if cpus < 1 or ram < 1 or config.peer_bytes < 0 or (soft != resource.RLIM_INFINITY and ram > soft):
     parser.error("Choose positive limits within this process's existing allowance")
 active = sorted(os.sched_getaffinity(0))[:cpus]
 os.sched_setaffinity(0, active)
@@ -41,10 +47,28 @@ from archivist import __commit__, resources, recovery  # noqa: E402
 from archivist.operations import approval_action  # noqa: E402
 
 assert Path(resources.__file__).resolve().parent == kit / "source"
+if config.peer_bytes:
+    from archivist import claim_ledger
+
+    if claim_ledger.host is None:
+        parser.error("The peer case requires Linux POSIX shared memory")
+    # Keep the promise separate from real jobs on this host. The parent
+    # reserves bytes without allocating them. The forked trial must observe
+    # that claim through the ledger after the process-local reset.
+    claim_ledger.host = claim_ledger.Ledger("/archivist-trial-" + os.urandom(16).hex())
+    with resources.image_claims.claim("ram") as peer:
+        assert peer.resize(config.peer_bytes, None)
+        pid = os.fork()
+        if pid:
+            _, status = os.waitpid(pid, 0)
+            raise SystemExit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
+    assert resources.image_claims.pending("ram") == config.peer_bytes
+
 report = {
     "source_commit": __commit__,
     "cpu": len(active),
     "requested_cores": cpus,
+    "peer_bytes": config.peer_bytes,
     "as_bytes": ram,
     "requested": requested,
     "measurement_requested": config.sample,

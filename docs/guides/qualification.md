@@ -106,10 +106,16 @@ python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000
 python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000 --sample
 python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000 --codec zstd --sample
 python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000 --codec gzip --sample
+python3 -IB review/scale/codec_pressure.py "$KIT" 1 64000000 --codec gzip --sample --peer-bytes 33554432
 ```
 
 Check the reported codec. The first case does no extra measurement.
-The other three read only the reviewed sample of a generated 12 MiB file.
+The other four read only the reviewed sample of a generated 12 MiB file.
+Compare the last two with enough shared RAM free. The parent of the last
+trial holds a 32 MiB reservation on a separate Linux ledger. The child
+must see that reservation while retaining its own address-space budget.
+This tests concurrent promises. It does not allocate another 32 MiB or
+simulate the resident memory of a disk tester.
 Compare `read`, `allowance`, `sampled`, `actual` and `budget`. The build
 must stay within the planning allowance even when the estimate differs.
 Require a checked copy, a matching independent restore and cleanup. The

@@ -149,6 +149,22 @@ pending counts when they see the same POSIX shared memory and allocation
 pool. The shared object holds a version header, a digest of each pool key
 and a byte count. It contains no project paths or archive contents.
 
+Linux reports both the shared headroom (`shared_headroom_bytes`) and the
+smaller effective allowance after applying the process address limit
+(`headroom_bytes`). For an automatic measurement or in-memory save,
+subtract this process's own promises (`local_pending_image_bytes`) from
+half its effective room. Subtract all promises (`pending_image_bytes`) from
+half the shared room. The smaller remainder governs the next request.
+An explicit RAM-only save or reopen uses the full observations in both
+calculations. A sibling's claim counts once against the shared budget.
+It consumes none of this process's private address space.
+
+For example, with 8 MiB left under a process limit, 128 MiB of shared
+headroom and a 32 MiB claim in another process, an automatic operation can
+use 4 MiB before local claims. A two-copy database image can hold 2 MiB.
+At 64 MiB shared headroom the same peer consumes the entire automatic
+allowance. See the [concurrent sample trial](qualification.md#constrained-encoder-and-reader-on-linux).
+
 A process owns a slot by holding a kernel lock. Process exit releases
 the lock even after a hard stop. The next job ignores abandoned counts.
 Active jobs reuse slots and the last normal release removes the object.
