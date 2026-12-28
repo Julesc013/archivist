@@ -2539,8 +2539,8 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         if (action === 'sample') clear($('sample-results'));
         try {
             await work(action, Object.assign({}, args, { approval: r.approval }), async result => {
-                if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle);
-                else if (result.state && !['export', 'export_inventory'].includes(action)) notice(`${action}: ${result.state}`);
+                if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle, args.discard_xattrs);
+                else if (result.state && !['export', 'export_inventory', 'collection_restore'].includes(action)) notice(`${action}: ${result.state}`);
                 if (completed) await completed(result);
             });
         } catch (error) {
@@ -5512,7 +5512,43 @@ function recoveryTitle(result) {
     const subject = selection ? 'Selection' : result.scope === 'COMPLETE_PLAN' ? 'Full plan' : 'Archive contents';
     return subject + (result.state === 'RESTORED_VERIFIED' ? ' restored and verified' : ' verified');
 }
-function showRecovery(r, target = 'recovery-result', source = null) {
+function restoreMetadata(out, result, approvedDiscard = false) {
+    const applied = result.metadata_application;
+    const legacyDiscard = result.metadata_loss && approvedDiscard && result.xattrs_discarded === undefined &&
+        !applied && !result.native_metadata_representation;
+    if (result.xattrs_discarded || legacyDiscard) {
+        out.append(el('p', 'Metadata loss accepted. You chose to discard user xattrs for this restore.', 'error'));
+    } else if (result.metadata_loss && (!applied || applied.state !== 'DEGRADED') &&
+               result.native_metadata_representation !== 'DISCARDED') {
+        out.append(el('p', 'This restore reported metadata loss. Check the original recovery record for details.', 'error'));
+    }
+    if (!applied || applied.state === 'NOT_REQUESTED') return;
+    out.append(el('h3', 'Destination metadata observations'));
+    if (applied.read_only_reconciliation) out.append(el('p', 'Checked the existing restore without changing it.', 'muted'));
+    if (applied.state === 'DEGRADED') out.append(el('p', 'File contents passed verification. The destination could not reproduce every recorded timestamp or requested permission mode exactly.', 'error'));
+    const modes = applied.permissions_requested || applied.modes_checked ?
+        (applied.modes_checked || 0) + ' permission modes checked, ' + (applied.mode_mismatches || 0) + ' different.' :
+        'Permission checks were not requested.';
+    out.append(el('p', (applied.timestamps_checked || 0) + ' timestamps checked, ' + (applied.timestamp_mismatches || 0) + ' different. ' + modes, 'muted'));
+    if (Array.isArray(applied.examples) && applied.examples.length) {
+        const rows = applied.examples.map(item => {
+            const mode = item.field === 'mode';
+            const display = value => mode && Number.isInteger(value) ? '0' + value.toString(8).padStart(3, '0') : value;
+            const field = mode ? 'Permissions (octal)' : item.field === 'mtime_ns' ? 'Modified (ns)' : item.field;
+            return [operationVisible(item.path), field, display(item.expected), display(item.observed)];
+        });
+        out.append(reportTable(['Path', 'Metadata field', 'Recorded', 'Observed'], rows, true));
+    }
+    const omitted = applied.examples_omitted;
+    if (omitted) out.append(el('p', omitted + ' further metadata difference' + (omitted === 1 ? '' : 's') + ' included in the counts.', 'muted'));
+}
+function recoveryNotice(result, title) {
+    const loss = result.metadata_loss || result.xattrs_discarded || result.native_metadata_representation === 'DISCARDED' ||
+        (result.metadata_application && result.metadata_application.state === 'DEGRADED');
+    const degraded = result.parity_state === 'DEGRADED';
+    notice(title + (loss ? ' · metadata loss' : '') + (degraded ? ' · degraded PAR2 protection' : ''), !!loss || degraded);
+}
+function showRecovery(r, target = 'recovery-result', source = null, approvedDiscard = false) {
     const out = clear($(target)), title = recoveryTitle(r);
     out.hidden = false; out.dataset.state = r.state || '';
     out.append(el('h2', title));
@@ -5521,15 +5557,7 @@ function showRecovery(r, target = 'recovery-result', source = null) {
     out.append(el('p', `${r.packages} ${r.packages === 1 ? 'package' : 'packages'} · ${r.members} ${r.members === 1 ? 'entry' : 'entries'} · ${size(r.logical_bytes)}`));
     if (r.archive_set_scope === 'PARTIAL_PLAN') out.append(el('p', 'This archive set covers only part of the plan. Use Recover across archive sets to include the other parts.', 'review-note'));
     if (r.metadata_completeness) out.append(el('p', recoveryMetadataText(r), r.metadata_completeness === 'complete' ? 'muted' : 'review-note'));
-    const applied = r.metadata_application;
-    if (r.xattrs_discarded || r.metadata_loss && !applied && !r.native_metadata_representation) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
-    if (applied && applied.state !== 'NOT_REQUESTED') {
-        out.append(el('h3', 'Destination metadata observations'), el('p', `State: ${applied.state} · ${applied.timestamps_checked || 0} timestamps checked, ${applied.timestamp_mismatches || 0} different · ${applied.modes_checked || 0} ordinary permission modes checked, ${applied.mode_mismatches || 0} different.`, 'muted'));
-        if (applied.state === 'DEGRADED') out.append(el('p', 'File contents passed verification, but the destination could not reproduce every recorded timestamp or ordinary permission mode exactly. These differences are reported separately from any deliberately discarded user attributes.', 'error'));
-        if (Array.isArray(applied.examples) && applied.examples.length) out.append(reportTable(['Path', 'Metadata field', 'Recorded', 'Observed'], applied.examples.map(item => [item.path, item.field, item.expected, item.observed])));
-        if (applied.examples_omitted) out.append(el('p', `${applied.examples_omitted} further metadata differences are counted but omitted from the bounded examples.`, 'muted'));
-        if (applied.boundary) out.append(el('p', applied.boundary, 'muted'));
-    }
+    restoreMetadata(out, r, approvedDiscard);
     if (r.parity_state === 'DEGRADED') out.append(el('p', 'PAR2 protection is degraded: a sidecar is missing or corrupt. Intact payload contents passed this run, but repair protection is incomplete. Keep the exact evidence and repair the sidecars before copying.', 'error'));
     else if (r.parity_state === 'VERIFIED') out.append(el('p', 'PAR2 sidecar lengths and SHA-256 hashes verified. This does not test a hypothetical future repair.', 'muted'));
     else if (r.parity_state === 'NOT_PRESENT') out.append(el('p', 'No PAR2 sidecars are present.', 'muted'));
@@ -5541,7 +5569,7 @@ function showRecovery(r, target = 'recovery-result', source = null) {
         out.append(button('Recover from this set', () => { view('restore'); setRecoverySource(source, r.catalogue_sha256); }, 'primary'));
         if (S.view === 'archive' && typeof out.scrollIntoView === 'function') out.scrollIntoView({ block: 'nearest' });
     }
-    notice(title + (r.metadata_loss ? ' · metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
+    recoveryNotice(r, title);
 }
 function clearRecoverySelection() {
     S.recoveryPackages = null;
@@ -5802,9 +5830,12 @@ function showCollectionRecovery(result) {
         collectionMediaRequest(out, result);
         if (!result.next_action) out.append(el('p', 'Attach the missing archive sets and review this same session to continue.'));
         out.append(el('p', 'The final destination has not been published. The private session retains completed work.', 'muted'));
+        notice('Collection recovery is waiting for required media.');
+    } else {
+        restoreMetadata(out, result);
+        const native = nativeMetadataResult(result); if (native) out.append(native);
+        recoveryNotice(result, restored);
     }
-    if (result.metadata_application && result.metadata_application.state === 'DEGRADED') out.append(el('p', 'File contents verified; some destination metadata differs. Inspect the metadata evidence before accepting preservation.', 'review-note'));
-    const native = nativeMetadataResult(result); if (native) out.append(native);
     out.append(exactRecord(result, 'Collection recovery evidence', true));
     $('collection-recovery').open = true;
     $('collection-session').value = result.session; $('collection-mode').value = 'continue'; collectionMode();

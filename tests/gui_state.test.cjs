@@ -3601,6 +3601,35 @@ async function check(name, fn) {
         h.api.showCollectionRecovery({ ...result, published: true, scope: 'PARTIAL_PLAN' });
         assert(out.textContent.includes('Selection restored and verified')); assert(!out.textContent.includes('Collection restored'));
     });
+    await check('Collection results separate content, precision, permission and discard outcomes', async () => {
+        const h = harness(), out = h.node('collection-result');
+        const report = {
+            state: 'RESTORED_VERIFIED', published: true, session: '/session', output: '/out',
+            scope: 'SELECTED_PACKAGES', packages: 1, expected_packages: 1, metadata_loss: true,
+            xattrs_discarded: true, native_metadata_representation: 'NOT_REQUESTED',
+            metadata_application: {
+                state: 'DEGRADED', timestamps_checked: 4, timestamp_mismatches: 1, modes_checked: 4, mode_mismatches: 2,
+                read_only_reconciliation: true, examples_omitted: 1,
+                examples: [
+                    { path: 'A/<note>', field: 'mtime_ns', expected: '1800000000000000001', observed: '1800000000000000000' },
+                    { path: 'B/data', field: 'mode', expected: 416, observed: 438 }
+                ]
+            }
+        };
+        h.api.showCollectionRecovery(report);
+        assert(out.textContent.includes('A/<note>'));
+        assert(out.textContent.includes('1800000000000000001'));
+        assert(out.textContent.includes('0640') && out.textContent.includes('0666'));
+        assert(out.textContent.includes('1 further metadata difference'));
+        assert(out.textContent.includes('user xattrs'));
+        assert(out.textContent.includes('without changing'));
+        assert(h.node('notice').textContent.includes('Selection') && h.node('notice').textContent.includes('metadata loss'));
+        h.api.showCollectionRecovery({ ...report, xattrs_discarded: false, metadata_application: { state: 'VERIFIED' }, metadata_loss: false });
+        assert(!out.textContent.includes('user xattrs') && !out.textContent.includes('A/<note>'));
+        assert(!h.node('notice').textContent.includes('metadata loss'));
+        h.api.showCollectionRecovery({ ...report, state: 'WAITING_MEDIA', published: false, missing_packages: 1 });
+        assert(!out.textContent.includes('A/<note>') && !h.node('notice').textContent.includes('restored'));
+    });
     await check('Only a mounted tape requests acknowledgement and returning to disk clears the choice', async () => {
         const h = harness();
         h.api.destDialog();
