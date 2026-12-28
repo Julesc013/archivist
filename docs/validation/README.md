@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Beta 1 publication and measured host use](3.0-beta.1-publication.md)
+  identifies the eight downloads, four attempts, Windows metadata differences,
+  exact-source checks and independent readback.
+
 - [Cold recovery on a second Linux guest](3.0-beta.1-cold-recovery.md) covers a
   file larger than guest RAM, separate virtual disks, exact restored hashes
   and the 40-file browser workflow on the Beta 1 ZIP.

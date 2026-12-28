@@ -1,6 +1,6 @@
 # What does Archivist need?
 
-**3.0 Beta 1 · 28 December 2026.** Use the same software on a small laptop
+**3.0 Beta 1 · 29 December 2026.** Use the same software on a small laptop
 and on a server. The recommendations below are starting estimates for a
 trial. They describe what is available **after** the OS and other programs
 have started. Archivist does not refuse a host for falling below them.
@@ -27,8 +27,9 @@ can run concurrently. No core count predicts source speed.
 | Windows | Windows Server 2022 hosted tests including the portable launcher. No constrained whole-system minimum established. | `launchers\GUI.cmd` or `py -3 archivist.py` |
 | macOS | macOS 15 Intel portable launcher and Intel and Apple Silicon Python tests. No constrained whole-system minimum established. | `launchers/GUI.command` or `python3 archivist.py` |
 
-The [Linux trials](../validation/3.0-beta.1-linux.md) used only 2,118 bytes
-of file contents. Their smallest successful configurations change with
+See the [measured resource table for the published ZIP](../validation/3.0-beta.1-publication.md#host-measurements)
+for all three systems. The [small Linux trials](../validation/3.0-beta.1-cold-recovery.md#minimum-size-trials-and-concurrent-io)
+used only 2,118 bytes of file contents. Their smallest successful configurations change with
 the workload, kernel and timeout. See also the [earlier measurements](../validation/3.0-beta.1-requirements.md).
 Use the exact release's `release-receipt.json` for its hosts, observed
 resource usage and capability skips. No specific older desktop OS is
