@@ -5,9 +5,13 @@ Downloads:  https://github.com/Julesc013/archivist/releases
 Read README.md, then docs/guides/quickstart.md for a small verified archive.
 All guides and contracts: docs/README.md
 
+3.0 Beta 1 is for disposable tests. Use a new workspace, keep older readers
+and keep the originals. See docs/guides/system-requirements.md for CPU, RAM
+and working space. Open File > Check tools to see what is available now.
+
 Keep archivist.py, source/ and launchers/ together. Python 3.8 or later and
 linked SQLite 3.31.0 or later are required; prefer a maintained interpreter.
-No third-party Python runtime package is required. New development plans
+No third-party Python runtime package is required. New 3.0 plans
 use PAX TAR with Zstandard level 3. Install zstd on the writing and recovery
 hosts or choose another encoding. Level zero turns compression off.
 
@@ -22,7 +26,7 @@ Optional private installation and rollback are in docs/guides/installation.md.
 GUI:     python3 archivist.py --workspace PATH gui
 Version: python3 archivist.py --version
 
-The 3.0 dev workspace uses Source, Plan, Stage, Copy and Recover.
+The 3.0 workspace uses Source, Plan, Stage, Copy and Recover.
 Browse for existing local folders with Tk or enter the path by hand.
 For a new output directory select its parent and check the child name.
 Save project writes a compressed .ap2 copy. Open project copy also accepts

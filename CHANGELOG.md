@@ -34,7 +34,7 @@ the originals and the independent reader from every archive set.
   marker. Reconnect the original or choose a fresh output.
 - Account for outstanding reservations by other processes against shared
   headroom and track process address space separately.
-- Run a [disposable rehearsal](docs/guides/quickstart.md#run-a-disposable-rehearsal-on-dev)
+- Run a [disposable rehearsal](docs/guides/quickstart.md#run-a-disposable-rehearsal)
   from the portable kit. Plan offline, copy twice and check selected and full
   recovery from the last copy. Require both readbacks for release.
 - Distinguish matching source folder names even when scan ID endings coincide.

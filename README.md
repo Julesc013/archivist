@@ -7,7 +7,9 @@ plan packages that fit finite storage, and create recoverable, checksummed archi
 It runs locally through a command-line interface (CLI) or a browser-based GUI;
 both use the same application operations. No cloud account is required.
 
-[Download the latest stable release](https://github.com/Julesc013/archivist/releases/latest) ·
+[Try 3.0 Beta 1](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1) ·
+[Latest stable](https://github.com/Julesc013/archivist/releases/latest) ·
+[System requirements](docs/guides/system-requirements.md) ·
 [Documentation](docs/README.md) · [Release history](CHANGELOG.md) ·
 [Roadmap](ROADMAP.md) · [TODO](TODO.md)
 
@@ -15,10 +17,10 @@ both use the same application operations. No cloud account is required.
 
 - **Inventory:** scan mounted file trees, review exclusions and compare immutable
   observations. [Choose scan options and estimate costs](docs/guides/scan-options.md).
-  On dev, start with **Scan a source**. Scans are saved by default.
+  Start with **Scan a source**. Scans are saved by default.
   Keep a temporary plan in memory if needed, then continue on disk
   without rescanning. **Save project** creates a portable [AP2/12](docs/plans/3.0/AP2.md)
-  copy on dev. [Keep older projects](docs/guides/migration.md) for older readers.
+  copy. [Keep older projects](docs/guides/migration.md) for older readers.
   [Recover a saved project](docs/guides/scan-options.md#recover-a-ram-project)
   and rebuild later grouping changes offline.
 - **Plan:** group related directories, choose compression and package sizes,
@@ -26,10 +28,10 @@ both use the same application operations. No cloud account is required.
   [Estimate one archive offline](docs/guides/review-and-calibration.md#check-one-archive-before-deciding-whether-to-read-files)
   before deciding whether to measure the planned setting.
 - **Archive:** stage ordinary TAR or ZIP packages, verify them and copy sealed
-  sets to registered destinations. [Development builds](docs/guides/quickstart.md#choose-tar-headers-independently-of-compression)
+  sets to registered destinations. [Archive encodings](docs/guides/quickstart.md#choose-tar-headers-independently-of-compression)
   support PAX, GNU and USTAR payloads, plain or with Zstandard, gzip, bzip2
   or XZ. A plan may also include ZIP Store or Deflate and non-solid 7z Copy
-  or LZMA2. [Regroup and re-encode a verified set with originals offline](docs/guides/quickstart.md#re-encode-a-verified-set-on-dev).
+  or LZMA2. [Regroup and re-encode a verified set with originals offline](docs/guides/quickstart.md#re-encode-a-verified-set).
 - **Manage:** inspect durable jobs, resume reviewed work, catalogue offline sets,
   duplicate or migrate archives, and verify replicas separately.
 - **Recover:** search an offline catalogue or use the included standalone reader
@@ -45,7 +47,9 @@ and [platform compatibility](docs/guides/compatibility.md) before choosing a hos
 
 ## Get started
 
-- Download and extract the portable ZIP or TAR.GZ, or clone this repository.
+- For Beta 1, download `archivist-3.0.0-beta.1.zip` or its portable TAR.GZ
+  from the [numbered release](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1).
+  Check the supplied `SHA256SUMS` and extract the entire kit.
   Keep `archivist.py`, `source/` and `launchers/` together.
   For Archivist 3.0, use a separate workspace. Read the [project upgrade
   guide](docs/guides/migration.md#trying-30-development-builds) before opening
@@ -53,7 +57,7 @@ and [platform compatibility](docs/guides/compatibility.md) before choosing a hos
   changes the program and leaves the workspace schema in place.
 - Use Python **3.8+** (prefer a maintained interpreter) with its linked SQLite
   **3.31.0+**. No third-party Python package is required at runtime.
-  The development default uses **Zstandard level 3**. Install the `zstd`
+  The 3.0 default uses **Zstandard level 3**. Install the `zstd`
   executable on both the writing and recovery hosts or select a different
   encoding. Run `python3 archivist.py doctor` to check the local host.
 - For the GUI, open [GUI.cmd](launchers/GUI.cmd) on Windows,
@@ -69,16 +73,25 @@ python3 archivist.py doctor
 python3 archivist.py --help
 ```
 
+### Test without your own files
+
+From the extracted directory, run `python3 -ISB scripts/installed_recovery.py`
+or `py -3 -ISB scripts\installed_recovery.py` on Windows. The [disposable
+trial](docs/guides/quickstart.md#run-a-disposable-rehearsal) generates
+inputs, takes the source offline for planning, verifies two copies and
+restores a selection and the full set from the final copy. Check for
+`RESTORED_VERIFIED`, two readbacks and removal of the temporary directory.
+
 ### First archive in the GUI
 
-The [Beta 1 candidate](docs/plans/3.0/Beta1.md) is for disposable tests.
+The [Beta 1 prerelease](docs/plans/3.0/Beta1.md) is for disposable tests.
 Several builds can show **3.0.0-beta.1**. Check the [exact source and
 package](docs/guides/installation.md#identify-a-development-build) before
 comparing results. Use the guide supplied with each published download.
 
 1. **Prepare a disposable demo.** Create `demo/source`, add sample files, and
    create separate `demo/staging` and `demo/replica` directories. Launch the
-   GUI. The development launcher can open a verified private default on POSIX.
+   GUI. The launcher can open a verified private default on POSIX.
    Explicit/custom locations and unverified hosts still require workspace review.
    For valuable media first read the [storage safety rules](#storage-safety).
 2. **Source.** Choose **Scan a source**, select the source folder and review the
@@ -134,7 +147,7 @@ plan, local operation files and receiving-host reconciliation, see the
 See [automatic resource use](docs/guides/resources.md) for working memory,
 package sizing, temporary space and the choices that require review.
 
-- **Writes start denied.** The development desktop may initialize its validated,
+- **Writes start denied.** The desktop may initialize its validated,
   private default control workspace automatically; other locations need approval. Staging,
   registration, copying, restore and other writable roles need current,
   operation-specific review. Registration is not permanent disk permission.

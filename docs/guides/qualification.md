@@ -103,7 +103,7 @@ ZIP digest. The parent report identifies the platform. Fields ending in
 
 ## Portable disk changes on Linux
 
-Run the [disposable rehearsal](quickstart.md#run-a-disposable-rehearsal-on-dev)
+Run the [disposable rehearsal](quickstart.md#run-a-disposable-rehearsal)
 from the candidate kit first. Portable, wheel and source installation tests
 exercise the same offline plan and two-copy route. They also remove the
 installation under test before running the last copy's standalone reader.

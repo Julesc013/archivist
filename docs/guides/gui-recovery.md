@@ -172,7 +172,7 @@ when the review shows more than one.
 Check the package count and catalogue digest at each location, the read budget,
 the number of simultaneous readers and the output location. Keep every input
 connected. The first matching location supplies each package. Splitting an archive can require many reads of that archive.
-See [how to regroup without opening original files](quickstart.md#re-encode-a-verified-set-on-dev).
+See [how to regroup without opening original files](quickstart.md#re-encode-a-verified-set).
 
 ## Checking ordinary TAR, ZIP and 7z files
 

@@ -9,8 +9,8 @@ explains the complete safety and review model.
 
 For a managed local copy, see [installation, repair and rollback](installation.md).
 
-1. Download the latest stable portable ZIP or TAR.GZ from
-   [GitHub Releases](https://github.com/Julesc013/archivist/releases/latest),
+1. Download the portable ZIP or TAR.GZ from
+   [Archivist 3.0 Beta 1](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1),
    extract everything together, and check the release's `SHA256SUMS` against
    the downloaded archive. A checksum is not an independent publisher signature.
    A source checkout can also run directly.
@@ -45,7 +45,7 @@ For a managed local copy, see [installation, repair and rollback](installation.m
    optional; see [Contributing](../../CONTRIBUTING.md#build-and-distribution-checks)
    for distribution checks.
 
-## Run a disposable rehearsal on dev
+## Run a disposable rehearsal
 
 From the extracted portable kit, run one command. On Windows replace
 `python3` with `py -3` or your chosen interpreter.
@@ -90,8 +90,7 @@ limits on mounted drivers, roles, metadata and tape.
 
 ## GUI walkthrough
 
-These steps describe the **3.0 Beta 1 development build**. For a published build follow the guide inside
-that download. Launch the GUI directly or use the following terminal shortcut.
+These steps describe **3.0 Beta 1**. Follow the guide inside your download. Launch the GUI directly or use the following terminal shortcut.
 
 ```sh
 python3 archivist.py --workspace ./demo/control gui
@@ -226,7 +225,7 @@ those reviews and never bypasses identity, overlap or capability checks. Prefer
 interactive review while learning. Use [operation details](operation-details.md)
 for frozen copyable intent and separate redacted review summaries.
 
-### Mix PAX and ZIP on dev
+### Mix PAX and ZIP
 
 Choose **ZIP Store** for uncompressed data or **ZIP Deflate** for compressed
 data. Store and Deflate use ordinary files and paths. Choose PAX for extended
@@ -267,7 +266,7 @@ ZIP calibration retains the measured artifact length for that observation and se
 [Compare current originals with the staged files](scan-options.md#compare-current-originals-on-dev)
 only if another read of the original is needed.
 
-### Mix non-solid 7z into a plan on dev
+### Mix non-solid 7z into a plan
 
 Choose **7z LZMA2** for separately compressed files or **7z Copy** to store
 uncompressed bytes. The equivalent CLI setting is `--codec 7z-lzma2 --level 6`
@@ -279,7 +278,7 @@ Use the supplied reader for timestamps and permissions. See the [format
 limits](../specs/03-bundle-format.md#non-solid-7z-on-dev) before importing
 external files.
 
-### Re-encode a verified set on dev
+### Re-encode a verified set
 
 With access to the original workspace, revise compression or move recorded files
 and folders in a saved plan. In **Stage → Build saved plan**, choose a new output directory
@@ -359,7 +358,7 @@ Keep the parent available until completion. Continue a partial build with the
 same parent and options. The new sealed set can then be restored independently.
 Keep other verified copies until your recovery policy is satisfied.
 
-### Control space during scans and initial plans on dev
+### Control space during scans and initial plans
 
 Choose **Settings → Resources → Free space to keep for other work** in bytes,
 or pass `--workspace-reserve 25GB` to `scan` or `plan` for one attempt.
@@ -381,7 +380,7 @@ Jobs for the outcome and start a fresh reviewed attempt. Interrupted enumeration
 does not resume from a path. Do not delete SQLite sidecars or trust a failed or
 interrupted scan. Earlier complete observations and revisions remain available.
 
-## Inspect an ordinary archive on dev
+## Inspect an ordinary archive
 
 In the Archive library choose **Open TAR, ZIP or 7z…**. Pick a local file or
 paste its path, then choose **List entries**. Inspect a member for its
