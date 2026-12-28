@@ -15,6 +15,10 @@ Beta 2 starts from the Beta 1 release branch. Keep its earlier portable kit
 and matching reader for comparisons. This entry describes development
 work only. It does not announce a second prerelease.
 
+- [Check an upgrade from an earlier release](docs/guides/qualification.md#upgrading-from-a-published-kit)
+  with a recorded download digest. Exercise interrupted installation, rollback
+  and recovery of both generations without an installed copy.
+
 ## [3.0.0-beta.1] — 2026-12-28
 
 Archivist 3.0 brings scanning, offline planning, copying and recovery into

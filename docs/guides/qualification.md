@@ -63,6 +63,33 @@ optional native-dialog fallback. Console errors, completed steps and screenshots
 are retained in the evidence artifact. Browser binaries are qualification tools,
 not shipped runtime assets.
 
+## Upgrading from a published kit
+
+The distribution check above works offline and creates a different
+installation with the same version. For a cross-version check, also use an
+earlier published ZIP or TAR.GZ. Save the digest from that release's
+`SHA256SUMS` separately. For example, from a shell in a Beta 2 checkout
+with the Beta 1 ZIP and checksum list under `baseline`, run
+
+```sh
+kit=archivist-3.0.0-beta.1.zip
+digest=$(awk -v file="$kit" '$2 == file {print $1}' baseline/SHA256SUMS)
+python scripts/check_release.py dist/archivist-3.0.0-beta.2.zip \
+  --previous "baseline/$kit" --previous-sha256 "$digest" \
+  --json-out upgrade-from-beta-1.json
+```
+
+Use trusted releases. This test runs both installers in a temporary directory.
+It checks the earlier download and its file list, creates two copies under the
+older version and interrupts the upgrade before switching the active version.
+It launches the active program and verifies that same archive after the stop,
+retry, rollback and reactivation. After a second archive is created and the
+application removed, each set's own reader must recover the selected file
+and the whole tree. Inspect `previous_restore` and `standalone_restore` under
+`installer_lifecycle` for the two independent results. Keep this evidence
+separate from the same-version packaging report. This exercise makes no
+changes to existing projects and does not test a workspace schema migration.
+
 ## Portable resource observations
 
 With the development packages in `requirements-browser.txt`, full Chromium
