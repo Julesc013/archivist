@@ -1087,6 +1087,34 @@ async function check(name, fn) {
         assert(h.node('task-progress').hidden && h.node('cancel-task').hidden);
         assert(h.requests.every(r => r.url === '/api/tasks'));
     });
+    await check('Activity follows the worker that stopped even when a newer queued job was cancelled', async () => {
+        const h = harness(), progress = { phase: 'Scan', done: 0, unit: 'items', elapsed_seconds: 1, idle_seconds: 0 };
+        const worker = { id: 'first', action: 'scan', state: 'RUNNING', progress };
+        const queued = { id: 'second', action: 'scan', state: 'QUEUED', progress };
+        const rows = [queued, worker];
+        h.respond(() => ({ tasks: rows }));
+        await h.api.polling();
+        assert.equal(h.api.S.active, worker.id);
+        queued.state = 'CANCELLED';
+        await h.api.polling();
+        worker.state = 'PAUSED';
+        for (let i = 0; i < 3; i++) {
+            await h.api.polling();
+            assert.equal(h.node('task-phase').textContent, 'Scan · paused');
+            assert.equal(h.api.S.active, null);
+            assert(h.node('pause-task').hidden && h.node('cancel-task').hidden);
+        }
+        worker.state = 'RUNNING';
+        await h.api.polling();
+        assert.equal(h.api.S.active, worker.id);
+        worker.state = 'COMPLETE';
+        await h.api.polling();
+        assert.equal(h.node('task-phase').textContent, 'Scan · complete');
+        rows.unshift({ id: 'third', action: 'plan', state: 'COMPLETE', progress });
+        await h.api.polling();
+        assert.equal(h.node('task-phase').textContent, 'Plan · complete');
+        assert(h.requests.every(r => r.url === '/api/tasks'));
+    });
     await check('RAM save suggests a sibling AP2 copy and returning to keep ignores the output field', async () => {
         const h = harness();
         h.respond(url => readAction(url) === 'ram_current' ? {retained: false} : baseRead(url));

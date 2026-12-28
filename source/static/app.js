@@ -24,6 +24,7 @@ let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
 let batchOffset = 0, catalogueOffset = 0, selectedBatch = null, selectedCatalogue = null;
 const jobControls = new Set(), unconfirmedResumes = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
+let lastWorker = null;
 let workspaceVersion = 0;
 function beginRead(key) { readVersions[key] = (readVersions[key] || 0) + 1; return { version: readVersions[key], workspace: workspaceVersion }; }
 function currentRead(key, ticket) { return ticket.workspace === workspaceVersion && ticket.version === readVersions[key]; }
@@ -6142,7 +6143,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         S.status = null;
         S.scans = []; S.plans = []; S.builds = []; S.replicas = []; useDestinations({rows: [], offset: 0, more: false});
         for (const id of ['archive-verification-result', 'recovery-result']) { $(id).hidden = true; clear($(id)); }
-        disconnectedFocus = null;
+        disconnectedFocus = lastWorker = null;
         jobRows = []; jobOffset = 0; selectedJob = null; jobControls.clear(); unconfirmedResumes.clear(); renderPreferenceDiagnostic(); jobCards.clear(); replicaRowViews.clear(); buildRowViews.clear(); selectedReplicaHistory = selectedBuildEvidence = null; jobPageControls = null; beginRead('jobs'); beginRead('job-details'); beginRead('job-events');
         for (const id of ['jobs-list', 'jobs-pages', 'jobs-summary', 'history-maintenance-result', 'job-facts', 'job-attempts', 'job-events', 'job-event-pages']) clear($(id));
         $('job-details').hidden = true;
@@ -6340,6 +6341,19 @@ function schedulePolling(delay) {
     clearTimeout(pollingTimer);
     if (!serviceStopped && !workspaceSwitching) pollingTimer = setTimeout(polling, delay);
 }
+function activityRecord(rows, byId) {
+    const observed = Array.from(byId.values());
+    const active = observed.find(t => t.state === 'RUNNING') || observed.find(t => t.state === 'QUEUED');
+    // History is ordered by submission. A newer cancellation can precede
+    // the worker whose pause just took effect. Keep its outcome across idle
+    // polls, without treating it as active or fetching extra history.
+    const newest = rows[0];
+    if (active || !newest || (lastWorker && lastWorker.newest !== newest.id)) lastWorker = null;
+    if (active) return active;
+    const stopped = byId.get(S.active || (lastWorker && lastWorker.id));
+    lastWorker = stopped && newest && stopped.id !== newest.id ? { id: stopped.id, newest: newest.id } : null;
+    return stopped || newest || null;
+}
 async function polling() {
     if (pollingBusy || serviceStopped || workspaceSwitching) return;
     const generation = workspaceGeneration, ticket = beginRead('job-status');
@@ -6405,9 +6419,7 @@ async function polling() {
         }
         if (stale) setService('stale', 'Service running · records stale', 'The worker can report progress, but some job records could not be refreshed.');
         else setService('running', 'Service running');
-        const observed = Array.from(byId.values());
-        const active = observed.find(t => t.state === 'RUNNING') || observed.find(t => t.state === 'QUEUED');
-        renderProgress(active || rows[0] || null);
+        renderProgress(activityRecord(rows, byId));
         if (stale) return;
         restoreJobFocus(byId);
         for (const [id, waiter] of waitingTasks) {
