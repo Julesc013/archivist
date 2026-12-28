@@ -2271,6 +2271,7 @@ def main():
                     page.get_by_label("Restore into a new directory", exact=True).fill(
                         str(base / "restored")
                     )
+                    open_storage_panel("restore-options")
                     page.get_by_label("Restore native metadata recovery", exact=True).select_option(
                         "portable"
                     )
@@ -2544,6 +2545,7 @@ def main():
                     source.rename(first_offline)
                     second_source.rename(second_offline)
                     gui_usability.navigate(page, "5 Recover")
+                    open_storage_panel("collection-recovery")
                     page.locator("#collection-mode").select_option("new")
                     page.locator("#collection-roots").fill(str(pool_roots[0]))
                     collection_output = base / "collection-restored"
@@ -3364,6 +3366,7 @@ def main():
                     page.keyboard.press("Escape")
                     expect(page.locator("#new-staging-pool")).to_be_focused()
                     gui_usability.navigate(page, "5 Recover")
+                    open_storage_panel("collection-recovery")
                     page.locator("#collection-session").scroll_into_view_if_needed()
                     assert_narrow_page_width()
                     passed(

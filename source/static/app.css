@@ -350,6 +350,23 @@ main {
 .view>section.panel {
   margin-top:16px
 }
+.recovery-pair {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));
+  gap:16px;
+}
+.recovery-pair .panel { display:flex; flex-direction:column; }
+.recovery-pair .panel>h2 { margin-bottom:6px; }
+.recovery-pair .panel>.toolbar:last-child { margin-top:auto; margin-bottom:0; }
+.recovery-pair .panel>.muted { margin:12px 0 16px; }
+.recovery-pair .panel>.directory-field { flex-wrap:wrap; }
+.recovery-pair .directory-field>label { min-width:min(100%,13rem); }
+.recovery-pair .toolbar, .recovery-pair .directory-field { overflow-wrap:anywhere; }
+.recovery-pair details>label, #collection-recovery label { margin:10px 0; }
+#recovery-match { font-size:.875rem; }
+#recovery-records .toolbar { padding:8px 0; border-bottom:1px solid var(--rule); }
+#recovery-records .muted { margin:4px 0; }
+#recovery-selection { margin-top:8px; }
 .narrow {
   max-width:850px
 }

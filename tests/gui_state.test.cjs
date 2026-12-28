@@ -34,6 +34,7 @@ class Element {
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
     addEventListener(name, listener) { (this.listeners[name] ||= []).push(listener); }
+    dispatchEvent(event) { for (const fn of this.listeners[event.type] || []) fn(event); }
     showModal() { this.setAttribute('open', ''); }
     close() { this.removeAttribute('open'); }
 }
@@ -100,7 +101,7 @@ function harness(options = {}) {
     document.documentElement.ownerDocument = document; document.body.ownerDocument = document; document.documentElement.append(document.body);
     node('source-actions').insertBefore(node('use-plan'), null);
     const context = vm.createContext({
-        document, console, navigator: options.navigator, AbortController: options.AbortController, TextEncoder, window: options.storage || options.crypto ? { sessionStorage: options.storage, crypto: options.crypto } : undefined, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
+        document, console, Event, navigator: options.navigator, AbortController: options.AbortController, TextEncoder, window: options.storage || options.crypto ? { sessionStorage: options.storage, crypto: options.crypto } : undefined, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
         Option: function(text, value) { const option = new Element('option'); option.textContent = text; option.value = value; return option; },
         fetch: async (url, options) => {
             // Initial application boot waits here. Tests exercise actual handlers with controlled API responses.
@@ -2494,7 +2495,11 @@ async function check(name, fn) {
         const add = descendants(h.node('recovery-matches'), 'BUTTON')[0];
         await add.listeners.click[0](); await add.listeners.click[0]();
         assert.equal(h.node('restore-members').value, 'disk/ report ');
+        assert(h.node('restore-paths').open);
+        assert.equal(h.node('restore-path-summary').textContent, 'Restore only 1 path');
         h.node('restore-members').value += '\n\ndisk/subtree';
+        h.node('restore-members').dispatchEvent(new Event('input'));
+        assert.equal(h.node('restore-path-summary').textContent, 'Restore only 2 paths');
         await h.node('restore-set').onclick();
         assert(h.node('dialog-body').textContent.includes('Partial restore'));
         assert(h.node('dialog-body').textContent.includes('disk/ report '));
@@ -2504,6 +2509,9 @@ async function check(name, fn) {
     await check('Restoration requires explicit xattr-loss approval and displays degraded parity honestly', async () => {
         const h = harness(); h.respond(baseRead); h.node('recover-source').value = '/archive'; h.node('recover-output').value = '/restore'; h.node('restore-discard-xattrs').checked = true;
         h.respondWork((action, args) => action === 'preflight_restore' ? { ...args, approval: 'restore-review' } : { state: 'RESTORED_VERIFIED', packages: 1, members: 1, logical_bytes: 12, output: '/restore', metadata_loss: true, parity_state: 'DEGRADED', publication_state: 'COMMITTED' });
+        h.node('restore-discard-xattrs').dispatchEvent(new Event('change'));
+        assert(!h.node('restore-options').open);
+        assert(h.node('restore-option-summary').textContent.includes('Discard user attributes'));
         await h.node('restore-set').onclick(); assert(h.node('dialog-body').textContent.includes('accepts metadata loss')); await submit(h);
         assert.equal(posted(h, 'restore')[0].args.discard_xattrs, true); assert(h.node('recovery-result').textContent.includes('Metadata loss accepted')); assert(h.node('recovery-result').textContent.includes('PAR2 protection is degraded'));
         assert(h.node('notice').textContent.includes('degraded PAR2 protection')); assert.equal(h.node('notice').className, 'error');

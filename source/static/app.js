@@ -337,6 +337,7 @@ function syncOperationChoices() {
         if (!$(id).dataset.userChoice) $(id).value = defaultOption('defaults.restore.native_metadata');
         $(id + '-note').textContent = nativeMetadataText(nativeMetadataPolicy(id));
     }
+    restoreOptionSummary();
     if (S.doctor && S.doctor.capabilities && S.doctor.capabilities.preservation_profiles) {
         const control = $('report-preservation'), value = control.dataset.userChoice ? control.value : defaultOption('defaults.build.preservation'), options = preservationOptions();
         clear(control); for (const [key, label] of options) { const option = el('option', label); option.value = key; control.append(option); }
@@ -5045,7 +5046,7 @@ function catalogueMemberSearch(id) {
                 if (!catalogues.includes(id)) catalogues.push(id);
                 required.value = catalogues.join('\n');
                 await navigateView('restore');
-                input.focus();
+                $('collection-recovery').open = true; input.focus();
                 notice('Stored path added. Enter the currently attached archive sets and review the selection before restoring.');
             }));
             else path.append(el('p', 'Use the command line for paths containing line breaks.'));
@@ -5489,12 +5490,13 @@ function showRecovery(r, target = 'recovery-result', source = null) {
 }
 function clearRecoverySelection() {
     S.recoveryPackages = null;
-    $('recovery-selection').textContent = 'All packages selected.';
+    $('recovery-selection').textContent = $('recover-source').value ? 'All packages selected.' : 'All packages by default.';
     $('clear-recovery-selection').hidden = true;
 }
 function resetRecoverySearch() {
     beginRead('recovery');
     clearRecoverySelection(); S.recoverySearch = null; S.recoveryOffset = 0; $('restore-members').value = '';
+    $('restore-paths').open = false; restorePathSummary();
     $('use-recovery-matches').disabled = true;
     for (const id of ['recovery-search-summary', 'recovery-space', 'recovery-matches', 'recovery-pages', 'recovery-result']) clear($(id));
 }
@@ -5523,13 +5525,16 @@ function bindRecovery(args) {
 function resetRecoveryInput() {
     beginRead('recovery-verification');
     $('recovery-result').hidden = true; resetRecoverySearch();
-    $('recover-output').value = '';
+    const output = $('recover-output');
+    output.value = ''; output.dispatchEvent(new Event('input'));
     $('restore-mode').checked = $('restore-discard-xattrs').checked = false;
     delete $('restore-native-metadata').dataset.userChoice;
     syncOperationChoices();
 }
 function setRecoverySource(path, digest = null) {
     $('recovery-records').open = false;
+    for (const id of ['recover-query', 'recover-kind', 'recover-min', 'recover-max', 'recover-packages']) $(id).value = '';
+    $('recover-match').value = 'substring';
     $('recover-source').value = path;
     expectRecoveryCatalogue(digest);
     resetRecoveryInput();
@@ -5551,7 +5556,7 @@ async function recoveryRecords(kind, offset = 0) {
         const line = el('div', undefined, 'toolbar'), info = el('div', undefined, 'grow');
         info.append(el('strong', row.path, 'path'));
         const coverage = scope === 'PARTIAL_PLAN' ? 'Part of the plan' : scope === 'COMPLETE_PLAN' || scope === 'COMPLETE' ? 'Full plan' : row.state;
-        info.append(el('p', (usable ? coverage : 'Unavailable · ' + row.state) + ' · ' + row.created, 'muted'));
+        info.append(el('p', (usable ? coverage : 'Unavailable · ' + row.state) + ' · ' + localDate(row.created), 'muted'));
         const warning = copies && row.readback_recorded && copyWarning(row);
         if (warning) info.append(el('p', warning, 'review-note'));
         line.append(info);
@@ -5621,6 +5626,7 @@ async function findRecovery(offset = 0) {
             const input = $('restore-members'), paths = restorePaths(input);
             if (!paths.includes(m.path)) paths.push(m.path);
             input.value = paths.join('\n');
+            $('restore-paths').open = true; restorePathSummary();
             notice('Added to the restore selection. Review the paths below before restoring.');
         }));
         else name.append(el('p', 'Use the command line for paths containing line breaks.'));
@@ -5664,6 +5670,22 @@ function restorePaths(input) {
     // Spaces are data. Only line separators delimit archive names.
     return Array.from(new Set(input.value.split(/\r?\n/).filter(Boolean)));
 }
+function restorePathSummary() {
+    const count = restorePaths($('restore-members')).length;
+    $('restore-path-summary').textContent = count ? 'Restore only ' + count + (count === 1 ? ' path' : ' paths') : 'Restore specific files or folders';
+}
+function restoreOptionSummary() {
+    const policy = $('restore-native-metadata').value, options = [];
+    if ($('restore-mode').checked) options.push('Apply permission bits');
+    if (policy === 'portable') options.push('Portable export');
+    if ($('restore-discard-xattrs').checked) options.push('Discard user attributes');
+    if (policy === 'discard') options.push('Discard native metadata');
+    const summary = $('restore-option-summary');
+    summary.textContent = ['Permissions and metadata', ...options].join(' · ');
+    summary.classList.toggle('review-note', policy === 'discard' || $('restore-discard-xattrs').checked);
+}
+$('restore-members').addEventListener('input', restorePathSummary);
+for (const id of ['restore-mode', 'restore-discard-xattrs', 'restore-native-metadata']) $(id).addEventListener('change', restoreOptionSummary);
 function restoreArgs() {
     const args = Object.assign({}, recoveryArgs(), { output: $('recover-output').value, permissions: $('restore-mode').checked, discard_xattrs: $('restore-discard-xattrs').checked, native_metadata: nativeMetadataPolicy('restore-native-metadata') });
     const paths = restorePaths($('restore-members'));
@@ -5729,6 +5751,7 @@ function showCollectionRecovery(result) {
     if (result.metadata_application && result.metadata_application.state === 'DEGRADED') out.append(el('p', 'File contents verified; some destination metadata differs. Inspect the metadata evidence before accepting preservation.', 'review-note'));
     const native = nativeMetadataResult(result); if (native) out.append(native);
     out.append(exactRecord(result, 'Collection recovery evidence', true));
+    $('collection-recovery').open = true;
     $('collection-session').value = result.session; $('collection-mode').value = 'continue'; collectionMode();
 }
 $('collection-mode').onchange = collectionMode;
@@ -6097,7 +6120,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
         for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows', 'transport-result']) clear($(id));
         for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages', 'collection-members', 'collection-catalogues']) $(id).value = '';
-        $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
+        $('collection-recovery').open = false; $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
         $('media-entry').value = 'uniform'; $('mixed-media').hidden = true;
         for (const id of ['media-adapter', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
         scanSummaryCache.clear();
