@@ -16,6 +16,29 @@ from archivist.util import Problem
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class PortableResources(unittest.TestCase):
+    def test_summary_separates_available_memory_from_each_measured_size(self):
+        from scripts.portable_resources import summary
+
+        mib = 1024 * 1024
+        hosts = []
+        for host, headroom in (("small", None), ("busy", 0), ("free", mib // 2)):
+            trial = dict(
+                recovery=dict(available_cpus=2, headroom_bytes=headroom),
+                max_process_rss_bytes=3 * mib,
+                max_tree_rss_bytes=4 * mib,
+                desktop_after_review_rss_bytes=5 * mib,
+                extracted_file_bytes=6 * mib,
+                max_trial_file_bytes=7 * mib,
+            )
+            hosts.append(dict(host=host, portable_desktop=dict(resource_trial=trial)))
+        output = summary(dict(source_commit="a" * 40, browser_usability_hosts=hosts))
+        self.assertIn("a" * 40, output)
+        self.assertIn("| small | 2 | unknown | 3.00 | 4.00 | 5.00 | 6.00 | 7.00 |", output)
+        self.assertIn("| busy | 2 | 0.00 |", output)
+        self.assertIn("| free | 2 | 0.50 |", output)
+
+
 class Installation(unittest.TestCase):
     def setUp(self):
         work = TemporaryDirectory()

@@ -104,3 +104,45 @@ def measure(kit, expected_commit):
     )
     report["recovery"] = result
     return report
+
+
+def summary(receipt):
+    """Render observations from an assembled receipt without rerunning the trial."""
+    lines = [
+        "## Portable resource observations",
+        "",
+        f"Source `{receipt['source_commit']}`. Values in MiB except CPU counts.",
+        "",
+        "| Runner | CPUs | Headroom | Process RSS | Tree RSS | Review RSS | Kit | Trial files |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for host in receipt["browser_usability_hosts"]:
+        trial = host["portable_desktop"]["resource_trial"]
+        doctor = trial["recovery"]
+        values = (
+            doctor["headroom_bytes"],
+            trial["max_process_rss_bytes"],
+            trial["max_tree_rss_bytes"],
+            trial["desktop_after_review_rss_bytes"],
+            trial["extracted_file_bytes"],
+            trial["max_trial_file_bytes"],
+        )
+        cells = ["unknown" if value is None else f"{value / 1048576:.2f}" for value in values]
+        columns = [host["host"], str(doctor["available_cpus"]), *cells]
+        lines.append("| " + " | ".join(columns) + " |")
+    lines.extend(
+        [
+            "",
+            "CPUs and memory headroom come from the initial doctor check. "
+            "The two-copy trial samples the largest process and the concurrent tree. "
+            "Sampling can miss peaks and the tree may count shared pages twice.",
+            "",
+            "Review RSS is a separate desktop service snapshot excluding the browser. "
+            "Kit and peak trial files are logical sizes. These measurements do not set minimums.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    print(summary(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))))

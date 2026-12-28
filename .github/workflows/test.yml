@@ -557,6 +557,8 @@ jobs:
         run: python scripts/prepare_release.py --inputs release-inputs --output rehearsal-assets --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Rehearse installation and independent recovery from the assembled packages
         run: bash scripts/check_release_consumers.sh rehearsal-assets rehearsal
+      - name: Show measured resource use from this run
+        run: python -m scripts.portable_resources rehearsal-assets/release-receipt.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-evidence-rehearsal

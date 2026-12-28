@@ -92,6 +92,19 @@ changes to existing projects and does not test a workspace schema migration.
 
 ## Portable resource observations
 
+After a successful rehearsal, the GitHub Actions summary compares the
+three portable hosts. Use the source commit at the top of the table to
+identify the build. From the development checkout, repeat the report
+on an assembled Beta 1 or newer receipt without launching any archives.
+
+```sh
+python -m scripts.portable_resources release-receipt.json
+```
+
+Keep the ZIP digest with the full receipt. The small trial measures the
+application separately from the browser. For a trial budget see
+[system requirements](system-requirements.md).
+
 With the development packages in `requirements-browser.txt`, full Chromium
 installed by Playwright and a clean local build in `dist`, run
 
