@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Small Linux hosts and the portable workflow](3.0-beta.1-small-hosts.md)
+  separates guest RAM, swap and per-process pressure. It also covers a
+  105-destination trial and a missed review heading.
+
 - [Remounts, resource pressure and recovery](3.0-beta.1-remount.md) covers a
   different valid set at the same path, independent memory limits, four
   million-file runs and six orders of recovery.

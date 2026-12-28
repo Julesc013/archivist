@@ -5,6 +5,11 @@ sizing. Run `python archivist.py --json doctor` to see this process's current
 estimates under `resources`. An allowance is permission to grow on demand.
 It does not reserve memory or guarantee that a job will finish.
 
+A process budget does not include the operating system and every other
+process. The [small Linux guest trials](../validation/3.0-beta.1-small-hosts.md)
+include failures before the application could start. Check the installed
+kit on disposable inputs with your usual services running.
+
 ## Opening the default workspace
 
 On a supported private local path, the desktop estimates what it needs to

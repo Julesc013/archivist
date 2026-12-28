@@ -21,6 +21,11 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+The [small Linux guest and one-bay trials](docs/validation/3.0-beta.1-small-hosts.md)
+at `2307165` include the 64 MiB failures, the separate 96 MiB outcomes and
+an intermittent missed review heading. Repeat with the current ZIP and
+retain both operator observations and machine results.
+
 The [Linux rehearsal at 8f403cc](docs/validation/3.0-beta.1-remount.md)
 includes process competition, four million-file trees, copy interruption,
 recovery with the wrong drive and automated screen-reader output. Repeat
