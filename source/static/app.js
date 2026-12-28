@@ -821,7 +821,7 @@ function captureForm(recordKey = true) {
         cancel: $('dialog-cancel').textContent, cancelClick: $('dialog-cancel').onclick,
         detailsHidden: $('dialog-operation-details').hidden, detailsClick: $('dialog-operation-details').onclick,
         operationStyle: $('dialog').classList.contains('operation-dialog'), surface: surfaceKind,
-        context: activeFormContext, workspace: workspaceVersion, view: S.view, focus: document.activeElement,
+        context: activeFormContext, workspace: workspaceVersion, view: activeRoute(), focus: document.activeElement,
         returnFocus: dialogReturnFocus, scroll: $('dialog-content').scrollTop || 0 };
 }
 function restoreForm(saved) {
@@ -1275,11 +1275,18 @@ if (typeof window !== 'undefined' && window.matchMedia) {
 // Stage and Copy share the same records and review services. Keep their
 // presentation separate without inventing a second persisted workspace mode.
 let copyView = false, libraryView = false;
-function view(name) {
-    if (dialogOpen() && surfaceKind === 'task' && name !== S.view) return;
+function activeRoute() {
+    return copyView ? 'copy' : libraryView ? 'library' : S.view;
+}
+function view(name, push = true) {
+    if (dialogOpen() && surfaceKind === 'task' && name !== activeRoute()) return;
     const copy = name === 'copy', library = name === 'library', screen = copy || library ? 'archive' : name;
     const changed = S.view !== screen || copy !== copyView || library !== libraryView;
     if (changed) { beginRead('catalogue-reverify'); beginRead('catalogue-members'); }
+    // Completions, draft resumption and the sidebar use the same browser
+    // history. Back and Forward repaint without creating another entry.
+    if (changed && push && typeof window !== 'undefined' && window.history && routeView() !== name)
+        window.history.pushState(null, '', '#view=' + name);
     copyView = copy; libraryView = library; S.view = screen;
     $('view-archive').classList.toggle('library-view', library);
     if (library) $('archive-catalogues').open = true;
@@ -1306,11 +1313,9 @@ async function navigateView(name, push = true) {
     if (dialogOpen()) return;
     const drawer = !$('navigation-shade').hidden;
     if (drawer) setNavigation(false);
-    view(name);
+    view(name, push);
     if (drawer) $('main').focus();
     if (name === 'plan') previewArchive();
-    if (push && typeof window !== 'undefined' && window.history && routeView() !== name)
-        window.history.pushState(null, '', '#view=' + name);
     if (S.view === 'archive') await archiveView();
     if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
     if (S.view === 'settings') await openSettings();
@@ -1489,7 +1494,7 @@ function diagnosticsDialog(jobIds = []) {
             const facts = () => [el('p', result.path, 'path'), el('p', size(result.bytes) + ' · ' + result.jobs + (result.jobs === 1 ? ' recorded job' : ' recorded jobs')), el('p', result.paths_included ? 'Filesystem paths were explicitly included. Review the file before sharing.' : 'Filesystem paths were omitted. Arguments, tokens and free-text evidence are excluded.'), el('p', 'SHA-256: ' + result.sha256, 'path'), exactRecord(result, 'Export receipt')];
             openContextPanel('diagnostics-receipt', 'Diagnostic report exported', facts(), null, false);
             clear(receipt).append(el('h3', 'Diagnostic report exported'), ...facts());
-            if (!dialogOpen() && S.view === saved.view && workspace === workspaceVersion) {
+            if (!dialogOpen() && activeRoute() === saved.view && workspace === workspaceVersion) {
                 restoreForm(saved);
                 if (typeof receipt.scrollIntoView === 'function') receipt.scrollIntoView({ block: 'nearest' });
             }
@@ -2498,7 +2503,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
                 const changed = prior && current ? Object.keys(prior).filter(key => prior[key] !== current[key]) : [];
                 const message = error.message + (changed.length ? ' · Changed review components: ' + changed.join(', ') + '.' : '') + ' Review the recorded attempt in Jobs. Review the current choices again; nothing will be resubmitted automatically.';
                 const retained = Object.assign({}, saved, { error: message });
-                if (!dialogOpen() && dialogVersion === closedVersion && S.view === saved.view) { restoreForm(retained); notice(message, true); return; }
+                if (!dialogOpen() && dialogVersion === closedVersion && activeRoute() === saved.view) { restoreForm(retained); notice(message, true); return; }
                 if (saved.context) { retainDraft(retained); notice(message + ' Resume the retained draft to review it.', true); return; }
             }
             throw error;
@@ -4162,7 +4167,7 @@ function rebindBuildDialog(build, options = {}) {
         } catch (error) {
             if (!recovery && workspace === workspaceVersion && ['BUILD_REBIND_CHANGED', 'BUILD_REBIND_JOURNAL'].includes(error.code)) {
                 clear(refusal).append(el('h3', 'Staging reconnection needs review'), el('p', error.message, 'error'), el('p', 'No reconnect was replayed. Review the current attachment separately; only recognized owned pending evidence is recoverable, and a changed or foreign archive still refuses.', 'muted'), button('Review pending reconnection recovery…', () => rebindBuildDialog(build, { recovery: true, path: path.input.value })), exactRecord(error.detail || { code: error.code, message: error.message }, 'Recorded reconnect failure'));
-                if (!dialogOpen() && S.view === saved.view) restoreForm(saved);
+                if (!dialogOpen() && activeRoute() === saved.view) restoreForm(saved);
                 if (dialogOpen() && activeFormContext === saved.context && typeof refusal.scrollIntoView === 'function') refusal.scrollIntoView({ block: 'nearest' });
                 return;
             }
@@ -5854,7 +5859,7 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
             const evidence = () => [el('p', r.workspace, 'path'), el('p', 'The imported workspace needs a separate review before you can open it.', 'review-note'), button('Review imported workspace', review), exactRecord(r, 'Import receipt')];
             openContextPanel('workspace-import-receipt', 'Workspace imported', evidence(), null, false);
             clear(receipt).append(el('h3', 'Workspace imported'), ...evidence());
-            if (!dialogOpen() && S.view === saved.view && workspace === workspaceVersion) {
+            if (!dialogOpen() && activeRoute() === saved.view && workspace === workspaceVersion) {
                 restoreForm(saved);
                 if (typeof receipt.scrollIntoView === 'function') receipt.scrollIntoView({ block: 'nearest' });
             }
@@ -6361,7 +6366,7 @@ async function start() {
     const pref = S.status.preferences;
     if (S.appearance === 'system' && pref.appearance) appearance(pref.appearance);
     S.scan = pref.selected_snapshot || (S.scans[0] && S.scans[0].id) || null;
-    selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(routeView() || 'sources');
+    selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(routeView() || 'sources', false);
     if (S.scan) await tree(); if (S.plan) await packages();
     renderScans(); renderPlanSelector(); if (S.view === 'archive') await archiveView();
     if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
