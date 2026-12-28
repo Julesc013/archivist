@@ -246,8 +246,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ github.run_id }}" --name qualified-distributions --dir "${{ runner.temp }}/first-use"
-      - name: Launch the exact portable download
-        run: python scripts/gui_usability.py --native-zoom --portable-dist "${{ runner.temp }}/first-use/dist" --output browser-usability/usability.json
+      - name: Fetch the original Beta 1 portable ZIP for the upgrade check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release download v3.0.0-beta.1 --repo Julesc013/archivist
+          --pattern archivist-3.0.0-beta.1.zip --dir "${{ runner.temp }}/previous"
+      - name: Launch the exact portable download and check both installations
+        run: >-
+          python scripts/gui_usability.py --native-zoom
+          --portable-dist "${{ runner.temp }}/first-use/dist"
+          --beta1-zip "${{ runner.temp }}/previous/archivist-3.0.0-beta.1.zip"
+          --output browser-usability/usability.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

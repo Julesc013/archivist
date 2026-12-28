@@ -33,6 +33,9 @@ from scripts.scale_evidence import check_catalogue, check_tree, filesystem_runs
 from scripts.qualify_handoff import ARTIFACTS as HANDOFF_ARTIFACTS
 from scripts.release_channel import release_channel
 from scripts.release_support import (
+    BETA1_INSTALL,
+    BETA1_READER,
+    BETA1_ZIP,
     native_zoom_evidence,
     operation_details_evidence,
     usability_evidence,
@@ -394,15 +397,15 @@ def installed_recovery_evidence(row, *, wheel=False):
     return row
 
 
-def installer_evidence(row):
-    """Check the active and synthetic control inventories, not just the version."""
+def installer_evidence(row, *, control="synthetic_previous"):
+    """Require distinct installed inventories and the complete switch sequence."""
     require(
         isinstance(row, dict)
         and all(
             isinstance(row.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", row[key])
-            for key in ("active", "synthetic_previous")
+            for key in ("active", control)
         )
-        and row["active"] != row["synthetic_previous"]
+        and row["active"] != row[control]
         and type(row.get("interrupted_before_switch")) is int
         and row["interrupted_before_switch"] == 71
         and all(
@@ -440,7 +443,20 @@ def portable_desktop_evidence(row, system, commit):
         ),
         "Incomplete or mismatched portable desktop launch evidence",
     )
-    installer_evidence(row.get("installer_lifecycle"))
+    installed = installer_evidence(row.get("installer_lifecycle"))
+    upgrade = installer_evidence(row.get("beta1_upgrade"), control="previous_install")
+    prior = installed_recovery_evidence(upgrade.get("previous_restore"))
+    require(
+        upgrade.get("previous_version") == "3.0.0-beta.1"
+        and upgrade.get("previous_sha256") == BETA1_ZIP
+        and upgrade["previous_install"] == BETA1_INSTALL
+        and prior["helper_sha256"] == BETA1_READER
+        and isinstance(upgrade.get("previous_catalogue_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", upgrade["previous_catalogue_sha256"])
+        and installed["active"] == upgrade["active"]
+        and installed["standalone_restore"] == upgrade["standalone_restore"],
+        "The first-use ZIP upgrade differs from the Beta 1 baseline or clean installation",
+    )
     trial = row.get("resource_trial")
     require(
         isinstance(trial, dict)

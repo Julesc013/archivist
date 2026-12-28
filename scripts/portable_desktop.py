@@ -17,6 +17,7 @@ from archivist import __commit__, __version__
 from scripts import browser_zoom, portable_resources
 from scripts.build_release import DEFAULT_EPOCH, build
 from scripts.check_release import check_installer, extract_verified, sha256
+from scripts.release_support import BETA1_ZIP
 
 
 def stop_failed_launch(child):
@@ -253,7 +254,7 @@ def scan_review(page, source, *, touch=False):
     return keyboard, display
 
 
-def check(browser, distribution=None, *, zoom_browser=None):
+def check(browser, distribution=None, *, zoom_browser=None, beta1_zip=None):
     from playwright.sync_api import expect
 
     errors = []
@@ -268,6 +269,11 @@ def check(browser, distribution=None, *, zoom_browser=None):
         root, sealed = extract_verified(archive, target)
         measurements = portable_resources.measure(root, __commit__)
         lifecycle = check_installer(root, work, __version__)
+        upgrade = None
+        if beta1_zip is not None:
+            separate = work / "upgrade"
+            separate.mkdir()
+            upgrade = check_installer(root, separate, __version__, previous=(beta1_zip, BETA1_ZIP))
         source = work / "写真 01"
         source.mkdir()
         original = source / "data.txt"
@@ -348,5 +354,6 @@ def check(browser, distribution=None, *, zoom_browser=None):
             cancelled_without_scan=True,
             clean_exit=True,
             installer_lifecycle=lifecycle,
+            beta1_upgrade=upgrade,
             resource_trial=measurements,
         )

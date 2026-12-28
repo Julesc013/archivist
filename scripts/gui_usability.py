@@ -481,7 +481,10 @@ def main():
     p.add_argument(
         "--portable-dist", type=Path, help="Use a previously qualified portable build directory"
     )
+    p.add_argument("--beta1-zip", type=Path, help="Also qualify upgrades from the Beta 1 ZIP")
     args = p.parse_args()
+    if args.beta1_zip and args.browser != "chromium":
+        p.error("--beta1-zip requires the Chromium first-use trial")
     if args.native_zoom and args.browser != "chromium":
         p.error("--native-zoom requires Chromium")
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -520,6 +523,7 @@ def main():
                     report["portable_desktop"] = portable_desktop(
                         browser,
                         args.portable_dist,
+                        beta1_zip=args.beta1_zip,
                         zoom_browser=pw.chromium if args.native_zoom else None,
                     )
                 page = browser.new_page(viewport={"width": 830, "height": 860}, color_scheme="dark")

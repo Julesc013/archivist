@@ -98,6 +98,19 @@ def synthetic_field(commit):
     return dict(source_dirty=False, events=events)
 
 
+def synthetic_upgrade(**changes):
+    control = synthetic_installation()
+    del control["synthetic_previous"]
+    control.update(
+        previous_install=prepare_release.BETA1_INSTALL,
+        previous_version="3.0.0-beta.1",
+        previous_sha256=prepare_release.BETA1_ZIP,
+        previous_catalogue_sha256="f" * 64,
+        previous_restore=synthetic_recovery(helper_sha256=prepare_release.BETA1_READER),
+    )
+    return dict(control, **changes)
+
+
 def synthetic_desktop(system, commit):
     return dict(
         status="PASS",
@@ -146,6 +159,7 @@ def synthetic_desktop(system, commit):
         cancelled_without_scan=True,
         clean_exit=True,
         installer_lifecycle=synthetic_installation(),
+        beta1_upgrade=synthetic_upgrade(),
     )
 
 
@@ -1142,6 +1156,28 @@ class ReleasePreparationTests(unittest.TestCase):
                         inputs, root / "out", commit, "https://example.invalid/run"
                     )
                 self.assertFalse((root / "out").exists())
+
+    def test_first_use_requires_independent_upgrade_and_readback_on_each_host(self):
+        for system in ("Linux", "Darwin", "Windows"):
+            row = synthetic_desktop(system, FIXTURE_COMMIT)
+            for change in (
+                None,
+                synthetic_installation(),
+                synthetic_upgrade(previous_install="a" * 64),
+                synthetic_upgrade(previous_sha256="c" * 64),
+                synthetic_upgrade(previous_version="wrong"),
+                synthetic_upgrade(previous_catalogue_sha256=""),
+                synthetic_upgrade(previous_restore=None),
+                synthetic_upgrade(previous_restore=synthetic_recovery(helper_sha256="a" * 64)),
+                synthetic_upgrade(previous_restore=synthetic_recovery(copy_readbacks=1)),
+                synthetic_upgrade(active="3" * 64),
+                synthetic_upgrade(standalone_restore=synthetic_recovery(helper_sha256="d" * 64)),
+                synthetic_upgrade(rolled_back=False),
+                synthetic_upgrade(interrupted_before_switch=0),
+            ):
+                row["beta1_upgrade"] = change
+                with self.subTest(system=system, change=change), self.assertRaises(ValueError):
+                    prepare_release.portable_desktop_evidence(row, system, FIXTURE_COMMIT)
 
     def test_qualification_requires_matching_upgrades_from_both_distributions(self):
         for change in (

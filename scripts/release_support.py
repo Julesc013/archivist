@@ -9,6 +9,13 @@ from pathlib import Path, PurePosixPath
 import shutil
 
 
+# Fixed inputs for the first cross-version rehearsal. Compare the ZIP
+# before extraction and the installed inventory and reader independently.
+BETA1_ZIP = "93ba7e3f8081fdd9c0041e7cffbc23736278bb801058f9f00a7907e4e41eb47b"
+BETA1_INSTALL = "532f7c8d8371fe4973199f6585360de0fea3a7937a49dc93d022564ec4f0edcc"
+BETA1_READER = "8a38b25ab4a23da5d1f9b4b13f5620036718fd25a62da17f4a13d26de5e45cf2"
+
+
 STARTUP_CASES = (
     ("system", "light", 830, 860),
     ("system", "dark", 830, 860),
