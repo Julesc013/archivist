@@ -5239,18 +5239,41 @@ function destinationRepairDialog(destination) {
     setDialogOperation('destination_repair', () => ({ destination: destination.id, kind: 'ltfs', experimental: ack.input.checked }));
 }
 function destDialog(completed = null, staging = false) {
-    const path = directoryField(staging ? 'Staging disk directory' : 'Destination directory'), label = field('Label', staging ? 'Staging disk' : 'Backup disk'), media = field('Cartridge barcode or disk ID (optional)'), kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk'), capacity = field('Capacity budget · GB (optional)', ''), reserve = field('Additional free-space reserve · GB', '0'), max = field('Maximum file size · GB (optional)', ''), ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
+    const path = directoryField(staging ? 'Staging disk directory' : 'Destination directory');
+    const label = field('Label', staging ? 'Staging disk' : 'Backup disk');
+    const media = field('Cartridge barcode or disk ID (optional)');
+    const kind = select('Adapter', [['disk', 'Disk directory'], ['ltfs', 'Mounted LTFS · Linux · experimental']], 'disk');
+    const capacity = field('Capacity budget · GB (optional)');
+    const reserve = field('Additional free-space reserve · GB', '0');
+    const max = field('Maximum file size · GB (optional)');
+    const ack = checkbox('I understand that the mounted-LTFS adapter is not hardware-qualified');
+    const identity = el('div', undefined, 'plan-identity');
+    identity.append(label.label, media.label);
+    if (!staging) identity.append(kind.label);
+    const limits = el('details'), sizes = el('div', undefined, 'plan-identity');
+    sizes.append(capacity.label, reserve.label, max.label);
+    limits.append(el('summary', 'Space reserve and size limits'),
+        el('p', 'Leave the limits blank to use the available space. Set a smaller budget or reserve room for other files here.', 'field-help'), sizes);
+    const isTape = () => !staging && kind.input.value === 'ltfs';
+    function showAdapter() {
+        ack.label.hidden = !isTape();
+        if (!isTape()) ack.input.checked = false;
+    }
+    kind.input.addEventListener('change', showAdapter);
+    showAdapter();
     function destinationArguments() {
         return {
             path: path.input.value, label: label.input.value,
             media_id: media.input.value.trim() || null, kind: kind.input.value,
             capacity: capacity.input.value.trim() ? mediaBytes(capacity.input.value) : null,
             max_file: max.input.value.trim() ? mediaBytes(max.input.value) : null,
-            reserve: mediaBytes(reserve.input.value.trim() || '0'), experimental: ack.input.checked
+            reserve: mediaBytes(reserve.input.value.trim() || '0'), experimental: isTape() && ack.input.checked
         };
     }
-    kind.label.hidden = ack.label.hidden = staging;
-    taskPage(staging ? 'Add staging disk' : 'Register destination', [path.label, inspectStorage(path.input, staging ? 'staging' : 'destination'), label.label, media.label, kind.label, capacity.label, reserve.label, max.label, ack.label, el('p', 'Registration stays read-only until you confirm the exact target in the next review. Approval permits creating this directory and its identity marker; copying archives needs a separate review.', 'muted')], 'Review registration', async () => {
+    const help = el('p', 'Choose a folder on the drive. After you confirm, Archivist can create the folder and save a small file that identifies the drive. You review the archive write separately.', 'muted');
+    const fields = [help, path.label, inspectStorage(path.input, staging ? 'staging' : 'destination'),
+        identity, ack.label, limits];
+    taskPage(staging ? 'Add staging disk' : 'Register destination', fields, 'Review registration', async () => {
         if (!path.input.value.trim() || !label.input.value.trim()) throw new Error('Enter a destination directory and label.');
         await reviewAndRun('destination', destinationArguments(), typeof completed === 'function' ? completed : null);
     });
@@ -5384,7 +5407,7 @@ function copyDialog(bundle, selection = null, target = null, replica = null) {
         source = directoryField('Archive-set directory', bundle), packages = field(receipt ? 'Frozen package selection' : 'Package IDs (optional)', receipt ? `${count.toLocaleString()} packages · ${receipt.criteria.selection_id}` : selection ? selection.packages.join(', ') : '', 'text', receipt ? 'Exact membership is resolved from its immutable workspace reference, including every required metadata package.' : 'Comma or space separated. Include the complete per-medium selection from Check fit on media; empty selects the full archive set.');
     if (target) dest.input.disabled = true;
     if (selection) source.input.disabled = packages.input.disabled = true;
-    const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. ${target ? 'Review the assigned destination below.' : 'Choose the mounted destination below.'} No tape is loaded automatically.`, 'review-note') : el('p', 'Leave package IDs empty to copy the full archive set. For a planned medium, use Copy this medium from a measured allocation or paste its complete selection, including directory metadata.', 'muted');
+    const context = selection ? el('p', `${selection.medium}: ${count.toLocaleString()} packages including required directory metadata. This exact selection and archive-set path are retained from the measured allocation. ${target ? 'Review the assigned destination below.' : 'Choose the mounted destination below.'} No tape is loaded automatically.`, 'review-note') : el('p', 'Copy the whole set to the destination below. To split it across drives, use Check fit on media before copying.', 'muted');
     const subset = el('details');
     subset.open = !!selection;
     subset.append(el('summary', selection ? 'Recorded allocation' : 'Copy selected archives only'), packages.label);
@@ -5400,7 +5423,7 @@ function copyDialog(bundle, selection = null, target = null, replica = null) {
         match(); body.push(forecast);
     }
     if (receipt) body.push(selectionSummary(receipt));
-    body.push(el('p', 'A fresh readback follows copying. Staging artifacts remain available for other copies. Tape finalization and independent offline verification remain separate.', 'muted'));
+    body.push(el('p', 'Archivist reads the copy back and checks it. Keep the staged set until you have tested recovery. Tape finalization is separate.', 'muted'));
     const current = () => workspace === workspaceVersion && (!selection || S.plan === selection.plan_id);
     function copyArguments() {
         const args = { bundle: selection ? bundle : source.input.value, destination: dest.input.value };

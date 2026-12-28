@@ -3325,6 +3325,18 @@ async function check(name, fn) {
         h.api.showCollectionRecovery({ ...result, published: true, scope: 'PARTIAL_PLAN' });
         assert(out.textContent.includes('Selection restored and verified')); assert(!out.textContent.includes('Collection restored'));
     });
+    await check('Only a mounted tape requests acknowledgement and returning to disk clears the choice', async () => {
+        const h = harness();
+        h.api.destDialog();
+        const kind = input(h, 'Adapter');
+        const ack = descendants(h.node('dialog-body'), 'INPUT').find(node => node.type === 'checkbox');
+        assert(ack.parentElement.hidden);
+        kind.value = 'ltfs'; kind.listeners.change[0]();
+        assert(!ack.parentElement.hidden && !ack.checked);
+        ack.checked = true;
+        kind.value = 'disk'; kind.listeners.change[0]();
+        assert(ack.parentElement.hidden && !ack.checked);
+    });
     await check('Destination registration carries each exact byte through review and execution', async () => {
         const h = harness(); h.respond(baseRead);
         h.respondWork(action => action === 'preflight_destination' ? { approval: 'approved', path: '/disk' } : { id: 'dest-one' });
