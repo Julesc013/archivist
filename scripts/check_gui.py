@@ -2287,9 +2287,10 @@ def main():
                         "Review native application, portable export or explicit metadata loss before restoring. This browser fixture has ordinary files and optional POSIX user xattrs; native stream fidelity is qualified separately.",
                     )
                     page.get_by_role("button", name="Confirm restore", exact=True).click()
-                    expect(page.locator("#notice")).to_contain_text(
-                        "RESTORED_VERIFIED", timeout=30000
+                    expect(page.locator("#recovery-result")).to_have_attribute(
+                        "data-state", "RESTORED_VERIFIED", timeout=30000
                     )
+                    expect(page.locator("#notice")).to_contain_text("restored and verified")
                     restore_operation = next(
                         entry
                         for entry in app.call("history")

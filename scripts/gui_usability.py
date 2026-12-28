@@ -323,9 +323,10 @@ def first_use(page, base, app):
     )
     assert app.call("builds")[0]["detail"]["archive_bytes"] == measured
     control("Verify", row).click()
-    expect(page.locator("#archive-verification-result")).to_contain_text(
-        "CONTENTS_VERIFIED", timeout=30000
+    expect(page.locator("#archive-verification-result")).to_have_attribute(
+        "data-state", "CONTENTS_VERIFIED", timeout=30000
     )
+    expect(page.locator("#archive-verification-result h2")).to_have_text("Full plan verified")
     assert page.locator("#archive-verification-result").is_visible()
     # Copy with no registered destination explicitly guides the operator into
     # registration, then returns to the same reviewed copy form.
@@ -373,7 +374,10 @@ def first_use(page, base, app):
     expect(page.locator("#dialog-title")).to_have_text("Review restore", timeout=30000)
     assert not restored.exists()
     confirm("Confirm restore")
-    expect(page.locator("#recovery-result")).to_contain_text("RESTORED_VERIFIED", timeout=30000)
+    expect(page.locator("#recovery-result")).to_have_attribute(
+        "data-state", "RESTORED_VERIFIED", timeout=30000
+    )
+    expect(page.locator("#recovery-result h2")).to_have_text("Full plan restored and verified")
     observed = {path.name: path.read_bytes() for path in restored.rglob("*") if path.is_file()}
     assert observed == files, observed.keys()
     assert (source / "empty").is_dir() and any(

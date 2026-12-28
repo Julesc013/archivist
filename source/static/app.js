@@ -2407,6 +2407,7 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     if (catalogueReview && (!current() || r.operation !== action || r.write_targets.length || explanationKey(r.arguments) !== explanationKey(args))) throw new Error('This revision changed. Return to the plan and review it again.');
     const explanation = await describeOperation({ action, arguments: args, draft: {} });
     if (workspace !== workspaceVersion || opened !== dialogVersion || !currentRead('operation-review', ticket) || saved && !dialogOpen()) { notice('The current operation view changed. Reopen it before confirming.'); return; }
+    if (action === 'restore' && !current()) throw new Error('Restore choices changed. Review the current archive, files and destination again.');
     if (saved && (formKey(saved.nodes) !== saved.key || saved.context && saved.context.revision !== saved.revision)) throw new Error('Inputs changed while the review loaded. Review again.');
     const pre = exactRecord(r, 'Exact review record', action === 'collection_restore' || action === 'batch_copy'), facts = el('dl', undefined, 'review-facts');
     const label = ({ compare_source: 'source comparison', archive_restore: 'data-only restore', revise: 'revision', revert: 'revert', source_media_update: 'source media protection', destination: 'destination registration', export_review: 'plan review export', export_intent: 'operation file export', handoff_export: 'portable plan export', handoff_bind: 'receiving source reconciliation', sealed_copy_manifest: 'sealed copy checksum export', export_diagnostics: 'diagnostic export', export_inventory: 'inventory export', export: args.project || args.root ? 'RAM project save' : 'workspace save', import: 'workspace import', history_compact: 'progress history compaction', batch_copy: 'replication batch', snapshot_create: 'snapshot creation', snapshot_remove: 'snapshot removal', replica_verify: 'replica verification', replica_finalize: 'LTFS index finalization', rebind_build: 'staging reconnection', rebase_rebind: 'interrupted staging reconnect recovery', staging_build: 'staging pool build', collection_restore: 'collection restoration', destination_repair: 'empty LTFS registration correction', staging_retire: 'staging retention', transport_write: 'transport image creation', transport_read: 'transport image recovery', tape_write: 'experimental native tape write', tape_capture: 'experimental native tape capture' })[action] || action;
@@ -2513,8 +2514,13 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         closeDialog();
         const closedVersion = dialogVersion;
         if (action === 'sample') clear($('sample-results'));
-        try { await work(action, Object.assign({}, args, { approval: r.approval }), async result => { if (result.state && !['export', 'export_inventory'].includes(action)) notice(`${action}: ${result.state}`); if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle); if (completed) await completed(result); }); }
-        catch (error) {
+        try {
+            await work(action, Object.assign({}, args, { approval: r.approval }), async result => {
+                if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle);
+                else if (result.state && !['export', 'export_inventory'].includes(action)) notice(`${action}: ${result.state}`);
+                if (completed) await completed(result);
+            });
+        } catch (error) {
             if (action === 'batch_copy') { try { view('copy'); await loadBatches(batchOffset); await showBatch(r.batch_id); } catch (refreshError) { /* Preserve the original failure and its durable job evidence. */ } }
             // A refused approval is a recorded failed attempt, not permission to
             // replay it. Only restore the input form, never the old approval.
@@ -5459,12 +5465,20 @@ function copyDialog(bundle, selection = null, target = null, replica = null) {
     });
     setDialogOperation('copy', copyArguments, { current });
 }
+function recoveryTitle(result) {
+    if (!['RESTORED_VERIFIED', 'CONTENTS_VERIFIED'].includes(result.state)) return result.state || 'Recorded recovery result';
+    const selection = result.scope === 'PARTIAL_PLAN' || result.scope === 'SELECTED_PACKAGES' || (result.member_paths || []).length;
+    const subject = selection ? 'Selection' : result.scope === 'COMPLETE_PLAN' ? 'Full plan' : 'Archive contents';
+    return subject + (result.state === 'RESTORED_VERIFIED' ? ' restored and verified' : ' verified');
+}
 function showRecovery(r, target = 'recovery-result', source = null) {
-    const out = clear($(target)); out.hidden = false;
-    out.append(el('h2', r.state || 'Recorded recovery result'));
-    if (source) out.append(el('p', source, 'path'));
-    out.append(el('p', `${r.packages} packages · ${r.members} members · ${size(r.logical_bytes)}`));
-    if (r.output) out.append(el('p', r.output, 'path'));
+    const out = clear($(target)), title = recoveryTitle(r);
+    out.hidden = false; out.dataset.state = r.state || '';
+    out.append(el('h2', title));
+    if (r.output) out.append(el('p', 'Restored to ' + r.output, 'path'));
+    if (source) out.append(el('p', 'Archive folder · ' + source, 'path'));
+    out.append(el('p', `${r.packages} ${r.packages === 1 ? 'package' : 'packages'} · ${r.members} ${r.members === 1 ? 'entry' : 'entries'} · ${size(r.logical_bytes)}`));
+    if (r.archive_set_scope === 'PARTIAL_PLAN') out.append(el('p', 'This archive set covers only part of the plan. Use Recover across archive sets to include the other parts.', 'review-note'));
     if (r.metadata_completeness) out.append(el('p', recoveryMetadataText(r), r.metadata_completeness === 'complete' ? 'muted' : 'review-note'));
     const applied = r.metadata_application;
     if (r.xattrs_discarded || r.metadata_loss && !applied && !r.native_metadata_representation) out.append(el('p', 'Metadata loss accepted: recorded user xattrs were deliberately discarded during this restore.', 'error'));
@@ -5480,13 +5494,13 @@ function showRecovery(r, target = 'recovery-result', source = null) {
     else if (r.parity_state === 'NOT_PRESENT') out.append(el('p', 'No PAR2 sidecars are present.', 'muted'));
     if (r.publication_state && r.publication_state !== 'NOT_REQUIRED') out.append(el('p', 'Replica publication: ' + r.publication_state, r.publication_state === 'COMMITTED' ? 'muted' : 'error'));
     const native = nativeMetadataResult(r); if (native) out.append(native);
-    out.append(exactRecord(r, 'Exact verification and preservation evidence'));
+    out.append(exactRecord(r, 'Exact verification and preservation evidence', true));
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.disclosures(out);
     if (target === 'archive-verification-result' && source) {
         out.append(button('Recover from this set', () => { view('restore'); setRecoverySource(source, r.catalogue_sha256); }, 'primary'));
         if (S.view === 'archive' && typeof out.scrollIntoView === 'function') out.scrollIntoView({ block: 'nearest' });
     }
-    notice(r.state + (r.metadata_loss ? ' · metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
+    notice(title + (r.metadata_loss ? ' · metadata loss' : '') + (r.parity_state === 'DEGRADED' ? ' · degraded PAR2 protection' : ''), !!r.metadata_loss || r.parity_state === 'DEGRADED');
 }
 function clearRecoverySelection() {
     S.recoveryPackages = null;
@@ -5756,7 +5770,11 @@ function showCollectionRecovery(result) {
 }
 $('collection-mode').onchange = collectionMode;
 $('collection-review').onclick = safe(() => reviewAndRun('collection_restore', collectionRestoreArgs(), showCollectionRecovery));
-$('restore-set').onclick = safe(() => reviewAndRun('restore', restoreArgs()));
+$('restore-set').onclick = safe(() => {
+    const args = restoreArgs();
+    $('recovery-result').hidden = true;
+    return reviewAndRun('restore', args, null, () => explanationKey(restoreArgs()) === explanationKey(args));
+});
 $('source-bind').onclick = safe(async () => {
     const sources = await read('sources');
     if (!sources.length) throw new Error('No sources recorded.');

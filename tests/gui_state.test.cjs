@@ -462,7 +462,8 @@ async function check(name, fn) {
         h.api.showRecovery({state:'CONTENTS_VERIFIED',packages:1,members:2,logical_bytes:10},'archive-verification-result','/stage/archive');
         assert.equal(h.node('archive-verification-result').hidden,false);
         assert(h.node('archive-verification-result').textContent.includes('/stage/archive'));
-        assert(h.node('archive-verification-result').textContent.includes('CONTENTS_VERIFIED'));
+        assert.equal(h.node('archive-verification-result').dataset.state, 'CONTENTS_VERIFIED');
+        assert(h.node('archive-verification-result').textContent.includes('Archive contents verified'));
         assert(!h.node('recovery-result').textContent.includes('CONTENTS_VERIFIED'));
     });
     await check('Startup mode changes do not submit permission or settings writes before approval', async () => {
@@ -2482,6 +2483,37 @@ async function check(name, fn) {
         assert.equal(args.mode, 'subtree'); assert.equal(args.kind, 'file'); assert.equal(args.min_bytes, 0); assert.equal(args.max_bytes, 42); assert.deepEqual(args.package_ids, ['P000001']);
         h.node('recover-max').value = '100'; await h.node('use-recovery-matches').onclick(); assert(h.node('notice').textContent.includes('Run the search again')); assert.equal(h.api.S.recoveryPackages, null);
         h.node('recover-min').value = '9007199254740992'; assert.throws(() => h.api.recoverySearchArgs(), /exact integer/);
+    });
+    await check('Recovery distinguishes partial sets and defers large result records until opened', async () => {
+        const h = harness(), result = h.node('recovery-result');
+        h.api.showRecovery({state:'RESTORED_VERIFIED',scope:'PARTIAL_PLAN',archive_set_scope:'PARTIAL_PLAN',members:1,packages:1,logical_bytes:1});
+        assert.equal(h.node('notice').textContent,'Selection restored and verified');
+        assert(result.textContent.includes('only part of the plan'));
+        assert(result.textContent.includes('1 package · 1 entry'));
+        const evidence = descendants(result, 'DETAILS')[0];
+        assert(!evidence.textContent.includes('RESTORED_VERIFIED'));
+        evidence.open = true; evidence.listeners.toggle[0]();
+        assert(evidence.textContent.includes('RESTORED_VERIFIED'));
+        evidence.open = false; evidence.listeners.toggle[0]();
+        assert(!evidence.textContent.includes('RESTORED_VERIFIED'));
+        h.api.showRecovery({state:'CONTENTS_VERIFIED',scope:'COMPLETE_PLAN',members:3,packages:2,logical_bytes:20});
+        assert.equal(h.node('notice').textContent,'Full plan verified');
+        assert(!result.textContent.includes('only part of the plan'));
+    });
+    await check('Changing the restore destination during preflight keeps the previous success and approval out of view', async () => {
+        const h = harness(); h.respond(baseRead);
+        h.node('recover-source').value = '/archive'; h.node('recover-output').value = '/first';
+        h.api.showRecovery({state:'RESTORED_VERIFIED',members:1,packages:1,logical_bytes:12});
+        h.respondWork((action, args) => {
+            assert.equal(action, 'preflight_restore');
+            h.node('recover-output').value = '/second';
+            return { ...args, approval: 'previous' };
+        });
+        await h.node('restore-set').onclick();
+        assert(h.node('recovery-result').hidden);
+        assert(h.node('notice').textContent.includes('Restore choices changed'));
+        assert(!h.node('dialog').open);
+        assert.equal(posted(h, 'restore').length, 0);
     });
     await check('Search results populate exact restore paths and review binds the partial selection', async () => {
         const h = harness(); h.respond(baseRead);
