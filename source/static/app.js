@@ -1308,6 +1308,7 @@ async function navigateView(name, push = true) {
     if (drawer) setNavigation(false);
     view(name);
     if (drawer) $('main').focus();
+    if (name === 'plan') previewArchive();
     if (push && typeof window !== 'undefined' && window.history && routeView() !== name)
         window.history.pushState(null, '', '#view=' + name);
     if (S.view === 'archive') await archiveView();
@@ -3212,7 +3213,7 @@ async function packages() {
     status.append(badge(p.status));
     tr.append(status);
     headings.forEach((title, index) => tr.children[index].setAttribute('data-label', title));
-    tr.onclick = safe(async () => { S.package = p.id; S.packageRecord = p; S.packagePlan = S.plan; S.memberOffset = 0; S.members.clear(); clear($('sample-results')); closeContextPanel('encoding-editor'); closeContextPanel('sample-panel'); document.querySelectorAll('#package-rows tr').forEach(row => row.classList.toggle('selected', row.dataset.select === p.id)); await members(); });
+    tr.onclick = safe(() => inspectArchive(p));
     tr.tabIndex = 0;
     tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
@@ -3226,13 +3227,45 @@ async function packages() {
     })), pageScope(offset, r.packages.length, r.total), item => {
         item.row.click(); highlightStorageRow(rows, item.row);
     });
-    pager($('package-pages'), r.total, S.packageOffset, 100, async (n) => { S.packageOffset = n; await packages(); }); if (S.package && (!S.packageRecord || S.packagePlan !== S.plan)) await members();
-else if (!S.package) clearPackage(); planActions(); }
+    pager($('package-pages'), r.total, S.packageOffset, 100, async n => { S.packageOffset = n; await packages(); });
+    if (S.package && (!S.packageRecord || S.packagePlan !== S.plan)) await members();
+    else await previewArchive();
+    planActions();
+}
+// Inspect just one page of the saved inventory. Never tick a group or member
+// on the user's behalf, replace an explicit choice, or open a source disk.
+async function previewArchive() {
+    if (S.view !== 'plan' || !S.plan || S.package || !S.packages.length) return;
+    await inspectArchive(S.packages.find(p => p.kind === 'data') || S.packages[0]);
+}
+async function inspectArchive(record) {
+    if (!S.plan || !S.packages.includes(record)) return;
+    clearPackage();
+    S.package = record.id;
+    S.packageRecord = record;
+    S.packagePlan = S.plan;
+    $('package-name').textContent = record.id;
+    $('package-reason').textContent = 'Loading saved paths…';
+    document.querySelectorAll('#package-rows tr').forEach(row =>
+        row.classList.toggle('selected', row.dataset.select === record.id));
+    planActions();
+    await members();
+}
 async function members() {
     if (!S.package) return;
     const ticket = beginRead('members'), planId = S.plan, packageId = S.package, offset = S.memberOffset;
-    const [r, p] = await Promise.all([read('members', { plan_id: planId, package_id: packageId, offset }), packageDetail()]);
-    if (S.plan !== planId || S.package !== packageId || S.memberOffset !== offset || !currentRead('members', ticket)) return;
+    const current = () => S.plan === planId && S.package === packageId && S.memberOffset === offset && currentRead('members', ticket);
+    let r, p;
+    try {
+        [r, p] = await Promise.all([read('members', { plan_id: planId, package_id: packageId, offset }), packageDetail()]);
+    } catch (error) {
+        if (current()) {
+            clear($('member-rows')); clear($('member-pages'));
+            $('package-reason').textContent = 'Could not load paths. Select the archive to retry. ' + error.message;
+        }
+        return;
+    }
+    if (!current()) return;
     const directories = p.kind === 'directories';
     $('package-name').textContent = packageId + (p.locked ? ' · Locked' : '');
     $('package-reason').textContent = directories ?

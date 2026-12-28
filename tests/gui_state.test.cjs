@@ -831,6 +831,42 @@ async function check(name, fn) {
         await submit(h);
         assert.equal(posted(h, 'revise').length, 0);
     });
+    await check('Plan previews the first data group once without selecting files or touching source media', async () => {
+        const h = harness(), dir = {...fullPackage, id: 'D1', kind: 'directories'};
+        h.api.selectPlan(plan.id);
+        h.respond(url => readAction(url) === 'members' ?
+            { rows: [{id: 5, path: 'Projects/notes', kind: 'file', size: 12}], total: 1 } :
+            {plan, packages: [dir, fullPackage], total: 2});
+        await h.api.packages();
+        assert.equal(h.api.S.package, null, 'No background preview on Source');
+        h.api.view('plan');
+        await h.api.packages();
+        assert.equal(h.node('package-name').textContent, fullPackage.id);
+        assert.match(h.node('member-rows').textContent, /Projects\/notes/);
+        assert.equal(h.api.S.selected.size + h.api.S.members.size, 0);
+        await h.api.packages();
+        assert.deepEqual(h.requests.map(readAction), ['packages', 'packages', 'members', 'packages']);
+        await h.node('package-rows').children[0].onclick();
+        await h.api.packages();
+        assert.equal(h.api.S.package, dir.id);
+    });
+    await check('Old paths disappear immediately and a late preview cannot replace the current archive', async () => {
+        const h = harness(), next = {...fullPackage, id: 'P2'};
+        h.api.selectPlan(plan.id); h.api.view('plan');
+        let release;
+        h.respond(url => readAction(url) === 'members' ? new Promise(resolve => { release = resolve; }) :
+            {plan, packages: [fullPackage, next], total: 2});
+        const preview = h.api.packages();
+        await new Promise(setImmediate);
+        h.respond(() => ({rows: [{id: 4, path: 'New', kind: 'file', size: 12}], total: 1}));
+        await h.node('package-rows').children[1].onclick();
+        release({ rows: [], total: 0 }); await preview;
+        assert.match(h.node('member-rows').textContent, /New/);
+        h.respond(() => { throw Error('Offline'); });
+        await h.node('package-rows').children[0].onclick();
+        assert.equal(h.node('member-rows').children.length, 0);
+        assert.match(h.node('package-reason').textContent, /retry/);
+    });
     await check('Group lock state keeps measurement available and expires on a changed plan', async () => {
         const h = harness(); h.api.selectPlan(plan.id);
         h.respond(url => readAction(url) === 'members' ? { rows: [], total: 2 } :
