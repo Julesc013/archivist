@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Remounts, resource pressure and recovery](3.0-beta.1-remount.md) covers a
+  different valid set at the same path, independent memory limits, four
+  million-file runs and six orders of recovery.
+
 - [Repeatable recovery and four million-file trees](3.0-beta.1-rehearsal.md)
   covers the desktop reservation race, colliding scan names, disk changes,
   measured workspace cost and the installed recovery check.

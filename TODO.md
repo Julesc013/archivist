@@ -21,6 +21,13 @@ The active checks below still apply to a new candidate.
 
 ## Qualification status
 
+The [Linux rehearsal at 8f403cc](docs/validation/3.0-beta.1-remount.md)
+includes process competition, four million-file trees, copy interruption,
+recovery with the wrong drive and automated screen-reader output. Repeat
+on the current checkout. Check that the spoken result distinguishes a
+selection from the full plan and that changing a destination during review
+cannot present an old proposal.
+
 [Run 295](https://github.com/Julesc013/archivist/actions/runs/52152695287)
 at `b36aafa90f9272a77f3b64d6944e9fb5b8c58011` passed the 43 development
 jobs including release assembly. Two Apple Silicon jobs required a retry.
