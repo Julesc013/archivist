@@ -45,8 +45,10 @@ to observe progress. Follow the [quickstart](../../guides/quickstart.md).
    stays on the selected control and polling does not repeat unchanged text.
 3. Take only the browser tab offline with its developer tools. Restore
    connectivity, reconnect to the same workspace and compare both job IDs
-   with the CLI. Resume or reconcile as offered. Confirm there is one final
-   outcome per attempt, including after cancelling a queued job.
+   with the CLI. Leave focus on Pause once, then repeat and move focus to
+   Details and events before reconnecting. Confirm the first control regains
+   focus only in the first case. Resume or reconcile as offered. Confirm there
+   is one final outcome per attempt, including after cancelling a queued job.
 4. Repeat the review at 200% browser zoom and a narrow window. Reach all
    controls without losing text. Try a physical touchscreen where available.
    Record emulation separately. Navigate onto a later destination page,

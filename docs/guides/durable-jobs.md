@@ -5,6 +5,13 @@ the same workspace. The browser's task ID is the durable job ID. The service own
 one workspace worker; opening another service for the same workspace is refused.
 You can inspect and control its jobs from a separate terminal.
 
+If the browser disconnects, **Activity unknown** means the last counters
+are stale. Work may still be running. The browser disables the stop controls
+and keeps keyboard focus on the affected job or activity bar. After a fresh
+status update it returns to the same available control if the job and its
+control revision still match. Moving focus elsewhere cancels that return.
+Compare the IDs before requesting a retry. Reconnecting alone submits no work.
+
 ## Queue, run and follow a scan
 
 Save operation arguments as `scan.json`:
