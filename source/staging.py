@@ -649,14 +649,27 @@ def preflight(
     report = allocate(
         store, pool_id, plan_id, progress, packages, preservation, parity_percent, assignments
     )
-    require(
-        not report["unallocated"],
-        "STAGING_CAPACITY",
-        "The selected packages do not fit the currently attached staging pool",
-        unallocated=report["unallocated"],
-        offline=report["offline_members"],
-        retained_plan_reservation_bytes=report["retained_plan_reservation_bytes"],
-    )
+    if report["unallocated"]:
+        offline = report["offline_members"]
+        if offline:
+            codes = sorted({row["error"].get("code", "STORAGE_IO") for row in offline})
+            message = (
+                "Some packages have no placement. Staging locations are unavailable "
+                f"({', '.join(codes)}). Check the disks and review staging again."
+            )
+        else:
+            message = (
+                "The packages do not fit the selected staging locations. Check free space, "
+                "reservations, file size limits and fixed placements."
+            )
+        raise Problem(
+            "STAGING_CAPACITY",
+            message,
+            unallocated=report["unallocated"],
+            offline=offline,
+            remaining_by_capacity_domain=report["remaining_by_capacity_domain"],
+            retained_plan_reservation_bytes=report["retained_plan_reservation_bytes"],
+        )
     for placement in report["placements"]:
         remaining = sorted(set(placement["packages"]) - set(placement["reusable"]))
         if placement["publication_pending"] and not remaining:

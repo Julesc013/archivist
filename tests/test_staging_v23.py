@@ -272,6 +272,24 @@ class StagingPoolTests(Fixture):
         self.assertTrue(report["unallocated"])
         self.assertEqual(len(report["remaining_by_capacity_domain"]), 1)
 
+    def test_unavailable_pool_during_recheck_is_distinct_from_full_storage(self):
+        plan, pool, _ = self.plan_and_pool()
+        args = dict(pool_id=pool["id"], plan_id=plan["id"])
+        args["packages"] = self.app.call("staging_allocate", args)["placements"][0]["packages"]
+        review = self.app.call("preflight_staging_build", args)
+        missing = Problem("STORAGE_POOL_UNKNOWN", "Fixture", issues=["no observation"])
+        with mock.patch.object(staging, "capacity_domain", side_effect=missing):
+            error = self.assert_problem(
+                "STAGING_CAPACITY", "staging_build", dict(args, approval=review["approval"])
+            )
+        self.assertIn("STORAGE_POOL_UNKNOWN", str(error))
+        self.assertEqual(len(error.detail["offline"]), 2)
+        for member in error.detail["offline"]:
+            self.assertEqual(member["error"], missing.record())
+        self.assertEqual(self.app.call("staging_reservations"), [])
+        retried = self.app.call("preflight_staging_build", args)
+        self.assertEqual(retried["unallocated"], [])
+
     def test_staging_prices_inflight_project_writes_once_across_aliases(self):
         from archivist import workspace_budget
 
@@ -296,7 +314,9 @@ class StagingPoolTests(Fixture):
             staging.storage_capabilities, "inspect_path", report
         ), workspace_budget.disk_claims.claim(domain) as pending:
             self.assertTrue(pending.resize(1001, needed + 1000))
-            self.assert_problem("STAGING_CAPACITY", "preflight_staging_build", args)
+            error = self.assert_problem("STAGING_CAPACITY", "preflight_staging_build", args)
+            self.assertEqual(error.detail["offline"], [])
+            self.assertIn("free space", str(error))
             self.assertTrue(pending.resize(1000, needed + 1000))
             result = self.app.call("staging_allocate", args)
             self.assertEqual(result["remaining_by_capacity_domain"], {domain: 0})
