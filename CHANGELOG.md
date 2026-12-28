@@ -56,6 +56,10 @@ memory and file sizes for the same portable recovery trial.
 - Keep the last worker’s result visible when a newer queued job was
   cancelled. Stop requests name the job and update after acknowledgement.
   Review pages describe the focused Close button with the current heading.
+- A restore waiting for another disk stays marked as waiting if a refresh
+  fails. Review permission differences in octal on both single-set and
+  collection restores. Reopening a collection keeps the decision to skip
+  recorded user attributes visible.
 - Pick a recorded copy or staged set in Recover. Keep the catalogue
   SHA-256 across path changes, member searches and restores, with the same
   optional check in the CLI and independent reader.
