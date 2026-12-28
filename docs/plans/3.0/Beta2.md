@@ -8,9 +8,10 @@ The following tests can run without them.
 ## 1. Keep recovery working across upgrades
 
 Run the [two-version check](../../guides/qualification.md#upgrading-from-a-published-kit)
-with the published ZIP as the earlier input. Repeat on the native hosts.
-Use separate copies of saved AP2 projects for earlier and later runs.
-Compare exact membership, file hashes and empty directories. Interrupt a
+with the published ZIP as the earlier input on all three native desktop hosts.
+Use the [offline replay](../../guides/qualification.md#replay-a-saved-project-from-an-earlier-build)
+to compare the entire unbound project against the original handoff. Keep
+the earlier projects and change only disposable imports. Interrupt a
 save, exhaust the workspace and verify the last committed revision before
 retrying. Record permission, timestamp and attribute differences separately
 from recovered bytes. Revisit subtree and residual placement only with

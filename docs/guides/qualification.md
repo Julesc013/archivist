@@ -96,11 +96,21 @@ With the development packages in `requirements-browser.txt`, full Chromium
 installed by Playwright and a clean local build in `dist`, run
 
 ```sh
-python scripts/gui_usability.py --native-zoom --portable-dist dist --output browser-usability/usability.json
+python scripts/gui_usability.py --native-zoom --portable-dist dist \
+  --beta1-zip baseline/archivist-3.0.0-beta.1.zip \
+  --output browser-usability/usability.json
 ```
 
-Each native first-use job checks the ZIP against
-the build receipt, extracts it and runs its own `scripts/installed_recovery.py`
+The Windows, macOS and Linux jobs keep both the same-version control and
+a separate upgrade from the published Beta 1 ZIP. The latter checks the
+earlier file digest before extraction. The release checks its installed
+inventory and recovery reader against Beta 1 and the new inventory and
+restore result against a clean install. Inspect `portable_desktop.beta1_upgrade`
+in each report. Omitting `--beta1-zip` is useful for an offline UI check but
+leaves the cross-version result missing.
+
+Each job checks the new ZIP against the build receipt, extracts it
+and runs its own `scripts/installed_recovery.py`
 in an isolated temporary directory. The observer uses psutil outside the
 application. Production commands and the standalone reader require no psutil.
 
@@ -257,10 +267,17 @@ python scripts/qualify_handoff.py replay-project --inputs extension-handoff-linu
 
 The check imports a disposable copy. It runs fixed `list sources`, `list plans`
 and `packages` requests. The saved transcript supplies only expected arguments
-and results. Compare the producer and reader revisions in the report. Repeat
-for the other producers. A replay checks selected fields from an earlier
-version. The nine native handoffs still need the same release revision at
-both ends. Before stable, document any intentional break and recovery path.
+and results. The imported sources remain unbound. A fresh export must also
+reproduce the original full selection, package boundaries, file hashes,
+directories and ordering. The check substitutes only the original producer
+host and version in the comparison header and streams the remaining records.
+Compare `project_replay.membership_sha256` with `handoff_sha256` in the
+producer report. This is an offline check of the recorded plan. It does
+not read the original files or authorize a write to any storage device.
+
+Repeat for the other producers. Keep the earlier and later source commits
+with the result. The nine native handoffs still require the same release
+revision at both ends. Document any intentional break and recovery path.
 
 ## Pinned native tool acquisition
 
