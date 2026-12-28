@@ -23,11 +23,13 @@ can run concurrently. No core count predicts source speed.
 
 | System | Evidence from software tests | What to run |
 | --- | --- | --- |
-| Linux | One CPU, 128 MiB **total**, 67,364 KiB available before Python, 1 GB virtual disk, no swap. Smallest successful no-swap whole-guest kit test in the tested set. No desktop. | `launchers/GUI.sh` or `python3 archivist.py` |
+| Linux | One CPU, 108 MiB **total** and a 1 GB virtual disk passed the tiny CLI trial twice without swap. At 104 MiB both builds timed out. A separate 512 MiB guest completed it with only 26,156 KiB free on disk. | `launchers/GUI.sh` or `python3 archivist.py` |
 | Windows | Windows Server 2022 hosted tests including the portable launcher. No constrained whole-system minimum established. | `launchers\GUI.cmd` or `py -3 archivist.py` |
 | macOS | macOS 15 Intel portable launcher and Intel and Apple Silicon Python tests. No constrained whole-system minimum established. | `launchers/GUI.command` or `python3 archivist.py` |
 
-The table describes the [development measurements](../validation/3.0-beta.1-requirements.md).
+The [Linux trials](../validation/3.0-beta.1-linux.md) used only 2,118 bytes
+of file contents. Their smallest successful configurations change with
+the workload, kernel and timeout. See also the [earlier measurements](../validation/3.0-beta.1-requirements.md).
 Use the exact release's `release-receipt.json` for its hosts, observed
 resource usage and capability skips. No specific older desktop OS is
 certified by the presence of a Python interpreter.

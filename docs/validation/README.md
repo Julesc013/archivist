@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Corrected Beta 1 on Linux](3.0-beta.1-linux.md) covers 15 minimal
+  guest boots, a competing writer, process ceilings, retries and a
+  smaller one-bay buffer.
+
 - [Host sizing and the release rehearsal](3.0-beta.1-requirements.md)
   separates whole-guest capacity from process measurements, workspace
   sizes and the new cross-platform portable test.
