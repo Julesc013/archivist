@@ -198,8 +198,8 @@
       <summary>How staging and copying work</summary>
       <ol>
         <li><a href="#stage-sets">Build or continue staging</a> — select a source scan and reconnect any staging disk that has moved.</li>
-        <li><a href="#destination-section">Register a destination</a> — disk directory or mounted LTFS. Use measured fit in Plan when splitting across media.</li>
-        <li><button id="guide-copy" type="button">Copy staged contents</button> — review the target, copy and read back. <a href="#sequential-transport">Raw tape transport</a> is a separate experimental path.</li>
+        <li><button type="button" id="guide-destinations">Register a destination</button> — disk directory or mounted LTFS. Use measured fit in Plan when splitting across media.</li>
+        <li><button id="guide-copy" type="button">Copy staged contents</button> — review the target, copy and read back. <button type="button" id="guide-transport">Raw tape transport</button> is a separate experimental path.</li>
         <li><button id="guide-check-copies" type="button">Check stored copies</button> — verify a recorded copy or check LTFS after remount. Test recovery in a new directory and keep staging.</li>
       </ol>
     </details>
@@ -215,15 +215,15 @@
     <details class="optional-panel" id="archive-catalogues"><summary>Offline archive catalogue</summary><div class="toolbar"><button id="open-ordinary-archive">Open TAR, ZIP or 7z…</button><button id="adopt-catalogue" class="end">Verify and catalogue an archive…</button><button id="refresh-catalogues">Refresh catalogue</button></div><p class="muted">Keep verified package and object records from an existing archive, including one built in another workspace. A recorded verification is historical evidence; viewing the catalogue does not access or prove availability of its medium.</p><div id="catalogue-list"></div><div id="catalogue-pages" class="pager"></div><div id="catalogue-result" aria-live="polite"></div>
       <section id="catalogue-details" class="fleet-details" tabindex="-1" hidden><div class="toolbar"><h3 id="catalogue-title">Recorded archive packages</h3><button id="catalogue-close" class="end">Close catalogue details</button></div><div id="catalogue-package-list"></div><div id="catalogue-package-pages" class="pager"></div></section>
     </details>
-    <section class="panel" id="destination-section"><div class="toolbar"><h2>Destinations</h2><button id="drive-health" class="end">Query device health…</button><button id="new-destination">Register destination…</button></div><div id="destination-list"></div><section id="health-panel" class="context-panel" hidden></section><div id="health-result" aria-live="polite"></div></section>
-    <section class="panel" id="sequential-transport"><h2>Sequential transport</h2>
+    <details class="optional-panel" id="destination-section"><summary>Manage disks and destinations</summary><div class="toolbar"><button id="drive-health" class="end">Query device health…</button><button id="new-destination">Register destination…</button></div><div id="destination-list"></div><section id="health-panel" class="context-panel" hidden></section><div id="health-result" aria-live="polite"></div></details>
+    <details class="optional-panel" id="sequential-transport"><summary>Transport images and experimental tape operations</summary>
       <p>Prepare independently readable transport images from staged archive sets, inspect their recorded contents, and recover complete groups. Each volume uses an explicit native byte budget and retains its own recovery readers.</p>
       <div class="toolbar"><button id="transport-write">Prepare transport images…</button><button id="image-inspect">Inspect image…</button><button id="image-read">Recover image…</button></div>
       <details><summary>Experimental native Linux tape operations</summary><p>Use an explicit non-rewinding /dev/nstN device and observed drive and cartridge serials. Native writes require a verified image and a newly designated empty cartridge. Physical drive qualification remains open; every operation requires its own review.</p>
         <div class="toolbar"><button id="tape-inspect">Inspect native tape…</button><button id="tape-write">Write native tape…</button><button id="tape-capture">Capture native tape…</button></div>
       </details>
       <section id="transport-inspector" class="context-panel" hidden></section><div id="transport-result" aria-live="polite"></div>
-    </section>
+    </details>
     <details><summary>Operation history</summary><div id="history-list"></div></details>
   </section>
   <section id="view-media" class="view" hidden>

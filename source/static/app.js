@@ -557,14 +557,20 @@ function openCopies(showStored = false) {
 }
 $('stage-copy').onclick = $('guide-copy').onclick = safe(() => openCopies());
 $('guide-check-copies').onclick = safe(() => openCopies(true));
+function openPanel(id) {
+    const panel = $(id);
+    panel.open = true;
+    panel.querySelector('summary').focus();
+    panel.scrollIntoView({block:'start'});
+}
+$('guide-destinations').onclick = () => openPanel('destination-section');
+$('guide-transport').onclick = () => openPanel('sequential-transport');
 $('stage-multiple').onclick = safe(() => stagingPoolDialog(null, true));
 $('copy-plan').onclick = safe(() => {
-    const fit = $('allocation');
     $('media-all-staged').checked = true;
     $('media-all-staged').dispatchEvent(new Event('change', {bubbles: true}));
-    mediaChanged(); fit.open = true;
-    fit.scrollIntoView({block: 'start'});
-    fit.querySelector('summary').focus();
+    mediaChanged();
+    openPanel('allocation');
 });
 function workflowGuidance() {
     const eligible = eligibleScans().length > 0, scans = S.scans.length > 0;

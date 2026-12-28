@@ -401,6 +401,11 @@ def main():
                         if not disclosure.evaluate("node => node.open"):
                             summary.click()
 
+                    def open_storage_panel(panel_id):
+                        panel = page.locator("#" + panel_id)
+                        if not panel.evaluate("node => node.open"):
+                            panel.locator(":scope > summary").click()
+
                     def click_build_action(name, row=None):
                         owner = row if row is not None else page.locator("#build-rows")
                         # A closed native details element removes its contents
@@ -1996,6 +2001,7 @@ def main():
                     passed(
                         "Explicit GUI calibration decodes the existing build and reports reused measurements"
                     )
+                    open_storage_panel("destination-section")
                     page.get_by_role("button", name="Register destination…", exact=True).click()
                     page.get_by_label("Destination directory", exact=True).fill(str(base / "disk"))
                     page.get_by_label("Cartridge barcode or disk ID (optional)", exact=True).fill(
@@ -2214,6 +2220,7 @@ def main():
                     passed(
                         "Reviewed replica readback records declared context and a separate paginated history event"
                     )
+                    open_storage_panel("destination-section")
                     page.get_by_role("button", name="Query device health…", exact=True).click()
                     page.get_by_label("Device path", exact=True).fill(
                         str(base / "nonexistent-device")
@@ -2345,6 +2352,7 @@ def main():
                     # Two temporary directories share this host filesystem: this is
                     # software workflow evidence, not two physical disk qualification.
                     gui_usability.navigate(page, "3 Stage")
+                    open_storage_panel("destination-section")
                     for number in (1, 2):
                         page.locator("#new-destination").click()
                         page.get_by_label("Destination directory", exact=True).fill(
@@ -2644,6 +2652,7 @@ def main():
                     first_offline.rename(source)
                     second_offline.rename(second_source)
                     gui_usability.navigate(page, "3 Stage")
+                    open_storage_panel("sequential-transport")
                     page.locator("#transport-write").click()
                     page.get_by_label("Staged archive sets (one path per line)", exact=True).fill(
                         str(staging)
@@ -3024,6 +3033,7 @@ def main():
                     finally:
                         offline_staging.rename(staging)
                     fleet_paths = [base / "fleet-first", base / "fleet-second"]
+                    open_storage_panel("destination-section")
                     for index, root in enumerate(fleet_paths):
                         page.get_by_role("button", name="Register destination…", exact=True).click()
                         page.get_by_label("Destination directory", exact=True).fill(str(root))
