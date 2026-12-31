@@ -209,10 +209,12 @@ def _owned_scratch(parent):
 
 def _copy_source(destination):
     ignored = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
-    for name in ("source", "tests"):
+    # The approval fixtures import scripts.qualified_operations. Keep every
+    # dependency inside this copy even when the caller exports PYTHONPATH.
+    for name in ("source", "tests", "scripts"):
         for directory, names, files in os.walk(str(ROOT / name), followlinks=False):
             if any(Path(directory, item).is_symlink() for item in names + files):
-                raise RuntimeError("Disposable source copy refuses linked source/test entries")
+                raise RuntimeError("Disposable source copy refuses linked entries")
         shutil.copytree(str(ROOT / name), str(destination / name), ignore=ignored, symlinks=True)
     shutil.copy2(str(ROOT / "archivist.py"), str(destination / "archivist.py"))
     total, count = _tree_size(destination)

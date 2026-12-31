@@ -53,17 +53,21 @@ class AdversarialQualificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             checkout, scratch = root / "checkout", root / "scratch"
-            for path in (checkout / "source", checkout / "tests", scratch):
+            for path in (checkout / "source", checkout / "tests", checkout / "scripts", scratch):
                 path.mkdir(parents=True)
             guard = checkout / "source" / "guard.py"
             original = "enabled = True\n"
             guard.write_text(original, encoding="utf-8")
             (checkout / "archivist.py").write_text("", encoding="utf-8")
+            (checkout / "scripts" / "qualified_operations.py").write_text(
+                "expected = True\n", encoding="utf-8"
+            )
             (checkout / "tests" / "test_mutation_guard.py").write_text(
                 "import unittest\nfrom source import guard\n"
+                "from scripts.qualified_operations import expected\n"
                 "class GuardTests(unittest.TestCase):\n"
                 "    def test_original_guard(self):\n"
-                "        self.assertIs(guard.enabled, True, msg='[oracle:self-check]')\n",
+                "        self.assertIs(guard.enabled, expected, msg='[oracle:self-check]')\n",
                 encoding="utf-8",
             )
             cases = (
