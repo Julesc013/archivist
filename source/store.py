@@ -29,7 +29,7 @@ from .schema import (
     upgrade_private,
     statements,
 )
-from .util import APP_ID, Problem, canonical, no_links, now, require, uid, atomic_json, json_read
+from .util import APP_ID, Problem, canonical, no_links, now, require, uid, json_read
 
 SCHEMA = (
     """
@@ -101,17 +101,6 @@ def platform_workspace() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library/Application Support/Archivist/v3"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "archivist" / "v3"
-
-
-def remember_workspace(path):
-    path = no_links(Path(path))
-    require(
-        (path / "workspace.sqlite").is_file(),
-        "WORKSPACE_CONFIG",
-        "Only an existing Archivist workspace can be remembered",
-    )
-    config = no_links(config_directory(), missing_ok=True)
-    atomic_json(config / "launcher.json", {"format": "AP20Launcher/1", "workspace": str(path)})
 
 
 class Store:
@@ -523,18 +512,6 @@ class Store:
 
     def settings(self):
         return {r[0]: json.loads(r[1]) for r in self.db.execute("SELECT key,value FROM settings")}
-
-    def set_setting(self, key, value):
-        require(
-            key in ("appearance", "view", "selected_plan", "selected_snapshot"),
-            "SETTING",
-            "Unsupported preference",
-        )
-        self.db.execute(
-            "INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (key, canonical(value).decode()),
-        )
-        self.commit()
 
     def record_replica_check(self, operation_id, replica_id):
         # Persist the link before reading the target. A crash must not leave a

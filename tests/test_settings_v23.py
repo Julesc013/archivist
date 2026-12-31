@@ -292,7 +292,9 @@ class OperationalSettingsTests(Fixture):
 
     def test_upgrade_reads_existing_appearance_without_changing_workspace(self):
         with Store(self.workspace) as store:
-            store.set_setting("appearance", "light")
+            # Seed a workspace from before revisioned preferences.
+            store.db.execute("INSERT INTO settings VALUES (?,?)", ("appearance", '"light"'))
+            store.commit()
         settings = self.app.call("settings")
         self.assertEqual(settings["revision"], 0)
         self.assertEqual(settings["values"]["interface.appearance"], "light")
