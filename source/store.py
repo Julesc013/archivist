@@ -29,7 +29,7 @@ from .schema import (
     upgrade_private,
     statements,
 )
-from .util import APP_ID, canonical, no_links, now, require, uid, atomic_json, json_read
+from .util import APP_ID, Problem, canonical, no_links, now, require, uid, atomic_json, json_read
 
 SCHEMA = (
     """
@@ -449,9 +449,15 @@ class Store:
                 "Inventory path exceeds the traversal limit",
             )
 
+    @staticmethod
+    def _check_parent(node, parent):
+        if parent is not None and parent >= node:
+            raise Problem("PARENT_CYCLE", "Cyclic or out-of-order inventory ancestry", node=node)
+
     def observed_path(self, row):
         """Use a complete nodes row already read from this store, never user input."""
         parent = row["parent"]
+        self._check_parent(row["id"], parent)
         prefix = self.path(parent) if parent is not None else ""
         path = prefix + "/" + row["name"] if prefix else row["name"]
         self._check_path_length(path)
@@ -475,12 +481,7 @@ class Store:
             ).fetchone()
             require(row is not None, "NODE_MISSING", "Inventory parent is missing", node=current)
             parent = row["parent"]
-            require(
-                parent is None or parent < current,
-                "PARENT_CYCLE",
-                "Cyclic or out-of-order inventory ancestry",
-                node=current,
-            )
+            self._check_parent(current, parent)
             yield row
             current = parent
 

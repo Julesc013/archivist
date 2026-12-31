@@ -239,6 +239,14 @@ def decoded_record(row, keys):
     return row
 
 
+def describe_nodes(store, rows):
+    """Use the page's node records and the shared ancestor cache in both views."""
+    for row in rows:
+        row["path"] = store.observed_path(row)
+        row["extension"] = row["extension"] or inventory.classify(row["name"])[0]
+    return rows
+
+
 def diagnose_runtime(workspace=None):
     """Read-only environment diagnostics, usable before creating a workspace."""
     runtime = runtime_capabilities()
@@ -971,11 +979,9 @@ class Application:
             node["total_bytes"] = quantities.decode(node["total_bytes"])
             for r in rows:
                 r["total_bytes"] = quantities.decode(r["total_bytes"])
-                r["path"] = s.path(r["id"])
-                r["extension"] = r["extension"] or inventory.classify(r["name"])[0]
             return {
                 "directory": {**node, "path": s.path(node["id"])},
-                "rows": rows,
+                "rows": describe_nodes(s, rows),
                 "total": s.db.execute(
                     "SELECT COUNT(*) FROM nodes WHERE parent=?", (parent,)
                 ).fetchone()[0],
@@ -1108,13 +1114,7 @@ class Application:
             package = a["package_id"]
             total = membership.count(s, pid, package)
             rows = membership.page(s, pid, package, limit, offset, total=total)
-            for r in rows:
-                r["path"] = s.path(r["id"])
-                r["extension"] = r["extension"] or inventory.classify(r["name"])[0]
-            return {
-                "rows": rows,
-                "total": total,
-            }
+            return {"rows": describe_nodes(s, rows), "total": total}
         if action == "destinations":
             rows = [
                 decoded_record(quantities.media(r), ["identity"])

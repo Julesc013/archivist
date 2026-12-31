@@ -12,6 +12,32 @@ from archivist.util import Problem, canonical
 
 
 class IndexTests(Fixture):
+    def test_reusing_a_row_does_not_skip_the_first_parent_check(self):
+        with Store(self.workspace) as store, self.assertRaises(Problem) as caught:
+            store.observed_path(dict(id=10, parent=10, name="cycle", kind="directory"))
+        self.assertEqual(caught.exception.code, "PARENT_CYCLE")
+
+    def test_browse_and_members_reuse_the_observed_rows_for_paths(self):
+        names = {f"folder/part-{i}.txt" for i in range(100)}
+        for name in names:
+            self.file(name)
+        sid = self.scan()["snapshot_id"]
+        directory = self.app.call("browse", {"snapshot_id": sid})["rows"][0]["id"]
+        pid = self.plan(sid)["id"]
+        package = self.app.call("packages", {"plan_id": pid, "kind": "data"})["packages"][0]
+        self.source.rename(self.base / "offline")
+        for action, args in (
+            ("browse", dict(snapshot_id=sid, node_id=directory)),
+            ("members", dict(plan_id=pid, package_id=package["id"])),
+        ):
+            with self.subTest(action=action), Store(self.workspace) as store:
+                queries = []
+                store.db.set_trace_callback(queries.append)
+                rows = self.app._read(store, action, args, Progress())["rows"]
+                self.assertEqual({row["path"] for row in rows}, names)
+                self.assertEqual({row["extension"] for row in rows}, {"txt"})
+                self.assertLess(len(queries), 20, "The page should only walk shared ancestors once")
+
     def test_cached_and_derived_fingerprints_share_one_offline_contract(self):
         self.file("leaf.txt", b"one")
         self.file("nested/zero", b"")
