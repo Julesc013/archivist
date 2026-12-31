@@ -990,43 +990,35 @@ def execute(argv, *, session_app=None):
             port=args["port"],
             open_browser=not args["no_browser"],
         )
-    if command == "jobs" and args["job_command"] in ("pause", "cancel"):
+    job_command = args["job_command"] if command == "jobs" else None
+    stop = job_command in ("pause", "cancel")
+    observe = job_command in ("show", "follow", "events")
+    if session_app is None or stop or observe:
         approval = approve_workspace(
             global_args.workspace,
             explicit_yes,
             global_args.protected_sources,
             machine=global_args.json,
         )
+    if stop:
         from .jobs import control_options, request_job_control
 
         result = request_job_control(
             global_args.workspace,
             args["job_id"],
-            args["job_command"],
+            job_command,
             workspace_approval=approval,
             **control_options(args),
         )
         print_result(result, global_args.json)
         return result
-    if command == "jobs" and args["job_command"] in ("show", "follow", "events"):
+    if observe:
         from .jobs import JobObserver
 
-        approval = approve_workspace(
-            global_args.workspace,
-            explicit_yes,
-            global_args.protected_sources,
-            machine=global_args.json,
-        )
         app = JobObserver(global_args.workspace, workspace_approval=approval)
     elif session_app is not None:
         app = session_app
     else:
-        approval = approve_workspace(
-            global_args.workspace,
-            explicit_yes,
-            global_args.protected_sources,
-            machine=global_args.json,
-        )
         from .application import Application
 
         app = Application(
