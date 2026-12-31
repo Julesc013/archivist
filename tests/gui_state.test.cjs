@@ -3424,6 +3424,7 @@ async function check(name, fn) {
             build_arguments:args, review:{plan_id:args.plan_id, output:args.output, approval:'old'}};
         h.respond(url => url === '/api/job-control' ? report : baseRead(url));
         h.respondWork(action => action === 'preflight_build' ? Object.assign({}, args, {approval:'updated'}) : {state:'COMPLETE'});
+        h.api.view('archive');
         await h.api.reviewJobRetry('job-one');
         assert.equal(h.node('dialog-submit').textContent, 'Review build again…');
         assert.equal(posted(h,'preflight_build').length, 0);
@@ -3432,6 +3433,12 @@ async function check(name, fn) {
         assert.equal(posted(h,'build').length, 0);
         assert.equal(h.node('dialog-submit').textContent, 'Confirm build');
         assert.equal(h.requests.filter(r => r.url === '/api/job-control').length, 1);
+        const before = h.requests.length;
+        await submit(h);
+        assert.equal(posted(h, 'build').length, 1);
+        for (const list of ['builds', 'replicas']) {
+            assert.equal(h.requests.slice(before).filter(call => readAction(call) === list).length, 1);
+        }
     });
     await check('Failed reconciliation exposes the reason and provides no executable retry', async () => {
         const h = harness(); h.respond(url => url === '/api/job-control' ? { may_retry: false, guidance: 'Destination identity changed; request a new preflight.' } : []);

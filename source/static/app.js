@@ -1797,7 +1797,7 @@ async function reviewJobRetry(id, expected = {}) {
     body.push(exactRecord(report, 'Reconciliation evidence'));
     async function proceed() {
         if (workspace !== workspaceVersion) throw new Error('Workspace changed. Review this job again.');
-        if (fresh) return reviewAndRun('build', report.build_arguments, async () => { view('archive'); await archiveView(); });
+        if (fresh) return reviewAndRun('build', report.build_arguments);
         await controlJob(id, 'resume', reviewed); closeDialog();
     }
     dialog('Review job recovery', body, fresh ? 'Review build again…' : report.may_retry ? 'Retry this job' : '', fresh || report.may_retry ? proceed : null);
@@ -2055,6 +2055,7 @@ function work(action, args, completed) {
 // selection first can leave a stale page or fail after the job already succeeded.
 function selectSavedResult(action, result, submittedPlan) {
     if (!result || result.plan_ref) return;
+    if (['build', 'rebind_build', 'rebase_rebind'].includes(action)) return view('archive');
     if (['revise', 'revert'].includes(action) && S.plan !== submittedPlan) return;
     if (['scan', 'import_efu'].includes(action) && result.snapshot_id) {
         clearObservation();
@@ -4320,7 +4321,7 @@ function buildDialog(options = {}) {
             args.selection = await frozenPackageSelection(planId, {}, () => current() && key === buildKey());
         } else throw new Error('Choose a supported build scope.');
         if (!current()) throw new Error('Plan or workspace changed; reopen this build.');
-        return reviewAndRun('build', args, async () => { view('archive'); await archiveView(); });
+        return reviewAndRun('build', args);
     });
     opened = activeFormContext; showScope();
     setDialogOperation('build', () => {
@@ -4354,8 +4355,7 @@ function rebindBuildDialog(build, options = {}) {
         if (!path.input.value.trim()) throw new Error('Enter the current staging archive-set directory.');
         clear(refusal); const saved = captureForm();
         try {
-            return await reviewAndRun(recovery ? 'rebase_rebind' : 'rebind_build', { build_id: buildId, path: path.input.value }, async result => {
-                view('archive'); await archiveView();
+            return await reviewAndRun(recovery ? 'rebase_rebind' : 'rebind_build', { build_id: buildId, path: path.input.value }, result => {
                 notice(`Staging reconnected · ${result.packages_verified} packages read back.` + (result.superseded_transaction ? ' Previous reconnect evidence retained in the workspace.' : '') + ' Use Continue build to review additional packages.');
             });
         } catch (error) {
