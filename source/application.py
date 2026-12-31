@@ -565,7 +565,7 @@ class Application:
             return jobs.dispatch(self, action, args)
         p = progress or Progress()
         if action in READ_ACTIONS:
-            with Store(self.workspace) as s:
+            with Store(self.workspace, create=False) as s:
                 effective = (
                     configuration.resolve(s, action, args)["arguments"]
                     if action in configuration.CONFIGURABLE_ACTIONS
@@ -579,7 +579,7 @@ class Application:
                         result = write_policy.public_review(s, action[10:], call_args, result)
                     return selections.result(action, result, selection)
         with locked(self.workspace / ".writer.lock"):
-            with Store(self.workspace) as s:
+            with Store(self.workspace, create=False) as s:
                 if action in configuration.CONFIGURABLE_ACTIONS:
                     args = configuration.resolve(s, action, args)["arguments"]
                 op = s.operation(action, args)
@@ -692,7 +692,7 @@ class Application:
 
     def resolve_arguments(self, action, arguments):
         """Freeze effective options before enqueue or preflight; never mutate input."""
-        with Store(self.workspace) as s:
+        with Store(self.workspace, create=False) as s:
             return configuration.resolve(s, action, arguments)["arguments"]
 
     @staticmethod

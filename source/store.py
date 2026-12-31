@@ -19,6 +19,7 @@ from . import (
     recovery,
     resources,
     workspace_access,
+    write_access,
 )
 from .schema import (
     EXTRA_SCHEMA,
@@ -210,7 +211,20 @@ class Store:
         new = not path.exists()
         require(not new or create, "WORKSPACE_MISSING", "Workspace database not found")
         require(not path.is_symlink(), "DATABASE_LINK", "Database cannot be a symbolic link")
-        self.db = sqlite3.connect(path, timeout=busy_timeout / 1000)
+        timeout = busy_timeout / 1000
+        if new:
+            self.db = sqlite3.connect(path, timeout=timeout)
+        else:
+            # Never re-create a collection if the file vanishes after inspection.
+            uri = path.as_uri()
+            if path.drive.startswith("\\\\"):
+                # Preserve the UNC share in the path, with an empty URI authority.
+                uri = uri.replace("file://", "file:////", 1)
+            try:
+                self.db = write_access.connect_uri(uri + "?mode=rw", timeout=timeout)
+            except sqlite3.OperationalError:
+                require(path.exists(), "WORKSPACE_MISSING", "Workspace database not found")
+                raise
         self._configure(new, migrate, busy_timeout)
 
     def _configure(self, new, migrate, busy_timeout):

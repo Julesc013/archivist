@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
+from approval_helpers import external_change, reviewed_app
 from archivist import store
 from archivist.application import Application
 from archivist.util import APP_ID, Problem
@@ -19,6 +20,41 @@ class WorkspaceBootstrapTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="archivist-bootstrap-test-")
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name).resolve()
+
+    def test_open_session_never_initializes_a_missing_database(self):
+        app = reviewed_app(self.base / "data #1 %20")
+        app.call("set_preferences", {"appearance": "dark"})
+        path = app.workspace / "workspace.sqlite"
+        parked = path.rename(self.base / "parked")
+        for request in (
+            lambda: app.call("status"),
+            lambda: app.call("set_preferences", {"appearance": "light"}),
+            lambda: app.resolve_arguments("scan", {}),
+            lambda: app.call("jobs"),
+        ):
+            with self.assertRaises(Problem) as caught:
+                request()
+            self.assertEqual(caught.exception.code, "WORKSPACE_MISSING")
+            self.assertFalse(path.exists())
+        parked.rename(path)
+        self.assertEqual(app.call("preferences")["appearance"], "dark")
+
+    def test_database_disappears_between_inspection_and_open(self):
+        app = reviewed_app(self.base / "workspace")
+        path = app.workspace / "workspace.sqlite"
+        connect = sqlite3.connect
+
+        def disconnect(*args, **kwargs):
+            if args[0] != ":memory:":
+                external_change(lambda: path.rename(self.base / "parked"))
+            return connect(*args, **kwargs)
+
+        with mock.patch.object(sqlite3, "connect", disconnect), self.assertRaises(
+            Problem
+        ) as caught:
+            app.call("status")
+        self.assertEqual(caught.exception.code, "WORKSPACE_MISSING")
+        self.assertFalse(path.exists())
 
     def assert_unaccepted(self, root):
         path = root / "workspace.sqlite"
