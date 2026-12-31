@@ -1181,6 +1181,7 @@ async function showOperationDetails(action, argumentsValue, options = {}) {
             inspectionReturn = null; operationDetailsState = null; if (saved.surface === 'task') presentSurface('task'); clear(body).append(...saved.nodes); $('dialog-title').textContent = saved.title; onSubmit = saved.handler;
             $('dialog-submit').textContent = saved.submit; $('dialog-submit').hidden = saved.hidden; $('dialog-submit').disabled = saved.disabled; $('dialog-error').textContent = saved.error;
             $('dialog-cancel').textContent = saved.cancel; $('dialog-cancel').onclick = saved.cancelClick; $('dialog-operation-details').hidden = saved.detailsHidden; $('dialog').classList.toggle('operation-dialog', saved.operationStyle);
+            syncQuitButton();
             if (trigger && $('dialog').contains(trigger)) trigger.focus(); else focusDialog();
         };
         $('dialog-cancel').onclick = inspectionReturn;
@@ -1249,6 +1250,17 @@ function renderPreferenceDiagnostic() {
     evidence.hidden = !preferenceFailure && !unconfirmedResumes.size;
     if (preferenceFailure) evidence.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence'));
     if (unconfirmedResumes.size) evidence.append(el('p', state.title, 'error'), el('p', 'Unconfirmed jobs: ' + Array.from(unconfirmedResumes).join(', '), 'path'));
+}
+function beginSubmission() {
+    pendingSubmissions++;
+    clearTimeout(preferenceTimer);
+    preferenceTimer = null;
+    syncQuitButton();
+}
+function finishSubmission() {
+    pendingSubmissions--;
+    syncQuitButton();
+    schedulePreferences();
 }
 function preferencesReady() {
     return preferencePending && !preferenceWrite && !pendingSubmissions && !unconfirmedResumes.size && !workspaceSwitching && !S.active && !serviceStopped;
@@ -1744,7 +1756,7 @@ async function controlJob(id, action, expected = {}) {
     // A reviewed retry starts payload work just like a new submission. Drain
     // our own preference writer before requeueing, while pause/cancel retain
     // their independent stop path and never wait for a preference request.
-    if (restarting) { pendingSubmissions++; clearTimeout(preferenceTimer); preferenceTimer = null; }
+    if (restarting) beginSubmission();
     try {
         if (restarting) {
             if (preferenceWrite) await preferenceWrite;
@@ -1776,7 +1788,7 @@ async function controlJob(id, action, expected = {}) {
         }
         await openJobs(jobOffset); schedulePolling(0); return result;
     } finally {
-        if (restarting) { pendingSubmissions--; renderPreferenceDiagnostic(); schedulePreferences(); }
+        if (restarting) { finishSubmission(); renderPreferenceDiagnostic(); }
         jobControls.delete(id); if (workspace === workspaceVersion) renderJobs();
     }
 }
@@ -2078,9 +2090,7 @@ async function runWork(action, args, completed) {
     const submittedPlan = args.plan_id || (args.project && args.project === ramStatus.project ? S.plan : null);
     // Reserve the foreground lane before the first await: a preference timer
     // must not acquire the writer lock between a click and task submission.
-    pendingSubmissions++;
-    clearTimeout(preferenceTimer);
-    preferenceTimer = null;
+    beginSubmission();
     try {
         if (preferenceWrite) await preferenceWrite;
         if (serviceStopped) throw new Error('Reload to confirm the local service and active workspace before submitting more work.');
@@ -2166,8 +2176,7 @@ async function runWork(action, args, completed) {
     } finally {
         // Completion callbacks can change the saved selection. Flush only once
         // every submitted operation, refresh and completion callback is done.
-        pendingSubmissions--;
-        schedulePreferences();
+        finishSubmission();
     }
 }
 function spaceReview(title, path, required, available, description) {
@@ -6166,6 +6175,30 @@ function projectOutput(suffix = '.ap2') {
     return base + '-' + new Date().toISOString().slice(0, 19).replace(/:/g, '') + suffix;
 }
 
+function quitPending() {
+    return Boolean(pendingSubmissions || workspaceSwitching || waitingTasks.size);
+}
+function syncQuitButton() {
+    if (onSubmit !== quitService || submitBusy) return;
+    const busy = quitPending();
+    $('dialog-submit').disabled = busy;
+    $('dialog-status').textContent = busy ? 'Finishing current work. You can quit when the workspace is ready.' : '';
+}
+async function quitService() {
+    if (quitPending()) throw new Error('Wait for the pending operation to finish before quitting.');
+    beginSubmission();
+    try {
+        if (preferenceWrite || preferencePending) await finishPreferences();
+        const result = await request('/api/stop', {});
+        if (!result || !result.stopping) throw new Error('The service did not confirm shutdown. Check its status before trying again.');
+        serviceStopped = true;
+        clearTimeout(pollingTimer);
+        setService('stopped', 'Service stopped');
+        closeDialog(); $('app-shell').hidden = true; $('service-closed').hidden = false; $('service-title').focus();
+    } finally {
+        finishSubmission();
+    }
+}
 async function fileAction(action, savedProject = '', held = null) { $('file-menu').open = false; if (dialogOpen() && surfaceKind === 'task') suspendTask(); if (dialogOpen()) throw new Error('Close the current decision before choosing another File command.'); if (action === 'recover-ram') return recoverRam(); if (action === 'handoff') { handoffTask(); return; } if (action === 'help') {
     taskPage('Recovery without this application', [el('p', 'Keep every package with its receipt and members.jsonl.gz manifest, plus the root ARCHIVE.json and RESTORE.py.'), el('pre', 'python RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch\npython RESTORE.py /path/to/archive-set --scratch /safe/existing-scratch --to /safe/new-folder'), el('p', 'Use the Python version specified in the archive recovery instructions; Zstandard packages also require zstd. This preserves ordinary file contents and paths, not complete NTFS or POSIX filesystem semantics.', 'muted')], '', null);
     return;
@@ -6196,22 +6229,8 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
     return;
 } if (action === 'quit') {
     const saved = ramStatus.state === 'saved' ? 'The RAM session will end. Your saved copy stays on disk. ' : '';
-    dialog('Quit local service', el('p', saved + 'Finish or cancel active work first. Closing this tab leaves the service running.'), 'Quit', async () => {
-        if (pendingSubmissions || workspaceSwitching || waitingTasks.size) throw new Error('Wait for the pending operation to finish before quitting.');
-        pendingSubmissions++;
-        try {
-            if (preferenceWrite || preferencePending) await finishPreferences();
-            const result = await request('/api/stop', {});
-            if (!result || !result.stopping) throw new Error('The service did not confirm shutdown. Check its status before trying again.');
-            serviceStopped = true;
-            clearTimeout(pollingTimer);
-            setService('stopped', 'Service stopped');
-            closeDialog(); $('app-shell').hidden = true; $('service-closed').hidden = false; $('service-title').focus();
-        } finally {
-            pendingSubmissions--;
-            schedulePreferences();
-        }
-    });
+    dialog('Quit local service', el('p', saved + 'Closing this tab leaves the service running.'), 'Quit', quitService);
+    syncQuitButton();
     setDialogOperation('service_stop', {});
     return;
 } if (action === 'open') {
@@ -6289,6 +6308,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
     // The server cannot see a foreground operation still awaiting settings.
     // Reserve the switch before any await and keep it reserved through refresh.
     workspaceSwitching = true;
+    syncQuitButton();
     clearTimeout(pollingTimer);
     let switched = false;
     try {
@@ -6358,6 +6378,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         throw error;
     } finally {
         workspaceSwitching = false;
+        syncQuitButton();
         schedulePreferences();
         schedulePolling(0);
     }

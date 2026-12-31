@@ -1345,6 +1345,32 @@ async function check(name, fn) {
         assert.equal(posted(h, 'ram_plan').length, 1);
         assert(h.node('notice').textContent.includes('Open it from the top bar'));
     });
+    await check('Quit stays open until the completed job has finished refreshing the view', async () => {
+        const h = harness();
+        let release, refreshing;
+        const started = new Promise(resolve => { refreshing = resolve; });
+        h.respondWork(() => ({state: 'COMPLETE'}));
+        h.respond(call => {
+            if (call === '/api/stop') return {stopping: true};
+            if (readAction(call) === 'status') {
+                refreshing();
+                return new Promise(resolve => { release = () => resolve(baseRead(call)); });
+            }
+            return baseRead(call);
+        });
+        const job = h.api.work('build', {});
+        await started;
+        await h.api.fileAction('quit');
+        assert.equal(h.node('dialog-submit').disabled, true);
+        assert(h.node('dialog-status').textContent.includes('Finishing'));
+        await submit(h);
+        release(); await job;
+        assert.equal(h.node('dialog-submit').disabled, false);
+        assert.equal(h.node('dialog-status').textContent, '');
+        assert(!h.requests.some(call => call.url === '/api/stop'));
+        await submit(h);
+        assert.equal(h.requests.filter(call => call.url === '/api/stop').length, 1);
+    });
     await check('Quit saves the selected plan before the autosave timer fires', async () => {
         const h = harness();
         h.respond(url => url === '/api/stop' ? { stopping: true } : {});
