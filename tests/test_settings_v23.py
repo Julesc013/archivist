@@ -12,6 +12,21 @@ from archivist.util import MAX_AGGREGATE, Problem
 
 
 class PreferenceAtomicityTests(Fixture):
+    def test_reopening_an_unavailable_selection_keeps_other_preferences(self):
+        self.file("keep.txt")
+        scan = self.scan()["snapshot_id"]
+        plan = self.plan(scan)["id"]
+        for saved_scan, saved_plan in ((scan, "missing"), ("missing", plan)):
+            saved = dict(selected_snapshot=saved_scan, selected_plan=saved_plan, appearance="dark")
+            self.app.call("set_preferences", saved)
+            actual = reviewed_app(self.workspace).call("status")["preferences"]
+            self.assertEqual(actual["appearance"], "dark")
+            self.assertEqual(actual["selected_snapshot"], scan if saved_scan == scan else None)
+            self.assertEqual(actual["selected_plan"], plan if saved_plan == plan else None)
+            with Store(self.workspace) as store:
+                for key, value in saved.items():
+                    self.assertEqual(store.settings()[key], value)
+
     def test_preferences_and_reviewed_settings_commit_with_their_receipts(self):
         self.app.call("set_preferences", {"appearance": "light", "view": "sources"})
         before = self.app.call("settings")

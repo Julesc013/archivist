@@ -899,6 +899,15 @@ class Application:
                 name: s.db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
                 for name in ("sources", "snapshots", "plans", "builds", "destinations", "replicas")
             }
+            # Saved UI selections are hints. Check the whole workspace, including
+            # older pages, without editing preferences or touching source disks.
+            preferences = configuration.preferences(s)
+            for key, table in (("selected_snapshot", "snapshots"), ("selected_plan", "plans")):
+                selected = preferences.get(key)
+                if selected is not None and not s.one(
+                    f"SELECT id FROM {table} WHERE id=?", (selected,)
+                ):
+                    preferences[key] = None
             return {
                 "version": __version__,
                 "source_commit": __commit__,
@@ -908,7 +917,7 @@ class Application:
                 ).fetchone()[0],
                 "counts": counts,
                 "storage_bytes": sum(f.stat().st_size for f in s.root.iterdir() if f.is_file()),
-                "preferences": configuration.preferences(s),
+                "preferences": preferences,
                 "operational_settings": configuration.read(s),
                 "default_flexibility": planning.AUTO_FLEXIBILITY,
                 "max_folder_depth": planning.MAX_GROUP_DEPTH,
