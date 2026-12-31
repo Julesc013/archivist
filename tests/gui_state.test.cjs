@@ -459,6 +459,35 @@ async function check(name, fn) {
         await assert.rejects(h.api.reviewAndRun('destination', { path: '/unreviewed', label: 'No permission' }), /complete write-target review/);
         assert.equal(posted(h, 'destination').length, 0);
     });
+    await check('A saved revision loads its packages once and replaces the previous reopening choice', async () => {
+        const h = harness();
+        h.api.selectPlan('previous-plan');
+        h.respond(baseRead);
+        h.respondWork(() => ({id: plan.id}));
+        await h.api.work('revise', {plan_id: 'previous-plan'});
+        assert.deepEqual(h.requests.filter(call => readAction(call) === 'packages').map(call => readArgs(call).plan_id), [plan.id]);
+        assert.equal(h.api.S.plan, plan.id);
+        await flushPreferences(h);
+        const saved = h.requests.filter(call => call.url === '/api/preferences');
+        assert.equal(saved.length, 1);
+        assert.equal(JSON.parse(saved[0].options.body).selected_plan, plan.id);
+    });
+    await check('A completed scan or listing import opens at its root and remembers the observation', async () => {
+        const scan = { id: 'replacement', state: 'COMPLETE', counts: {eligible_files: 0, excluded: 0, errors: 0} };
+        for (const action of ['scan', 'import_efu']) {
+            const h = harness();
+            Object.assign(h.api.S, {scan: 'previous', node: 12, treeOffset: 100});
+            h.respond(call => readAction(call) === 'browse'
+                ? {scan, directory: {id: 1, parent: null}, rows: [], total: 0} : baseRead(call));
+            h.respondWork(() => ({snapshot_id: scan.id}));
+            await h.api.work(action, {});
+            assert.deepEqual(h.requests.filter(call => readAction(call) === 'browse').map(readArgs),
+                [{snapshot_id: scan.id, node_id: null, offset: 0}]);
+            await flushPreferences(h);
+            const saved = h.requests.find(call => call.url === '/api/preferences');
+            assert.equal(JSON.parse(saved.options.body).selected_snapshot, scan.id);
+        }
+    });
     await check('Reopening never browses partial scans or silently changes a cleared plan', async () => {
         for (const state of ['FAILED', 'RUNNING']) {
             const h = harness();

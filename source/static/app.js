@@ -640,7 +640,6 @@ function workflowGuidance() {
 }
 $('plan-go-sources').onclick = () => view('sources');
 function planActions() {
-    workflowGuidance();
     $('bulk-codec').disabled = !S.plan;
     $('merge-packages').disabled = !S.plan || S.selected.size < 2;
     const temporary = temporaryPlan(S.plan);
@@ -664,7 +663,6 @@ function clearPackage() {
     $('package-reason').textContent = 'Inspect its original paths before changing encoding or membership.';
     for (const id of ['member-rows', 'member-pages', 'sample-results']) clear($(id));
     for (const id of ['encoding-editor', 'sample-panel']) closeContextPanel(id);
-    planActions();
 }
 function groupEditing(editing) {
     $('view-plan').classList.toggle('editing-groups', editing);
@@ -673,18 +671,21 @@ function groupEditing(editing) {
     if (!editing) {
         S.selected.clear(); S.members.clear();
         for (const box of document.querySelectorAll('#member-rows input, #package-rows input')) box.checked = false;
-        planActions();
     }
 }
-$('edit-groups').onclick = () => groupEditing($('edit-groups').getAttribute('aria-pressed') !== 'true');
+$('edit-groups').onclick = () => {
+    groupEditing($('edit-groups').getAttribute('aria-pressed') !== 'true');
+    planActions();
+};
 function selectPlan(id) {
     if (id !== S.plan) clear($('connected-results'));
     groupEditing(false);
     beginRead('packages'); beginRead('members'); beginRead('plan-report'); beginRead('allocation');
     S.report = null;
     S.plan = id || null; S.planRecord = null; S.packages = [];
-    S.selected.clear(); S.packageOffset = 0; clearPackage();
+    S.packageOffset = 0; clearPackage();
     for (const target of ['plan-space', 'package-rows', 'package-pages', 'plan-summary', 'plan-revision-note', 'allocation-results', 'plan-report', 'plan-report-pages']) clear($(target));
+    workflowGuidance();
     planActions();
 }
 async function packageDetail() {
@@ -2028,6 +2029,20 @@ function work(action, args, completed) {
     promise.then(() => submittedWork.delete(key), () => submittedWork.delete(key));
     return promise;
 }
+// Select the newly saved record before the shared refresh. Fetching the old
+// selection first can leave a stale page or fail after the job already succeeded.
+function selectSavedResult(action, result) {
+    if (!result || result.plan_ref) return;
+    if (['scan', 'import_efu'].includes(action) && result.snapshot_id) {
+        clearObservation();
+        S.scan = result.snapshot_id;
+    } else if (['plan', 'revise', 'revert'].includes(action) && result.id) {
+        selectPlan(result.id);
+    } else if (action === 'handoff_bind' && result.plan_id) {
+        selectPlan(result.plan_id);
+    } else return;
+    if (!preferenceFailure) prefs();
+}
 async function runWork(action, args, completed) {
     if (serviceStopped) throw new Error('Reload to confirm the local service and active workspace before submitting more work.');
     if (workspaceSwitching) throw new Error('Wait for the workspace switch and its refresh to finish before submitting work.');
@@ -2106,7 +2121,10 @@ async function runWork(action, args, completed) {
             }
         }
         let refreshError = null;
-        try { if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh(); } catch (error) { refreshError = error; }
+        try {
+            if (t.state === 'COMPLETE') selectSavedResult(action, t.result);
+            if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh();
+        } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
         const waiting = t.state === 'WAITING';
         const outcome = action.replace(/_/g, ' ') + (waiting ? ' is waiting for required media or resources' : ' completed');
@@ -3187,7 +3205,7 @@ function newPlan(suggestion = null, held = null, repeat = null) {
         const args = inputs(), {policy, snapshots} = args;
         if (held) return startTrial(args);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
-        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. ' + (policy.maximum === undefined ? 'Automatic sizing. ' : 'Maximum per archive is ' + size(policy.maximum) + '. ') + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), async result => { selectPlan(result.id); view('plan'); renderPlanSelector(); await packages(); });
+        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. ' + (policy.maximum === undefined ? 'Automatic sizing. ' : 'Maximum per archive is ' + size(policy.maximum) + '. ') + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), () => view('plan'));
     });
     setDialogOperation(held ? 'ram_plan' : 'plan', inputs);
 }
@@ -3455,12 +3473,12 @@ async function members() {
     pager($('member-pages'), r.total, S.memberOffset, 100, async n => { S.memberOffset = n; await members(); });
     planActions();
 }
-async function edited(result) {
+function edited(result) {
     if (result.plan_ref) {
         if (S.plan === result.plan_ref) notice('Updated in memory. Previous proposals are retained.');
         return;
     }
-    selectPlan(result.id); await refresh(); view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.');
+    view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.');
 }
 $('edit-codec').onclick = safe(() => openEncoding());
 async function openEncoding(suggestion, trials) {
@@ -6105,8 +6123,8 @@ function handoffTask() {
                 if (workspace !== workspaceVersion || context !== activeFormContext || path.input.value.trim() !== value) throw new Error('Input changed; inspect the current file again.');
                 const bindings = { format: 'ArchivistHandoffBindings/1', sources: mappings.map(([source, control]) => ({ snapshot_id: source.snapshot_id, root: control.input.value.trim() })), protection: protection.map(([source, control]) => ({ original_root: source.root, root: control.input.value.trim() })) };
                 if ([...bindings.sources, ...bindings.protection].some(item => !item.root)) throw new Error('Choose every required current local root.');
-                return reviewAndRun('handoff_bind', { input: value, bindings, expected_digest: report.sha256, accept_metadata_differences: differences.input.checked, accept_unhashed: unhashed.input.checked }, async result => {
-                    selectPlan(result.plan_id); await refresh(); await packages(); view('plan');
+                return reviewAndRun('handoff_bind', { input: value, bindings, expected_digest: report.sha256, accept_metadata_differences: differences.input.checked, accept_unhashed: unhashed.input.checked }, result => {
+                    view('plan');
                     notice('Local plan reconciled: ' + result.plan_id + '. Choose staging and request a fresh build review. ' + result.differences.metadata + ' accepted metadata differences.');
                 });
             }, 'primary'));
@@ -6181,9 +6199,7 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
     const args = () => ({ input: input.input.value, root: root.input.value, label: label.input.value });
     const detail = 'Read the export into temporary control storage. The listing can be incomplete or stale. Original files are not read.';
     taskPage('Import indexed observations', [input.label, root.label, label.label, el('p', detail, 'muted')],
-        'Review import', () => reviewRecord('import_efu', args(), detail, async result => {
-            S.scan = result.snapshot_id; S.node = null; view('sources'); await refresh();
-        }));
+        'Review import', () => reviewRecord('import_efu', args(), detail, () => view('sources')));
     setDialogOperation('import_efu', args);
     return;
 } if (action === 'legacy') {
