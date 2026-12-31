@@ -1345,6 +1345,15 @@ async function check(name, fn) {
         assert.equal(posted(h, 'ram_plan').length, 1);
         assert(h.node('notice').textContent.includes('Open it from the top bar'));
     });
+    await check('Quit saves the selected plan before the autosave timer fires', async () => {
+        const h = harness();
+        h.respond(url => url === '/api/stop' ? { stopping: true } : {});
+        h.api.selectPlan(plan.id); h.api.prefs();
+        await h.api.fileAction('quit');
+        await submit(h);
+        assert.deepEqual(h.requests.map(r => r.url), ['/api/preferences', '/api/stop']);
+        assert.equal(JSON.parse(h.requests[0].options.body).selected_plan, plan.id);
+    });
     await check('Quit waits for the current settings write and prevents a second autosave during shutdown', async () => {
         const h = harness(), calls = [];
         let saved, stopping;

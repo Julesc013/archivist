@@ -1282,6 +1282,14 @@ function prefs() {
     preferencePending = true;
     schedulePreferences();
 }
+// Quit and switch reserve the workspace first, so the timer cannot race them.
+async function finishPreferences() {
+    const flushSelection = preferencePending && !S.active && !unconfirmedResumes.size;
+    clearTimeout(preferenceTimer);
+    preferenceTimer = null;
+    if (preferenceWrite) await preferenceWrite;
+    if (flushSelection && !preferenceFailure) await savePreferences();
+}
 // The two buttons represent one session choice. Never use the settings
 // writer for navigation, OS theme changes or toggling an in-progress task.
 const systemDark = typeof window !== 'undefined' && window.matchMedia
@@ -6187,12 +6195,11 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
         if (pendingSubmissions || workspaceSwitching || waitingTasks.size) throw new Error('Wait for the pending operation to finish before quitting.');
         pendingSubmissions++;
         try {
-            // A settings write already in flight still owns this workspace.
-            if (preferenceWrite) await preferenceWrite;
+            if (preferenceWrite || preferencePending) await finishPreferences();
             const result = await request('/api/stop', {});
             if (!result || !result.stopping) throw new Error('The service did not confirm shutdown. Check its status before trying again.');
             serviceStopped = true;
-            clearTimeout(pollingTimer); clearTimeout(preferenceTimer);
+            clearTimeout(pollingTimer);
             setService('stopped', 'Service stopped');
             closeDialog(); $('app-shell').hidden = true; $('service-closed').hidden = false; $('service-title').focus();
         } finally {
@@ -6276,15 +6283,11 @@ async function activateWorkspace(path, approval, protectedSources = []) {
     if (pendingSubmissions) throw new Error('Finish or cancel current work before changing workspace.');
     // The server cannot see a foreground operation still awaiting settings.
     // Reserve the switch before any await and keep it reserved through refresh.
-    const flushSelection = preferencePending && !S.active && !unconfirmedResumes.size;
     workspaceSwitching = true;
     clearTimeout(pollingTimer);
-    clearTimeout(preferenceTimer);
-    preferenceTimer = null;
     let switched = false;
     try {
-        if (preferenceWrite) await preferenceWrite;
-        if (flushSelection && !preferenceFailure) await savePreferences();
+        if (preferenceWrite || preferencePending) await finishPreferences();
         if (preferenceFailure && preferenceFailure.unconfirmed) {
             const message = 'The previous settings save could not be confirmed. Reload to confirm the active workspace before switching.';
             stopUncertainWorkspace(message);
