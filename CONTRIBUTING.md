@@ -28,6 +28,22 @@ observations must remain distinct.
 
 ## Local checks
 
+For a quick reproduction from the repository root, use Python's built-in
+test discovery or match part of a browser handler check by name. Use
+`python` where that is the local Python 3 command.
+
+```sh
+python3 -m unittest discover -s tests -p test_workspace_bootstrap.py -v
+python3 -m unittest discover -s tests -p test_scan_index_v3.py -k observed_rows -v
+node tests/gui_state.test.cjs --match reopening
+node tests/gui_state.test.cjs --match "workspace switching"
+```
+
+The name filter ignores case, prints each match and fails if nothing matches.
+It exercises the shipped handlers in a small DOM. Run `npm test` for the full
+handler and bootstrap reports. Run `python3 scripts/check_gui.py --help`
+for the real browser walkthrough, including layout, focus and first use.
+
 Use `python3 scripts/run_tests.py --workers 4 --quiet` on a development machine
 with spare CPU, memory and temporary space. Workers run whole modules in
 separate interpreters. The combined result checks discovery against all case IDs.

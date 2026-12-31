@@ -15,6 +15,14 @@ Beta 2 starts from the Beta 1 release branch. Keep its earlier portable kit
 and matching reader for comparisons. This entry describes development
 work only. It does not announce a second prerelease.
 
+- Open a workspace with a missing saved scan or plan. Keep the remaining
+  valid selection and show unfinished scans separately from usable inventories.
+- If the open database disappears or another collection replaces it, stop
+  the operation. Check the disk and reopen the intended workspace.
+- Browse offline pages without looking up every filename twice. Closed
+  archive panels wait until opened before requesting extra records.
+- Open newly saved revisions and imported scans directly. Save pending
+  selections to the original workspace before switching.
 - See which [copy space limit](docs/guides/replicas-and-health.md#if-a-copy-does-not-fit)
   was reached and the separate shortfalls after reservations and checked
   partial data. The copy rules and readback requirement are unchanged.
