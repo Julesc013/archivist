@@ -8,6 +8,11 @@ from . import compression, preservation, recovery, storage_capabilities
 from .util import aggregate_bytes, bytes_value
 
 
+def page_options(parser):
+    parser.add_argument("--limit", type=int, default=100)
+    parser.add_argument("--offset", type=int, default=0)
+
+
 def index_options(parser):
     for flag, description in (
         (
@@ -380,26 +385,21 @@ def add_commands(sub):
             "history",
         ],
     )
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("browse", help="Inspect direct children of a recorded directory")
     s.add_argument("snapshot_id")
     s.add_argument("--node-id", type=int)
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("types")
     s.add_argument("snapshot_id")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("scan-diff", help="Compare recorded observations of the same Source ID")
     s.add_argument("snapshot_id", help="Later observation")
     s.add_argument("target_snapshot_id", help="Earlier observation")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("issues")
     s.add_argument("snapshot_id")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("plan", help="Create an immutable directory-first proposal")
     s.add_argument("snapshots", nargs="+")
     s.add_argument("--label", default="Archive plan")
@@ -478,8 +478,7 @@ def add_commands(sub):
         "packages", help="List a saved plan or the temporary plan reference printed in the shell"
     )
     s.add_argument("plan_id")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s.add_argument("--query")
     s.add_argument("--kind", choices=["data", "directories"])
     s = sub.add_parser(
@@ -493,8 +492,7 @@ def add_commands(sub):
     s = sub.add_parser("members")
     s.add_argument("plan_id")
     s.add_argument("package_id")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("edit", help="Revise compression, locks or group layout from JSON")
     s.add_argument("plan_id")
     s.add_argument(
@@ -541,8 +539,7 @@ def add_commands(sub):
         if name != "list":
             command.add_argument("batch_id")
         if name in ("list", "history"):
-            command.add_argument("--limit", type=int, default=100)
-            command.add_argument("--offset", type=int, default=0)
+            page_options(command)
     s = sub.add_parser(
         "catalogue", help="Adopt and inspect independently verified external archives"
     )
@@ -576,20 +573,17 @@ def add_commands(sub):
     command.add_argument("--before", help="Modified before this UTC date (YYYY-MM-DD)")
     command.add_argument("--sha256", help="Full recorded file SHA-256")
     command = catalogue_commands.add_parser("list")
-    command.add_argument("--limit", type=int, default=100)
-    command.add_argument("--offset", type=int, default=0)
+    page_options(command)
     command = catalogue_commands.add_parser("show")
     command.add_argument("catalogue_id")
     command = catalogue_commands.add_parser(
         "packages", help="Page cached package/object metadata without accessing media"
     )
     command.add_argument("catalogue_id")
-    command.add_argument("--limit", type=int, default=100)
-    command.add_argument("--offset", type=int, default=0)
+    page_options(command)
     s = sub.add_parser("artifact-locations", help="List previously verified package locations")
     s.add_argument("--plan-id")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser(
         "register-artifacts", help="Verify an existing set before cataloguing its locations"
     )
@@ -643,8 +637,7 @@ def add_commands(sub):
     s.add_argument(
         "--package", dest="package_ids", action="append", help="Restrict search to these packages"
     )
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser(
         "build", help="Build and decode-verify; resumes at verified package boundaries"
     )
@@ -802,12 +795,10 @@ def add_commands(sub):
         "volume-history", help="List attachments of a physical medium across mount changes"
     )
     s.add_argument("volume_id")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("replica-history", help="List separate replica verification events")
     s.add_argument("replica_id")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser("bind", help="Explicitly bind an imported source to its current root")
     s.add_argument("source_id")
     s.add_argument("root")
@@ -865,8 +856,7 @@ def add_commands(sub):
         "--yes", action="store_true", help="Approve workspace and any selected export target"
     )
     s.add_argument("--format", choices=["json", "html"], default="json")
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s.add_argument(
         "--preservation",
         default="logical-files-v1",
@@ -882,8 +872,7 @@ def add_commands(sub):
         default=argparse.SUPPRESS,
         help="Estimate only this package from the catalogue, without reading its source",
     )
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s.add_argument(
         "--preservation",
         default="logical-files-v1",
@@ -896,8 +885,7 @@ def add_commands(sub):
     s.add_argument(
         "--bundle", help="Use sealed manifests for files that were not hashed during scan"
     )
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s.add_argument("--member-limit", type=int, default=10)
     s = sub.add_parser(
         "calibrate", help="Verify a built set and record measured compression evidence"
@@ -920,8 +908,7 @@ def add_commands(sub):
     s = sub.add_parser(
         "snapshot-list", help="List managed filesystem snapshots and recorded states"
     )
-    s.add_argument("--limit", type=int, default=100)
-    s.add_argument("--offset", type=int, default=0)
+    page_options(s)
     s = sub.add_parser(
         "snapshot-remove", help="Remove only an owned read-only snapshot after identity checks"
     )
@@ -1102,8 +1089,7 @@ def add_commands(sub):
     command.add_argument("definition")
     command = stage_commands.add_parser("reservations", help="List durable space claims")
     command.add_argument("--pool-id")
-    command.add_argument("--limit", type=int, default=100)
-    command.add_argument("--offset", type=int, default=0)
+    page_options(command)
     command = stage_commands.add_parser(
         "release", help="Release space claims without deleting archives"
     )

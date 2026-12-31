@@ -481,6 +481,24 @@ EFFECTS = {
     ),
 }
 
+# Effects of a normal readback and the additional writes when publishing data.
+# Shared defaults are immutable. Operation-specific changes use a fresh set.
+_READBACK = frozenset(
+    {
+        "control_read",
+        "metadata_read",
+        "content_read",
+        "control_write",
+        "scratch_write",
+        "owned_cleanup",
+        "host_read_effects",
+    }
+)
+_PUBLISH = _READBACK | {"output_write"}
+_DESTINATION = frozenset(
+    {"control_read", "metadata_read", "control_write", "output_write", "metadata_write"}
+)
+
 GROUP_EFFECTS = {
     "catalogue": {"control_read"},
     "plan": {"control_read"},
@@ -493,90 +511,16 @@ GROUP_EFFECTS = {
         "owned_cleanup",
         "host_read_effects",
     },
-    "build": {
-        "control_read",
-        "metadata_read",
-        "content_read",
-        "control_write",
-        "scratch_write",
-        "output_write",
-        "owned_cleanup",
-        "host_read_effects",
-    },
-    "copy": {
-        "control_read",
-        "metadata_read",
-        "content_read",
-        "control_write",
-        "scratch_write",
-        "output_write",
-        "owned_cleanup",
-        "host_read_effects",
-    },
-    "readback": {
-        "control_read",
-        "metadata_read",
-        "content_read",
-        "control_write",
-        "scratch_write",
-        "owned_cleanup",
-        "host_read_effects",
-    },
-    "restore": {
-        "control_read",
-        "metadata_read",
-        "content_read",
-        "control_write",
-        "scratch_write",
-        "output_write",
-        "metadata_write",
-        "owned_cleanup",
-        "host_read_effects",
-    },
+    "build": _PUBLISH,
+    "copy": _PUBLISH,
+    "readback": _READBACK,
+    "restore": _PUBLISH | {"metadata_write"},
     "export": {"control_read", "control_write", "output_write", "owned_cleanup"},
-    "import": {
-        "metadata_read",
-        "content_read",
-        "control_write",
-        "scratch_write",
-        "owned_cleanup",
-        "host_read_effects",
-    },
-    "rebind": {
-        "control_read",
-        "metadata_read",
-        "content_read",
-        "control_write",
-        "scratch_write",
-        "output_write",
-        "owned_cleanup",
-        "host_read_effects",
-    },
-    "destination": {
-        "control_read",
-        "metadata_read",
-        "control_write",
-        "output_write",
-        "metadata_write",
-    },
-    "snapshot": {
-        "control_read",
-        "metadata_read",
-        "control_write",
-        "output_write",
-        "metadata_write",
-        "subprocess",
-    },
-    "retention": {
-        "control_read",
-        "metadata_read",
-        "content_read",
-        "control_write",
-        "scratch_write",
-        "output_write",
-        "metadata_write",
-        "host_read_effects",
-    },
+    "import": _READBACK - {"control_read"},
+    "rebind": _PUBLISH,
+    "destination": _DESTINATION,
+    "snapshot": _DESTINATION | {"subprocess"},
+    "retention": (_PUBLISH - {"owned_cleanup"}) | {"metadata_write"},
     "history": {"control_read"},
     "transport": {"metadata_read", "content_read", "host_read_effects"},
     "tape": {"metadata_read", "device_control"},
@@ -1867,7 +1811,7 @@ def _contains_controls(value):
     return False
 
 
-def render_posix(argv):
+def _check_shell_arguments(argv):
     require(
         isinstance(argv, list)
         and argv
@@ -1880,22 +1824,15 @@ def render_posix(argv):
         "COMMAND_CONTROL",
         "Invisible control characters cannot be copied as shell text",
     )
+
+
+def render_posix(argv):
+    _check_shell_arguments(argv)
     return " ".join(shlex.quote(value) for value in argv)
 
 
 def render_powershell(argv, *, legacy=False):
-    require(
-        isinstance(argv, list)
-        and argv
-        and all(isinstance(value, str) and "\0" not in value for value in argv),
-        "COMMAND_ARGV",
-        "Command arguments must be a nonempty string array",
-    )
-    require(
-        not any(_unsafe_controls(value) for value in argv),
-        "COMMAND_CONTROL",
-        "Invisible control characters cannot be copied as shell text",
-    )
+    _check_shell_arguments(argv)
     # Legacy PowerShell's native binder drops empty arguments and reinterprets
     # double quotes. We only claim the explicitly safe subset there; our frozen
     # intent's base64 transport belongs to it. General argv uses PS >= 7.3.
