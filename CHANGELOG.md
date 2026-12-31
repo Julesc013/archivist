@@ -21,8 +21,8 @@ work only. It does not announce a second prerelease.
   the operation. Check the disk and reopen the intended workspace.
 - Browse offline pages without looking up every filename twice. Closed
   archive panels wait until opened before requesting extra records.
-- Open newly saved revisions and imported scans directly. Save pending
-  selections to the original workspace before switching.
+- Open newly saved revisions and imported scans directly. Finish saving
+  the selection to the original workspace before switching or quitting.
 - See which [copy space limit](docs/guides/replicas-and-health.md#if-a-copy-does-not-fit)
   was reached and the separate shortfalls after reservations and checked
   partial data. The copy rules and readback requirement are unchanged.
