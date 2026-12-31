@@ -143,7 +143,7 @@ function harness(options = {}) {
         }
     });
     for (const asset of ['acquisition.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../source/static', asset), 'utf8'), context);
-    api = vm.runInContext('({request, read, view, discardTrial, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, typesAndIssues, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, connectedCopies, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
+    api = vm.runInContext('({request, read, refresh, view, discardTrial, storageMap, addBytes, operationOutcome, operationVisible, protectedSourceRoots, sourceMediaDialog, showOperationDetails, operationExplanation, copyOperationText, operationDetailsCurrent, setDialogOperation, operationDetailsButton, submissionReceipts, renderSubmissionReceipts, S, selectPlan, packages, members, packageDetail, renderPlanSelector, planLabel, loadList, size, progressText, jobEvidence, polling, waitingTasks, schedulePolling, findRecovery, recoveryArgs, recoverySearchArgs, fileAction, showTrial, tree, work, prefs, activateWorkspace, dialog, closeDialog, renderProgress, reviewSpaces, writeTargetsReview, reviewWorkspace, showWorkspaceApproval, reviewAndRun, newScan, snapshotList, planReport, buildDialog, destDialog, destinationRepairDialog, calibrateDialog, replicaVerifyDialog, replicaHistory, showRecovery, storageReport, inspectStorage, sourcePackageSelection, frozenPackageSelection, resumeBuild, rebindBuildDialog, renderBuilds, copyDialog, renderScans, newPlan, openSettings, saveSettings, resetSettingsDialog, diagnosticsDialog, settingsChanged, openJobs, showJob, jobEventPage, controlJob, reviewJobRetry, scanDiff, compareObservationDialog, typesAndIssues, stagingPoolDialog, stagingBuildDialog, stagingReservations, loadStagingPools, collectionRestoreArgs, showCollectionRecovery, addMixedMedium, mediaSettings, connectedCopies, registerArtifactsDialog, volumeHistory, stagingRetentionDialog, preservationChoice, syncOperationChoices, replicaLifecycleDialog, renderReplicas, archiveView, durabilityEvidence, batchDialog, batchReviewReport, reviewBatch, loadBatches, showBatch, batchHistory, cancelBatchDialog, savedBatchDialog, loadCatalogues, cataloguePackages, catalogueAdoptDialog, historyMaintenanceDialog})', context);
     api.S.status = { workspace: '/workspace', compression_profiles: profiles, max_folder_depth: 524288, operational_settings: workspaceSettings() };
     api.S.doctor = { platform: 'Linux', capabilities: { preservation_profiles: ['logical-files-v1', 'posix-user-xattrs-v1', 'apple-forks-v1', 'windows-ads-v1'] } };
     return { api, node, document, requests, timers, respond: fn => { respond = fn; }, respondWork: fn => { respondWork = fn; }, respondSelection: fn => { respondSelection = fn; }, respondRaw: fn => { respond = () => null; respondRaw = fn; } };
@@ -447,6 +447,29 @@ async function check(name, fn) {
         const h = harness({ incompleteReview: true }); h.respond(baseRead); h.respondWork(() => ({ approval: 'missing-targets' }));
         await assert.rejects(h.api.reviewAndRun('destination', { path: '/unreviewed', label: 'No permission' }), /complete write-target review/);
         assert.equal(posted(h, 'destination').length, 0);
+    });
+    await check('Reopening never browses partial scans or silently changes a cleared plan', async () => {
+        for (const state of ['FAILED', 'RUNNING']) {
+            const h = harness();
+            const scan = { id: 'interrupted', backend: 'filesystem', state, counts: {} };
+            h.respond(call => {
+                switch (readAction(call)) {
+                case 'status': return { ...baseRead(call), preferences: { selected_snapshot: scan.id, selected_plan: null } };
+                case 'scans': return [{ ...scan, id: 'previous', state: 'COMPLETE' }, scan];
+                case 'plans': return [plan];
+                default: return baseRead(call);
+                }
+            });
+            await h.api.refresh({opening: true});
+            assert.equal(h.api.S.plan, null);
+            assert.equal(h.api.S.scan, scan.id);
+            assert(h.node('scan-summary').textContent.includes('Jobs'));
+            assert(!h.node('scan-summary').textContent.includes('undefined'));
+            assert(h.node('source-table').hidden && h.node('use-plan').disabled);
+            assert(!h.node('new-plan').disabled);
+            assert(!h.requests.some(call => ['browse', 'packages'].includes(readAction(call))));
+            assert(onlyReads(h.requests));
+        }
     });
     await check('Empty workflow links to Sources; failed scans do not imply plan readiness', async () => {
         const h = harness(); h.api.S.scans = [{id:'failed',state:'FAILED',label:'Failed scan',counts:{files:0}}];
@@ -2182,7 +2205,7 @@ async function check(name, fn) {
     });
     await check('An older directory response cannot overwrite a newer selection in the same scan', async () => {
         const h = harness(), pending = {};
-        Object.assign(h.api.S, { scan: 'scan-one', node: 1, scans: [{ id: 'scan-one', counts: { issues: 0 } }] });
+        Object.assign(h.api.S, { scan: 'scan-one', node: 1, scans: [{ id: 'scan-one', state: 'COMPLETE', counts: { issues: 0 } }] });
         h.respond(url => {
             const action = readAction(url), args = readArgs(url);
             if (action === 'browse') return new Promise(resolve => { pending[args.node_id] = resolve; });
@@ -2342,7 +2365,7 @@ async function check(name, fn) {
     });
     await check('Managed snapshot scans bind the explicit ID and force filesystem acquisition', async () => {
         const h = harness(); h.respond(url => {
-            if (readAction(url) === 'browse') return { scan: { id: 'scan-frozen', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0 } }, directory: { id: 1, parent: null, path: '' }, rows: [], total: 0 };
+            if (readAction(url) === 'browse') return { scan: { id: 'scan-frozen', state: 'COMPLETE', backend: 'filesystem', counts: { eligible_files: 0, excluded: 0, errors: 0 } }, directory: { id: 1, parent: null, path: '' }, rows: [], total: 0 };
             if (readAction(url) === 'types') return { rows: [], total: 0 };
             return baseRead(url);
         });

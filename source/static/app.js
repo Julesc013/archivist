@@ -434,9 +434,15 @@ function reasonText(reason) {
         DIRECT_FILES_TOGETHER: 'Direct files kept together.', LOOSE_FILES_SPLIT_LOCALLY: 'Loose files split within their parent directory to meet the package target.', WHOLE_DIRECTORY: 'A complete directory fits within the package limit.', WHOLE_SIBLINGS_COMBINED: 'Small sibling directories kept whole and grouped together.', DIRECTORY_METADATA: 'Directory structure and metadata recorded separately.', MANUAL_CODEC: 'Encoding changed in a saved revision.', MANUAL_MERGE: 'Packages merged by the operator.', MANUAL_SPLIT: 'Split in saved file order.', MANUAL_MOVE: 'Membership changed by the operator.' })[reason] || String(reason || '').replace(/_/g, ' ').toLowerCase();
 }
 let scanAttempt = null;
+// Keep an older selection visible even if its list is back on page one.
+function withSelection(rows, id, record) {
+    return record && record.id === id && !rows.some(row => row.id === id) ? [record, ...rows] : rows;
+}
+function usableScan(scan) {
+    return scan.state === 'COMPLETE' || scan.state === 'REVIEW';
+}
 function eligibleScans() {
-    const selected = S.scanRecord && S.scanRecord.id === S.scan && !S.scans.some(scan => scan.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans;
-    return selected.filter(scan => ['COMPLETE', 'REVIEW'].includes(scan.state));
+    return withSelection(S.scans, S.scan, S.scanRecord).filter(usableScan);
 }
 function copyWarning(row) {
     const check = row.last_check;
@@ -591,10 +597,12 @@ $('copy-plan').onclick = safe(() => {
 });
 function workflowGuidance() {
     const eligible = eligibleScans().length > 0, scans = S.scans.length > 0;
-    const ready = eligible && !scanAttempt && (!S.scanRecord || S.scanRecord.state !== 'FAILED');
+    const incomplete = S.scanRecord && S.scanRecord.id === S.scan && !usableScan(S.scanRecord);
+    const ready = eligible && !scanAttempt && !incomplete;
     const failed = !!(scanAttempt && scanAttempt.failed);
     $('retry-scan').hidden = !failed;
-    for (const id of ['source-browse', 'source-table', 'source-issues', 'observation-comparison']) $(id).hidden = !!scanAttempt;
+    $('source-browse').hidden = !!scanAttempt;
+    for (const id of ['source-table', 'source-issues', 'observation-comparison']) $(id).hidden = !!(scanAttempt || incomplete);
     $('view-plan').classList.toggle('no-plan', !S.plan);
     $('source-inspection').hidden = !S.scan && !scans && !scanAttempt;
     $('source-bind').hidden = !scans;
@@ -603,7 +611,7 @@ function workflowGuidance() {
     $('use-plan').hidden = start;
     const target = $(start ? 'scan-start' : 'source-actions');
     if ($('new-scan').parentElement !== target) target.insertBefore($('new-scan'), start ? null : $('use-plan'));
-    $('survey-source').disabled = !S.scan || !!scanAttempt;
+    $('survey-source').disabled = !S.scan || !!(scanAttempt || incomplete);
     $('new-plan').disabled = !eligible; $('use-plan').disabled = !ready;
     $('use-plan').classList.toggle('primary', ready);
     $('new-scan').classList.toggle('primary', !ready && !failed);
@@ -616,7 +624,8 @@ function workflowGuidance() {
     $('open-build').hidden = !S.plan || temporaryPlan(S.plan);
     $('stage-title').textContent = libraryView ? 'Archive library' : copyView ? 'Copy from staging' : 'Stage your archives';
     $('sources-next').textContent = failed ? 'Check the failed attempt in Jobs. Edit its inputs or explicitly select an earlier scan.'
-        : scanAttempt ? 'The new scan is running. Previous observations are listed separately.' : eligible
+        : scanAttempt ? 'The new scan is running. Previous observations are listed separately.'
+        : incomplete ? 'This scan is incomplete. Check Jobs, rescan or select another recorded scan.' : eligible
         ? 'Review files and exclusions. Add another source or create your plan offline.'
         : scans ? 'No usable observation is loaded. Review scan issues, load older scans or rescan a source.' : 'Start with the files you want to back up. Your originals stay in place.';
     $('plan-go-sources').hidden = eligible;
@@ -1353,10 +1362,16 @@ async function navigateView(name, push = true) {
     view(name, push);
     if (drawer) $('main').focus();
     if (name === 'plan') previewArchive();
-    if (S.view === 'archive') await archiveView();
-    if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
-    if (S.view === 'settings') await openSettings();
-    if (S.view === 'jobs') await openJobs();
+    await loadCurrentView();
+}
+async function loadCurrentView() {
+    if (S.view === 'archive') return archiveView();
+    if (S.view === 'settings') return openSettings();
+    if (S.view === 'jobs') return openJobs();
+    if (S.view === 'media') {
+        await loadList('builds');
+        if (S.view === 'media') renderMediaOverview();
+    }
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = safe(() => navigateView(b.dataset.view)));
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('popstate', safe(() => navigateView(routeView() || 'sources', false)));
@@ -1846,7 +1861,7 @@ $('jobs-refresh').onclick = safe(() => openJobs(0));
 $('job-refresh').onclick = safe(() => selectedJob && showJob(selectedJob));
 $('job-close').onclick = () => { selectedJob = null; beginRead('job-details'); beginRead('job-events'); $('job-details').hidden = true; };
 $('pause-task').onclick = safe(async () => { if (S.active) await controlJob(S.active, 'pause', S.activeExpectation); });
-async function refresh() {
+async function refresh({opening = false} = {}) {
     const ticket = beginRead('refresh');
     const [status, , , dest] = await Promise.all([read('status'), loadList('scans'), loadList('plans'), destinationPage()]);
     if (!currentRead('refresh', ticket)) return;
@@ -1855,14 +1870,21 @@ async function refresh() {
     $('app-version').textContent = status.version;
     $('app-version').title = status.source_commit || status.version;
     $('workspace-name').textContent = status.workspace; $('workspace-name').title = status.workspace;
-    renderScans(); renderPlanSelector();
+    if (opening) {
+        // Missing preferences mean first use. An explicit null keeps an
+        // unavailable or cleared selection empty until the operator chooses.
+        const pref = status.preferences || {};
+        S.scan = pref.selected_snapshot === undefined ? (S.scans[0] && S.scans[0].id) || null : pref.selected_snapshot;
+        selectPlan(pref.selected_plan === undefined ? (S.plans[0] && S.plans[0].id) || null : pref.selected_plan);
+    }
     if (S.scan) await tree();
+    if (!currentRead('refresh', ticket)) return;
+    renderScans();
     if (S.plan) await packages();
-    if (S.view === 'archive') await archiveView();
-    if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
-    if (S.view === 'settings' && !settingsRecord) await openSettings();
-    if (S.view === 'jobs') await openJobs(jobOffset);
-    planActions();
+    else renderPlanSelector();
+    if (!currentRead('refresh', ticket)) return;
+    await loadCurrentView();
+    if (currentRead('refresh', ticket)) planActions();
 }
 $('refresh').onclick = safe(() => {
     if (!$('navigation-shade').hidden) setNavigation(false, true);
@@ -2572,35 +2594,68 @@ async function reviewAndRun(action, args, completed, current = () => true) {
     operationDetailsState = { panel: explanationPanel, workspace, generation: workspaceGeneration, settings: explanationSettingsRevision(), key: explanationKey(input()), input, current };
     $('dialog-close').focus(); resetDialogScroll();
 }
-function renderScans() { workflowGuidance(); const box = clear($('scan-list')); if (!S.scans.length) {
-    box.append(el('p', scanAttempt && !scanAttempt.failed ? 'Your first inventory will appear here after the scan finishes.' : 'No completed scans in this workspace.', 'empty'));
-    $('rescan-source').disabled = true;
-    $('compare-source').disabled = true;
-    return;
-} const visible = S.scanRecord && S.scan === S.scanRecord.id && !S.scans.some(x => x.id === S.scan) ? [S.scanRecord, ...S.scans] : S.scans; for (const scan of visible) {
-    const b = button('', async () => { clearObservation(); S.scan = scan.id; S.scanRecord = scan;
-        if (scan.state === 'FAILED') {
-            $('scan-summary').textContent = 'Failed scan. No complete observation was saved. Inspect Jobs before retrying.';
-            $('rescan-source').disabled = !scan.source_id || !scan.root;
-        } else await tree(); prefs(); renderScans(); }, scan.id === S.scan ? 'selected' : '');
-    b.append(el('strong', scan.label || scan.id), el('small', scan.root || 'Recorded root unavailable', 'path'), el('small', `${scan.backend} · ${scan.state} · ${scan.counts.files || 0} files`), el('small', byteLabel(scan.counts.eligible_bytes || 0)));
-    if (scan.started) b.append(el('small', 'Observed ' + localDate(scan.started)));
-    b.setAttribute('aria-pressed', String(scan.id === S.scan));
-    if (scan.provenance && scan.provenance.coverage) b.append(el('small', scan.provenance.coverage, 'review-note'));
-    b.title = scan.root;
-    box.append(b);
-} }
-async function tree() { if (!S.scan || S.scanRecord && S.scanRecord.id === S.scan && S.scanRecord.state === 'FAILED')
-    return; const ticket = beginRead('tree'), scanId = S.scan; const r = await read('browse', { snapshot_id: scanId, node_id: S.node, offset: S.treeOffset }); if (S.scan !== scanId || !currentRead('tree', ticket)) return; S.scanRecord = Object.assign({}, S.scans.find(x => x.id === scanId) || S.scanRecord && S.scanRecord.id === scanId && S.scanRecord || {}, r.scan); S.node = r.directory.id; S.parent = r.directory.parent; $('tree-path').textContent = r.directory.path || '/'; $('tree-up').disabled = S.parent === null; $('rescan-source').disabled = !S.scanRecord.source_id || !S.scanRecord.root; $('compare-source').disabled = !S.scanRecord.source_id; if (scanComparison && scanComparison.args.snapshot_id !== scanId) { scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages')); } const summary = clear($('scan-summary')); for (const text of [`${r.scan.backend} acquisition`, `${r.scan.counts.eligible_files} included files`, `${r.scan.counts.excluded} excluded`, `${r.scan.counts.errors} errors`])
-    summary.append(el('span', text)); const rows = clear($('tree-rows')); for (const n of r.rows) {
-    const tr = el('tr'), name = el('td');
-    if (n.kind === 'directory')
-        name.append(button(n.name || '/', async () => { S.node = n.id; S.treeOffset = 0; await tree(); }, 'link'));
-    else
-        name.textContent = n.name;
-    tr.append(name, el('td', n.kind), el('td', byteLabel(n.kind === 'directory' ? n.total_bytes : n.size)), el('td', n.eligible ? 'Yes' : 'Excluded'));
-    rows.append(tr);
+function renderScans() {
+    workflowGuidance();
+    const box = clear($('scan-list'));
+    const visible = withSelection(S.scans, S.scan, S.scanRecord);
+    if (!visible.length) {
+        box.append(el('p', scanAttempt && !scanAttempt.failed ? 'Your first inventory will appear here after the scan finishes.' : 'No completed scans in this workspace.', 'empty'));
+        $('rescan-source').disabled = $('compare-source').disabled = true;
+    }
+    for (const scan of visible) {
+        const selected = scan.id === S.scan;
+        const b = button('', async () => {
+            clearObservation();
+            S.scan = scan.id; S.scanRecord = scan;
+            await tree();
+            prefs();
+            renderScans();
+        }, selected ? 'selected' : '');
+        b.append(el('strong', scan.label || scan.id), el('small', scan.root || 'Recorded root unavailable', 'path'));
+        b.append(el('small', [scan.backend, scan.state].filter(Boolean).join(' · ')));
+        if (usableScan(scan)) b.append(el('small', (scan.counts.files || 0) + ' files · ' + byteLabel(scan.counts.eligible_bytes || 0)));
+        if (scan.started) b.append(el('small', 'Observed ' + localDate(scan.started)));
+        b.setAttribute('aria-pressed', String(selected));
+        if (scan.provenance && scan.provenance.coverage) b.append(el('small', scan.provenance.coverage, 'review-note'));
+        b.title = scan.root;
+        box.append(b);
+    }
 }
+async function tree() {
+    if (!S.scan) return;
+    const ticket = beginRead('tree'), scanId = S.scan;
+    const known = S.scans.find(scan => scan.id === scanId) || (S.scanRecord && S.scanRecord.id === scanId ? S.scanRecord : null);
+    // Interrupted and failed scans can retain partial rows. Never display
+    // them as a finished inventory, including after reopening a workspace.
+    const r = known && !usableScan(known) ? null : await read('browse', { snapshot_id: scanId, node_id: S.node, offset: S.treeOffset });
+    if (S.scan !== scanId || !currentRead('tree', ticket)) return;
+    const scan = S.scanRecord = r ? Object.assign({}, known, r.scan) : known;
+    $('rescan-source').disabled = !scan.source_id || !scan.root || scan.state === 'RUNNING';
+    $('compare-source').disabled = !scan.source_id || !usableScan(scan);
+    if (!usableScan(scan)) {
+        $('scan-summary').textContent = scan.state === 'FAILED' ? 'Failed scan. No complete observation was saved. Inspect Jobs before retrying.' : 'No complete inventory yet. Check progress in Jobs.';
+        return;
+    }
+    S.node = r.directory.id;
+    S.parent = r.directory.parent;
+    $('tree-path').textContent = r.directory.path || '/';
+    $('tree-up').disabled = S.parent === null;
+    if (scanComparison && scanComparison.args.snapshot_id !== scanId) {
+        scanComparison = null;
+        beginRead('scan-diff');
+        clear($('scan-comparison'));
+        clear($('scan-comparison-pages'));
+    }
+    const summary = clear($('scan-summary'));
+    for (const text of [scan.backend + ' acquisition', scan.counts.eligible_files + ' included files', scan.counts.excluded + ' excluded', scan.counts.errors + ' errors']) summary.append(el('span', text));
+    const rows = clear($('tree-rows'));
+    for (const n of r.rows) {
+        const tr = el('tr'), name = el('td');
+        if (n.kind === 'directory') name.append(button(n.name || '/', async () => { S.node = n.id; S.treeOffset = 0; await tree(); }, 'link'));
+        else name.textContent = n.name;
+        tr.append(name, el('td', n.kind), el('td', byteLabel(n.kind === 'directory' ? n.total_bytes : n.size)), el('td', n.eligible ? 'Yes' : 'Excluded'));
+        rows.append(tr);
+    }
     storageMap('source-space', 'Included bytes on this page', r.rows.map((n, i) => ({
         key: n.id, row: rows.children[i], label: n.name + (n.eligible ? '' : ' (excluded)'),
         bytes: n.eligible ? n.kind === 'directory' ? n.total_bytes : n.size : 0
@@ -3153,7 +3208,7 @@ function renderPlanSelector() {
     $('plan-selection-label').textContent = temporaryPlan(S.plan) ? 'Current plan' : 'Saved plan';
     sel.append(new Option('Select a saved plan', ''));
     if (temporaryPlan(S.plan)) sel.append(new Option('In memory · ' + (S.planRecord ? S.planRecord.label : 'Temporary plan'), S.plan));
-    const visible = !temporaryPlan(S.plan) && S.planRecord && S.planRecord.id === S.plan && !S.plans.some(p => p.id === S.plan) ? [S.planRecord, ...S.plans] : S.plans;
+    const visible = withSelection(S.plans, S.plan, temporaryPlan(S.plan) ? null : S.planRecord);
     for (const p of visible) sel.append(new Option(planLabel(p), p.id));
     sel.value = S.plan || ''; const archiveSelector = clear($('archive-plan-select'));
     archiveSelector.append(new Option('Select a saved plan', ''));
@@ -6243,10 +6298,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         }
         beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
         for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
-        await refresh();
-        S.scan = (S.scans[0] && S.scans[0].id) || null; if (S.scan) await tree();
-        selectPlan((S.plans[0] && S.plans[0].id) || null); if (S.plan) await packages();
-        renderScans(); renderPlanSelector();
+        await refresh({opening: true});
     } catch (error) {
         if (switched) stopUncertainWorkspace('The workspace changed, but its view could not be refreshed. Reload before submitting more work. ' + error.message);
         throw error;
@@ -6689,16 +6741,12 @@ for (const [id, pathId, child] of [['workspace-picker', 'workspace-approval-path
 async function start() {
     const session = await request('/api/session');
     if (!session.workspace_approved) { showWorkspaceApproval(session); return; }
-    const [doctor] = await Promise.all([read('doctor'), refresh()]); S.doctor = doctor; renderEnvironment();
+    view(routeView() || 'sources', false);
+    const [doctor] = await Promise.all([read('doctor'), refresh({opening: true})]);
+    S.doctor = doctor;
+    renderEnvironment();
     const pref = S.status.preferences;
     if (S.appearance === 'system' && pref.appearance) appearance(pref.appearance);
-    S.scan = pref.selected_snapshot || (S.scans[0] && S.scans[0].id) || null;
-    selectPlan(pref.selected_plan || (S.plans[0] && S.plans[0].id) || null); view(routeView() || 'sources', false);
-    if (S.scan) await tree(); if (S.plan) await packages();
-    renderScans(); renderPlanSelector(); if (S.view === 'archive') await archiveView();
-    if (S.view === 'media') { await loadList('builds'); if (S.view === 'media') renderMediaOverview(); }
-    if (S.view === 'settings') await openSettings();
-    if (S.view === 'jobs') await openJobs(0);
     $('workspace-onboarding').hidden = true;
     if (typeof window !== 'undefined' && window.ArchivistBootstrap) window.ArchivistBootstrap.ready();
     let uncertain = 0;
