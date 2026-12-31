@@ -2572,18 +2572,49 @@ async function check(name, fn) {
             assert.equal(scrolls, before);
         }
     });
+    await check('Stage, Copy and Library read the panels the operator opens', async () => {
+        const h = harness();
+        h.api.S.plan = plan.id;
+        h.respond(call => {
+            if (readAction(call) === 'archive_overview') return { label: 'Chosen plan' };
+            return baseRead(call);
+        });
+        for (const route of ['archive', 'copy', 'library']) {
+            h.api.view(route);
+            const before = h.requests.length;
+            await h.api.archiveView();
+            const calls = h.requests.slice(before).map(readAction);
+            assert.deepEqual(calls, ['builds', 'replicas', ...(
+                route === 'archive' ? ['archive_overview'] : route === 'library' ? ['catalogues'] : []
+            )]);
+        }
+        h.api.view('archive');
+        const panel = h.node('staging-pools');
+        panel.open = true;
+        await panel.listeners.toggle[0]();
+        assert.equal(readAction(h.requests.at(-1)), 'staging_pools');
+        panel.open = false;
+        const count = h.requests.length;
+        await panel.listeners.toggle[0]();
+        assert.equal(count, h.requests.length);
+    });
     await check('Overlapping Stage and Copy refreshes reserve space for job status and read only current panels', async () => {
         const h = harness();
         let release;
         const slow = new Promise(resolve => { release = resolve; });
         h.respond(url => slow.then(() => baseRead(url)));
-        const refreshes = [h.api.archiveView(), h.api.archiveView(), h.api.archiveView()];
+        for (const id of ['staging-pools', 'archive-fleet', 'archive-catalogues', 'archive-history']) h.node(id).open = true;
+        h.api.view('archive');
+        const staging = h.api.archiveView();
+        h.api.view('copy');
+        const refreshes = [staging, h.api.archiveView(), h.api.archiveView()];
         const status = h.api.read('status');
         release();
         const results = await Promise.all([...refreshes, status]);
         assert.equal(results[3].version, 'test');
         assert(onlyReads(h.requests));
-        for (const panel of ['staging_pools', 'batches', 'catalogues']) {
+        assert(!h.requests.some(call => readAction(call) === 'staging_pools'));
+        for (const panel of ['history', 'batches', 'catalogues']) {
             assert.equal(h.requests.filter(call => readAction(call) === panel).length, 1, panel);
         }
     });
@@ -2591,6 +2622,8 @@ async function check(name, fn) {
         const h = harness();
         let release;
         h.respond(url => readAction(url) === 'builds' ? new Promise(resolve => { release = resolve; }) : baseRead(url));
+        h.api.view('copy');
+        h.node('archive-fleet').open = true;
         const opening = h.api.archiveView();
         await h.api.loadBatches(100);
         release([]); await opening;
@@ -2600,6 +2633,8 @@ async function check(name, fn) {
     await check('Late plan coverage cannot restore the previous archive history', async () => {
         const h = harness();
         h.api.S.plan = 'plan-one';
+        h.api.view('archive');
+        h.node('archive-history').open = true;
         let started, release, revision = 0;
         const waiting = new Promise(resolve => { started = resolve; });
         h.respond(url => {

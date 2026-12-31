@@ -20,7 +20,7 @@ const jobCards = new Map();
 const replicaRowViews = new Map(), buildRowViews = new Map();
 let selectedReplicaHistory = null, selectedBuildEvidence = null;
 let jobPageControls = null;
-let stagingPools = [], stagingPoolOffset = 0, mixedMediaRows = [];
+let stagingPoolOffset = 0, mixedMediaRows = [];
 let batchOffset = 0, catalogueOffset = 0, selectedBatch = null, selectedCatalogue = null;
 const jobControls = new Set(), unconfirmedResumes = new Set();
 let pollingTimer = null, pollingBusy = false, serviceStopped = false;
@@ -4652,7 +4652,7 @@ async function loadStagingPools(offset = 0) {
     const ticket = beginRead('staging-pools'), rows = await read('staging_pools', { limit: PAGE_SIZE, offset });
     if (!currentRead('staging-pools', ticket)) return;
     if (!Array.isArray(rows)) throw new Error('The service did not return a staging pool page.');
-    stagingPools = rows; stagingPoolOffset = offset;
+    stagingPoolOffset = offset;
     const list = clear($('staging-pool-list'));
     for (const pool of rows) {
         const card = el('article', undefined, 'pool-card'), actions = el('div', undefined, 'toolbar');
@@ -5308,27 +5308,41 @@ $('media-staging-pools').onclick = safe(async () => { await navigateView('archiv
 $('media-prepare-images').onclick = () => $('transport-write').onclick();
 $('media-native-write').onclick = () => nativeTapeForm(false);
 $('media-native-capture').onclick = () => nativeTapeForm(true);
-function deferArchivePage(key, load, offset) {
-    // A page chosen while the main lists are loading takes precedence.
-    const ticket = beginRead(key);
-    return () => currentRead(key, ticket) && load(offset);
+// Each disclosure owns its read. A closed panel must not delay the next
+// step or make an unrelated list failure block access to an archive.
+const archivePanels = [
+    ['staging-pools', 'staging-pools', ['archive'], () => loadStagingPools(stagingPoolOffset)],
+    ['archive-fleet', 'batches', ['copy'], () => loadBatches(batchOffset)],
+    ['archive-catalogues', 'catalogues', ['copy', 'library'], () => loadCatalogues(catalogueOffset)],
+    ['archive-history', 'history', ['archive', 'copy'], loadHistory]
+];
+for (const [id, , routes, load] of archivePanels) {
+    $(id).addEventListener('toggle', safe(() => {
+        if ($(id).open && routes.includes(activeRoute())) return load();
+    }));
 }
 async function archiveView() {
     const ticket = beginRead('archive');
-    const pools = deferArchivePage('staging-pools', loadStagingPools, stagingPoolOffset);
-    const batches = deferArchivePage('batches', loadBatches, batchOffset);
-    const catalogues = deferArchivePage('catalogues', loadCatalogues, catalogueOffset);
-    // A build completion, Copy navigation and manual refresh can overlap.
-    // Start with the two lists needed for selection. Only the latest view
-    // needs the remaining reads, leaving room for live status requests.
+    // A page chosen while the main lists are loading takes precedence.
+    const panels = archivePanels.filter(([id, , routes]) => $(id).open && routes.includes(activeRoute()))
+        .map(([id, key, , load]) => {
+            const page = beginRead(key);
+            return () => $(id).open && currentRead(key, page) && load();
+        });
     await Promise.all([loadList('builds'), loadList('replicas')]);
     if (!currentRead('archive', ticket)) return;
-    const [history] = await Promise.all([read('history', { limit: 20 }), pools(), batches(), catalogues()]);
-    if (!currentRead('archive', ticket)) return;
     renderBuilds(); renderReplicas(); archiveGuide();
-    if (S.plan && !temporaryPlan(S.plan)) await archiveContext(); else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
-    if (!currentRead('archive', ticket)) return;
-    renderDestinations();
+    if (!libraryView) renderDestinations();
+    if (!libraryView && !copyView) {
+        if (S.plan && !temporaryPlan(S.plan)) panels.push(archiveContext);
+        else clear($('archive-context-facts')).append(el('p', 'Choose a saved plan to see its recorded coverage.', 'empty'));
+    }
+    await Promise.all(panels.map(load => load()));
+}
+async function loadHistory() {
+    const ticket = beginRead('history');
+    const history = await read('history', { limit: 20 });
+    if (!currentRead('history', ticket)) return;
     const hist = clear($('history-list'));
     if (history.some(entry => entry.details_omitted)) hist.append(historyBudgetNote());
     for (const h of history) {
@@ -6275,9 +6289,9 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         $('job-details').hidden = true;
         batchOffset = catalogueOffset = 0; selectedBatch = selectedCatalogue = null;
         for (const key of ['batches', 'batch-details', 'batch-history', 'catalogues', 'catalogue-packages']) beginRead(key);
-        for (const id of ['batch-list', 'batch-pages', 'batch-facts', 'batch-items', 'batch-actions', 'batch-history', 'batch-history-pages', 'catalogue-list', 'catalogue-pages', 'catalogue-result', 'catalogue-package-list', 'catalogue-package-pages']) clear($(id));
+        for (const id of ['history-list', 'batch-list', 'batch-pages', 'batch-facts', 'batch-items', 'batch-actions', 'batch-history', 'batch-history-pages', 'catalogue-list', 'catalogue-pages', 'catalogue-result', 'catalogue-package-list', 'catalogue-package-pages']) clear($(id));
         $('batch-details').hidden = $('catalogue-details').hidden = true;
-        stagingPools = []; stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
+        stagingPoolOffset = 0; mixedMediaRows = []; beginRead('staging-pools'); beginRead('staging-reservations'); beginRead('volume-history');
         for (const id of ['staging-pool-list', 'staging-pool-pages', 'staging-result', 'artifact-registration-result', 'collection-result', 'mixed-media-rows', 'transport-result']) clear($(id));
         for (const id of ['collection-roots', 'collection-output', 'collection-session', 'collection-packages', 'collection-members', 'collection-catalogues']) $(id).value = '';
         $('collection-recovery').open = false; $('collection-mode').value = 'new'; $('collection-permissions').checked = $('collection-discard-xattrs').checked = false; collectionMode();
