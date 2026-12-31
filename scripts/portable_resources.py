@@ -6,27 +6,39 @@ shared pages. Neither quantity is an application limit or an OS minimum.
 
 from __future__ import annotations
 
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
 import platform
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 
+from archivist.util import is_link
 from scripts.installed_recovery import check, clean_environment
 
 
 def tree_bytes(directory):
-    """Logical file bytes. A disappearing journal can race the directory walk."""
+    """Sample logical bytes from directory entries, including live drafts."""
     total = 0
-    for root, _, files in os.walk(directory):
-        for name in files:
-            try:
-                total += (Path(root) / name).stat().st_size
-            except FileNotFoundError:
-                continue
+    pending = [directory]
+    while pending:
+        # Temporary directories and journals can disappear between entries.
+        with suppress(FileNotFoundError), os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                with suppress(FileNotFoundError):
+                    # Reuse Windows listing metadata instead of looking up
+                    # each draft by name while the writer is publishing it.
+                    info = entry.stat(follow_symlinks=False)
+                    if is_link(info):
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append(entry.path)
+                    elif stat.S_ISREG(info.st_mode):
+                        total += info.st_size
     return total
 
 

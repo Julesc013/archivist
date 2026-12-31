@@ -17,6 +17,22 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PortableResources(unittest.TestCase):
+    def test_disk_sampling_uses_directory_entries_without_reopening_active_paths(self):
+        from scripts.portable_resources import tree_bytes
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            stage = root / "archive-set"
+            stage.mkdir()
+            draft = stage / "ARCHIVE.html.kit-draft"
+            draft.write_bytes(b"new")
+            (root / "journal").write_bytes(b"control")
+            with mock.patch.object(os, "stat", side_effect=AssertionError("extra path lookup")):
+                self.assertEqual(tree_bytes(root), 10)
+                draft.rename(stage / "ARCHIVE.html")
+                self.assertEqual(tree_bytes(root), 10)
+                self.assertEqual(tree_bytes(stage / "gone"), 0)
+
     def test_summary_separates_available_memory_from_each_measured_size(self):
         from scripts.portable_resources import summary
 
