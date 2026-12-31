@@ -1239,15 +1239,18 @@ function renderPreferenceDiagnostic() {
     if (preferenceFailure) evidence.append(el('h2', 'Interface settings were not saved'), el('p', preferenceFailure.message, 'error'), exactRecord(preferenceFailure, 'Settings failure evidence'));
     if (unconfirmedResumes.size) evidence.append(el('p', state.title, 'error'), el('p', 'Unconfirmed jobs: ' + Array.from(unconfirmedResumes).join(', '), 'path'));
 }
+function preferencesReady() {
+    return preferencePending && !preferenceWrite && !pendingSubmissions && !unconfirmedResumes.size && !workspaceSwitching && !S.active && !serviceStopped;
+}
 function schedulePreferences() {
     clearTimeout(preferenceTimer);
     preferenceTimer = null;
-    if (!preferencePending || preferenceWrite || pendingSubmissions || unconfirmedResumes.size || workspaceSwitching || S.active || serviceStopped) return;
-    preferenceTimer = setTimeout(savePreferences, 350);
+    if (preferencesReady()) preferenceTimer = setTimeout(() => {
+        preferenceTimer = null;
+        if (preferencesReady()) return savePreferences();
+    }, 350);
 }
 function savePreferences() {
-    preferenceTimer = null;
-    if (!preferencePending || preferenceWrite || pendingSubmissions || unconfirmedResumes.size || workspaceSwitching || S.active || serviceStopped) return;
     preferencePending = false;
     const workspace = workspaceVersion;
     const values = { selected_plan: temporaryPlan(S.plan) ? null : S.plan, selected_snapshot: S.scan };
@@ -6262,6 +6265,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
     if (pendingSubmissions) throw new Error('Finish or cancel current work before changing workspace.');
     // The server cannot see a foreground operation still awaiting settings.
     // Reserve the switch before any await and keep it reserved through refresh.
+    const flushSelection = preferencePending && !S.active && !unconfirmedResumes.size;
     workspaceSwitching = true;
     clearTimeout(pollingTimer);
     clearTimeout(preferenceTimer);
@@ -6269,6 +6273,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
     let switched = false;
     try {
         if (preferenceWrite) await preferenceWrite;
+        if (flushSelection && !preferenceFailure) await savePreferences();
         if (preferenceFailure && preferenceFailure.unconfirmed) {
             const message = 'The previous settings save could not be confirmed. Reload to confirm the active workspace before switching.';
             stopUncertainWorkspace(message);
@@ -6288,6 +6293,8 @@ async function activateWorkspace(path, approval, protectedSources = []) {
             throw new Error(message);
         }
         switched = true;
+        preferencePending = false;
+        preferenceFailure = null;
         workspaceVersion++; suspendedDrafts.clear(); clear($('task-drafts')).hidden = true;
         renderRam({state: 'empty'});
         mediaChanged();
@@ -6313,11 +6320,10 @@ async function activateWorkspace(path, approval, protectedSources = []) {
         $('media-entry').value = 'uniform'; $('mixed-media').hidden = true;
         for (const id of ['media-adapter', 'media-capacity', 'media-count', 'media-reserve']) $(id).disabled = false;
         scanSummaryCache.clear();
-        scanComparison = null; beginRead('scan-diff'); clear($('scan-comparison')); clear($('scan-comparison-pages'));
         for (const id of ['restore-native-metadata', 'collection-native-metadata', 'report-preservation']) delete $(id).dataset.userChoice;
         settingsRecord = settingsSchema = null; settingsDirty = settingsBusy = false; settingsInputs.clear(); beginRead('settings'); beginRead('settings-check');
         for (const id of ['settings-fields', 'settings-state', 'settings-workspace', 'settings-check-result', 'source-media-state']) clear($(id));
-        scanAttempt = null; $('scan-live').hidden = true; S.scan = S.scanRecord = S.node = S.parent = null; S.treeOffset = 0;
+        clearObservation();
         for (const id of ['source-space','plan-space','stage-space','copy-space','recovery-space']) {
             clear($(id)); $(id).hidden = true; delete $(id).dataset.selectedKey;
         }
@@ -6326,7 +6332,7 @@ async function activateWorkspace(path, approval, protectedSources = []) {
             beginRead('recover-' + kind); clear($('recover-' + kind)); clear($('recover-' + kind + '-pages'));
         }
         beginRead('snapshots'); beginRead('replica-history'); S.snapshotOffset = 0;
-        for (const id of ['scan-list', 'tree-rows', 'tree-pages', 'tree-path', 'scan-summary', 'type-list', 'issue-list', 'build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages', 'calibration-result', 'health-result']) clear($(id));
+        for (const id of ['build-rows', 'replica-rows', 'snapshot-list', 'snapshot-pages']) clear($(id));
         await refresh({opening: true});
     } catch (error) {
         if (switched) stopUncertainWorkspace('The workspace changed, but its view could not be refreshed. Reload before submitting more work. ' + error.message);

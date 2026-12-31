@@ -2138,6 +2138,19 @@ async function check(name, fn) {
         releasePreference({}); await pending;
         assert.equal(posted(h, 'destination').length, 1);
     });
+    await check('Workspace switching saves a pending selection only to its original workspace', async () => {
+        const h = harness();
+        h.respond(call => call === '/api/workspace' ? {workspace_generation: 'workspace-next'} : baseRead(call));
+        h.api.selectPlan('plan-before-switch');
+        h.api.prefs();
+        await h.api.activateWorkspace('/next', 'workspace-review');
+        await flushPreferences(h);
+        const posts = h.requests.filter(call => ['/api/preferences', '/api/workspace'].includes(call.url));
+        assert.deepEqual(posts.map(call => call.url), ['/api/preferences', '/api/workspace']);
+        assert.equal(JSON.parse(posts[0].options.body).selected_plan, 'plan-before-switch');
+        assert.notEqual(posts[0].options.headers['X-AP20-Workspace'], 'workspace-next');
+        assert.equal(h.api.S.plan, null);
+    });
     await check('Workspace switching drains settings and binds the new generation before refresh', async () => {
         const h = harness(); let releasePreference, releaseSwitch, releaseRefresh, switchStarted, refreshStarted, preferenceCalls = 0;
         const switchingRequest = new Promise(resolve => { switchStarted = resolve; });
