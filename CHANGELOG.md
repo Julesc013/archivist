@@ -23,6 +23,9 @@ work only. It does not announce a second prerelease.
   archive panels wait until opened before requesting extra records.
 - Open newly saved revisions and imported scans directly. Finish saving
   the selection to the original workspace before switching or quitting.
+- Recheck that staging is writable during reconnect. Refuse a changed
+  ownership marker or checksum list during retirement review. Keep the
+  original form when a changed storage observation requires a fresh review.
 - See which [copy space limit](docs/guides/replicas-and-health.md#if-a-copy-does-not-fit)
   was reached and the separate shortfalls after reservations and checked
   partial data. The copy rules and readback requirement are unchanged.

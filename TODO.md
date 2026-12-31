@@ -35,7 +35,9 @@ from main at `7f68c8a`. Preserve its eight downloads and the separate
 [operator trials](docs/plans/3.0/Beta1.md#operator-check-on-a-fresh-extraction).
 Use that ZIP as the earlier installation for every Beta 2 upgrade check.
 The unexplained Intel macOS staging interruption needs another observation
-with the new pool diagnostics if it recurs.
+with the new pool diagnostics if it recurs. [Run 308](docs/validation/3.0-beta.2-consolidation.md#native-staging-review)
+isolated a change to a storage binding on Intel macOS. Compare the individual
+fields on any recurrence. Keep the volume and pool checks active.
 
 ## First work on dev
 
