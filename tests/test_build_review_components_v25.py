@@ -4,6 +4,7 @@ from archivist.util import Problem
 from archivist.progress import Progress
 from archivist.store import Store
 from test_core import Fixture
+from approval_helpers import approved_call
 
 
 class BuildReviewComponentTests(Fixture):
@@ -89,3 +90,22 @@ class BuildReviewComponentTests(Fixture):
         self.assertIn("filesystem", error.exception.detail["current_storage_fields"])
         self.assertEqual(inspect.call_count, 1)
         self.assertFalse((self.base / "set").exists())
+
+    def test_fixture_reports_a_lost_pool_with_no_retry_or_output(self):
+        self.file("data.txt")
+        plan = self.plan()
+        output = self.base / "set"
+        found = dict(
+            id="apfs:fixture", available_bytes=None, shared=True, state="OBSERVED", issues=[]
+        )
+        lost = dict(found, id=None, state="UNKNOWN", issues=["Native tool timed out"])
+        with mock.patch.object(
+            native_storage, "allocation_pool", side_effect=[found, lost]
+        ) as inspect:
+            with self.assertRaises(Problem) as error:
+                approved_call(self.app, "build", {"plan_id": plan["id"], "output": str(output)})
+        self.assertEqual(error.exception.code, "APPROVAL")
+        self.assertEqual(error.exception.detail["changed_storage_fields"], ["allocation_pool"])
+        self.assertEqual(error.exception.detail["current_pool_issues"], lost["issues"])
+        self.assertEqual(inspect.call_count, 2)
+        self.assertFalse(output.exists())
