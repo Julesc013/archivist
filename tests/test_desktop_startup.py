@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
 import urllib.request
 from contextlib import closing
 from pathlib import Path
@@ -143,8 +144,13 @@ class DesktopStartupTests(unittest.TestCase):
             req = urllib.request.Request(
                 url + path, data=payload, headers={**headers, "Content-Type": "application/json"}
             )
-            with urllib.request.urlopen(req, timeout=10) as response:
-                return json.load(response)
+            try:
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as exc:
+                with exc:
+                    code = json.load(exc)["error"]["code"]
+                self.fail(f"{path} returned HTTP {exc.code} ({code})")
 
         def finish():
             if child.poll() is not None:
@@ -398,10 +404,17 @@ class DesktopStartupTests(unittest.TestCase):
                         and request.post_data
                         and json.loads(request.post_data).get("action") == "scan"
                     )
-                ) as submitted:
+                ) as submitted, page.expect_response(
+                    lambda response: (
+                        response.url.endswith("/api/preferences")
+                        and response.request.method == "POST"
+                    ),
+                    timeout=15000,
+                ) as saved:
                     page.locator("#dialog-submit").click()
                 args = json.loads(submitted.value.post_data)["args"]
                 self.assertEqual(args, {**review["arguments"], "approval": review["approval"]})
+                self.assertTrue(saved.value.ok, saved.value.status)
                 expect(page.locator("#notice")).to_contain_text("Scan complete", timeout=15000)
             finally:
                 browser.close()
@@ -409,7 +422,14 @@ class DesktopStartupTests(unittest.TestCase):
         with closing(sqlite3.connect(self.expected / "workspace.sqlite")) as db:
             for table in ("sources", "snapshots", "jobs"):
                 self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT state FROM snapshots").fetchone()[0], "COMPLETE")
+            selected = db.execute(
+                "SELECT value FROM settings WHERE key='selected_snapshot'"
+            ).fetchone()
+            self.assertIsNotNone(selected)
+            self.assertEqual(
+                db.execute("SELECT id,state FROM snapshots").fetchone(),
+                (json.loads(selected[0]), "COMPLETE"),
+            )
 
     def test_default_startup_uses_schema_and_storage_geometry_then_only_reopen_cost(self):
         from archivist import desktop, workspace_access
