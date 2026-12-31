@@ -30,13 +30,22 @@ class IndexTests(Fixture):
             ("browse", dict(snapshot_id=sid, node_id=directory)),
             ("members", dict(plan_id=pid, package_id=package["id"])),
         ):
-            with self.subTest(action=action), Store(self.workspace) as store:
-                queries = []
-                store.db.set_trace_callback(queries.append)
-                rows = self.app._read(store, action, args, Progress())["rows"]
+            with self.subTest(action=action):
+                counts = []
+                for limit in (1, len(names)):
+                    with Store(self.workspace) as store:
+                        queries = []
+                        store.db.set_trace_callback(queries.append)
+                        rows = self.app._read(store, action, dict(args, limit=limit), Progress())[
+                            "rows"
+                        ]
+                        self.assertEqual(len(rows), limit)
+                        counts.append(len(queries))
                 self.assertEqual({row["path"] for row in rows}, names)
                 self.assertEqual({row["extension"] for row in rows}, {"txt"})
-                self.assertLess(len(queries), 20, "The page should only walk shared ancestors once")
+                self.assertEqual(
+                    counts[0], counts[1], "Siblings should reuse their shared ancestors"
+                )
 
     def test_cached_and_derived_fingerprints_share_one_offline_contract(self):
         self.file("leaf.txt", b"one")
