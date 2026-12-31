@@ -79,7 +79,7 @@ copy history|Beta 1|read|ID|Inspect copy events and verification history.|batch 
 copy cancel|Beta 1|control|BATCH|Request a stop and retain completed targets.|batch cancel
 copy finalise|Profile|write|COPY|Record checked transport finalisation before removal.|finalize-replica
 copy detached|Profile|write|COPY|Record observed detachment separately from a verified remount.|replica-detached
-copy migrate|Beta 2|write|--from COPY --spool PATH --medium ID|Plan a bounded, separately checked one-drive migration with media turns.|
+copy migrate|Beta 3|write|--from COPY --spool PATH --medium ID|Plan a bounded, separately checked one-drive migration with media turns.|
 verify|Beta 1|write|--reference ID --subject ID [--basis encoded,logical,metadata] [--selection FILE]|Compare a defined scope and save a receipt. Comparison never repairs.|verify;verify-replica
 find|Beta 1|read|QUERY [--archive ID] [--limit N] [--cursor TOKEN]|Search the offline file index and disclose required media.|find
 restore|Beta 1|write|--from ID --entry ID... --to PATH [--scratch PATH] [--profile NAME]|Recover selected entries to a fresh directory with a reviewed name map.|restore;collection-restore

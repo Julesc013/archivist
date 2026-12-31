@@ -1,6 +1,6 @@
 # From Beta 1 to a real backup with RC 1
 
-28 December 2026 · Planned acceptance sequence · No release or device qualified by this plan
+1 January 2027 · Planned acceptance sequence · No release or device qualified by this plan
 
 [Roadmap](../../../ROADMAP.md) · [Current queue](../../../TODO.md) · [Software gates](Delivery.md) · [Foundation tests](Foundation.md) · [Format limits](ScaleQualification.md)
 
@@ -14,13 +14,13 @@ reader or package restarts affected checks. Preserve prior artifacts and finding
 The [two-copy route](../../guides/replicas-and-health.md) covers a single
 drive bay when an intermediate can hold the selected set. Each transfer
 has an independent review, receipt and readback. Preserve these checks in
-Beta 2. For smaller scratch space, resume by verified package identity,
+Beta 2. For smaller scratch space in [Beta 3](Beta3.md), resume by verified package identity,
 account for the reader and dependencies at each turn, and record which
 parts still need a medium. Stop cleanly if even one required unit cannot fit.
 Do not discard an original to make room.
 
 Recovery now carries the selected catalogue SHA-256 through a path change.
-Keep this identity check when resuming a shorter transfer in Beta 2. Exercise
+Keep this identity check when resuming a shorter transfer in Beta 3. Exercise
 two different sets at the same mount, the original set at a new mount, and
 a second good copy of that set. Keep physical device evidence separate.
 
@@ -35,10 +35,11 @@ independent of media size, compression estimates and historical readback.
 
 | Milestone | Work to finish | Evidence needed before moving on |
 | --- | --- | --- |
-| Beta 1 | Close the current queue. Test automatic resources and cancellation under changing RAM and disk pressure. Cover offline edits, mixed staging, conversion, preservation, tape simulation, UI accessibility and identical CLI actions. | G1–G7 software evidence on the actual candidate. Include the million-file and large catalogue controls, native file and metadata cases, clean install, interruption, rollback and recovery from distributed artifacts. Every ordinary and mixed producer/consumer pair must recover full and selected trees. Record any loss or refusal. |
-| Beta 2 | Triage Beta 1 reports. Keep unchecked writes visible until later readback. Implement one-drive migration, legacy readers, broader sequential media, codecs and BagIt. | Detach between turns. Stop during spooling, change volume, run out of scratch, omit a decoder and retry. Verify independent recovery at each completed turn. An unchecked copy cannot justify removing the last verified copy. |
-| Beta 3 | Add incremental scans, snapshots, richer native preservation, parallel devices, rolling staging, LTFS staging, optical and image paths and repository interchange. | Compare with a fresh enumeration after journal loss. Rotate snapshots during work. Test one capacity pool behind multiple paths, device loss, bounded queues and confirmed retirement. Match content and required metadata across each enabled route. |
-| Beta 4 | Complete protection, key recovery, oversized objects, segmentation and multi-volume recovery. | On a clean machine verify recovery with the documented external prerequisites. Withhold one part or key, swap order and damage a part. Report exactly which output is recoverable. No downgrade or complete status for incomplete coverage. |
+| Beta 1 | Preserve the published baseline. Test automatic resources and cancellation under changing RAM and disk pressure. Cover offline edits, mixed staging, conversion, preservation, tape simulation, UI accessibility and identical CLI actions. | G1–G7 software evidence on the actual candidate. Include the million-file and large catalogue controls, native file and metadata cases, clean install, interruption, rollback and recovery from distributed artifacts. Every ordinary and mixed producer/consumer pair must recover full and selected trees. Record any loss or refusal. |
+| [Beta 2](Beta2.md) | Reproduce Beta 1 failures, simplify the existing workflow and test upgrade and recovery. | Verify reconnects, stale selections, plan edits, resource pressure and interrupted publication. Keep the old and new reader results separate. |
+| [Beta 3](Beta3.md) | Keep unchecked writes visible until later readback. Implement one-drive migration, legacy readers, broader sequential media, codecs and BagIt. | Detach between turns. Stop during spooling, change volume, run out of scratch, omit a decoder and retry. Verify independent recovery at each completed turn. An unchecked copy cannot justify removing the last verified copy. |
+| Beta 4 | Add incremental scans, snapshots, richer native preservation, parallel devices, rolling staging, LTFS staging, optical and image paths and repository interchange. | Compare with a fresh enumeration after journal loss. Rotate snapshots during work. Test one capacity pool behind multiple paths, device loss, bounded queues and confirmed retirement. Match content and required metadata across each enabled route. |
+| Beta 5 | Complete protection, key recovery, oversized objects, segmentation and multi-volume recovery. | On a clean machine verify recovery with the documented external prerequisites. Withhold one part or key, swap order and damage a part. Report exactly which output is recoverable. No downgrade or complete status for incomplete coverage. |
 | Further betas as needed | Resolve findings that change contracts or introduce a new failure mode. | Replay the accumulated corpus. Record a decision and regression for each change. Repeat the affected native and software gates. |
 | After the last beta | Exercise the declared real devices and filesystems with disposable data and identified media. | Compare matched enumeration and Everything runs. Include representative 1 TB and dense 10 TB sources, real free-space pressure, long paths, attach/detach, tape unload/reload and independent reads. Repeat on the intended controller and media combinations. |
 | RC 1 | Freeze scope, formats and compatibility expectations. Produce the signed-off candidate manifest, recovery kit, migration notes, rollback instructions and immutable downloads. | Repeat software gates on candidate bytes. Compare downloaded digests to the publication receipt. Recover the disposable rehearsal from those downloads and the kit with the project and staging unavailable. List unsupported routes before the real pilot. |

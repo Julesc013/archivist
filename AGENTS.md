@@ -1,13 +1,13 @@
 # Working on Archivist
 
 Read `README.md`, `docs/specs/`, `TODO.md` and `ROADMAP.md` before changing behavior.
-For the current Archivist 2 implementation, keep code directly in `source/`;
+For the current Archivist 3 implementation, keep code directly in `source/`;
 the portable launcher and installed package use the same modules. CLI and HTTP
 adapters call `Application` operations rather than implementing separate workflows.
 
 ## Release scopes and planning
 
-Start 3.0 Beta 2 with the [work order](docs/plans/3.0/Beta2.md).
+Consolidate existing workflows in [Beta 2](docs/plans/3.0/Beta2.md). Defer new capabilities to [Beta 3](docs/plans/3.0/Beta3.md) or later.
 Keep the [implementation handoff](docs/plans/3.0/Implementation.md)
 and [delivery gates](docs/plans/3.0/Delivery.md). Use the [foundation checks](docs/plans/3.0/Foundation.md)
 for later beta capabilities and the root roadmap for milestone ownership. The sidebar, direct portable launch,
@@ -22,10 +22,10 @@ Use TODO for active work. Never infer a passed gate from an earlier version.
 
 ## Compatibility and safety
 
-- For Archivist 2, the core runtime floor is Python 3.8 with SQLite 3.31.0
+- For Archivist 3, the core runtime floor is Python 3.8 with SQLite 3.31.0
   and checked capabilities.
   Keep annotations deferred and avoid APIs absent from the floor without guards.
-- For Archivist 2, browser bootstrap syntax is ES5; the interactive application
+- For Archivist 3, browser bootstrap syntax is ES5; the interactive application
   is ES2017.
   Detect capabilities and explain missing ones. Do not weaken CSP or path checks.
 - V2 maintenance preserves its AP20 format IDs, reader interfaces and valid data.

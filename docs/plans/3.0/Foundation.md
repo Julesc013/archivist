@@ -35,12 +35,13 @@ For each later wave add a small fixture and independent assertion now. These are
 
 | Later change | Exercise before Beta 1 | What must remain true |
 | --- | --- | --- |
-| Beta 2 · deferred readback | Load a written, unchecked placement alongside a verified sibling. Restart and compare. | No promotion to verified, no unsafe reclaim and no mutation of the generation. |
-| Beta 2 · migration and new formats | Swap a source for a target with one drive and a bounded spool. Withhold an optional decoder. | Attachment changes invalidate approval. The affected unit reports its dependency. Other independent units remain recoverable. |
-| Beta 3 · incremental and snapshots | Apply an entry delta with a missing sequence, then a snapshot with a different identity. | Mark incomplete coverage and require reconciliation. Existing revisions remain reproducible. |
-| Beta 3 · parallel and rolling storage | Compete for the same backing pool via two mount aliases. Interrupt a lease owner. | One reservation ledger, bounded queues, no double allocation, no deletion before verified ownership. |
-| Beta 3 · richer metadata and images | Try unknown optional fields, an unsupported required fidelity feature and a non-seekable input. | Preserve optional data. Explain unsupported requirements before a target write. Never claim random access where it is unavailable. |
-| Beta 4 · protection and spanning | Reference a required protection profile and ordered parts. Remove a part, swap its identity or omit recovery material. | No secret stored in a manifest, no plaintext fallback, no false success, no overwrite. Record dependency closure and require a reader before enabling a writer. |
+| Beta 2 · consolidation | Reopen with stale selections and a disconnected source. Replace an open workspace with another collection. | Retain usable choices, stop on identity change and keep both databases intact. |
+| Beta 3 · deferred readback | Load a written, unchecked placement alongside a verified sibling. Restart and compare. | No promotion to verified, no unsafe reclaim and no mutation of the generation. |
+| Beta 3 · migration and new formats | Swap a source for a target with one drive and a bounded spool. Withhold an optional decoder. | Attachment changes invalidate approval. The affected unit reports its dependency. Other independent units remain recoverable. |
+| Beta 4 · incremental and snapshots | Apply an entry delta with a missing sequence, then a snapshot with a different identity. | Mark incomplete coverage and require reconciliation. Existing revisions remain reproducible. |
+| Beta 4 · parallel and rolling storage | Compete for the same backing pool via two mount aliases. Interrupt a lease owner. | One reservation ledger, bounded queues, no double allocation, no deletion before verified ownership. |
+| Beta 4 · richer metadata and images | Try unknown optional fields, an unsupported required fidelity feature and a non-seekable input. | Preserve optional data. Explain unsupported requirements before a target write. Never claim random access where it is unavailable. |
+| Beta 5 · protection and spanning | Reference a required protection profile and ordered parts. Remove a part, swap its identity or omit recovery material. | No secret stored in a manifest, no plaintext fallback, no false success, no overwrite. Record dependency closure and require a reader before enabling a writer. |
 | Stable · additions and rollbacks | Replay every beta's golden projects, commands, results and kits. Include a future schema and an interrupted upgrade. | Recover supported inputs, or clearly refuse unsupported pre-stable data with a matching reader route. Once stable, prior stable 3.x support is mandatory. |
 
 [One drive bay](../../../tests/test_volumes_v23.py) uses two directory
@@ -66,7 +67,7 @@ The [unchecked sibling fixture](../../../tests/test_retention_v23.py)
 models a written copy beside a real checked copy. Reopening twice must
 leave both the staging catalogue and the unchecked receipt intact. It
 exercises refusal and independent recovery. The deferred writer and
-promotion after a later readback remain Beta 2 work.
+promotion after a later readback remain Beta 3 work.
 
 Keep schema versions for portable entries, manifests, settings, jobs and receipts independent of the program version. Record required versus optional capabilities explicitly. Never reinterpret an existing identifier. If a fixture requires a breaking change, resolve that specific representation during beta and record the upgrade and reader path. Do not use indefinite compatibility speculation to postpone the first functioning workflow.
 

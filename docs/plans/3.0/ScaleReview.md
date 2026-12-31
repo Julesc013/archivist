@@ -96,10 +96,8 @@ cannot authorise writing, formatting, erasing or appending.
 
 ## Campaign decision
 
-Beta 2 remains migration, delayed readback, media turns, interchange
-and legacy profiles. Beta 3 remains acquisition, storage, fidelity,
-snapshot and scale extensions. Beta 4 remains independently recoverable
-protection, key custody, segmentation and spanning. Prove one fixture
-of every later contract before the first beta. Reopen affected gates
+Use the [roadmap](../../../ROADMAP.md) for milestone assignments. Beta 2
+rechecks the published paths before extending them. Maintain a fixture
+for each future contract. Reopen affected gates
 at each change. Retain RC 1 as a stable-level human candidate before
 the public 3.x compatibility promise starts.

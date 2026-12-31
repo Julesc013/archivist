@@ -16,7 +16,7 @@ id|decision|gate|next_action
 250-03|Beta 1|G1|Define one typed request from client to receipt with independently testable effects.
 250-04|Beta 1|G1|Use distinct logical archives, immutable generations and attachment lifetimes.
 250-05|Recheck|G5|Retest aliases, renamed parents, whole-media backing and no-replace on new clients.
-250-06|Superseded|G2|Start with plain archives plus thin manifests. Test BagIt interchange in Beta 2.
+250-06|Superseded|G2|Start with plain archives plus thin manifests. Test BagIt interchange in Beta 3.
 250-07|Beta 1|G2|Build the independent reader and external fixtures before freezing a writer.
 250-08|Recheck|G5|Use the previous small round trip as a control for interrupted, selective recovery.
 250-09|Superseded|G4|Use the new workbench and compare real tasks with both earlier concepts.
@@ -43,13 +43,13 @@ id|decision|gate|next_action
 300-18|Recheck|G7|Retain the isolated sequential adapter with exact profile guards. No untested device promise.
 300-19|Beta 1|G5|Restore a file or subtree across volumes with ordered prompts and a checked final target.
 300-20|Recheck|G7|Publish each host, filesystem, driver, role and fidelity combination using actual results.
-300-21|Beta 3|G7|Qualify additional VSS, APFS and LVM snapshot providers separately. Preserve Btrfs.
-300-22|Beta 4|G2|Reserve critical protection fields now. Prove key loss and independent recovery before enabling.
+300-21|Beta 4|G7|Qualify additional VSS, APFS and LVM snapshot providers separately. Preserve Btrfs.
+300-22|Beta 5|G2|Reserve critical protection fields now. Prove key loss and independent recovery before enabling.
 300-23|Recheck|G5|Retain manual quarantine, undo and checked reclaim. Defer unattended policy.
-300-24|Beta 4|G2|Define refusal and dependency metadata now. Test multi-volume splitting of a single member in Beta 4.
+300-24|Beta 5|G2|Define refusal and dependency metadata now. Test multi-volume splitting of a single member in Beta 5.
 300-25|4.0|G7|Library robotics need inventory, custody and resource arbitration.
 300-26|Beta 1|G1|Bound queues, device access and worker memory. Keep a single local writer first.
-300-27|Beta 3|G6|Add journal-aware incremental observation only after change evidence is trustworthy.
+300-27|Beta 4|G6|Add journal-aware incremental observation only after change evidence is trustworthy.
 300-28|Beta 1|G4|Replace primary screens with the workbench. Preserve specialist access in context.
 300-29|Beta 1|G4|Ship discoverable verbs, examples, targeted help, status and the baseline translation list.
 300-30|Beta 1|G4|Test focus, native dialogs, screen reader, zoom, touch and keyboard without relying on colour.

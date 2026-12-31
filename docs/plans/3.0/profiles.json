@@ -60,7 +60,7 @@
   [
    "oldgnu",
    "Old GNU",
-   "Beta 2",
+   "Beta 3",
    "Read only",
    "tar",
    [],
@@ -93,7 +93,7 @@
   [
    "star",
    "STAR / XSTAR",
-   "Beta 2",
+   "Beta 3",
    "Read only",
    "tar",
    [],
@@ -102,7 +102,7 @@
   [
    "rar",
    "RAR",
-   "Beta 2",
+   "Beta 3",
    "Read only",
    "rar",
    [],
@@ -111,7 +111,7 @@
   [
    "cpio",
    "CPIO",
-   "Beta 2",
+   "Beta 3",
    "Evaluate",
    "cpio",
    [],
@@ -120,7 +120,7 @@
   [
    "ar",
    "ar",
-   "Beta 2",
+   "Beta 3",
    "Evaluate",
    "ar",
    [],
@@ -129,7 +129,7 @@
   [
    "cab",
    "CAB",
-   "Beta 2",
+   "Beta 3",
    "Read only",
    "cab",
    [],
@@ -138,7 +138,7 @@
   [
    "iso",
    "ISO 9660 / UDF",
-   "Beta 3",
+   "Beta 4",
    "Separate image workflow",
    "iso",
    [],

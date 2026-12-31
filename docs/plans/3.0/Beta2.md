@@ -1,11 +1,36 @@
 # Beta 2 work order
 
-Start from [Beta 1](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1).
-Keep that kit, its receipt and each archive's own reader. A report from a
-later build must include its commit. Accept user observations when available.
-The following tests can run without them.
+**Consolidate the published [Beta 1](Beta1.md) workflow.** Keep the reader,
+formats, command names and existing recovery routes. Hold new capabilities
+for [Beta 3](Beta3.md). Leave working Beta 1 installations available.
 
-## 1. Keep recovery working across upgrades
+## Reproduce the failure first
+
+Start with a fresh extraction and disposable files. Record the exact build,
+host, original action and first incorrect result. Preserve the original
+workspace and use a separate copy for each trial. Run the [smallest relevant
+check](../../../CONTRIBUTING.md#local-checks), then the full workflow.
+
+| Exercise | Required result |
+| --- | --- |
+| Reopen a workspace with an old or removed selection, or a failed scan. Switch away and back. | The shell opens. The remaining valid choice survives. An incomplete observation cannot become a plan by accident. |
+| Close the source after scanning. Browse files, amend a plan, import a listing, close and reopen. | New revisions leave earlier membership intact. The first archive has a file preview. A new observation starts at its root. |
+| Disconnect control storage or supply another collection at its path. Repeat with queued work. | Stop before accepting a different collection or creating an empty one. Restore the original, recheck progress and reconcile the original job. |
+| Stage, interrupt publication, reconnect and retry. Change a target and exhaust working space. | Recheck identity, approval and free space. Keep existing bytes, original errors and the last committed receipt. |
+| Copy, check, remove the source and restore with the independent reader. | Compare names, bytes and recorded metadata. State every omission. Test old and new kits separately. |
+
+## Simplify where the evidence supports it
+
+- Keep one owner for each decision in the application. The CLI and desktop
+  submit the same operations. Keep the standalone reader independently usable.
+- Prefer an existing query, validation rule or state transition to a parallel
+  path. Measure requests, database statements, resource use or test time on
+  the same fixture. Preserve cancellation, interrupted work and a clear error.
+- Remove unreachable internals after checking callers and saved projects.
+  Any public deprecation needs a replacement, a migration example and a
+  recovery test against the old data. No public deprecation is scheduled.
+
+## Verify the upgrade and the exact candidate
 
 Run the [two-version check](../../guides/qualification.md#upgrading-from-a-published-kit)
 with the published ZIP as the earlier input on all three native desktop hosts.
@@ -17,76 +42,7 @@ retrying. Record permission, timestamp and attribute differences separately
 from recovered bytes. Revisit subtree and residual placement only with
 exact coverage and previous-revision checks.
 
-## 2. Guide a transfer through one drive bay
-
-The [isolated test](../../../review/scale/portable_media.py) can already
-transfer 12 MiB of data through 10 MiB of scratch using three pairs of
-checked copies. The test controls the attachments and releases ephemeral
-test mounts. The application still needs scheduling, durable progress and
-a reviewed way to reclaim space. Use these steps in the existing Copy task.
-
-1. Start from a checked replica. Bind each turn to its original source
-   receipt, catalogue, selected package IDs and required directory metadata.
-   Compute fit from measured objects, reader, seals, protocol costs and
-   reservations in the existing copy review. Keep a large set pageable.
-   If the next complete unit cannot fit, name the limiting object and gap.
-2. Read the selected group into an intermediate. Reopen its sealed catalogue
-   and complete readback before asking for the other disk. Persist which
-   disk is needed next. Changing a path alone cannot identify a medium.
-3. On the next attachment, review the final destination again. Check for
-   an existing matching copy and reverify it on retry. Never count a
-   second registration of the same disk as an independent copy.
-4. Retain the intermediate through successful destination readback. Require
-   independent recovery evidence before offering retirement. Leave unrelated
-   files, uncertain partials and original media alone. Prove every payload
-   exactly once in the final selection and account for replicated metadata.
-
-Exercise removal before and after each publication, a stale mount with a
-plausible path, an unavailable destination, a failed reader and a restart
-with lost UI state. Compare CLI, HTTP and desktop results against one job
-record. The next action should be specific, such as **Connect disk B** or
-**Retry verification**. Keep command preview available before writes.
-
-## 3. Separate a write from later verification
-
-Continue to read copies back immediately by default. A later check needs
-positive evidence for the original medium, immutable receipt, selected
-catalogue and all dependencies. Design the stored state, interruption
-rules and independent reader together before allowing a deferred write.
-
-| Observed state | What the operator can rely on |
-| --- | --- |
-| Planned, waiting or interrupted | Only the recorded plan or restart point. No verified copy exists from this attempt. |
-| Written, readback outstanding | A location to check. Exclude it from verified counts, source promotion and retirement. |
-| Contents checked, protection degraded | Show which protection failed and preserve the evidence. Keep other copies. |
-| Fresh readback on the intended medium | Record a new event. Retain the original receipt and apply separate retention, identity and durability requirements. |
-
-Withhold a package or parity volume, replace a disk at the same mount,
-change a receipt and force a delayed write failure. None may turn into a
-success on refresh. For mounted tape, keep finalization and post-remount
-checks distinct from ordinary file readback.
-
-## 4. Extend formats and devices behind the same workflow
-
-Add legacy readers, related codecs, BagIt interchange and sequential-media
-profiles in independently testable increments. Require a known fixture,
-a missing-provider case, clean recovery and explicit fidelity limits for
-each advertised capability. Keep disabled hardware paths labelled.
-
-## Dependencies through RC 1
-
-- **Beta 3** uses the transfer journal for rolling staging, bounded parallel
-  devices and shared space. Reconcile incremental scans against fresh scans,
-  handle snapshot loss, and extend native metadata, image, optical, LTFS
-  and repository workflows.
-- **Beta 4** extends the same membership and dependency records to segments,
-  multi-volume coverage and independent encrypted recovery. Require clean
-  recovery and distinct outcomes for missing parts, keys and media order.
-- **Before RC 1**, run the [physical rehearsal](RC1.md) with expendable
-  media, including power interruption, reconnects, other disk activity on
-  separate devices and restoration on a clean host. A real-data pilot keeps
-  the originals. A stable release requires its own decision.
-
-Use the [cumulative roadmap](../../../ROADMAP.md) for the full scope and
-[active queue](../../../TODO.md) for unresolved work. Any data loss, wrong
-target or incorrect verification result takes priority over added features.
+Run the [delivery checks](Delivery.md) against the candidate on every
+declared host. Keep the [open investigations](../../../TODO.md#first-work-on-dev)
+visible. A wrong target, missing data, false verification or an unrecoverable
+published set blocks promotion. Record skips and unsupported hardware separately.

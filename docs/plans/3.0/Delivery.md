@@ -1,6 +1,6 @@
 # Archivist 3.0 beta delivery and qualification
 
-**28 December 2026 · Software qualification and release policy**
+**1 January 2027 · Software qualification and release policy**
 
 [Decision](README.md) · [Interface](Interface.md) · [Technical contract](Contracts.md) · [Work packages](scope.psv) · [Historical routing](historical-routing.csv)
 
@@ -79,7 +79,7 @@ A full restore alone cannot satisfy the partial recovery check. Run dense physic
 
 The [roadmap](../../../ROADMAP.md) owns the cumulative beta assignments. Beta 1 includes the entire former final scope. Finish the portable workflow, PAX, USTAR, GNU TAR, V7 input, ZIP64 and qualified 7z, multi-source and multi-location handling, conversion, cross-generation merge and split, recompression, independent recovery, accessibility and software scale and tape exercises. Keep the existing optional provider tests, including parity, native fidelity, snapshots and Everything. A physical result applies only to the tested combination.
 
-The [CLI inventory](commands.psv) assigns 102 verbs to Beta 1, 15 to capability profiles, one to Beta 2 and one isolated legacy path. Count shared operations once and expose only usable capabilities. Later profiles follow the roadmap. Keep the reader ahead of each writer.
+The [CLI inventory](commands.psv) assigns 104 entries to Beta 1, 14 to capability profiles, one to Beta 3 and one isolated legacy path. Count shared operations once and expose only usable capabilities. Later profiles follow the roadmap. Keep the reader ahead of each writer.
 
 ### Portable desktop evidence
 

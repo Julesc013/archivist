@@ -187,7 +187,7 @@ and restore independently from the new disk. The test namespace releases
 its own temporary buffer. A final pass with no project, source or buffer
 checks the exact union of paths and requires every file once. The test
 driver supplies the sequence. Automatic scheduling, resuming between
-turns and retiring real intermediate files remain Beta 2 work. These
+turns and retiring real intermediate files remain [Beta 3 work](../plans/3.0/Beta3.md). These
 trials cannot establish controller, device or power-loss behaviour.
 
 ## Constrained encoder and reader on Linux

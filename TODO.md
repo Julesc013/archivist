@@ -1,6 +1,6 @@
 # Archivist development queue
 
-**3.0 Beta 2 development · 29 December 2026** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
+**3.0 Beta 2 consolidation · 1 January 2027** · [Campaign](ROADMAP.md) · [RC 1 acceptance plan](docs/plans/3.0/RC1.md) · [Implementation guide](docs/plans/3.0/Implementation.md) · [Qualification](docs/plans/3.0/Delivery.md)
 
 Follow the [Beta 2 work order](docs/plans/3.0/Beta2.md).
 Keep the [Beta 1 portable release](https://github.com/Julesc013/archivist/releases/tag/v3.0.0-beta.1)
@@ -39,29 +39,28 @@ with the new pool diagnostics if it recurs.
 
 ## First work on dev
 
-A cross-version installer and recovery exercise, exact copy space
-shortfalls and a three-turn disposable buffer test are available on dev.
-The buffer test controls swaps. Automatic transfer scheduling and later
-verification remain open.
+1. Start from a fresh extraction. Repeat first use and reopening after an
+   interruption. Record which click, command, device and version first differ
+   from the expected result. Compare CLI, HTTP and desktop receipts.
+2. Run the [two-version trial](docs/guides/qualification.md#upgrading-from-a-published-kit)
+   on the three desktop systems. Add delayed write and interruption cases.
+   Distinguish a successful write, successful readback and independent restore.
+3. Investigate remaining subtree and residual placement exceptions. Compare
+   exact coverage and metadata on native filesystems before changing any
+   grouping rule. Reproduce the Intel Mac staging interruption if possible.
+4. Exercise keyboard, focus and task switching under load. Record manual
+   screen reader and touch findings separately from automation.
 
-1. Keep the [two-version trial](docs/guides/qualification.md#upgrading-from-a-published-kit)
-   on all native desktop hosts. Add interruption and delayed-write cases. Check planned, written,
-   read-back and restored state separately after restart.
-2. Repeat the single-set and collection metadata views on native filesystems.
-   Check field, path, precision, permission and discarded-attribute reports. Resolve
-   the remaining subtree and residual placement exceptions with exact
-   membership tests. Keep the original archive and workspace intact.
-3. Extend the [one-bay intermediate](docs/guides/replicas-and-health.md)
-   to package-sized turns and deferred verification. A later readback
-   must prove the same catalogue and medium before promotion.
-4. Repeat keyboard and task changes under load. Keep actual screen reader
-   and touch observations distinct from automation. Apply optional feedback
-   to its source revision. Do not wait for it to exercise the next beta.
+The [one-drive migration plan](docs/plans/3.0/Beta3.md) starts after this
+consolidation. Keep the existing [two-copy route](docs/guides/replicas-and-health.md)
+and three-turn disposable buffer test as controls. Automatic scheduling
+and later verification are still pending.
 
 ## Software carried into Beta 2
 
 Keep the [existing behaviour](docs/plans/3.0/Beta1.md#scope-for-publication)
-covered while extending it. The [cumulative roadmap](ROADMAP.md) assigns
+covered while simplifying it. Limit Beta 2 to faults, repeated work and
+verification of existing capabilities. The [cumulative roadmap](ROADMAP.md) assigns
 snapshots, segmentation and physical qualification to later milestones.
 Treat any loss, wrong-target write or false verification as an immediate
 defect regardless of milestone.

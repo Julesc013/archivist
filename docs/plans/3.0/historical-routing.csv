@@ -46,7 +46,7 @@ AP-044,Recheck,300-06; 300-08; 300-10; 300-33,Keep the behavioural obligation. R
 AP-045,Recheck,300-09; 300-12; 300-19,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-045
 AP-046,Recheck,300-10; 300-15; 300-17; 300-36,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-046
 AP-047,Recheck,300-10; 300-15; 300-17; 300-36,Retain the qualified software boundary. Keep physical support and media turns separately gated.,12-requirement-trace / AP-047
-AP-048,Beta 4,300-09; 300-12; 300-19,"Prove protection, custody and independent recovery.",12-requirement-trace / AP-048
+AP-048,Beta 5,300-09; 300-12; 300-19,"Prove protection, custody and independent recovery.",12-requirement-trace / AP-048
 AP-049,Recheck,300-10; 300-15; 300-17; 300-36,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-049
 AP-050,Recheck,300-06; 300-08; 300-10; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-050
 AP-051,Recheck,300-06; 300-08; 300-10; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / AP-051
@@ -71,7 +71,7 @@ N24-011,Recheck,300-13; 300-19; 300-35,Keep the behavioural obligation. Retest a
 N24-012,Recheck,300-20; 300-35,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-012
 N24-013,Recheck,300-16,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-013
 N24-014,Recheck,300-14; 300-16,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-014
-N24-015,Beta 3,300-26,"Qualify scheduling, snapshot or staging support by profile.",12-requirement-trace / N24-015
+N24-015,Beta 4,300-26,"Qualify scheduling, snapshot or staging support by profile.",12-requirement-trace / N24-015
 N24-016,Beta 1,300-34,Translate the requirement into the new model. Old names and layouts are not acceptance criteria.,12-requirement-trace / N24-016
 N24-017,Beta 1,300-28; 300-29; 300-31,Translate the requirement into the new model. Old names and layouts are not acceptance criteria.,12-requirement-trace / N24-017
 N24-018,Recheck,300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-018
@@ -80,8 +80,8 @@ N24-020,Recheck,243-04; 300-36,"Gather named host, drive, operator or device evi
 N24-021,Recheck,300-11; 300-17,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-021
 N24-022,Recheck,300-14; 300-23,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-022
 N24-023,Recheck,300-05; 300-32,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N24-023
-N24-024,Beta 3,300-21,"Qualify scheduling, snapshot or staging support by profile.",12-requirement-trace / N24-024
-N24-025,Beta 3,300-17,"Qualify scheduling, snapshot or staging support by profile.",12-requirement-trace / N24-025
+N24-024,Beta 4,300-21,"Qualify scheduling, snapshot or staging support by profile.",12-requirement-trace / N24-024
+N24-025,Beta 4,300-17,"Qualify scheduling, snapshot or staging support by profile.",12-requirement-trace / N24-025
 N241-001,Recheck,243-01; 250-05; 300-08; 300-33; 300-39,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N241-001
 N241-002,Recheck,243-01; 250-05; 300-08; 300-33; 300-39,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N241-002
 N241-003,Recheck,243-01; 250-05; 300-08; 300-33; 300-39,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,12-requirement-trace / N241-003
@@ -138,13 +138,13 @@ N23-09,Recheck,243-08; 243-09; 300-05; 300-32; 300-34,Keep the behavioural oblig
 N23-10,Recheck,243-09; 300-03; 300-10; 300-34,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-10
 N23-11,Recheck,243-01; 250-10; 300-03; 300-26; 300-37,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-11
 N23-12,Recheck,243-06; 300-12; 300-14; 300-19,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-12
-N23-13,Beta 3,300-10; 300-16; 300-23; 300-26,"Qualify scheduling, snapshot or staging support by profile.",17-prior-requirements / N23-13
+N23-13,Beta 4,300-10; 300-16; 300-23; 300-26,"Qualify scheduling, snapshot or staging support by profile.",17-prior-requirements / N23-13
 N23-14,Recheck,300-06; 300-20; 300-36,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-14
 N23-15,Recheck,250-07; 300-18; 300-43,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-15
 N23-16,Recheck,300-10; 300-11; 300-18,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-16
 N23-17,Recheck,243-04; 300-17; 300-18; 300-36; 300-38,"Gather named host, drive, operator or device evidence. CI cannot qualify the actual combination.",17-prior-requirements / N23-17
 N23-18,Recheck,243-11; 300-04; 300-33; 300-35; 300-39,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / N23-18
-N23-19,Split,300-01; 300-13; 300-21; 300-22; 300-24; 300-25,"Beta 3 metadata and snapshots, Beta 4 segmentation and encryption, 4.0 robotics.",17-prior-requirements / N23-19
+N23-19,Split,300-01; 300-13; 300-21; 300-22; 300-24; 300-25,"Beta 4 metadata and snapshots, Beta 5 segmentation and encryption, 4.0 robotics.",17-prior-requirements / N23-19
 REC-24-01,Recheck,243-06; 300-12; 300-19; 300-33,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / REC-24-01
 STOR-24-02,Recheck,243-06; 300-06; 300-11; 300-17,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / STOR-24-02
 STOR-24-03,Recheck,243-01; 300-06; 300-08; 300-17,Keep the behavioural obligation. Retest against the selected 3.0 source and scope.,17-prior-requirements / STOR-24-03
