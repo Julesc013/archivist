@@ -54,16 +54,25 @@ function addBytes(left, right) {
     }
     return sum;
 }
-function size(n) { if (typeof n === 'string' && /^[0-9]+$/.test(n) && !Number.isSafeInteger(Number(n))) return n + ' B';
-    if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return 'Unknown'; n = Number(n); function fmt(b, u) { let x = n, i = 0; while (x >= b && i < u.length - 1) {
-    x /= b;
-    i++;
-} return `${x.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${u[i]}`; } return `${fmt(1000, ['B', 'KB', 'MB', 'GB', 'TB', 'PB'])} / ${fmt(1024, ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'])}`; }
+function size(value, compact = false) {
+    if (typeof value === 'string' && /^[0-9]+$/.test(value) && !Number.isSafeInteger(Number(value))) return value + ' B';
+    const bytes = Number(value);
+    if (value === null || value === '' || !Number.isFinite(bytes)) return 'Unknown';
+    function format(base, units) {
+        let amount = bytes, unit = 0;
+        while (amount >= base && unit < units.length - 1) {
+            amount /= base;
+            unit++;
+        }
+        return amount.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' ' + units[unit];
+    }
+    const decimal = format(1000, ['B', 'KB', 'MB', 'GB', 'TB', 'PB']);
+    if (compact || bytes < 1000) return decimal;
+    return decimal + ' / ' + format(1024, ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']);
+}
+function byteLabel(value) { return size(value, true); }
 // Use only this page of recorded rows. The picker also reaches zero-length,
 // unknown and sub-pixel entries. Nothing here probes the attached storage.
-function byteLabel(value) {
-    return size(value).split(' / ')[0];
-}
 function storageMap(id, basis, items, scope, activate) {
     const box = $(id), active = document.activeElement;
     const focus = active && box.contains(active) ? active.dataset.storageKey : null;
@@ -1200,10 +1209,12 @@ function pager(container, total, offset, step, fn, noun = '') {
     clear(container);
     const count = total ? (offset + 1) + '–' + Math.min(total, offset + step) + ' of ' + total.toLocaleString() : '0 records';
     const suffix = noun ? ' ' + noun : '', range = el('span', count + suffix);
+    container.append(range);
+    if (!offset && total <= step) return range;
     const prev = button('Previous' + suffix, () => fn(Math.max(0, offset - step)));
     const next = button('Next' + suffix, () => fn(offset + step));
     prev.disabled = offset === 0; next.disabled = offset + step >= total;
-    container.append(range, prev, next);
+    container.append(prev, next);
     return range;
 }
 function targetPanels(container, entries, noun, build) {

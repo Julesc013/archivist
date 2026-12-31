@@ -469,6 +469,8 @@ async function check(name, fn) {
         assert.equal(h.api.S.plan, plan.id);
         assert.equal(h.api.S.view, 'plan');
         assert.equal(h.requests.filter(call => readAction(call) === 'members').length, 1);
+        assert.equal(descendants(h.node('package-pages'), 'BUTTON').length, 0);
+        assert.equal(descendants(h.node('member-pages'), 'BUTTON').length, 0);
         await flushPreferences(h);
         const saved = h.requests.filter(call => call.url === '/api/preferences');
         assert.equal(saved.length, 1);
@@ -1675,7 +1677,10 @@ async function check(name, fn) {
     await check('Byte progress distinguishes unknown totals from zero and retains exact counts', async () => {
         const h = harness();
         assert.equal(h.api.size(null), 'Unknown'); assert.equal(h.api.size(undefined), 'Unknown');
-        assert(h.api.size(0).startsWith('0 B'));
+        assert.equal(h.api.size(0), '0 B');
+        assert.equal(h.api.size(10), '10 B');
+        assert.match(h.api.size(1024), /KB \/ 1 KiB$/);
+        assert.equal(h.api.size('9007199254740993'), '9007199254740993 B');
         const p = { phase: 'Readback', unit: 'bytes', done: 4096, total: null, elapsed_seconds: 2, idle_seconds: 0 };
         h.api.renderProgress({ id: 'copy', action: 'copy', state: 'RUNNING', progress: p });
         assert(h.node('task-metrics').textContent.includes('total not yet measured'));
