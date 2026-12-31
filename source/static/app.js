@@ -2621,10 +2621,15 @@ async function reviewAndRun(action, args, completed, current = () => true) {
             // A refused approval is a recorded failed attempt, not permission to
             // replay it. Only restore the input form, never the old approval.
             if (saved && error.code === 'APPROVAL' && workspace === workspaceVersion) {
-                const current = error.detail && error.detail.detail && error.detail.detail.current_approval_components;
-                const prior = r.approval_components;
+                const detail = error.detail && error.detail.detail || {};
+                const prior = r.approval_components, current = detail.current_approval_components;
                 const changed = prior && current ? Object.keys(prior).filter(key => prior[key] !== current[key]) : [];
-                const message = error.message + (changed.length ? ' · Changed review components: ' + changed.join(', ') + '.' : '') + ' Review the recorded attempt in Jobs. Review the current choices again; nothing will be resubmitted automatically.';
+                const labels = {staging_location: 'staging folder', storage_binding: 'staging volume'};
+                const fields = changed.map(key => labels[key] || key.replace(/_/g, ' '));
+                const poolIssue = changed.includes('storage_binding') && detail.current_pool_issues && detail.current_pool_issues.length;
+                const message = [error.message, fields.length && 'Check changes to the ' + fields.join(' and ') + '.',
+                    poolIssue && 'Archivist could not read all storage pool details. See Jobs for details.',
+                    'Nothing was resubmitted. Review your choices before trying again.'].filter(Boolean).join(' ');
                 const retained = Object.assign({}, saved, { error: message });
                 if (!dialogOpen() && dialogVersion === closedVersion && activeRoute() === saved.view) { restoreForm(retained); notice(message, true); return; }
                 if (saved.context) { retainDraft(retained); notice(message + ' Resume the retained draft to review it.', true); return; }

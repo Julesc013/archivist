@@ -2416,14 +2416,18 @@ async function check(name, fn) {
         const h = harness(); h.api.S.plan = plan.id; h.respond(baseRead);
         let reviews = 0, builds = 0;
         h.respondWork((action, args) => {
-            if (action === 'preflight_build') { reviews++; return { approval: 'review-' + reviews, output: args.output, packages: ['P000001'], approval_components: { staging_location: reviews === 1 ? 'old' : 'new', policy: 'same' } }; }
-            if (action === 'build' && ++builds === 1) { const error = new Error('Write target or operation changed; review and approve again'); error.code = 'APPROVAL'; error.detail = { current_approval_components: { staging_location: 'new', policy: 'same' } }; throw error; }
+            if (action === 'preflight_build') { reviews++; return { approval: 'review-' + reviews, output: args.output, packages: ['P000001'], approval_components: { staging_location: reviews === 1 ? 'old' : 'new', storage_binding: 'prior', policy: 'same' } }; }
+            if (action === 'build' && ++builds === 1) { const error = new Error('Write target or operation changed; review and approve again'); error.code = 'APPROVAL'; error.detail = { current_approval_components: { staging_location: 'new', storage_binding: 'changed', policy: 'same' }, current_pool_issues: ['Native tool timed out'] }; throw error; }
             return { state: 'COMPLETE' };
         });
         h.api.buildDialog(); input(h, 'Staging output directory').value = '/staging';
         await submit(h); assert.equal(posted(h, 'preflight_build').length, 1); assert.equal(posted(h, 'build').length, 0);
         await submit(h); assert.equal(posted(h, 'build').length, 1); assert.equal(posted(h, 'build')[0].args.approval, 'review-1');
-        assert.equal(input(h, 'Staging output directory').value, '/staging'); assert(h.node('dialog-error').textContent.includes('Changed review components: staging_location')); assert(h.node('notice').textContent.includes('nothing will be resubmitted automatically'));
+        assert.equal(input(h, 'Staging output directory').value, '/staging');
+        const message = h.node('dialog-error').textContent;
+        assert(message.includes('staging folder') && message.includes('staging volume'));
+        assert(message.includes('storage pool') && !message.includes('policy'));
+        assert(h.node('notice').textContent.includes('Nothing was resubmitted'));
         await submit(h); assert.equal(posted(h, 'preflight_build').length, 2); assert.equal(posted(h, 'build').length, 1);
         await submit(h); assert.equal(posted(h, 'build').length, 2); assert.equal(posted(h, 'build')[1].args.approval, 'review-2');
     });
