@@ -137,6 +137,13 @@ requests cancellation, waits for its worker and checks the remaining
 queue. If the control volume becomes unavailable, check Jobs after
 reconnecting before assuming that waiting jobs were cancelled.
 
+If an open session reports `WORKSPACE_MISSING` or `WORKSPACE_CHANGED`,
+check the original control volume and directory before reopening. A newly
+approved empty directory can start a new collection. Keep the existing
+database and its sidecar files together. After reconnecting, review the
+original job and its outputs before deciding whether to resume. A path
+alone cannot identify the previous collection.
+
 ## Pause, cancel, restart and retry
 
 ```sh

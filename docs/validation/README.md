@@ -7,6 +7,10 @@ observed runtime/host environments, skips, retained evidence and artifact hashes
 
 ## Current development
 
+- [Beta 2 consolidation checks](3.0-beta.2-consolidation.md) cover workspace
+  disconnection, selection and first-use regressions, and compare SQL
+  statements and browser requests against Beta 1.
+
 - [Beta 1 publication and measured host use](3.0-beta.1-publication.md)
   identifies the eight downloads, four attempts, Windows metadata differences,
   exact-source checks and independent readback.
