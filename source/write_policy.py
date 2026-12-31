@@ -7,7 +7,7 @@ from pathlib import Path
 from . import handoff, intent_files, sealed_copy, source_media, write_access
 from .operations import PLAN_CHANGES, SETTINGS_WRITES, SOURCE_WRITES
 from .recovery import path_is_within
-from .util import digest, disjoint, no_links, require, sizes
+from .util import Problem, digest, disjoint, no_links, require, sizes
 
 NEW_APPROVALS = frozenset(
     (
@@ -426,6 +426,23 @@ def access_review(store, action, arguments, raw):
             )
     return write_access.review_targets(
         targets, source_media_policy=source_media.binding(store.root)
+    )
+
+
+def storage_fields(review):
+    """Compare the reviewed observation without logging paths or probing again."""
+    return {key: digest(value) for key, value in review["storage_binding"].items()}
+
+
+def require_approval(supplied, expected, review, message, **detail):
+    if supplied == expected:
+        return
+    if review.get("operation") == "build":
+        detail["current_storage_fields"] = storage_fields(review)
+        pool = review["storage_inspection"].get("allocation_pool") or {}
+        detail["current_pool_issues"] = pool.get("issues", [])
+    raise Problem(
+        "APPROVAL", message, current_approval_components=review.get("approval_components"), **detail
     )
 
 

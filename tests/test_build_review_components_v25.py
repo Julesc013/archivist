@@ -70,4 +70,22 @@ class BuildReviewComponentTests(Fixture):
                         error.exception.detail["current_approval_components"],
                         current["approval_components"],
                     )
+                    fields = error.exception.detail["current_storage_fields"]
+                    self.assertEqual("allocation_pool" in fields, bool(pool["id"]))
+                    self.assertNotIn(str(output.parent), str(fields))
+                    self.assertEqual(error.exception.detail["current_pool_issues"], pool["issues"])
                     self.assertFalse(output.exists())
+
+    def test_application_reports_current_storage_without_a_second_probe_on_refusal(self):
+        self.file("data.txt")
+        plan = self.plan()
+        args = {"plan_id": plan["id"], "output": str(self.base / "set")}
+        with mock.patch.object(
+            native_storage, "allocation_pool", wraps=native_storage.allocation_pool
+        ) as inspect:
+            with self.assertRaises(Problem) as error:
+                self.app.call("build", {**args, "approval": "expired"})
+        self.assertEqual(error.exception.code, "APPROVAL")
+        self.assertIn("filesystem", error.exception.detail["current_storage_fields"])
+        self.assertEqual(inspect.call_count, 1)
+        self.assertFalse((self.base / "set").exists())

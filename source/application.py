@@ -603,11 +603,11 @@ class Application:
                                 raw = self._read(s, approval_action, review_args, p)
                             access = write_policy.access_review(s, action, review_args, raw)
                             expected = write_policy.approval(raw, access)
-                            require(
-                                call_args.get("approval") == expected,
-                                "APPROVAL",
+                            write_policy.require_approval(
+                                call_args.get("approval"),
+                                expected,
+                                raw,
                                 "Write target or operation changed; review and approve again",
-                                current_approval_components=raw.get("approval_components"),
                             )
                             execution_evidence.stage("current_approval_validated")
                             if action in write_policy.NEW_APPROVALS:

@@ -30,6 +30,7 @@ from . import (
     staging_space,
     storage_capabilities,
     storage_probe,
+    write_policy,
 )
 from . import preservation as preservation_profiles
 from . import recovery, recovery_commands, native_command_recipes
@@ -1302,12 +1303,12 @@ def build(
             from_archive=from_archive,
             conversion_scratch=conversion_scratch,
         )
-        require(
-            approval == current["approval"],
-            "APPROVAL",
+        write_policy.require_approval(
+            approval,
+            current["approval"],
+            current,
             message,
             required=current["approval"],
-            current_approval_components=current["approval_components"],
         )
         return current
 
