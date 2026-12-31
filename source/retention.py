@@ -73,17 +73,6 @@ def _json(value):
     return canonical(value).decode("utf-8")
 
 
-def _domain(path):
-    report = storage_capabilities.inspect_path(path, "staging")
-    require(report["read_only"] is not True, "RETENTION_READ_ONLY", "Staging is read-only")
-    require(
-        "ltfs" not in str(report["filesystem"].get("driver") or "").lower(),
-        "RETENTION_LTFS",
-        "Only ordinary disk staging can be reclaimed",
-    )
-    return storage_capabilities.capacity_domain(report)
-
-
 def _mount(path):
     if sys.platform.startswith("linux"):
         return recovery._linux_mount_identity(path)[0]
@@ -563,7 +552,9 @@ def _initial(store, row, progress):
             )
             if json.loads(record["detail"]).get("root") == str(root)
         ],
-        "capacity_domain": _domain(root),
+        "capacity_domain": storage_capabilities.capacity_domain(
+            storage_capabilities.require_role(root, "staging", inspect_pool=True)
+        ),
     }, rows
 
 

@@ -258,6 +258,18 @@ Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.arg
         self.assertFalse(journal_path.exists())
         self.assertEqual((root / "BUILD.json").read_bytes(), expected)
 
+    def test_reconnect_rechecks_writability_even_when_volume_identity_matches(self):
+        _, result, root = self.setup_set()
+        with Store(self.workspace) as store:
+            review = build_rebind.preflight(store, result["build_id"], root, Progress())
+            report = dict(review["storage_inspection"], read_only=True)
+            with mock.patch.object(
+                build_rebind.storage_capabilities, "inspect_path", return_value=report
+            ):
+                with self.assertRaises(Problem) as changed:
+                    build_rebind._check_target(store, review)
+            self.assertEqual(changed.exception.code, "STAGING_READ_ONLY")
+
     def test_changed_pool_explains_refusal_and_preserves_the_pending_transaction(self):
         _, result, root = self.setup_set()
         inspect = build_rebind.storage_capabilities.inspect_path

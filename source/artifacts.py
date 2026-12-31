@@ -614,12 +614,8 @@ def preflight_build(
     else:
         _check_build_path(store, output, None)
     check_staging_location(output_location)
-    storage = storage_capabilities.inspect_path(output_location["path"], "staging")
-    require(storage["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only")
-    require(
-        "ltfs" not in str(storage["filesystem"]["driver"]).lower(),
-        "STAGING_LTFS",
-        "Build on a staging disk, then use the mounted-LTFS copy protocol",
+    storage = storage_capabilities.require_role(
+        output_location["path"], "staging", inspect_pool=True
     )
     parent = output
     while not parent.exists():

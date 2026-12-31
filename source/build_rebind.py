@@ -452,13 +452,7 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
     kit, journal = checked.kit, checked.journal
     index = kit["index"]
     location = artifacts.staging_location(root.parent)
-    storage = storage_capabilities.inspect_path(root, "staging")
-    require(storage["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only")
-    require(
-        "ltfs" not in str(storage["filesystem"]["driver"]).lower(),
-        "STAGING_LTFS",
-        "Reconnect a staging disk; LTFS uses its separate copy protocol",
-    )
+    storage = storage_capabilities.require_role(root, "staging", inspect_pool=True)
     if journal:
         recorded_verification = json.loads(journal["new_record"]["detail"])["staging_rebind"]
         require(
@@ -545,7 +539,8 @@ def _check_target(store, review):
     )
     artifacts.check_staging_location(review["staging_location"])
     require(
-        storage_capabilities.inspect_path(root, "staging")["binding"] == review["storage_binding"],
+        storage_capabilities.require_role(root, "staging", inspect_pool=True)["binding"]
+        == review["storage_binding"],
         "BUILD_REBIND_CHANGED",
         "Staging filesystem changed during reconnect",
     )
