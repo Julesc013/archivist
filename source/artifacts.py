@@ -1293,33 +1293,11 @@ def build(
     from_archive=None,
     conversion_scratch=0,
 ):
-    review = preflight_build(
-        store,
-        plan_id,
-        output,
-        progress,
-        packages,
-        accept_exclusions,
-        preservation=preservation,
-        parity_percent=parity_percent,
-        from_archive=from_archive,
-        conversion_scratch=conversion_scratch,
-    )
-    require(
-        approval == review["approval"],
-        "APPROVAL",
-        "Build requires confirmation of the current preflight",
-        required=review["approval"],
-        current_approval_components=review["approval_components"],
-    )
-    output = Path(review["output"])
-    if review["kit_publication"]["pending"]:
-        recovered = kit_publication.recover(output, recovery_progress(progress))
-        progress.event("INFO", "RECOVERED_KIT_PUBLICATION", **recovered)
-        review = preflight_build(
+    def checked_review(path, message):
+        current = preflight_build(
             store,
             plan_id,
-            output,
+            path,
             progress,
             packages,
             accept_exclusions,
@@ -1329,11 +1307,20 @@ def build(
             conversion_scratch=conversion_scratch,
         )
         require(
-            approval == review["approval"],
+            approval == current["approval"],
             "APPROVAL",
-            "Build preflight changed during publication recovery",
-            required=review["approval"],
+            message,
+            required=current["approval"],
+            current_approval_components=current["approval_components"],
         )
+        return current
+
+    review = checked_review(output, "Build requires confirmation of the current preflight")
+    output = Path(review["output"])
+    if review["kit_publication"]["pending"]:
+        recovered = kit_publication.recover(output, recovery_progress(progress))
+        progress.event("INFO", "RECOVERED_KIT_PUBLICATION", **recovered)
+        review = checked_review(output, "Build preflight changed during publication recovery")
     origin = review.get("conversion")
     parent_refs = conversion.reopen(origin, recovery_progress(progress)) if origin else {}
     plan = store.need("plans", plan_id)
