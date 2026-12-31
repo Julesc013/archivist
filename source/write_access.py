@@ -946,6 +946,19 @@ def _quiescent_database(path):
     )
 
 
+def _file_uri(path):
+    uri = path.as_uri()
+    if path.drive.startswith("\\\\"):
+        # Preserve the UNC share in the path, with an empty URI authority.
+        uri = uri.replace("file://", "file:////", 1)
+    return uri
+
+
+def connect_existing(path, **options):
+    """Open for update without replacing missing evidence with an empty file."""
+    return connect_uri(_file_uri(path) + "?mode=rw", **options)
+
+
 def connect_immutable(path, **options):
     """Read a separately checked quiescent SQLite file without WAL/shm creation.
 
@@ -955,7 +968,53 @@ def connect_immutable(path, **options):
     """
     path = no_links(Path(path))
     require(path.is_file(), "WRITE_ACCESS_REQUIRED", "Immutable SQLite input must be a file")
-    return connect_uri(path.as_uri() + "?mode=ro&immutable=1", **options)
+    return connect_uri(_file_uri(path) + "?mode=ro&immutable=1", **options)
+
+
+@contextlib.contextmanager
+def journal_database(path, *, schema, read_only, version_code, schema_code, durability_code):
+    """Open a restore or retirement journal. Only a fresh session supplies a schema."""
+    from .compat import configure_sqlite, require_full_sync
+
+    if schema is not None:
+        require(
+            not read_only and not path.exists(),
+            schema_code,
+            "Expected a new journal",
+            path=str(path),
+        )
+        db = sqlite3.connect(path, timeout=2)
+    elif read_only:
+        db = connect_immutable(path, timeout=2)
+    else:
+        db = connect_existing(path, timeout=2)
+    with contextlib.closing(db):
+        db.row_factory = sqlite3.Row
+        configure_sqlite(db, read_only=read_only)
+        if schema is not None:
+            db.execute("PRAGMA journal_mode=DELETE")
+        if not read_only:
+            require_full_sync(db, durability_code)
+        if schema is not None:
+            db.executescript(schema)
+            db.execute("PRAGMA user_version=1")
+            db.commit()
+        require(
+            db.execute("PRAGMA user_version").fetchone()[0] == 1,
+            version_code,
+            "Unsupported journal version",
+            path=str(path),
+        )
+        require(
+            not db.execute(
+                "SELECT name FROM sqlite_master WHERE type IN ('trigger','view') "
+                "OR UPPER(sql) LIKE 'CREATE VIRTUAL%'"
+            ).fetchone(),
+            schema_code,
+            "Executable journal schema is not accepted",
+            path=str(path),
+        )
+        yield db
 
 
 def _pipe_descriptor(descriptor):

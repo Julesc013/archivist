@@ -842,7 +842,7 @@ def _unbound_identity(encoded):
 def _detach_import(path, version, progress):
     """Keep imported evidence without transferring authority over local devices."""
     progress.phase("Detach imported devices", None, "items")
-    with closing(sqlite3.connect(path)) as db:
+    with closing(write_access.connect_existing(path)) as db:
         configure_sqlite(db)
         with progress.sqlite(db):
             db.execute("UPDATE destinations SET enabled=0")

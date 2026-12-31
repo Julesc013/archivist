@@ -7,12 +7,10 @@ independent controllers, power supplies, buildings or physical tape retention.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
 import re
-import sqlite3
 import stat
 import sys
 import tempfile
@@ -29,7 +27,6 @@ from . import (
     replicas,
     storage_capabilities,
 )
-from .compat import configure_sqlite
 from .progress import Progress
 from .util import (
     atomic_json,
@@ -351,49 +348,20 @@ def _journal_path(row):
     return root.with_name("." + root.name + ".archivist-retire-" + row["id"] + "-" + generation)
 
 
-@contextlib.contextmanager
 def _db(folder, read_only=True, create=False):
     from . import write_access
 
     path = no_links(folder / "inventory.sqlite", missing_ok=create)
     if path.exists():
         _file_identity(path, "file")
-    db = (
-        write_access.connect_immutable(path, timeout=2)
-        if read_only
-        else sqlite3.connect(str(path), timeout=2)
+    return write_access.journal_database(
+        path,
+        schema=SCHEMA if create else None,
+        read_only=read_only,
+        version_code="RETENTION_JOURNAL",
+        schema_code="RETENTION_JOURNAL",
+        durability_code="RETENTION_DURABILITY",
     )
-    try:
-        db.row_factory = sqlite3.Row
-        configure_sqlite(db, read_only=read_only)
-        if create:
-            db.execute("PRAGMA journal_mode=DELETE")
-            db.executescript(SCHEMA)
-            db.execute("PRAGMA user_version=1")
-            db.commit()
-        require(
-            db.execute("PRAGMA user_version").fetchone()[0] == 1,
-            "RETENTION_JOURNAL",
-            "Unknown retirement journal schema",
-        )
-        require(
-            not db.execute(
-                "SELECT name FROM sqlite_master WHERE type IN ('trigger','view') "
-                "OR UPPER(sql) LIKE 'CREATE VIRTUAL%'"
-            ).fetchone(),
-            "RETENTION_JOURNAL",
-            "Executable retirement journal schema is not accepted",
-        )
-        if not read_only:
-            db.execute("PRAGMA synchronous=FULL")
-            require(
-                db.execute("PRAGMA synchronous").fetchone()[0] == 2,
-                "RETENTION_DURABILITY",
-                "Retirement journal requires FULL synchronization",
-            )
-        yield db
-    finally:
-        db.close()
 
 
 def _state(db):

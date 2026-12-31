@@ -253,47 +253,18 @@ def _prepare_publication(state, data):
     recovery._new_native_json(state["session"] / "PUBLICATION.json", record)
 
 
-@contextlib.contextmanager
 def _session_db(session, create=False, read_only=False):
     from . import write_access
 
     path = no_links(session / "session.sqlite", missing_ok=create)
-    db = (
-        write_access.connect_immutable(path, timeout=2)
-        if read_only
-        else sqlite3.connect(str(path), timeout=2)
+    return write_access.journal_database(
+        path,
+        schema=SESSION_SCHEMA if create else None,
+        read_only=read_only,
+        version_code="RESTORE_SESSION_VERSION",
+        schema_code="RESTORE_SESSION_SCHEMA",
+        durability_code="SQLITE_DURABILITY",
     )
-    try:
-        db.row_factory = sqlite3.Row
-        configure_sqlite(db, read_only=read_only)
-        if create:
-            db.execute("PRAGMA journal_mode=DELETE")
-            db.executescript(SESSION_SCHEMA)
-            db.execute("PRAGMA user_version=1")
-            db.commit()
-        require(
-            db.execute("PRAGMA user_version").fetchone()[0] == 1,
-            "RESTORE_SESSION_VERSION",
-            "Unsupported restore-session schema",
-        )
-        require(
-            not db.execute(
-                "SELECT name FROM sqlite_master WHERE type IN ('trigger','view') "
-                "OR UPPER(sql) LIKE 'CREATE VIRTUAL%'"
-            ).fetchone(),
-            "RESTORE_SESSION_SCHEMA",
-            "Executable session schema is not accepted",
-        )
-        if not read_only:
-            db.execute("PRAGMA synchronous=FULL")
-            require(
-                db.execute("PRAGMA synchronous").fetchone()[0] == 2,
-                "SQLITE_DURABILITY",
-                "Restore-session durability was not enabled",
-            )
-        yield db
-    finally:
-        db.close()
 
 
 def _cached(session, progress):

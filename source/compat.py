@@ -131,6 +131,15 @@ def configure_sqlite(db, *, read_only=False):
     return observed
 
 
+def require_full_sync(db, code="SQLITE_DURABILITY"):
+    db.execute("PRAGMA synchronous=FULL")
+    require(
+        db.execute("PRAGMA synchronous").fetchone()[0] == 2,
+        code,
+        "SQLite did not confirm FULL synchronization",
+    )
+
+
 def runtime_capabilities():
     """Return observed runtime capabilities using disposable in-memory databases.
 

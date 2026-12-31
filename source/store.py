@@ -7,7 +7,13 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
-from .compat import configure_sqlite, require_runtime, sql_bytes, workspace_journal_mode
+from .compat import (
+    configure_sqlite,
+    require_full_sync,
+    require_runtime,
+    sql_bytes,
+    workspace_journal_mode,
+)
 from .storage_capabilities import require_role
 from .path_cache import PathCache
 from .traversal import MAX_PATH_BYTES
@@ -211,23 +217,16 @@ class Store:
             require(not new or create, "WORKSPACE_MISSING", "Workspace database not found")
             require(not path.is_symlink(), "DATABASE_LINK", "Database cannot be a symbolic link")
             timeout = busy_timeout / 1000
-            self.db = (
-                sqlite3.connect(path, timeout=timeout) if new else self._existing(path, timeout)
-            )
+            try:
+                self.db = (
+                    sqlite3.connect(path, timeout=timeout)
+                    if new
+                    else write_access.connect_existing(path, timeout=timeout)
+                )
+            except sqlite3.OperationalError:
+                require(new or path.exists(), "WORKSPACE_MISSING", "Workspace database not found")
+                raise
             self._configure(new, migrate, busy_timeout, expected_collection)
-
-    @staticmethod
-    def _existing(path, timeout):
-        # Never re-create a collection if the file vanishes after inspection.
-        uri = path.as_uri()
-        if path.drive.startswith("\\\\"):
-            # Preserve the UNC share in the path, with an empty URI authority.
-            uri = uri.replace("file://", "file:////", 1)
-        try:
-            return write_access.connect_uri(uri + "?mode=rw", timeout=timeout)
-        except sqlite3.OperationalError:
-            require(path.exists(), "WORKSPACE_MISSING", "Workspace database not found")
-            raise
 
     def _configure(self, new, migrate, busy_timeout, expected_collection=None):
         try:
@@ -240,18 +239,12 @@ class Store:
                 # as pages are reused. Do not add writes to disk workspaces.
                 self.db.execute("PRAGMA secure_delete=ON")
             self.db.execute("PRAGMA busy_timeout=" + str(busy_timeout))
-            self.db.execute("PRAGMA temp_store=MEMORY")
             # SQLite takes a KiB hint per connection and grows on demand.
             self._cache_kib = resources.configure_cache(self.db)
             if new:
                 # Publish schema, version and identity in one durable transaction.
                 # executescript without BEGIN commits each DDL statement separately.
-                self.db.execute("PRAGMA synchronous=FULL")
-                require(
-                    self.db.execute("PRAGMA synchronous").fetchone()[0] == 2,
-                    "SQLITE_DURABILITY",
-                    "SQLite did not confirm FULL synchronization",
-                )
+                require_full_sync(self.db)
                 self.db.execute("BEGIN IMMEDIATE")
                 for statement in statements(SCHEMA):
                     self.db.execute(statement)
@@ -306,12 +299,7 @@ class Store:
                 "Workspace filesystem/runtime did not enable the required safe journal mode",
                 expected=wanted_mode,
             )
-            self.db.execute("PRAGMA synchronous=FULL")
-            require(
-                self.db.execute("PRAGMA synchronous").fetchone()[0] == 2,
-                "SQLITE_DURABILITY",
-                "SQLite did not confirm FULL synchronization",
-            )
+            require_full_sync(self.db)
         except BaseException as exc:
             try:
                 self.close()

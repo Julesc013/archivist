@@ -412,6 +412,22 @@ class WriteAccessTests(unittest.TestCase):
                 database.execute("CREATE TABLE example(id)")
         self.assertEqual(list(self.other.iterdir()), [])
 
+    def test_updating_a_journal_neither_creates_it_nor_changes_its_target(self):
+        path = self.output / "events #%20.sqlite"
+        other = self.other / "events.sqlite"
+        with closing(sqlite3.connect(other)):
+            pass
+        with self.scope():
+            with self.assertRaises(sqlite3.OperationalError):
+                write_access.connect_existing(path)
+            self.assertFalse(path.exists())
+            self.refused(lambda: write_access.connect_existing(other))
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE events(id)")
+            with closing(write_access.connect_existing(path)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+        self.assertEqual(list(self.output.iterdir()), [path])
+
     def test_immutable_sqlite_reader_needs_no_write_target(self):
         path = self.other / "readonly.sqlite"
         with closing(sqlite3.connect(str(path))) as database, database:
