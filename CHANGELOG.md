@@ -21,6 +21,8 @@ work only. It does not announce a second prerelease.
   the operation. Check the disk and reopen the intended workspace.
 - Browse offline pages without looking up every filename twice. Closed
   archive panels wait until opened before requesting extra records.
+- Refresh Stage once after a build or reconnection. Quit shows when the
+  interface is still finishing work and waits for confirmation when ready.
 - Open newly saved revisions and imported scans directly. Finish saving
   the selection to the original workspace before switching or quitting.
 - Recheck that staging is writable during reconnect. Refuse a changed
