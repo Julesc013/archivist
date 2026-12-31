@@ -1536,7 +1536,23 @@ def main():
                     passed(
                         "Queued plan review, offline HTML export, duplicate coverage and conservative estimates"
                     )
-                    page.locator("#package-rows tr[data-select]").first.click()
+                    # Exercise partial sampling regardless of source order.
+                    # A smaller group would trigger whole-package measurement.
+                    sample_mib = 0.125
+                    groups = app.call(
+                        "packages",
+                        {
+                            "plan_id": page.locator("#plan-select").input_value(),
+                            "kind": "data",
+                            "snapshot_id": first_scan,
+                        },
+                    )["packages"]
+                    group = next(
+                        row
+                        for row in groups
+                        if row["file_count"] > 1 and row["logical_bytes"] > sample_mib * 2**20
+                    )
+                    page.locator(f'#package-rows tr[data-select="{group["id"]}"]').click()
                     page.wait_for_selector("#member-rows tr")
                     passed("Package inspector retrieves actual recorded file members")
                     page.screenshot(path=str(out / "plan-light.png"), full_page=True)
@@ -1559,9 +1575,9 @@ def main():
                         page.locator("#sample-panel summary").first.click()
                         measurement.select_option("sample")
                         read_limit = page.get_by_label("Maximum original read", exact=True)
-                        read_limit.fill("1")
+                        read_limit.fill(str(sample_mib))
                         expect(page.locator("#sample-panel summary").first).to_contain_text(
-                            "up to 1 MiB"
+                            f"up to {sample_mib} MiB"
                         )
                         expect(read_limit).to_be_focused()
                         page.get_by_label(
@@ -1576,7 +1592,8 @@ def main():
                         expect(page.locator("#dialog-body")).to_contain_text("gzip · 4")
                         page.locator("#dialog-submit").click()
                         result = page.locator("#sample-results")
-                        expect(result).to_contain_text("trial", timeout=30000)
+                        expect(result).to_contain_text("Measured sample", timeout=30000)
+                        expect(result).to_contain_text("trial")
                         expect(result).to_contain_text("Projected archive")
                         expect(result).to_contain_text("Sample coverage")
                         expect(result).to_contain_text("Suggested setting")
