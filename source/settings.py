@@ -449,7 +449,7 @@ def review_change(store, action, arguments):
         "arguments": arguments,
         "workspace": str(store.root),
         "workspace_identity": root_identity(store.root),
-        "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        "collection_id": store.collection_id,
         "settings_revision": prior["revision"],
         "previous_digest": digest(prior["overrides"]),
         "changes": delta,

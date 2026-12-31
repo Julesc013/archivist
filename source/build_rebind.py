@@ -349,7 +349,7 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
     callback = artifacts.recovery_progress(progress)
     kit = recovery.validate_kit(root, progress=callback)
     index = kit["index"]
-    collection = store.db.execute("SELECT value FROM meta WHERE key='collection_id'").fetchone()[0]
+    collection = store.collection_id
     profile = marker.get("preservation", preservation.BASE)
     parity = marker.get("parity_percent", 0)
     require(

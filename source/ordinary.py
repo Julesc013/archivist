@@ -157,7 +157,7 @@ def review(store, args, progress, *, existing=None):
             "reader": evidence["approval"],
             "workspace": str(store.root),
             "identity": root_identity(store.root),
-            "collection": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+            "collection": store.collection_id,
         }
     )
     return {**evidence, "ordinary_binding": binding}

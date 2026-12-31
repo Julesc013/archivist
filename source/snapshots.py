@@ -40,10 +40,6 @@ RECORDS = "filesystem-snapshots"
 UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
 
 
-def _collection(store):
-    return store.db.execute("SELECT value FROM meta WHERE key='collection_id'").fetchone()[0]
-
-
 def capabilities() -> dict:
     return {
         "adapter": "btrfs",
@@ -185,7 +181,7 @@ def _load(store, snapshot_id):
         isinstance(record, dict)
         and record.get("format") == FORMAT
         and record.get("id") == snapshot_id
-        and record.get("collection_id") == _collection(store),
+        and record.get("collection_id") == store.collection_id,
         "SNAPSHOT_RECORD",
         "Snapshot ownership evidence does not belong to this workspace",
     )
@@ -396,7 +392,7 @@ def create(store, source, output, progress, approval):
         record = {
             "format": FORMAT,
             "id": uid("fsnap"),
-            "collection_id": _collection(store),
+            "collection_id": store.collection_id,
             "state": "CREATING",
             "created_at": now(),
             "source": review["source"],

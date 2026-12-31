@@ -1680,9 +1680,7 @@ def publish_bundle(
         **fields,
         "format": "AP20Archive/2" if features else "AP20Archive/1",
         "producer": __version__,
-        "collection_id": store.db.execute(
-            "SELECT value FROM meta WHERE key='collection_id'"
-        ).fetchone()[0],
+        "collection_id": store.collection_id,
         "build_id": build_id,
         "plan_id": plan["id"],
         "plan_fingerprint": plan["fingerprint"],

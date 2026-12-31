@@ -390,7 +390,7 @@ def review_change(store, action, arguments, progress=None, *, session=None):
         "workspace": str(control.root),
         "workspace_identity": root_identity(control.root),
         **({"temporary_plan": reference} if session else {}),
-        "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        "collection_id": store.collection_id,
         "inputs": inputs,
         "arguments": dict(args, plan_id=reference) if session else args,
         "effect": effect,

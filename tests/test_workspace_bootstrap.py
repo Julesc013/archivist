@@ -56,6 +56,26 @@ class WorkspaceBootstrapTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "WORKSPACE_MISSING")
         self.assertFalse(path.exists())
 
+    def test_session_rejects_another_valid_collection_at_the_same_path(self):
+        app = reviewed_app(self.base / "workspace")
+        other = reviewed_app(self.base / "other")
+        path = app.workspace / "workspace.sqlite"
+        parked = path.rename(self.base / "parked")
+        (other.workspace / path.name).rename(path)
+        replacement = reviewed_app(app.workspace)
+        before = replacement.call("history")
+        for action, args in (
+            ("status", {}),
+            ("set_preferences", {"appearance": "dark"}),
+            ("jobs", {}),
+        ):
+            with self.assertRaises(Problem) as caught:
+                app.call(action, args)
+            self.assertEqual(caught.exception.code, "WORKSPACE_CHANGED")
+        self.assertEqual(replacement.call("history"), before)
+        parked.replace(path)
+        self.assertEqual(app.call("history"), [])
+
     def assert_unaccepted(self, root):
         path = root / "workspace.sqlite"
         self.assertTrue(path.is_file(), "Failed owned database remains available for inspection")

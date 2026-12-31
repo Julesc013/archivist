@@ -457,12 +457,8 @@ class Application:
         if pending:
             workspace_access.rebind_created(self.workspace)
         with workspace_access.scope(self.workspace):
-            self._initialize(allow_migration=allow_migration)
-            self._control = workspace_access.rebind_created(self.workspace)
-            # Cache during the already approved bootstrap. Merely opening an
-            # Operation details panel must never open a Store or source path.
-            with Store(self.workspace, create=False) as store:
-                self._explanation_settings = configuration.read(store)
+            self.collection_id, self._explanation_settings = self._initialize(allow_migration)
+            workspace_access.rebind_created(self.workspace)
             self._explanation_source_policy = source_media.read(self.workspace)
 
     @staticmethod
@@ -495,19 +491,24 @@ class Application:
             source_policy=copy.deepcopy(self._explanation_source_policy),
         )
 
-    def _initialize(self, *, allow_migration=True):
+    def _store(self):
+        return Store(self.workspace, create=False, expected_collection=self.collection_id)
+
+    def _initialize(self, allow_migration):
+        # Read settings and pin the collection on the same connection. Explaining
+        # an operation later needs neither the workspace nor the source disk.
         with locked(self.workspace / ".initialise.lock"):
-            if (self.workspace / "workspace.sqlite").exists():
+            new = not (self.workspace / "workspace.sqlite").exists()
+            if not new:
                 try:
-                    with Store(self.workspace, create=False):
-                        pass
-                    return
+                    with Store(self.workspace, create=False) as store:
+                        return store.collection_id, configuration.read(store)
                 except Problem as exc:
                     if exc.code != "WORKSPACE_MIGRATION" or not allow_migration:
                         raise
             with locked(self.workspace / ".writer.lock"):
-                with Store(self.workspace, migrate=allow_migration):
-                    pass
+                with Store(self.workspace, create=new, migrate=allow_migration) as store:
+                    return store.collection_id, configuration.read(store)
 
     request_job_control = staticmethod(jobs.request_job_control)
 
@@ -565,7 +566,7 @@ class Application:
             return jobs.dispatch(self, action, args)
         p = progress or Progress()
         if action in READ_ACTIONS:
-            with Store(self.workspace, create=False) as s:
+            with self._store() as s:
                 effective = (
                     configuration.resolve(s, action, args)["arguments"]
                     if action in configuration.CONFIGURABLE_ACTIONS
@@ -579,7 +580,7 @@ class Application:
                         result = write_policy.public_review(s, action[10:], call_args, result)
                     return selections.result(action, result, selection)
         with locked(self.workspace / ".writer.lock"):
-            with Store(self.workspace, create=False) as s:
+            with self._store() as s:
                 if action in configuration.CONFIGURABLE_ACTIONS:
                     args = configuration.resolve(s, action, args)["arguments"]
                 op = s.operation(action, args)
@@ -692,7 +693,7 @@ class Application:
 
     def resolve_arguments(self, action, arguments):
         """Freeze effective options before enqueue or preflight; never mutate input."""
-        with Store(self.workspace, create=False) as s:
+        with self._store() as s:
             return configuration.resolve(s, action, arguments)["arguments"]
 
     @staticmethod
@@ -912,9 +913,7 @@ class Application:
                 "version": __version__,
                 "source_commit": __commit__,
                 "workspace": str(s.root),
-                "collection_id": s.db.execute(
-                    "SELECT value FROM meta WHERE key='collection_id'"
-                ).fetchone()[0],
+                "collection_id": s.collection_id,
                 "counts": counts,
                 "storage_bytes": sum(f.stat().st_size for f in s.root.iterdir() if f.is_file()),
                 "preferences": preferences,
@@ -1303,7 +1302,7 @@ class Application:
             "operation": action,
             "workspace": str(store.root),
             "workspace_identity": root_identity(store.root),
-            "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+            "collection_id": store.collection_id,
             "arguments": args,
             "source": str(path),
             "source_identity": identity,
@@ -1352,7 +1351,7 @@ class Application:
             "operation": "scan",
             "workspace": str(store.root),
             "workspace_identity": root_identity(store.root),
-            "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+            "collection_id": store.collection_id,
             "source": root,
             "source_identity": root_identity(Path(root)),
             "source_binding": source,

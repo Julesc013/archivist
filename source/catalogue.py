@@ -374,7 +374,7 @@ def diff_plans(
     require(type(exact_total) is bool, "PAGE", "Choose whether to count all changes")
     scope = [
         "plan-diff/node-id/1",
-        store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        store.collection_id,
         [[plan["id"], plan["fingerprint"]] for plan in plans],
     ]
 

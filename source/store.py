@@ -188,46 +188,48 @@ class Store:
         migrate=False,
         busy_timeout=10000,
         workspace_approval=None,
+        expected_collection=None,
     ):
         require_runtime()
-        root = no_links(Path(workspace), missing_ok=create)
-        require_role(root, "workspace")
-        if workspace_approval is not None:
-            workspace_access.approve(root, workspace_approval)
-        with workspace_access.scope(root):
-            self._open(workspace, create, migrate=migrate, busy_timeout=busy_timeout)
-
-    def _open(self, workspace, create, *, migrate, busy_timeout):
         require(
             type(busy_timeout) is int and 0 <= busy_timeout <= 60000,
             "SQLITE_TIMEOUT",
             "Invalid SQLite busy timeout",
         )
+        create = create and expected_collection is None
         self.root = no_links(Path(workspace), missing_ok=create)
-        require_role(self.root, "workspace")
         if create:
-            self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "workspace.sqlite"
-        new = not path.exists()
-        require(not new or create, "WORKSPACE_MISSING", "Workspace database not found")
-        require(not path.is_symlink(), "DATABASE_LINK", "Database cannot be a symbolic link")
-        timeout = busy_timeout / 1000
-        if new:
-            self.db = sqlite3.connect(path, timeout=timeout)
-        else:
-            # Never re-create a collection if the file vanishes after inspection.
-            uri = path.as_uri()
-            if path.drive.startswith("\\\\"):
-                # Preserve the UNC share in the path, with an empty URI authority.
-                uri = uri.replace("file://", "file:////", 1)
-            try:
-                self.db = write_access.connect_uri(uri + "?mode=rw", timeout=timeout)
-            except sqlite3.OperationalError:
-                require(path.exists(), "WORKSPACE_MISSING", "Workspace database not found")
-                raise
-        self._configure(new, migrate, busy_timeout)
+            require_role(self.root, "workspace")
+        if workspace_approval is not None:
+            workspace_access.approve(self.root, workspace_approval)
+        with workspace_access.scope(self.root):
+            require_role(self.root, "workspace")
+            if create:
+                self.root.mkdir(parents=True, exist_ok=True)
+            path = self.root / "workspace.sqlite"
+            new = not path.exists()
+            require(not new or create, "WORKSPACE_MISSING", "Workspace database not found")
+            require(not path.is_symlink(), "DATABASE_LINK", "Database cannot be a symbolic link")
+            timeout = busy_timeout / 1000
+            self.db = (
+                sqlite3.connect(path, timeout=timeout) if new else self._existing(path, timeout)
+            )
+            self._configure(new, migrate, busy_timeout, expected_collection)
 
-    def _configure(self, new, migrate, busy_timeout):
+    @staticmethod
+    def _existing(path, timeout):
+        # Never re-create a collection if the file vanishes after inspection.
+        uri = path.as_uri()
+        if path.drive.startswith("\\\\"):
+            # Preserve the UNC share in the path, with an empty URI authority.
+            uri = uri.replace("file://", "file:////", 1)
+        try:
+            return write_access.connect_uri(uri + "?mode=rw", timeout=timeout)
+        except sqlite3.OperationalError:
+            require(path.exists(), "WORKSPACE_MISSING", "Workspace database not found")
+            raise
+
+    def _configure(self, new, migrate, busy_timeout, expected_collection=None):
         try:
             self.db.row_factory = sqlite3.Row
             configure_sqlite(self.db)
@@ -264,6 +266,18 @@ class Store:
                 and 1 <= version <= SCHEMA_VERSION,
                 "WORKSPACE_VERSION",
                 "Not a supported workspace; import an evidence bundle or use explicit migration for older evidence",
+            )
+            row = self.db.execute("SELECT value FROM meta WHERE key='collection_id'").fetchone()
+            require(
+                row and isinstance(row[0], str) and row[0],
+                "WORKSPACE_VERSION",
+                "Missing collection identity",
+            )
+            self.collection_id = row[0]
+            require(
+                expected_collection is None or expected_collection == self.collection_id,
+                "WORKSPACE_CHANGED",
+                "This workspace contains a different collection. Check the disk and reopen the intended workspace.",
             )
             if 9 <= version < SCHEMA_VERSION and self.memory_limit is not None:
                 upgrade_private(self.db)

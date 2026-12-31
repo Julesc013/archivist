@@ -313,8 +313,15 @@ def _bindings(store, *states):
 
 
 class Journal:
-    def __init__(self, workspace):
+    def __init__(self, workspace, collection_id=None):
         self.workspace = workspace
+        self.collection_id = collection_id
+
+    @classmethod
+    def for_app(cls, app):
+        # Bare workers can expose just a workspace and call(). An open
+        # Application also has a specific collection that must match.
+        return cls(app.workspace, getattr(app, "collection_id", None))
 
     def observation_path(self):
         return no_links(self.workspace / "job-live.json", missing_ok=True)
@@ -489,7 +496,10 @@ class Journal:
         # inside the separately approved control directory's current identity.
         with workspace_access.scope(self.workspace):
             with Store(
-                self.workspace, create=False, busy_timeout=30 if impatient else 10000
+                self.workspace,
+                create=False,
+                expected_collection=self.collection_id,
+                busy_timeout=30 if impatient else 10000,
             ) as store:
                 yield store
 
@@ -1439,7 +1449,7 @@ class Journal:
 
 
 def dispatch(app, action, args):
-    journal = Journal(app.workspace)
+    journal = Journal.for_app(app)
     if action == "jobs":
         return journal.list(**args)
     if action == "job":
@@ -1472,7 +1482,7 @@ class Coordinator:
         self.app = app
         self.lock = threading.RLock()
         self.owner = uid("coordinator")
-        self.journal = Journal(app.workspace)
+        self.journal = Journal.for_app(app)
         self._ownership = (
             ownership if ownership is not None else locked(app.workspace / ".jobs.lock")
         )
@@ -1763,7 +1773,7 @@ class Coordinator:
                 # pending stop. Leave the queued claim to the shutdown sweep.
                 record["progress"].finish()
                 return
-        journal = Journal(record["app"].workspace)
+        journal = Journal.for_app(record["app"])
         attempt = journal.claim(record["id"], self.owner)
         if attempt is None:
             record["progress"].finish()
@@ -1982,7 +1992,13 @@ class Coordinator:
                 "RAM_ACTIVE",
                 "Open the RAM project, save any changes and close it before switching workspaces",
             )
+        journal = Journal.for_app(app)
         if app.workspace == self.app.workspace:
+            require(
+                journal.collection_id == self.journal.collection_id,
+                "WORKSPACE_CHANGED",
+                "The collection changed. Restart Archivist to open it.",
+            )
             if before_publish:
                 before_publish()
             self.app = app
@@ -1990,7 +2006,6 @@ class Coordinator:
         ownership = locked(app.workspace / ".jobs.lock")
         with workspace_access.scope(app.workspace):
             ownership.__enter__()
-        journal = Journal(app.workspace)
         try:
             journal.recover()
             if before_publish:

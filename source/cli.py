@@ -1368,7 +1368,7 @@ def execute(argv, *, session_app=None):
         ):
             from .jobs import Journal
 
-            result = Journal(app.workspace).run_session(app, command, args, progress)
+            result = Journal.for_app(app).run_session(app, command, args, progress)
         else:
             result = app.call(command, args, progress)
     print_result(result, global_args.json)

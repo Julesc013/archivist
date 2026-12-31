@@ -55,8 +55,7 @@ def _generation(store, build_id, progress):
         index.get("build_id") == build_id
         and index.get("plan_id") == plan["id"]
         and index.get("plan_fingerprint") == plan["fingerprint"]
-        and index.get("collection_id")
-        == store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        and index.get("collection_id") == store.collection_id,
         "COMPARE_STAGE",
         "The staged catalogue does not belong to this recorded build and plan",
     )

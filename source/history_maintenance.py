@@ -143,7 +143,7 @@ def _select(store, job_ids, keep_steps, progress):
             break
     chosen = {entry["job_id"] for entry in ranges}
     scope = {
-        "collection_id": store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        "collection_id": store.collection_id,
         "jobs": [row for row in contexts if row["id"] in chosen],
         "keep_steps": keep_steps,
         "ranges": ranges,
@@ -404,8 +404,7 @@ def _receipt(store, job_id, path, sha):
 def _check_existing(store, target, report, progress):
     scope = report["header"]["scope"]
     require(
-        scope.get("collection_id")
-        == store.one("SELECT value FROM meta WHERE key='collection_id'")["value"],
+        scope.get("collection_id") == store.collection_id,
         "HISTORY_COLLECTION",
         "Export belongs to another workspace collection",
     )
