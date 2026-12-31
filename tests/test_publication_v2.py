@@ -1,6 +1,7 @@
 """Observed process interruption, rollback and publication-boundary regressions."""
 
 import json
+import os
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -70,35 +71,32 @@ Application(sys.argv[2], workspace_approval=Application.review_workspace(sys.arg
         return plan, args, review
 
     def test_handled_failure_restores_previous_exact_kit_and_resume(self):
+        self.refuse_control_replacement("ARCHIVE.json")
+
+    def test_access_denied_replacing_html_preserves_the_last_kit_and_allows_retry(self):
+        self.refuse_control_replacement("ARCHIVE.html")
+
+    def refuse_control_replacement(self, filename):
         plan, args, review = self.build_args()
         root = Path(args["output"])
         prior = {}
-        original_publish = kit_publication.publish
-        original_replace = kit_publication.replace_file
-        index_writes = 0
+        replace = os.replace
+        denied = PermissionError("Control replacement denied")
+        drafts = []
 
-        def record_publish(*values, **kwargs):
-            result = original_publish(*values, **kwargs)
-            prior.update(self.control_bytes(root))
-            return result
+        def publish(source, destination):
+            if prior and destination == root / filename and not drafts:
+                drafts.append(source)
+                raise denied
+            replace(source, destination)
+            if destination == root / "SHA256SUMS" and not prior:
+                prior.update(self.control_bytes(root))
 
-        def fail_second_index(source, destination, expected):
-            nonlocal index_writes
-            if source.parent.name == "new" and destination.name == "ARCHIVE.json":
-                index_writes += 1
-                if index_writes == 2:
-                    raise OSError("Injected interruption after new HTML")
-            return original_replace(source, destination, expected)
-
-        with ExitStack() as patches:
-            patches.enter_context(
-                mock.patch.object(kit_publication, "publish", side_effect=record_publish)
-            )
-            patches.enter_context(
-                mock.patch.object(kit_publication, "replace_file", side_effect=fail_second_index)
-            )
-            with self.assertRaisesRegex(OSError, "Injected interruption"):
+        with mock.patch.object(os, "replace", publish):
+            with self.assertRaises(PermissionError) as caught:
                 self.app.call("build", {**args, "approval": review["approval"]})
+        self.assertIs(caught.exception, denied)
+        self.assertFalse(drafts[0].exists())
         self.assertEqual(self.control_bytes(root), prior)
         self.assertFalse((root / kit_publication.TRANSACTION).exists())
         self.assertEqual(len(recovery.validate_kit(root)["index"]["packages"]), 1)
