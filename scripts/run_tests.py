@@ -214,7 +214,7 @@ def _module_rounds(sizes, workers):
     # These tests measure a real process deadline or wait on a worker that
     # publishes durable state. Spare them the concurrent filesystem workload
     # of the other suites. Keep every deadline and the normal discovery check.
-    timed = ("test_collection_restore", "test_gui_v2", "test_jobs")
+    timed = ("test_collection_restore", "test_gui_v2", "test_jobs", "test_retention_application")
     isolated = [name for name in timed if name in sizes]
     if isolated:
         yield [isolated]

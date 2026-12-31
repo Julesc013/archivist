@@ -70,9 +70,11 @@ def run_diagnostic_child(command, *, report=None, stages=None, timeout=15):
 
 class ModuleScheduleTests(unittest.TestCase):
     def test_timed_modules_finish_before_concurrent_batches(self):
-        sizes = Counter(test_jobs=2, bulk=16, short=3, medium=4, test_gui_v2=1)
+        sizes = Counter(
+            test_jobs=2, bulk=16, short=3, medium=4, test_gui_v2=1, test_retention_application=5
+        )
         first, second = run_tests._module_rounds(sizes, 2)
-        self.assertEqual(first, [["test_gui_v2", "test_jobs"]])
+        self.assertEqual(first, [["test_gui_v2", "test_jobs", "test_retention_application"]])
         self.assertEqual(second, [["bulk"], ["medium", "short"]])
         self.assertCountEqual([m for group in first + second for m in group], sizes.keys())
 
