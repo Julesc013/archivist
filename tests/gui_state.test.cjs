@@ -169,11 +169,22 @@ function flushPreferences(h) { for (const [id, timer] of h.timers) if (timer.ms 
 function posted(h, action) { return h.requests.filter(r => r.url === '/api/task').map(r => JSON.parse(r.options.body)).filter(r => r.action === action); }
 function settingInput(h, key) { const found = [...descendants(h.node('settings-fields'), 'INPUT'), ...descendants(h.node('settings-fields'), 'SELECT')].find(node => node.getAttribute('data-setting-key') === key); assert(found, 'Missing setting: ' + key); return found; }
 function changeSetting(h, key, value) { const control = settingInput(h, key); if (control.type === 'checkbox') control.checked = value; else control.value = String(value); control.listeners.input[0](); return control; }
+const args = process.argv.slice(2);
+const match = args.length === 2 && args[0] === '--match' && args[1].trim().toLowerCase();
+if (args.length && !match) throw new Error('Usage: node tests/gui_state.test.cjs [--match TEXT]');
 const records = [];
 async function check(name, fn) {
+    if (match && !name.toLowerCase().includes(match)) return;
     let timer;
-    try { await Promise.race([fn(), new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('Timed out: ' + name)), 5000); })]); records.push({ check: name, result: 'PASS' }); }
-    finally { clearTimeout(timer); }
+    try {
+        await Promise.race([fn(), new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error('Timed out after 5 seconds')), 5000);
+        })]);
+        records.push({ check: name, result: 'PASS' });
+    } catch (error) {
+        console.error('Failed GUI check: ' + name);
+        throw error;
+    } finally { clearTimeout(timer); }
 }
 
 (async () => {
@@ -4162,5 +4173,10 @@ async function check(name, fn) {
         assert.equal(h.node('task-batch').hidden, false); assert(h.node('task-batch').textContent.includes('0 of 3 targets recorded complete')); assert(h.node('task-overall').textContent.includes('2 of 2 packages')); assert(h.node('task-package').textContent.includes('P000002'));
         h.api.renderProgress({ id: 'task-two', action: 'scan', state: 'COMPLETE', progress: { ...progress, batch: null } }); assert.equal(h.node('task-batch').hidden, true); assert.equal(h.node('task-batch').textContent, '');
     });
+    if (!records.length) throw new Error('No GUI checks matched ' + match);
+    if (match) {
+        for (const record of records) console.log('PASS ' + record.check);
+        return;
+    }
     console.log(JSON.stringify({ method: 'Shipped JavaScript handlers in a minimal DOM; not browser/CSS/CSP qualification', checks: records, count: records.length }, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });
