@@ -268,7 +268,7 @@ function contextTask(id, title, fields, submitText, action, argumentsNow, comple
                 if (!current()) return;
                 status.className = 'muted';
                 status.textContent = action === 'sample' ? 'Measurement saved in Jobs. The plan is unchanged.' : 'Result recorded in Jobs.';
-                await completed(value, result, args);
+                if (completed) await completed(value, result, args);
                 if (action === 'sample' && current() && S.view === 'plan' && !dialogOpen()) {
                     const heading = $('sample-results').querySelector('h3');
                     if (heading && (document.activeElement === document.body ||
@@ -2031,8 +2031,9 @@ function work(action, args, completed) {
 }
 // Select the newly saved record before the shared refresh. Fetching the old
 // selection first can leave a stale page or fail after the job already succeeded.
-function selectSavedResult(action, result) {
+function selectSavedResult(action, result, submittedPlan) {
     if (!result || result.plan_ref) return;
+    if (['revise', 'revert'].includes(action) && S.plan !== submittedPlan) return;
     if (['scan', 'import_efu'].includes(action) && result.snapshot_id) {
         clearObservation();
         S.scan = result.snapshot_id;
@@ -2124,7 +2125,7 @@ async function runWork(action, args, completed) {
         }
         let refreshError = null;
         try {
-            if (t.state === 'COMPLETE') selectSavedResult(action, t.result);
+            if (t.state === 'COMPLETE') selectSavedResult(action, t.result, submittedPlan);
             if (!REPORT_ACTIONS.includes(action) && !action.startsWith('preflight_')) await refresh();
         } catch (error) { refreshError = error; }
         if (workspace !== workspaceVersion) return t.result;
@@ -2586,7 +2587,11 @@ async function reviewAndRun(action, args, completed, current = () => true) {
         try {
             await work(action, Object.assign({}, args, { approval: r.approval }), async result => {
                 if (action === 'restore') showRecovery(result, 'recovery-result', args.bundle, args.discard_xattrs);
-                else if (result.state && !['export', 'export_inventory', 'collection_restore'].includes(action)) notice(`${action}: ${result.state}`);
+                else if (editing) {
+                    // A saved revision replaces its editor before this notification.
+                    notice(result.plan_ref ? 'Updated in memory. Previous proposals are retained.'
+                        : 'Saved a new plan revision. Previous decisions remain unchanged.');
+                } else if (result.state && !['export', 'export_inventory', 'collection_restore'].includes(action)) notice(`${action}: ${result.state}`);
                 if (completed) await completed(result);
             });
         } catch (error) {
@@ -3246,7 +3251,7 @@ async function compareRevision(plan) {
         el('p', plan.parent_plan + ' → ' + plan.id, 'path'),
         el('p', 'Compares saved membership and encoding. Source disks stay offline.', 'muted'),
         status, navigation, results,
-        button('Revert to previous revision…', () => reviewAndRun('revert', { plan_id: plan.id, target_plan_id: plan.parent_plan }, edited, () => S.plan === plan.id))
+        button('Revert to previous revision…', () => reviewAndRun('revert', { plan_id: plan.id, target_plan_id: plan.parent_plan }, null, () => S.plan === plan.id))
     ]);
     const opened = dialogVersion;
     function profile(row, side) {
@@ -3475,13 +3480,6 @@ async function members() {
     pager($('member-pages'), r.total, S.memberOffset, 100, async n => { S.memberOffset = n; await members(); });
     planActions();
 }
-function edited(result) {
-    if (result.plan_ref) {
-        if (S.plan === result.plan_ref) notice('Updated in memory. Previous proposals are retained.');
-        return;
-    }
-    notice('Saved a new plan revision. Previous decisions remain unchanged.');
-}
 $('edit-codec').onclick = safe(() => openEncoding());
 async function openEncoding(suggestion, trials) {
     if (!S.package) throw new Error('Select a package.');
@@ -3498,7 +3496,7 @@ async function openEncoding(suggestion, trials) {
     contextTask('encoding-editor', 'Encoding · ' + packageId, [
         el('p', 'Current archive budget · ' + size(p.estimated_bytes), 'review-note'),
         encoding.panel, el('p', 'Save a new revision using the same original paths and membership.', 'muted')
-    ], temporaryPlan(planId) ? 'Review revision' : 'Save revision', 'revise', args, edited, $('edit-codec'), current);
+    ], temporaryPlan(planId) ? 'Review revision' : 'Save revision', 'revise', args, null, $('edit-codec'), current);
 }
 $('bulk-codec').onclick = safe(() => {
     const planId = S.plan, workspace = workspaceVersion, selected = [...S.selected];
@@ -3515,7 +3513,7 @@ $('bulk-codec').onclick = safe(() => {
         el('p', 'Choose Edit groups to tick packages across pages. A plan-wide edit skips locked groups and directory metadata.', 'muted')
     ], 'Review revision', async () => {
         if (!current()) throw new Error('The selection changed. Reopen compression.');
-        await reviewAndRun('revise', args(), edited, current);
+        await reviewAndRun('revise', args(), null, current);
     });
     setDialogOperation('revise', args);
 });
@@ -3523,7 +3521,7 @@ $('lock-package').onclick = safe(async () => {
     const plan = S.plan, record = S.packageRecord, workspace = workspaceVersion;
     const current = () => workspace === workspaceVersion && plan === S.plan && plan === S.packagePlan && record && record.id === S.package;
     if (!current() || record.kind !== 'data') throw new Error('Select a payload package.');
-    await reviewAndRun('revise', { plan_id: plan, lock: { packages: [record.id], locked: !record.locked } }, edited, current);
+    await reviewAndRun('revise', { plan_id: plan, lock: { packages: [record.id], locked: !record.locked } }, null, current);
 });
 $('split-package').onclick = safe(() => {
     const plan = S.plan, record = S.packageRecord, workspace = workspaceVersion;
@@ -3547,13 +3545,13 @@ $('split-package').onclick = safe(() => {
         if (!after) throw new Error(summary.textContent);
         return { plan_id: plan, split: { package_id: record.id, after } };
     };
-    contextTask('encoding-editor', 'Split ' + record.id, [point.label, summary], 'Review split', 'revise', args, edited, $('split-package'), current);
+    contextTask('encoding-editor', 'Split ' + record.id, [point.label, summary], 'Review split', 'revise', args, null, $('split-package'), current);
 });
 $('merge-packages').onclick = safe(async () => {
     const plan = S.plan, workspace = workspaceVersion, merge = [...S.selected];
     if (merge.length < 2) throw new Error('Select at least two payload packages from the same scan with the same encoding.');
     const current = () => workspace === workspaceVersion && S.plan === plan && merge.length === S.selected.size && merge.every(id => S.selected.has(id));
-    await reviewAndRun('revise', { plan_id: plan, merge }, edited, current);
+    await reviewAndRun('revise', { plan_id: plan, merge }, null, current);
 });
 $('move-members').onclick = safe(() => moveMembers([...S.members]));
 function moveExceptions(plan, snapshot, roots, current) {
@@ -3673,7 +3671,7 @@ async function moveMembers(nodeIds, parent) {
         el('p', 'Original paths stay unchanged. Only the new revision will use this assignment.', 'muted')
     ], 'Save revision', async () => {
         if (!current()) throw new Error('Reopen this selection on the current plan.');
-        await reviewAndRun('revise', args(), edited, current);
+        await reviewAndRun('revise', args(), null, current);
     });
     setDialogOperation('revise', args);
     await loadTargets();
