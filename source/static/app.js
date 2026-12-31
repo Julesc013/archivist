@@ -2036,10 +2036,12 @@ function selectSavedResult(action, result) {
     if (['scan', 'import_efu'].includes(action) && result.snapshot_id) {
         clearObservation();
         S.scan = result.snapshot_id;
-    } else if (['plan', 'revise', 'revert'].includes(action) && result.id) {
-        selectPlan(result.id);
-    } else if (action === 'handoff_bind' && result.plan_id) {
-        selectPlan(result.plan_id);
+        view('sources');
+    } else if (['plan', 'revise', 'revert', 'handoff_bind'].includes(action)) {
+        const plan = action === 'handoff_bind' ? result.plan_id : result.id;
+        if (!plan) return;
+        selectPlan(plan);
+        view('plan');
     } else return;
     if (!preferenceFailure) prefs();
 }
@@ -3205,7 +3207,7 @@ function newPlan(suggestion = null, held = null, repeat = null) {
         const args = inputs(), {policy, snapshots} = args;
         if (held) return startTrial(args);
         if (!snapshots.length) throw new Error('Select at least one completed scan.');
-        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. ' + (policy.maximum === undefined ? 'Automatic sizing. ' : 'Maximum per archive is ' + size(policy.maximum) + '. ') + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase(), () => view('plan'));
+        await reviewRecord('plan', args, 'Save a new plan from ' + snapshots.length + ' recorded source(s). No archives will be built. ' + (policy.maximum === undefined ? 'Automatic sizing. ' : 'Maximum per archive is ' + size(policy.maximum) + '. ') + encodingLabel(policy.codec, policy.level) + '. TAR file headers · ' + policy.tar_format.toUpperCase());
     });
     setDialogOperation(held ? 'ram_plan' : 'plan', inputs);
 }
@@ -3478,7 +3480,7 @@ function edited(result) {
         if (S.plan === result.plan_ref) notice('Updated in memory. Previous proposals are retained.');
         return;
     }
-    view('plan'); notice('Saved a new plan revision. Previous decisions remain unchanged.');
+    notice('Saved a new plan revision. Previous decisions remain unchanged.');
 }
 $('edit-codec').onclick = safe(() => openEncoding());
 async function openEncoding(suggestion, trials) {
@@ -6124,7 +6126,6 @@ function handoffTask() {
                 const bindings = { format: 'ArchivistHandoffBindings/1', sources: mappings.map(([source, control]) => ({ snapshot_id: source.snapshot_id, root: control.input.value.trim() })), protection: protection.map(([source, control]) => ({ original_root: source.root, root: control.input.value.trim() })) };
                 if ([...bindings.sources, ...bindings.protection].some(item => !item.root)) throw new Error('Choose every required current local root.');
                 return reviewAndRun('handoff_bind', { input: value, bindings, expected_digest: report.sha256, accept_metadata_differences: differences.input.checked, accept_unhashed: unhashed.input.checked }, result => {
-                    view('plan');
                     notice('Local plan reconciled: ' + result.plan_id + '. Choose staging and request a fresh build review. ' + result.differences.metadata + ' accepted metadata differences.');
                 });
             }, 'primary'));
@@ -6199,7 +6200,7 @@ async function fileAction(action, savedProject = '', held = null) { $('file-menu
     const args = () => ({ input: input.input.value, root: root.input.value, label: label.input.value });
     const detail = 'Read the export into temporary control storage. The listing can be incomplete or stale. Original files are not read.';
     taskPage('Import indexed observations', [input.label, root.label, label.label, el('p', detail, 'muted')],
-        'Review import', () => reviewRecord('import_efu', args(), detail, () => view('sources')));
+        'Review import', () => reviewRecord('import_efu', args(), detail));
     setDialogOperation('import_efu', args);
     return;
 } if (action === 'legacy') {

@@ -462,11 +462,13 @@ async function check(name, fn) {
     await check('A saved revision loads its packages once and replaces the previous reopening choice', async () => {
         const h = harness();
         h.api.selectPlan('previous-plan');
-        h.respond(baseRead);
+        h.respond(call => readAction(call) === 'members' ? {rows: [], total: 0} : baseRead(call));
         h.respondWork(() => ({id: plan.id}));
         await h.api.work('revise', {plan_id: 'previous-plan'});
         assert.deepEqual(h.requests.filter(call => readAction(call) === 'packages').map(call => readArgs(call).plan_id), [plan.id]);
         assert.equal(h.api.S.plan, plan.id);
+        assert.equal(h.api.S.view, 'plan');
+        assert.equal(h.requests.filter(call => readAction(call) === 'members').length, 1);
         await flushPreferences(h);
         const saved = h.requests.filter(call => call.url === '/api/preferences');
         assert.equal(saved.length, 1);

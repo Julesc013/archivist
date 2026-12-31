@@ -310,7 +310,6 @@ function newScan(snapshot = null, source = null) {
         if (!args.filesystem_snapshot_id && !args.root.trim()) throw new Error('Enter a source directory or a managed snapshot ID.');
         if (!Number.isInteger(args.timeout) || args.timeout < 1 || args.timeout > 86400) throw new Error('Export timeout must be a whole number from 1 to 86400 seconds.');
         await reviewRecord('scan', args, mode.textContent + ' This saves an inventory and job history. No source files will be written.', result => {
-            view('sources');
             if (result.counts.errors) $('source-issues').open = true;
             notice(result.counts.errors ? 'Scan recorded with ' + result.counts.errors + ' errors. Review the issues below before building.' :
                 'Scan complete · actual backend: ' + result.backend + ' · ' + result.counts.excluded + ' excluded', !!result.counts.errors);
