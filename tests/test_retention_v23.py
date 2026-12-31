@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_core import Fixture, ROOT
 from approval_helpers import approved_call, reviewed_app
-from archivist import catalogue_format, retention, recovery
+from archivist import build_rebind, catalogue_format, retention, recovery, storage_capabilities
 from archivist.progress import Progress
 from archivist.store import Store
 from archivist.util import Problem, locked, hash_file
@@ -70,6 +70,34 @@ class RetentionTests(Fixture):
             return retention.run(
                 store, self.built["build_id"], progress or Progress(), report["approval"], **args
             )
+
+    def test_retirement_reads_one_staging_inventory_per_review(self):
+        self.prepare()
+        with self.domains, mock.patch.object(
+            recovery, "validate_kit", wraps=recovery.validate_kit
+        ) as kits, mock.patch.object(
+            storage_capabilities, "inspect_path", wraps=storage_capabilities.inspect_path
+        ) as volumes:
+            self.review()
+        self.assertEqual(sum(c.args[0] == self.root for c in kits.call_args_list), 1)
+        self.assertEqual(
+            sum(c.args[:2] == (self.root, "staging") for c in volumes.call_args_list), 1
+        )
+
+    def test_retirement_rejects_a_marker_edited_after_inventory(self):
+        self.prepare()
+        original = build_rebind._inventory
+
+        def edit_marker(root, expected, progress):
+            original(root, expected, progress)
+            with (root / "BUILD.json").open("ab") as marker:
+                marker.write(b" ")
+
+        with self.domains, mock.patch.object(build_rebind, "_inventory", edit_marker):
+            with self.assertRaises(Problem) as changed:
+                self.review()
+            self.assertEqual(changed.exception.code, "RETENTION_CHANGED")
+        self.assertTrue(self.root.is_dir())
 
     def test_paged_retirement_binds_every_reference_after_move(self):
         with mock.patch.object(catalogue_format, "_fits_inline", return_value=False):

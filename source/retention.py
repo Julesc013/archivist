@@ -480,10 +480,10 @@ def _initial(store, row, progress):
         "Only a completed owned staging set can be retired",
     )
     build_rebind.require_idle(store, row["id"])
-    build_rebind.preflight(store, row["id"], str(root), progress)
-    marker = json_read(no_links(root / "BUILD.json"))
-    artifacts.check_staging_location(marker["staging_location"])
-    kit = recovery.validate_kit(root, progress=progress.recovery_callback())
+    checked = build_rebind.inspect_set(store, row, root, progress)
+    require(checked.journal is None, "BUILD_REBIND_PENDING", "Finish reconnecting staging first")
+    artifacts.check_staging_location(checked.marker["staging_location"])
+    kit = checked.kit
     index = kit["index"]
     require(
         len(kit["files"]) + 2 <= MAX_OBJECTS,
@@ -491,23 +491,22 @@ def _initial(store, row, progress):
         "Staging set exceeds the bounded retirement inventory",
     )
     expected = {name: {"sha256": sha, "bytes": None} for name, sha in kit["files"].items()}
-    expected.update(
-        {
-            name: {"sha256": _hash_file(root / name, progress), "bytes": None}
-            for name in ("BUILD.json", "SHA256SUMS")
-        }
-    )
-    for ref in index["packages"]:
-        receipt, _, _ = recovery.validate_receipt(
-            root, ref, progress.recovery_callback(), hash_payload=False
+    for name, sha in (("BUILD.json", checked.marker_sha256), ("SHA256SUMS", kit["seal_sha256"])):
+        require(
+            _hash_file(root / name, progress) == sha,
+            "RETENTION_CHANGED",
+            "Staging control file changed during inventory",
+            path=name,
         )
-        for item in recovery.package_objects(receipt, ref):
-            expected[item["path"]] = item
+        expected[name] = {"sha256": sha, "bytes": None}
+    for item in checked.objects:
+        expected[item["path"]] = item
         require(
             len(expected) <= MAX_OBJECTS,
             "RETENTION_LIMIT",
             "Staging set exceeds the bounded retirement inventory",
         )
+    del checked
     rows = {}
     for name, item in expected.items():
         identity, size = _file_identity(root.joinpath(*recovery.parts(name)), "file")

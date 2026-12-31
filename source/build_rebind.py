@@ -12,7 +12,9 @@ import json
 import os
 import re
 import stat
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 from . import (
     artifacts,
@@ -307,13 +309,20 @@ def _check_pending_storage(journal, root, location, binding):
     )
 
 
-def _preflight(store, build_id, path, progress, *, _rebase=False):
-    """Read-only ownership/receipt review. Payload readback happens after approval."""
-    from . import retention
+@dataclass(frozen=True)
+class StagedSet:
+    marker: dict
+    marker_sha256: str
+    kit: dict
+    recorded_catalogue: Optional[str]
+    journal: Optional[dict]
+    objects: list
+    encoded_bytes: int
 
-    retention.require_available(store, build_id)
-    row = store.need("builds", build_id)
-    root = no_links(Path(path))
+
+def inspect_set(store, row, root, progress, *, relocated=False):
+    """Check one sealed inventory for reconnection or retirement, without payload readback."""
+    build_id = row["id"]
     require(root.is_dir(), "BUILD_PATH", "Requested staging set is not a directory")
     require(
         disjoint(store.root, root),
@@ -388,9 +397,9 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
         "BUILD_REBIND_GENERATION",
         "Available package coverage differs from the recorded build generation",
     )
-    journal = _pending(store, row, root, marker_sha, relocated=_rebase)
+    journal = _pending(store, row, root, marker_sha, relocated=relocated)
     require(
-        not _rebase or journal is not None,
+        not relocated or journal is not None,
         "BUILD_REBIND_JOURNAL",
         "Only an existing recorded reconnect transaction can be rebased",
     )
@@ -429,6 +438,19 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
     if journal and _candidate(root, journal).exists():
         expected.add(journal["candidate_file"])
     _inventory(root, expected, progress)
+    return StagedSet(marker, marker_sha, kit, recorded_catalogue, journal, objects, encoded_bytes)
+
+
+def _preflight(store, build_id, path, progress, *, _rebase=False):
+    """Read-only ownership/receipt review. Payload readback happens after approval."""
+    from . import retention
+
+    retention.require_available(store, build_id)
+    row = store.need("builds", build_id)
+    root = no_links(Path(path))
+    checked = inspect_set(store, row, root, progress, relocated=_rebase)
+    kit, journal = checked.kit, checked.journal
+    index = kit["index"]
     location = artifacts.staging_location(root.parent)
     storage = storage_capabilities.inspect_path(root, "staging")
     require(storage["read_only"] is not True, "STAGING_READ_ONLY", "Staging volume is read-only")
@@ -441,7 +463,7 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
         recorded_verification = json.loads(journal["new_record"]["detail"])["staging_rebind"]
         require(
             recorded_verification["packages_verified"] == len(index["packages"])
-            and recorded_verification["encoded_bytes_verified"] == encoded_bytes,
+            and recorded_verification["encoded_bytes_verified"] == checked.encoded_bytes,
             "BUILD_REBIND_CONFLICT",
             "Reconnect verification totals differ from the sealed catalogue",
         )
@@ -457,29 +479,29 @@ def _preflight(store, build_id, path, progress, *, _rebase=False):
         "operation": "rebase_rebind" if _rebase else "rebind_build",
         "build_id": build_id,
         "plan_id": row["plan_id"],
-        "plan_fingerprint": plan["fingerprint"],
+        "plan_fingerprint": index["plan_fingerprint"],
         "old_path": journal["old_record"]["path"] if journal else row["path"],
         "path": str(root),
         "root_identity": root_identity(root),
         "workspace_identity": root_identity(store.root),
         "previous_staging_location": journal.get("previous_staging_location")
         if journal
-        else marker.get("staging_location"),
+        else checked.marker.get("staging_location"),
         "staging_location": location,
         "storage_inspection": storage,
         "storage_binding": storage["binding"],
         "catalogue_sha256": kit["catalogue_sha256"],
-        "recorded_catalogue_sha256": recorded_catalogue,
+        "recorded_catalogue_sha256": checked.recorded_catalogue,
         "catalogue_anchor_state": "WORKSPACE_MATCHED"
-        if recorded_catalogue
+        if checked.recorded_catalogue
         else "WORKSPACE_DIGEST_NOT_RECORDED",
         "seal_sha256": kit["seal_sha256"],
-        "marker_sha256": marker_sha,
+        "marker_sha256": checked.marker_sha256,
         "record_digest": digest(_record(row)),
-        "objects_digest": digest(objects),
+        "objects_digest": digest(checked.objects),
         "completed_package_ids": [reference["package_id"] for reference in index["packages"]],
         "package_count": len(index["packages"]),
-        "encoded_bytes_to_verify": encoded_bytes,
+        "encoded_bytes_to_verify": checked.encoded_bytes,
         "scope": index["scope"],
         "pending_rebind": {"id": journal["id"], "journal_digest": digest(journal)}
         if journal
